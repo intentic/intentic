@@ -1,0 +1,81 @@
+{
+    "bar": {
+        "download": "Pobierz",
+        "files": "Pliki",
+        "report": "Zgłoś",
+        "sharedBy": "Udostępnione przez {name} w {intentic}",
+        "sharedVia": "Udostępnione w {intentic}"
+    },
+    "closed": {
+        "damaged": "Klucz z tego linku nie otwiera tej strony",
+        "damagedLine": "Po drodze mógł się zmienić jakiś znak linku. Poproś o link jeszcze raz.",
+        "expired": "Ten link wygasł",
+        "expiredLine": "Poproś osobę, która go udostępniła, o nowy.",
+        "held": "Ta strona jest niedostępna, dopóki trwa jej sprawdzanie.",
+        "incomplete": "Ten link jest niepełny",
+        "incompleteLine": "Część po znaku # zawiera klucz i została utracona. Tak się dzieje, gdy link jest przepisywany ręcznie albo ucięty. Poproś o link jeszcze raz.",
+        "notALink": "Pod tym adresem nic nie ma",
+        "notALinkLine": "Otwórz link, który dostałeś.",
+        "removed": "Ten link został usunięty",
+        "removedLine": "Osoba, która go udostępniła, usunęła go.",
+        "retry": "Spróbuj ponownie",
+        "unknown": "Ten link niczego nie otwiera",
+        "unknownLine": "Sprawdź, czy skopiowano cały link.",
+        "unreachable": "Nie można połączyć się z Intentic",
+        "unreachableLine": "Sprawdź połączenie i spróbuj ponownie."
+    },
+    "file": {
+        "couldNotOpen": "Nie udało się otworzyć tego pliku",
+        "couldNotOpenLine": "Jego kopia nie otworzyła się kluczem z tego linku.",
+        "opening": "Otwieranie: {name}",
+        "pdfFailed": "Nie udało się wyświetlić tego PDF-a",
+        "progress": "{done} z {total}"
+    },
+    "folder": {
+        "close": "Zamknij",
+        "count": "{count} plik | {count} pliki | {count} plików"
+    },
+    "report": {
+        "cancel": "Anuluj",
+        "close": "Zamknij",
+        "details": "Szczegóły",
+        "email": "Twój e-mail",
+        "failed": "Nie udało się wysłać zgłoszenia. Spróbuj ponownie.",
+        "includeKey": "Dołącz klucz z linku, żeby recenzenci Intentic widzieli, co zgłaszasz",
+        "includeKeyLine": "Intentic przechowuje tylko zaszyfrowaną kopię: bez klucza recenzenci nie mogą jej otworzyć.",
+        "optional": "opcjonalnie",
+        "reason": "Co jest nie tak?",
+        "reasons": {
+            "abuse": "Nękanie lub obraźliwe treści",
+            "copyright": "Naruszenie praw autorskich",
+            "illegal": "Nielegalne treści",
+            "malware": "Złośliwe oprogramowanie",
+            "other": "Coś innego",
+            "phishing": "Phishing lub oszustwo"
+        },
+        "send": "Wyślij zgłoszenie",
+        "sent": "Zgłoszenie wysłane",
+        "title": "Zgłoś tę stronę"
+    },
+    "wall": {
+        "chooseAnother": "Użyj innego adresu",
+        "code": "Kod",
+        "codeHint": "Jeśli adres {email} został zaproszony, wysłaliśmy na niego 6-cyfrowy kod.",
+        "email": "Adres e-mail",
+        "notInvited": "Adres {email} nie jest zaproszony do tej strony.",
+        "open": "Otwórz",
+        "or": "lub",
+        "password": "Hasło",
+        "passwordLine": "Jest zabezpieczone hasłem.",
+        "sendCode": "Wyślij mi kod",
+        "sharedWithYou": "{name} udostępnia Ci to",
+        "sharedWithYouAnon": "Ktoś udostępnia Ci to",
+        "signInAgain": "Logowanie wygasło. Zaloguj się ponownie, aby czytać dalej.",
+        "signInLine": "Zaloguj się adresem, któremu to udostępniono.",
+        "tooMany": "Zbyt wiele prób. Spróbuj ponownie za {wait}.",
+        "unexpected": "Nie udało się. Spróbuj ponownie.",
+        "unlocking": "Odblokowywanie",
+        "wrongCode": "Ten kod jest nieprawidłowy.",
+        "wrongPassword": "To hasło jest nieprawidłowe."
+    }
+}

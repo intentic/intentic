@@ -18,7 +18,10 @@ const MIN_VALUE = 6;
 // Credentials recognisable without a key: issuer-prefixed tokens, PEM/PuTTY headers, a URL's userinfo password. Each one
 // already masked is excluded (a header followed by the mask, a `***@` userinfo), so masked text never reads as holding a
 // credential: the share page masks with this table and the public outbox then sniffs it with the same one.
+// A shared link in a message or the share-links command's output grants access to a different copy.
+const SHARE_LINK_KEY = /(\/s\/[A-Za-z0-9_-]{16,64}\/?#)[A-Za-z0-9_-]{43}/u;
 const STRUCTURAL_SHAPES = [
+    SHARE_LINK_KEY,
     // A header followed by a body line (base64 or a `Proc-Type:` header) or nothing at all, the way a read cut short ends;
     // lines split by newlines or by `\n` escapes, as a key inside JSON is.
     /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?=(?:\s|\\[nr])*(?:$|[A-Za-z0-9+/]{4}|[A-Za-z-]+:))/,
@@ -141,6 +144,7 @@ export const maskCredentialMaterial = (text: string): string =>
     ISSUED_TOKENS_G.reduce(
         (masked, token) => masked.replace(token, MASK),
         text
+            .replace(new RegExp(SHARE_LINK_KEY.source, "gu"), `$1${MASK}`)
             .replace(PRIVATE_KEY_BLOCK, (_block, header: string, _label, _kind, footer: string | undefined) =>
                 footer === undefined ? `${header}\n${MASK}` : `${header}\n${MASK}\n${footer}`,
             )

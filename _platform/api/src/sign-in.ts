@@ -72,7 +72,7 @@ export interface CodeAllowances {
     readonly increment: (key: string) => Promise<void>;
 }
 
-export const prismaCodeAllowances = (prisma: PrismaClient): CodeAllowances => ({
+export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllowance">): CodeAllowances => ({
     read: (key) => prisma.signInCodeAllowance.findUnique({ where: { key }, select: { count: true, windowStart: true } }),
     restart: async (key, windowStart) => {
         await prisma.signInCodeAllowance.upsert({ where: { key }, create: { key, count: 1, windowStart }, update: { count: 1, windowStart } });

@@ -3,6 +3,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, type InjectionKey, provide, ref, shallowReactive } from "vue";
 import { joinGroups } from "../../../models/fleet/presses/agentMenu";
+import { askShareLink } from "../../../models/share-links/shareLinkAsk";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useChatRowAgentRows } from "./chatRowAgentRows";
 import type HoverCard from "./HoverCard.vue";
@@ -132,12 +133,12 @@ export const createChatRowActions = (host: ChatRowHost) => {
         hoverCard.value?.hide();
     };
 
-    // Target for the share dialog: the right-clicked chat may no longer be on screen by the time it's answered.
-    const shareTarget = ref<{ id: string; title: string }>();
+    // The shell's Share dialog, named with the chat's title as it reads now: the right-clicked chat may no longer be on
+    // screen by the time it's answered.
     const openShare = (id: string): void => {
         const conversation = conversations.value.find((entry) => entry.conversationId === id);
         if (conversation !== undefined) {
-            shareTarget.value = { id, title: tabLabel(conversation) };
+            void askShareLink({ source: { kind: `conversation`, conversationId: id, detail: `messages` }, title: tabLabel(conversation) });
         }
     };
 
@@ -167,8 +168,8 @@ export const createChatRowActions = (host: ChatRowHost) => {
             agent.fresh,
             [
                 { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: () => beginRename(id) },
-                // Share opens a dialog rather than acting directly; it renders a frozen snapshot, the conversation is unchanged.
-                { label: t(`chat.chatTabList.share`), icon: `globe`, command: () => openShare(id) },
+                // Share opens a dialog rather than acting directly; it shares a frozen snapshot, the conversation is unchanged.
+                { label: t(`chat.chatTabList.share`), icon: `send`, command: () => openShare(id) },
                 ...agent.name,
             ],
             [...agent.watch, ...agent.autoApprove],
@@ -239,7 +240,6 @@ export const createChatRowActions = (host: ChatRowHost) => {
         hoverCard,
         showPreview,
         hidePreview,
-        shareTarget,
         menu,
         menuId,
         menuItems,

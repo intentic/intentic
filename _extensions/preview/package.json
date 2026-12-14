@@ -14,7 +14,8 @@
         }
     },
     "scripts": {
-        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit"
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
+        "test": "suites"
     },
     "dependencies": {
         "@intentic/extension-api": "workspace:*",
@@ -24,7 +25,9 @@
         "@tanstack/vue-query": "catalog:"
     },
     "devDependencies": {
+        "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
         "typescript": "catalog:typescript6",
         "vue": "catalog:",
         "vue-tsc": "catalog:"

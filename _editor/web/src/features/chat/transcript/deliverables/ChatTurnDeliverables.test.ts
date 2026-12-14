@@ -13,6 +13,7 @@ const read = jest.fn(async (_id: string, _path: string, _at?: string): Promise<B
 const saved = jest.fn(async (_id: string, _path: string, _at?: string): Promise<void> => undefined);
 jest.mock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
 const { default: ChatTurnDeliverables } = await import(`./ChatTurnDeliverables.vue`);
+const { settleShareLink, shareLinkAsk } = await import(`../../../../models/share-links/shareLinkAsk`);
 
 let app: App | undefined;
 const opened = jest.fn<(path: string, line?: number) => void>();
@@ -35,6 +36,8 @@ const mount = (
 };
 
 const buttons = (element: HTMLElement): HTMLButtonElement[] => [...element.querySelectorAll<HTMLButtonElement>(`button`)];
+// The chips themselves, without the presses beside them.
+const chips = (element: HTMLElement): HTMLButtonElement[] => buttons(element).filter((button) => button.getAttribute(`aria-label`)?.startsWith(`Open `));
 
 const made = (...paths: string[]): ChatDeliverable[] =>
     paths.map((path) => ({ path, kind: path.endsWith(`.pptx`) ? `pptx` : path.endsWith(`.html`) ? `html` : `pdf`, turnId: 1 }));
@@ -64,8 +67,8 @@ describe(`ChatTurnDeliverables`, () => {
 
     it(`names each document by its file and says what kind it is`, () => {
         const element = mount(made(`board/Q3 deck.pptx`, `board/minutes.pdf`));
-        expect(buttons(element).map((button) => button.getAttribute(`aria-label`))).toEqual([`Open Q3 deck.pptx, Slide deck`, `Open minutes.pdf, PDF`]);
-        expect(buttons(element).map((button) => [...button.querySelectorAll(`span span`)].map((line) => line.textContent))).toEqual([
+        expect(chips(element).map((button) => button.getAttribute(`aria-label`))).toEqual([`Open Q3 deck.pptx, Slide deck`, `Open minutes.pdf, PDF`]);
+        expect(chips(element).map((button) => [...button.querySelectorAll(`span span`)].map((line) => line.textContent))).toEqual([
             [`Q3 deck.pptx`, `Slide deck`],
             [`minutes.pdf`, `PDF`],
         ]);
@@ -91,10 +94,15 @@ describe(`ChatTurnDeliverables`, () => {
 
     it(`where the chat reaches the conversation's results, each document downloads and prints too, and still opens in the viewer`, async () => {
         const element = mount(made(`board/minutes.pdf`), { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1`, resultBox: () => `box` });
-        expect(buttons(element).map((button) => button.getAttribute(`aria-label`))).toEqual([`Open minutes.pdf, PDF`, `Download minutes.pdf`, `Print minutes.pdf`]);
+        expect(buttons(element).map((button) => button.getAttribute(`aria-label`))).toEqual([
+            `Open minutes.pdf, PDF`,
+            `Share minutes.pdf`,
+            `Download minutes.pdf`,
+            `Print minutes.pdf`,
+        ]);
         buttons(element)[0]?.click();
         expect(opened.mock.calls).toEqual([[`board/minutes.pdf`]]);
-        buttons(element)[1]?.click();
+        buttons(element)[2]?.click();
         await Promise.resolve();
         expect(saved.mock.calls).toEqual([[`c1`, `board/minutes.pdf`, `box`]]);
     });
@@ -107,8 +115,20 @@ describe(`ChatTurnDeliverables`, () => {
         expect(read.mock.calls[0]?.slice(0, 2)).toEqual([`c1`, `board/minutes.pdf`]);
     });
 
-    it(`a published page, which cannot reach the conversation, offers neither download nor print`, () => {
-        const element = mount(made(`board/minutes.pdf`));
+    it(`a published page, which reaches neither the conversation nor the workspace, offers no download, print or share`, () => {
+        const element = mount(made(`board/minutes.pdf`), { imageUrl: () => undefined });
         expect(buttons(element)).toHaveLength(1);
+    });
+
+    // The link opens while the sandbox is off, for whoever the document was made for (models/share-links).
+    it(`a reader with Files shares a document as a link from the shell's dialog; a guest is not offered it`, () => {
+        const share = (element: HTMLElement): HTMLButtonElement | undefined =>
+            buttons(element).find((button) => button.getAttribute(`aria-label`) === `Share minutes.pdf`);
+        share(mount(made(`board/minutes.pdf`)))?.click();
+        expect(shareLinkAsk.value?.target).toEqual({ source: { kind: `file`, path: `board/minutes.pdf` } });
+        settleShareLink();
+        app?.unmount();
+        const guest = mount(made(`board/minutes.pdf`), { imageUrl: () => undefined, openFile: opened, resultConversation: () => `c1`, resultsInPlace: () => true });
+        expect(share(guest)).toBeUndefined();
     });
 });

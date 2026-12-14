@@ -300,6 +300,21 @@ describe(`the entry menu`, () => {
         ]);
     });
 
+    it(`shares one file or folder as a link, never a bulk selection, the background, or from a reader's menu`, () => {
+        const share = jest.fn();
+        const withShare = (over: Partial<EntryMenuInput> = {}): EntryMenuInput => input({ verbs: { ...verbs(), share }, ...over });
+        expect(labels(entryMenuItems(withShare())).at(-1)).toBe(`Share…`);
+        expect(labels(entryMenuItems(withShare({ target: dir })))).toContain(`Share…`);
+        expect(labels(entryMenuItems(withShare({ multi: true, count: 2 })))).not.toContain(`Share…`);
+        expect(labels(entryMenuItems(withShare({ target: undefined })))).not.toContain(`Share…`);
+        expect(labels(entryMenuItems(withShare({ canEdit: false })))).not.toContain(`Share…`);
+        expect(labels(entryMenuItems(input()))).not.toContain(`Share…`);
+        entryMenuItems(withShare())
+            .find((item) => item.label === `Share…`)
+            ?.command?.({ originalEvent: new Event(`click`), item: {} });
+        expect(share).toHaveBeenCalledTimes(1);
+    });
+
     it(`asks an agent about the one file right-clicked, first, and a reader may too`, () => {
         const spec = input({ verbs: localVerbs() });
         const ask = entryMenuItems(spec).find((item) => item.label === `Ask an agent about this`);

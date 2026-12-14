@@ -44,6 +44,8 @@ export interface TreeMenuHost {
     readonly ask?: (path: string) => void;
     // Puts these workspace paths on the clipboard as text.
     readonly copyPaths?: (paths: readonly string[]) => void;
+    // The press sharing this one entry as a link, where one can be made from here.
+    readonly share?: (entry: { readonly path: string; readonly type: "file" | "dir" }) => (() => void) | undefined;
 }
 
 // Where a menu opened on `target` acts. A right-click on empty space acts in the tree's OWN root: `` would aim every verb
@@ -59,6 +61,24 @@ const dirOf = (target: WorkspaceTreeEntry | undefined, rootDir: () => string): s
 // anywhere else the menu is the read-only one, which says why once.
 const editsHere = (rules: TreeMenuHost[`rules`], dir: string, named: readonly string[]): boolean =>
     rules.writable(dir) && rules.unlockedOnly([...named]).every(rules.writable);
+
+// The verbs that need an entry to act on, each undefined where the surface lacks it or the menu has no target. `selected`
+// is the selection the menu was opened in, when it was opened on one.
+type EntryOnlyVerbs = Pick<EntryVerbs, "extract" | "download" | "ask" | "copyPath" | "share">;
+const entryVerbsFor = (host: TreeMenuHost, target: WorkspaceTreeEntry | undefined, selected: readonly string[] | undefined): EntryOnlyVerbs => {
+    const { extract, download, ask, copyPaths, share } = host;
+    if (target === undefined) {
+        return {};
+    }
+    return {
+        extract: extract === undefined ? undefined : () => void extract(target.path),
+        // The selection it was opened in, the private entries left out as every bulk verb leaves them; else the one row.
+        download: download === undefined ? undefined : () => download(selected === undefined ? [target.path] : host.rules.unlockedOnly([...selected])),
+        ask: ask === undefined ? undefined : () => ask(target.path),
+        copyPath: copyPaths === undefined ? undefined : () => copyPaths(selected ?? [target.path]),
+        share: share === undefined || selected !== undefined ? undefined : share({ path: target.path, type: target.type === `dir` ? `dir` : `file` }),
+    };
+};
 
 export const useTreeMenu = (host: TreeMenuHost) => {
     const { selection, selectSingle } = host.selecting;
@@ -79,10 +99,10 @@ export const useTreeMenu = (host: TreeMenuHost) => {
         target?.type === `dir` && !multi
             ? host.rowActions(target.path).map((action) => ({ label: action.tooltip, icon: action.icon, command: () => runAction(target, action) }))
             : [];
-    // The verbs of a menu opened on `target` (undefined for the background), acting in `dir`. The four the surface may lack
+    // The verbs of a menu opened on `target` (undefined for the background), acting in `dir`. The ones the surface may lack
     // are undefined without it, which drops their rows (EntryVerbs).
     const verbsFor = (target: WorkspaceTreeEntry | undefined, dir: string, multi: boolean): EntryVerbs => {
-        const { extract, openTerminal, download, ask, copyPaths } = host;
+        const { openTerminal } = host;
         return {
             newFile: () => host.beginCreate(dir, `file`),
             newFolder: () => host.beginCreate(dir, `dir`),
@@ -108,14 +128,7 @@ export const useTreeMenu = (host: TreeMenuHost) => {
             // Finder's Move Item Here, a Mac's alone: elsewhere Cut is how a file moves.
             moveHere: isMac ? () => void host.paste(dir, `move`) : undefined,
             openTerminal: openTerminal === undefined ? undefined : () => openTerminal(dir),
-            extract: extract === undefined || target === undefined ? undefined : () => void extract(target.path),
-            // The selection it was opened in, the private entries left out as every bulk verb leaves them; else the one row.
-            download:
-                download === undefined || target === undefined
-                    ? undefined
-                    : () => download(multi ? host.rules.unlockedOnly([...selection.value]) : [target.path]),
-            ask: ask === undefined || target === undefined ? undefined : () => ask(target.path),
-            copyPath: copyPaths === undefined || target === undefined ? undefined : () => copyPaths(multi ? [...selection.value] : [target.path]),
+            ...entryVerbsFor(host, target, multi ? [...selection.value] : undefined),
         };
     };
     const menuItems = computed<MenuItem[]>(() => {

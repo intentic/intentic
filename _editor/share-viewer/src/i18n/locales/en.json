@@ -1,0 +1,81 @@
+{
+    "bar": {
+        "download": "Download",
+        "files": "Files",
+        "report": "Report",
+        "sharedBy": "Shared by {name} via {intentic}",
+        "sharedVia": "Shared via {intentic}"
+    },
+    "closed": {
+        "damaged": "This link's key does not open this page",
+        "damagedLine": "A character of the link may have changed on the way. Ask for the link again.",
+        "expired": "This link has expired",
+        "expiredLine": "Ask the person who shared it for a new one.",
+        "held": "This page is unavailable while it is reviewed.",
+        "incomplete": "This link is incomplete",
+        "incompleteLine": "The part after the # carries the key, and it was lost. That happens when a link is retyped or cut short. Ask for the link again.",
+        "notALink": "There is nothing at this address",
+        "notALinkLine": "Open the link you were sent.",
+        "removed": "This link was taken down",
+        "removedLine": "The person who shared it removed it.",
+        "retry": "Try again",
+        "unknown": "This link does not open anything",
+        "unknownLine": "Check that the whole link was copied.",
+        "unreachable": "Intentic cannot be reached",
+        "unreachableLine": "Check your connection and try again."
+    },
+    "file": {
+        "couldNotOpen": "This file could not be opened",
+        "couldNotOpenLine": "Its copy did not open under this link's key.",
+        "opening": "Opening {name}",
+        "pdfFailed": "This PDF could not be drawn",
+        "progress": "{done} of {total}"
+    },
+    "folder": {
+        "close": "Close",
+        "count": "{count} file | {count} files"
+    },
+    "report": {
+        "cancel": "Cancel",
+        "close": "Close",
+        "details": "Details",
+        "email": "Your email",
+        "failed": "The report could not be sent. Try again.",
+        "includeKey": "Include the link's key so Intentic's reviewers can see what you're reporting",
+        "includeKeyLine": "Intentic keeps only an encrypted copy: without the key, its reviewers cannot open it.",
+        "optional": "optional",
+        "reason": "What is wrong with it?",
+        "reasons": {
+            "abuse": "Harassment or abuse",
+            "copyright": "Copyright infringement",
+            "illegal": "Illegal content",
+            "malware": "Malware",
+            "other": "Something else",
+            "phishing": "Phishing or a scam"
+        },
+        "send": "Send report",
+        "sent": "Report sent",
+        "title": "Report this page"
+    },
+    "wall": {
+        "chooseAnother": "Use another address",
+        "code": "Code",
+        "codeHint": "If {email} was invited, a 6-digit code is on its way.",
+        "email": "Email address",
+        "notInvited": "{email} is not invited to this page.",
+        "open": "Open",
+        "or": "or",
+        "password": "Password",
+        "passwordLine": "It is locked with a password.",
+        "sendCode": "Email me a code",
+        "sharedWithYou": "{name} shared this with you",
+        "sharedWithYouAnon": "This was shared with you",
+        "signInAgain": "Your sign-in ran out. Sign in again to keep reading.",
+        "signInLine": "Sign in with the address it was shared with.",
+        "tooMany": "Too many attempts. Try again in {wait}.",
+        "unexpected": "That did not work. Try again.",
+        "unlocking": "Unlocking",
+        "wrongCode": "That code is not right.",
+        "wrongPassword": "That password is not right."
+    }
+}

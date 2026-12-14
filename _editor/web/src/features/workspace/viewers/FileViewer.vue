@@ -7,6 +7,7 @@ import { messageOr, useLatest } from "@intentic/ui/async";
 import { basename } from "@intentic/ui/path";
 import { computed, ref, shallowRef, watch, type Component } from "vue";
 import { localFace } from "../../../app/environments/local";
+import ShareFileButton from "../../share-links/ShareFileButton.vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { type AccessReason, accessReasonOf } from "../../../client/sandbox/access/accessReason";
 import AccessGate from "../../../components/access/AccessGate.vue";
@@ -549,6 +550,8 @@ const printFile = async (): Promise<void> => {
         useNotifications().warn(t(`workspace.results.printFailed`));
     }
 };
+// Shared from the workspace's own copy: not an agent's checkout, an archive's insides, or a folder on this computer.
+const shareOffered = computed(() => viewAgent.value === undefined && !inArchive.value && localFace() === undefined);
 // The file's own bytes are worth offering beside its text wherever they aren't already on screen as text.
 const derivedDownloadable = computed(() => open.value.kind !== `code` && open.value.kind !== `markdown` && open.value.kind !== `big-text`);
 
@@ -724,6 +727,7 @@ const onEditorSave = (value: string): void =>
                 <Icon name="download" class="text-2xs" />
                 <span :class="fileWords">{{ t(`workspace.results.download`) }}</span>
             </Button>
+            <ShareFileButton v-if="shareOffered" :path="path" :words="fileWords" />
             <Button
                 v-if="printOffered"
                 size="small"

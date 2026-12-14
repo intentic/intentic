@@ -76,5 +76,45 @@
     "common": {
         "actionFailed": "Akcja się nie powiodła.",
         "newTab": "Nowa karta"
+    },
+    "sharedLinks": {
+        "sharedLinks": "Udostępnione linki",
+        "anyone": "Każdy, kto ma link",
+        "password": "Link i hasło",
+        "invitedMore": "{first} i jeszcze {n}",
+        "neverExpires": "Nie wygasa",
+        "expires": "Do {date}",
+        "expiredOn": "Wygasł {date}",
+        "notOpened": "Nikt go jeszcze nie otworzył",
+        "views": "Otwarty raz, {when} | Otwarty {n} razy, ostatnio {when} | Otwarty {n} razy, ostatnio {when}",
+        "viewerViews": "raz, {when} | {n} razy, ostatnio {when} | {n} razy, ostatnio {when}",
+        "copyLink": "Kopiuj link",
+        "update": "Zaktualizuj",
+        "tryAgain": "Spróbuj ponownie",
+        "updateNote": "Robi nową kopię. Ten sam link.",
+        "changeAccess": "Zmień dostęp",
+        "stopSharing": "Przestań udostępniać",
+        "stopHeader": "Przestać udostępniać „{title}”?",
+        "stopDescription": "Link przestaje się otwierać dla wszystkich, a jego kopia zostaje usunięta.",
+        "usage": "Wykorzystano {used} z {max}",
+        "empty": "Nic nie jest jeszcze udostępnione jako link. Naciśnij Udostępnij przy pliku, folderze albo czacie.",
+        "noPlatform": "Ten sandbox nie jest połączony z Intentic, więc nie może tworzyć linków, które otwierają się, gdy jest wyłączony.",
+        "notOffered": "Platforma Intentic, z której korzysta ten sandbox, nie przechowuje udostępnionych linków.",
+        "unreachable": "Nie można teraz połączyć się z Intentic. Linki nadal się otwierają; nowe czekają, aż ten sandbox będzie online.",
+        "state": {
+            "pending": "W przygotowaniu",
+            "expired": "Wygasł",
+            "held": "Wstrzymany po zgłoszeniu",
+            "failed": "Nie udało się"
+        },
+        "explainer": {
+            "title": "Otwiera się, gdy Twój sandbox jest wyłączony",
+            "sandboxOff": "Twój sandbox, wyłączony",
+            "lockedCopy": "Zaszyfrowana kopia",
+            "linkHolder": "Każdy, kto ma link",
+            "cannotRead": "Klucz jest w linku. Intentic nie może przeczytać kopii.",
+            "snapshot": "Link to migawka. Zaktualizuj robi nową kopię.",
+            "stop": "Przestań udostępniać usuwa kopię."
+        }
     }
 }

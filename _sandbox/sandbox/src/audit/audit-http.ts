@@ -92,6 +92,11 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["share.create", "share.create"],
     ["share.update", "share.update"],
     ["share.remove", "share.remove"],
+    // Shared links (share-links/): the same subject, "Shared links", as a conversation published into the outbox.
+    ["shareLinks.create", "share.link.create"],
+    ["shareLinks.update", "share.link.update"],
+    ["shareLinks.settings", "share.link.settings"],
+    ["shareLinks.remove", "share.link.remove"],
     ["public.publish", "public.publish"],
     ["public.unpublish", "public.unpublish"],
     ["audit.export", "audit.export"],

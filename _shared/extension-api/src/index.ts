@@ -19,5 +19,6 @@ export * from "./route.js";
 export * from "./scope.js";
 export * from "./server.js";
 export * from "./server-reach.js";
+export * from "./share-links.js";
 export * from "./stream.js";
 export * from "./version.js";

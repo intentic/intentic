@@ -58,6 +58,15 @@ import {
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
+import {
+    ShareCommitBodySchema,
+    ShareCreateBodySchema,
+    ShareCreatedSchema,
+    ShareListAnswerSchema,
+    ShareListBodySchema,
+    ShareSettingsBodySchema,
+    ShareStatusSchema,
+} from "./share-schemas.js";
 
 /* Shared root-level machine routes, registered by ingress.ts and called through platform-client.ts; preserve legacy paths and error/status formats.
  * A table supports header auth, forms, plain text and byte passthrough without changing older callers to oRPC's /rpc or error envelope.
@@ -395,6 +404,52 @@ export const PLATFORM_INGRESS = {
         body: "raw",
         answer: "json",
         output: IngressOkSchema,
+    },
+    /* (2026-12-14) Shared links (share-schemas.ts): the sandbox's encrypted copies, which open while it is off. */
+    // A new share under the id the sandbox minted; 409 for a taken id, 413 past the account's storage, 503 where this
+    // platform keeps no shares.
+    shareCreate: {
+        method: "POST",
+        path: "/sandbox/shares",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: ShareCreateBodySchema,
+        output: ShareCreatedSchema,
+    },
+    // One blob's ciphertext; written once, 409 for an id already written, 413 past a file's or the account's limit.
+    shareBlob: { method: "POST", path: "/sandbox/shares/{id}/blobs/{blobId}", auth: "connect", body: "raw", answer: "json", output: IngressOkSchema },
+    // The uploaded blobs a version is made of, swapped in at once; the previous version's other blobs are deleted.
+    shareCommit: {
+        method: "POST",
+        path: "/sandbox/shares/{id}/commit",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: ShareCommitBodySchema,
+        output: ShareStatusSchema,
+    },
+    // Expiry, invitees and the notify label; 409 for an access change that needs a new key.
+    shareSettings: {
+        method: "POST",
+        path: "/sandbox/shares/{id}/settings",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: ShareSettingsBodySchema,
+        output: ShareStatusSchema,
+    },
+    // Takes it down and deletes its blobs.
+    shareRemove: { method: "POST", path: "/sandbox/shares/{id}/remove", auth: "connect", body: "none", answer: "json", output: IngressOkSchema },
+    // This sandbox's shares with their counts, and the account's limits.
+    shareList: {
+        method: "POST",
+        path: "/sandbox/shares/list",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: ShareListBodySchema,
+        output: ShareListAnswerSchema,
     },
     identity: { method: "GET", path: "/api/identity", auth: "none", body: "none", answer: "json", output: PlatformIdentitySchema },
     modelCatalog: { method: "GET", path: "/api/model-catalog", auth: "none", body: "none", answer: "json", output: BrowsingCatalogSchema },

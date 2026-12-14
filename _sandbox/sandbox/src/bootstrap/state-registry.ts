@@ -134,6 +134,7 @@ import { memberAiLiteracyDocument } from "../settings/member-ai-literacy.js";
 import { memberAudienceDocument } from "../settings/member-audience.js";
 import { memberGettingStartedDocument } from "../settings/member-getting-started.js";
 import { settingsDocument } from "../settings/settings-store.js";
+import { shareLinksDocument } from "../share-links/share-links-store.js";
 import { sharesDocument } from "../share/share-store.js";
 import { conversationsSchemaStep } from "../store/conversations-db.js";
 import { conversionsDocument } from "../store/evolution/state-convergence.js";
@@ -233,10 +234,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     conversationRecordDocument,
     definitionDocument,
     enginePolicyDocument,
+    engineStateDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
@@ -294,11 +295,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+    sandboxIdentityDocument,
+    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    sandboxIdentityDocument,
-    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -322,6 +323,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     memberAudienceDocument,
     memberGettingStartedDocument,
     settingsDocument,
+    shareLinksDocument,
     sharesDocument,
     conversionsDocument,
     newestRunDocument,

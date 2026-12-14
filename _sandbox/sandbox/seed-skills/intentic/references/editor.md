@@ -15,7 +15,7 @@ is **Home** (`/home`): every sandbox the person has, at once. Going into a sandb
   like the chat's, and returns a picture and its console. What a page's scripts throw in your chat is told to the agent
   while the turn that showed it runs; after that, the page's caption offers **Ask to fix**, which fills the composer. A
   page's button can put words in the composer (`window.intentic.send`), never send them. Each page is a file under
-  `.intentic/records/artifacts/pages/<conversation>/`; its caption opens it full size or publishes it to the outbox. A
+  `.intentic/records/artifacts/pages/<conversation>/`; its caption opens it full size or publishes it to the outbox (`public/`, served only while this sandbox runs; a link that opens while it is off is `share-links create`). A
   connected MCP server's own app (an MCP Apps `ui://` resource) is drawn the same way after a call to its tool. The
   owner can switch all of it off (Sandbox ▸ Agent ▸ Tools ▸ **Pages in chat**).
 - **`/` commands**: a `/` at the start of the composer lists the chat's commands. The editor answers its own, on every

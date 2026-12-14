@@ -446,6 +446,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/messages \
     _sandbox/sandbox/bin/automations \
     _sandbox/sandbox/bin/instructions \
+    _sandbox/sandbox/bin/share-links \
     _sandbox/sandbox/bin/wallet \
     _sandbox/sandbox/bin/secrets \
     _sandbox/sandbox/bin/privacy \

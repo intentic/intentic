@@ -4383,24 +4383,6 @@
             "turnOnWorkflows": "Włącz Workflows, aby tworzyć pętle i workflow",
             "workflow": "Workflow"
         },
-        "chatShareDialog": {
-            "addsWorkAgentDid": "Dodaje pracę, którą wykonał agent, pliki, które przeczytał i zmienił, to, co uruchomił, i jego rozumowanie. To publikuje kod i wyjścia poleceń, które pojawiają się w tych blokach.",
-            "anyoneLinkReadConversation": "Każdy, kto ma ten link, może przeczytać rozmowę. Pokazuje to, co powiedziano do tej pory, i nic później.",
-            "anyoneLinkReadNo": "Każdy, kto ma link, może to przeczytać: bez logowania. Sekrety są usuwane, ale nic poza nimi.",
-            "couldNotShare": "Nie udało się udostępnić rozmowy.",
-            "everything": "Wszystko",
-            "messagesOnly": "Tylko wiadomości",
-            "noPublicAddress": "Brak adresu publicznego",
-            "openSharedConversationIn": "Otwórz udostępnioną rozmowę w nowej karcie",
-            "promptsAgentsWrittenAnswers": "Twoje prompty i pisane odpowiedzi agenta.",
-            "share": "Udostępnij",
-            "shareConversation": "Udostępnij tę rozmowę",
-            "sharing": "Udostępnianie: {title}",
-            "shownAtTopPage": "Pokazywane u góry strony i używane do nazwania linku.",
-            "title": "Tytuł",
-            "updateStopSharingAny": "Możesz to w każdej chwili zaktualizować albo przestać udostępniać w Sandbox ▸ Publiczne.",
-            "whatToInclude": "Co dołączyć"
-        },
         "chatShotViewer": {
             "filmstrip": "Wszystkie obrazy w tej rozmowie"
         },
@@ -15125,7 +15107,8 @@
             "newFolder": "Nowy folder",
             "openTerminal": "Otwórz terminal",
             "copyPath": "Kopiuj ścieżkę",
-            "copyPaths": "Kopiuj ścieżki ({count})"
+            "copyPaths": "Kopiuj ścieżki ({count})",
+            "share": "Udostępnij…"
         },
         "fileBreadcrumb": {
             "alsoViewingFile": "też ogląda ten plik"
@@ -15932,7 +15915,9 @@
             "printFailed": "Nie udało się wydrukować podglądu.",
             "downloadNamed": "Pobierz {name}",
             "printNamed": "Drukuj {name}",
-            "listFailed": "Nie udało się sprawdzić, jakie dokumenty powstały w tej rozmowie."
+            "listFailed": "Nie udało się sprawdzić, jakie dokumenty powstały w tej rozmowie.",
+            "share": "Udostępnij",
+            "shareNamed": "Udostępnij {name}"
         },
         "indexRuns": {
             "commitStopped": "Commit zatrzymany. Nic nie zapisano; to, co już było w indeksie, w nim zostaje.",
@@ -17089,6 +17074,76 @@
         "badge": {
             "failed": "{count} zatrzymał się z błędem | {count} zatrzymały się z błędem | {count} zatrzymało się z błędem",
             "starting": "{count} uruchamia się | {count} uruchamiają się | {count} uruchamia się"
+        }
+    },
+    "shareLinks": {
+        "words": {
+            "accessLink": "Każdy, kto ma link",
+            "accessPassword": "Link i hasło",
+            "accessInvite": "Tylko osoby, które zaproszę",
+            "never": "Nigdy",
+            "days": "{n} dni",
+            "shareFile": "Udostępnij plik",
+            "shareFolder": "Udostępnij folder",
+            "shareConversation": "Udostępnij rozmowę",
+            "noPlatform": "Ten sandbox nie jest połączony z Intentic",
+            "noPlatformBody": "Gdy jest wyłączony, nic nie przechowa kopii. Plik w folderze public/ jest za to udostępniany na żywo, dopóki ten sandbox działa.",
+            "notOffered": "Udostępnione linki nie są tu dostępne",
+            "notOfferedBody": "Platforma Intentic, z której korzysta ten sandbox, nie przechowuje udostępnionych linków. Plik w folderze public/ jest za to udostępniany na żywo, dopóki ten sandbox działa.",
+            "unreachable": "Nie można teraz połączyć się z Intentic",
+            "unreachableBody": "Spróbuj ponownie, gdy ten sandbox będzie online."
+        },
+        "shareLinkForm": {
+            "title": "Tytuł",
+            "whatToInclude": "Co dołączyć",
+            "messagesOnly": "Tylko wiadomości",
+            "messagesOnlyNote": "Twoje prompty i pisane odpowiedzi agenta.",
+            "everything": "Wszystko",
+            "everythingNote": "Dodaje pracę agenta: pliki, które przeczytał i zmienił, polecenia, które uruchomił, jego rozumowanie.",
+            "whoCanOpen": "Kto może to otworzyć",
+            "accessLinkNote": "Bez logowania.",
+            "accessPasswordNote": "Wpisują hasło, które wybierzesz.",
+            "accessInviteNote": "Logują się przez Google albo kodem wysłanym na ich e-mail.",
+            "password": "Hasło",
+            "keepPassword": "Zachowaj obecne hasło",
+            "atLeast": "Minimum znaków: {n}",
+            "showPassword": "Pokaż hasło",
+            "hidePassword": "Ukryj hasło",
+            "invite": "Adresy e-mail",
+            "addAnAddress": "Dodaj co najmniej jeden adres.",
+            "notAnAddress": "Jeden z nich nie jest adresem e-mail.",
+            "linkExpires": "Link wygasa",
+            "nowUntil": "teraz do {date}",
+            "nowNever": "teraz nigdy",
+            "emailMe": "Wyślij mi e-mail, gdy ktoś go otworzy",
+            "emailMeNote": "Intentic pozna wtedy tytuł."
+        },
+        "shareLinkDialog": {
+            "changeAccess": "Zmień dostęp",
+            "createLink": "Utwórz link",
+            "shareAsPage": "Udostępnij jako stronę",
+            "asPageInstead": "Zamiast tego będzie to strona w folderze public/, która otwiera się tylko, gdy ten sandbox działa.",
+            "sharing": "Udostępnianie: {title}",
+            "couldNotShare": "Nie udało się tego udostępnić.",
+            "changing": "Zmienianie: {title}",
+            "couldNotChange": "Nie udało się zmienić linku.",
+            "placing": "Umieszczanie {path} w public/",
+            "couldNotPlace": "Nie udało się umieścić tego w public/.",
+            "putInPublic": "Umieść w public/",
+            "copyLink": "Kopiuj link",
+            "openLink": "Otwórz link w nowej karcie",
+            "tryAgain": "Spróbuj ponownie",
+            "opensWhileOff": "Otwiera się nawet wtedy, gdy ten sandbox jest wyłączony.",
+            "editsNeedUpdate": "Późniejsze zmiany trafią tam dopiero, gdy naciśniesz Zaktualizuj.",
+            "pageMade": "Udostępniono jako stronę w public/. Otwiera się tylko, gdy ten sandbox działa.",
+            "placedMade": "Umieszczono w public/. Otwiera się tylko, gdy ten sandbox działa.",
+            "reading": "Wczytywanie udostępnionych linków",
+            "gone": "Ten link nie jest już udostępniany.",
+            "allSharedLinks": "Wszystkie udostępnione linki"
+        },
+        "emailChips": {
+            "placeholder": "imie{'@'}przyklad.pl",
+            "remove": "Usuń {email}"
         }
     }
 }

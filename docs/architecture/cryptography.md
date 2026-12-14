@@ -11,6 +11,7 @@ flowchart LR
     sig -->|"often: tokens, grants,<br/>envelopes, documents"| hsig["hsig/1<br/>Ed25519 + ML-DSA-87"]
     sig -->|"rarely: keys that<br/>anchor others"| root["hsig-root/1<br/>Ed25519 + SLH-DSA-SHA2-256s"]
     sym --> aead["AES-256-GCM · HKDF-SHA256<br/>HMAC-SHA256 · scrypt"]
+    sym -->|"a shared link's copy"| ishare["ishare/1<br/>key in the link's fragment<br/>→ chunked AES-256-GCM"]
     tls["TLS"] --> pqtls["X25519MLKEM768 first<br/>(the ecosystem's hybrid)"]
 ```
 
@@ -118,3 +119,29 @@ flowchart LR
   between computers whose `ic` both advertise `sandbox-move-pq`, which keeps rule 5 by refusing an old peer outright.
 - **Falcon and stateful hash signatures were rejected**: Falcon is a structured lattice too, and XMSS or LMS break
   when a state is reused, as a restored backup would.
+- **A shared link's copy is sealed with `ishare/1`, a symmetric suite** (2026-12-14,
+  [`ishare.ts`](../../_shared/sandbox-contract/src/protocol/crypto/ishare.ts)). The copy the platform keeps behind a
+  shared link has to open for a recipient who holds no key of their own, a client opening a PDF on a phone, so nothing
+  can be encapsulated to them, and `hkem/1` (what `s2s/2` and the keyring's boxes use) has nothing to encrypt to. The
+  key is 32 random bytes in the link's fragment (`/s/<id>#<secret>`), which a browser never sends, so the platform
+  stores ciphertext it cannot open. Every key is HKDF-SHA256 with the share's id in the salt, so a secret opens only
+  its own share, and each blob's key names the blob, so the platform cannot hand one file out as another. A version's
+  files are sealed under a random content key that its manifest carries, and only the manifest under the link's
+  master, so a new password re-seals the manifest alone over the blobs already stored: what the link opens stays what
+  was shared, and the next version draws a new content key. A blob is a
+  32-byte header (`ISH1`, the chunk size, a 24-byte salt) and 64 KiB chunks of AES-256-GCM whose nonce is the chunk's
+  counter and a last-chunk flag, as age's STREAM is: a viewer opens a range of a large file chunk by chunk, and a
+  reordered or truncated blob fails. A password share mixes a scrypt key (N=2^16, r=8, p=1, bound to the id and a salt
+  the platform keeps) into the master key, and the platform keeps only the SHA-256 of a check derived from that key,
+  which it compares, rate-limited, before handing out any ciphertext. Neither half is enough on its own: a leaked link
+  can only guess passwords through the platform's limit, and the platform, holding the check, never holds the link's
+  secret. Nothing here is public-key, so rule 1 does not apply and AES-256 is already out of a quantum computer's
+  reach. Rejected: reusing the `s2s/2` envelope (it presumes keys at both ends); one key per account or per sandbox
+  (revoking or leaking one link would touch the others); signing the manifest with the sandbox's `hsig/1` key (the
+  AEAD already stops the platform changing a byte, and a browser has no pinned key to check a signature against, so it
+  would prove nothing to the person reading). Sealing a link's key to an invited Intentic account's `hkem/1` key, so
+  that such a link carries no key at all, waits for people to have keys: today only sandboxes and keyrings do. The
+  limit stays that of any page that decrypts in a browser: the viewer's code comes from the platform's own origin, so
+  a platform that served a malicious viewer could read what it decrypts. The one other script that page may run is
+  Google's sign-in (its policy names that URL alone), loaded only on an invite link's sign-in wall; a shared page's own
+  scripts run in an opaque-origin frame with no way into it.

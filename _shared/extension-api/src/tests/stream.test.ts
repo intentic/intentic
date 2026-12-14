@@ -1,4 +1,4 @@
-import { readDaemonStream } from "./stream.js";
+import { readDaemonStream } from "../stream.js";
 
 const bodyOf = (text: string): ReadableStream<Uint8Array> => new Response(text).body!;
 

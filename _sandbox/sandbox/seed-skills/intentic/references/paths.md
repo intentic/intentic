@@ -5,7 +5,9 @@
 /work/refs/                          reference shelf: read, cite by path, clone a studied codebase into it
                                      (blobless), never edit what is there. Shared live from an isolated turn;
                                      read-only in a fenced conversation, which clones under $TMPDIR instead
-/work/public/                        outbox: every file in it is on the public internet
+/work/public/                        outbox: every file in it is on the public internet, served from here, so only
+                                     while this sandbox runs. For a file or folder someone should open while it may
+                                     be off, `share-links create <path>` instead: an encrypted copy behind a link
 /work/AGENTS.md                      the owner's standing instructions (memory), composed into every turn
 /work/.intentic/config/settings.json this sandbox's agent settings (systemPromptMode, systemPrompt, modelSetups,
                                      roleSetups, roleRouting, actionRules, skills, subagent limits, rules…)

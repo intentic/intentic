@@ -1,4 +1,4 @@
-import { type IncomingHttpHeaders, request as httpRequest } from "node:http";
+import { type ClientRequest, type IncomingHttpHeaders, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
 // One request over node:http(s), for the callers that need what fetch cannot give them per request: skipping
@@ -12,6 +12,9 @@ export interface NodeRequestOptions {
     readonly method?: string;
     readonly headers?: Readonly<Record<string, string>>;
     readonly body?: string | Uint8Array | undefined;
+    // A body streamed a chunk at a time as the socket takes it instead (a large upload, never held twice): a chunk is
+    // asked for only once the one before has drained, and a chunk that fails to come fails the exchange.
+    readonly stream?: AsyncIterable<Uint8Array> | undefined;
     // Accept any certificate. Each caller decides for which hosts; this module only does what it is told.
     readonly insecure?: boolean;
     // Cut a socket that has gone quiet this long, rejecting with `idleError()`; `signal` bounds the whole exchange.
@@ -97,6 +100,34 @@ export const nodeRequest = (url: URL, options: NodeRequestOptions = {}): Promise
             const idleError = options.idleError ?? (() => new Error(`no answer for ${idleMs} ms`));
             req.setTimeout(idleMs, () => req.destroy(idleError()));
         }
-        req.end(options.body);
+        if (options.stream === undefined) {
+            req.end(options.body);
+            return;
+        }
+        void streamBody(req, options.stream, () => settled).catch((error: Error) => req.destroy(error));
     });
+};
+
+// Writes a streamed body chunk by chunk, waiting out the socket's backpressure, and stops once the exchange has settled
+// (a server may answer, a refusal say, before it has read the whole body).
+const streamBody = async (req: ClientRequest, body: AsyncIterable<Uint8Array>, settled: () => boolean): Promise<void> => {
+    for await (const chunk of body) {
+        if (settled() || req.destroyed) {
+            return;
+        }
+        if (!req.write(chunk)) {
+            await new Promise<void>((resolve) => {
+                const done = (): void => {
+                    req.off("drain", done);
+                    req.off("close", done);
+                    resolve();
+                };
+                req.on("drain", done);
+                req.on("close", done);
+            });
+        }
+    }
+    if (!settled() && !req.destroyed) {
+        req.end();
+    }
 };

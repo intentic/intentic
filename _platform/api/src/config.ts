@@ -1,3 +1,4 @@
+import { SHARE_ACCOUNT_MAX_BYTES, SHARE_FILE_MAX_BYTES, SHARE_MAX_BYTES } from "@intentic/api-contract/ingress";
 import { LETS_ENCRYPT_DIRECTORY } from "@intentic/base/acme";
 import { FREE_TIER } from "@intentic/constants";
 import { repoRoot } from "@intentic/constants/node";
@@ -298,6 +299,39 @@ export const configSchema = z.object({
             build: z.string().default(`unreleased`),
         })
         .prefault({}),
+    // (2026-12-14) Shared links (share/, docs/architecture/platform.md "Shared links"): the encrypted copies a sandbox
+    // hands over so a link opens while it is off. Every key is optional; with `origin` empty the platform keeps none,
+    // `shareCreate` answers 503 and no host serves the viewer.
+    share: z
+        .object({
+            // The origin links are made on and the viewer is served from (`https://intentic.link`), a host of its own:
+            // never the api's or the editor's, since a viewer page must not share their cookies or origin.
+            origin: z.string().default(``),
+            // Where ciphertext is kept: `fs` (a directory, for development and self-hosting) or `s3` (an S3-compatible
+            // bucket, meant for Cloudflare R2).
+            storage: z.enum([`fs`, `s3`]).default(`fs`),
+            // The `fs` store's directory; empty is `.local/shares` under the api's working directory (gitignored).
+            // Mount a volume there in a container, or the copies go with it.
+            dir: z.string().default(``),
+            // The `s3` store: bucket, endpoint (R2's `https://<account>.r2.cloudflarestorage.com`), region (`auto` for
+            // R2) and an access key scoped to that bucket.
+            s3Bucket: z.string().default(``),
+            s3Endpoint: z.string().default(``),
+            s3Region: z.string().default(`auto`),
+            s3AccessKeyId: z.string().default(``),
+            s3SecretAccessKey: z.string().default(``).meta({ secret: true }),
+            // The HMAC key a gated share's passes are signed with; empty derives one from BETTER_AUTH_SECRET, so
+            // rotating that also ends every pass.
+            passSecret: z.string().default(``).meta({ secret: true }),
+            // The Google client (a Web application one whose authorized JavaScript origin is `origin`) an invited
+            // visitor signs in with; empty offers only the mailed code.
+            googleClientId: z.string().default(``),
+            // The limits every account gets; the contract's defaults (api-contract share-schemas.ts).
+            fileMaxBytes: z.coerce.number().int().positive().default(SHARE_FILE_MAX_BYTES),
+            maxBytes: z.coerce.number().int().positive().default(SHARE_MAX_BYTES),
+            accountMaxBytes: z.coerce.number().int().positive().default(SHARE_ACCOUNT_MAX_BYTES),
+        })
+        .prefault({}),
     // The agent wallet's signer; empty custodyUrl/custodyKey disables /wallet. The platform holds no key material.
     wallet: z
         .object({
@@ -369,6 +403,8 @@ export const CONFIG_SECRETS = [
     `hostedPlan.stripeWebhookSecret`,
     `apns.keyP8`,
     `fcm.serviceAccount`,
+    `share.s3SecretAccessKey`,
+    `share.passSecret`,
 ];
 
 export const loadConfig = (): Config => loadPuristicConfig(definition);

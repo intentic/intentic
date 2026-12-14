@@ -29,9 +29,9 @@ const idbKey = (account: string | undefined = accountPartition()): string => (ac
 // - large, worth keeping (a transcript): memory only here, persisted separately, one record at a time.
 export const UNPERSISTED = `unpersisted`;
 
-// Whether a key's value may reach disk: excludes `sandbox` (connect tokens) and any key marked UNPERSISTED (too large
-// to mirror). Split out so the rule is directly assertable rather than buried in the persister.
-export const mirrors = (queryKey: readonly unknown[]): boolean => queryKey[0] !== `sandbox` && !queryKey.includes(UNPERSISTED);
+// Connect tokens and the decryption keys in shared-link URLs stay in memory, including reads by extensions.
+export const mirrors = (queryKey: readonly unknown[]): boolean =>
+    queryKey[0] !== `sandbox` && queryKey[0] !== `shareLinks.list` && !queryKey.includes(UNPERSISTED);
 
 // The daemon's /events stream is what keeps a cached read true (systemEvents.ts invalidates per contract-bound key,
 // and applyHello distrusts everything on a reconnect), so mounting a view again is not itself evidence that its reads

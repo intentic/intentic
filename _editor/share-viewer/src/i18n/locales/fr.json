@@ -1,0 +1,81 @@
+{
+    "bar": {
+        "download": "Télécharger",
+        "files": "Fichiers",
+        "report": "Signaler",
+        "sharedBy": "Partagé par {name} via {intentic}",
+        "sharedVia": "Partagé via {intentic}"
+    },
+    "closed": {
+        "damaged": "La clé de ce lien n’ouvre pas cette page",
+        "damagedLine": "Un caractère du lien a peut-être changé en chemin. Redemandez le lien.",
+        "expired": "Ce lien a expiré",
+        "expiredLine": "Demandez-en un nouveau à la personne qui l’a partagé.",
+        "held": "Cette page est indisponible pendant son examen.",
+        "incomplete": "Ce lien est incomplet",
+        "incompleteLine": "La partie après le # contient la clé, et elle a été perdue. Cela arrive quand un lien est recopié à la main ou tronqué. Redemandez le lien.",
+        "notALink": "Il n’y a rien à cette adresse",
+        "notALinkLine": "Ouvrez le lien que vous avez reçu.",
+        "removed": "Ce lien a été retiré",
+        "removedLine": "La personne qui l’a partagé l’a retiré.",
+        "retry": "Réessayer",
+        "unknown": "Ce lien n’ouvre rien",
+        "unknownLine": "Vérifiez que le lien a été copié en entier.",
+        "unreachable": "Impossible de joindre Intentic",
+        "unreachableLine": "Vérifiez votre connexion et réessayez."
+    },
+    "file": {
+        "couldNotOpen": "Ce fichier n’a pas pu être ouvert",
+        "couldNotOpenLine": "Sa copie ne s’est pas ouverte avec la clé de ce lien.",
+        "opening": "Ouverture de {name}",
+        "pdfFailed": "Ce PDF n’a pas pu être affiché",
+        "progress": "{done} sur {total}"
+    },
+    "folder": {
+        "close": "Fermer",
+        "count": "{count} fichier | {count} fichiers"
+    },
+    "report": {
+        "cancel": "Annuler",
+        "close": "Fermer",
+        "details": "Détails",
+        "email": "Votre e-mail",
+        "failed": "Le signalement n’a pas pu être envoyé. Réessayez.",
+        "includeKey": "Inclure la clé du lien pour que les modérateurs d’Intentic voient ce que vous signalez",
+        "includeKeyLine": "Intentic ne conserve qu’une copie chiffrée : sans la clé, ses modérateurs ne peuvent pas l’ouvrir.",
+        "optional": "facultatif",
+        "reason": "Quel est le problème ?",
+        "reasons": {
+            "abuse": "Harcèlement ou abus",
+            "copyright": "Violation du droit d’auteur",
+            "illegal": "Contenu illégal",
+            "malware": "Logiciel malveillant",
+            "other": "Autre chose",
+            "phishing": "Hameçonnage ou arnaque"
+        },
+        "send": "Envoyer le signalement",
+        "sent": "Signalement envoyé",
+        "title": "Signaler cette page"
+    },
+    "wall": {
+        "chooseAnother": "Utiliser une autre adresse",
+        "code": "Code",
+        "codeHint": "Si {email} a été invité, un code à 6 chiffres est en route.",
+        "email": "Adresse e-mail",
+        "notInvited": "{email} n’est pas invité sur cette page.",
+        "open": "Ouvrir",
+        "or": "ou",
+        "password": "Mot de passe",
+        "passwordLine": "Il est protégé par un mot de passe.",
+        "sendCode": "M’envoyer un code",
+        "sharedWithYou": "{name} a partagé ceci avec vous",
+        "sharedWithYouAnon": "Ceci a été partagé avec vous",
+        "signInAgain": "Votre connexion a expiré. Reconnectez-vous pour continuer à lire.",
+        "signInLine": "Connectez-vous avec l’adresse avec laquelle il a été partagé.",
+        "tooMany": "Trop de tentatives. Réessayez dans {wait}.",
+        "unexpected": "Cela n’a pas fonctionné. Réessayez.",
+        "unlocking": "Déverrouillage",
+        "wrongCode": "Ce code n’est pas le bon.",
+        "wrongPassword": "Ce mot de passe n’est pas le bon."
+    }
+}

@@ -46,6 +46,8 @@ export const AT_REST_STORES = [
     // The sandbox-to-sandbox identity's key seeds and the wake secrets (s2s/identity/identity-keys.ts, s2s/contacts/s2s-secrets.ts).
     "sandbox-identity.json",
     "s2s-secrets.json",
+    // The shared links' secrets and master keys (share-links/share-links-store.ts).
+    "share-links.json",
 ] as const;
 export const AT_REST_ACCOUNT_STORE = "provider-account-files";
 // The message store on the history volume, whose values are sealed one by one (s2s/store/s2s-db.ts), not as one file.

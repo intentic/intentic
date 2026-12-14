@@ -76,5 +76,45 @@
     "common": {
         "actionFailed": "Die Aktion ist fehlgeschlagen.",
         "newTab": "Neuer Tab"
+    },
+    "sharedLinks": {
+        "sharedLinks": "Geteilte Links",
+        "anyone": "Jeder mit dem Link",
+        "password": "Link und Passwort",
+        "invitedMore": "{first} und {n} weitere",
+        "neverExpires": "Läuft nie ab",
+        "expires": "Bis {date}",
+        "expiredOn": "Abgelaufen am {date}",
+        "notOpened": "Noch nicht geöffnet",
+        "views": "Einmal geöffnet, {when} | {n}-mal geöffnet, zuletzt {when}",
+        "viewerViews": "einmal, {when} | {n}-mal, zuletzt {when}",
+        "copyLink": "Link kopieren",
+        "update": "Aktualisieren",
+        "tryAgain": "Erneut versuchen",
+        "updateNote": "Nimmt eine neue Kopie. Gleicher Link.",
+        "changeAccess": "Zugriff ändern",
+        "stopSharing": "Teilen beenden",
+        "stopHeader": "„{title}“ nicht mehr teilen?",
+        "stopDescription": "Der Link öffnet sich für niemanden mehr, und seine Kopie wird gelöscht.",
+        "usage": "{used} von {max} belegt",
+        "empty": "Noch ist nichts als Link geteilt. Drücken Sie Teilen bei einer Datei, einem Ordner oder einem Chat.",
+        "noPlatform": "Diese Sandbox ist nicht mit Intentic verbunden und kann daher keine Links erstellen, die sich öffnen, während sie aus ist.",
+        "notOffered": "Die Intentic-Plattform dieser Sandbox bewahrt keine geteilten Links auf.",
+        "unreachable": "Intentic ist gerade nicht erreichbar. Die Links öffnen sich weiterhin; neue warten, bis diese Sandbox online ist.",
+        "state": {
+            "pending": "Wird erstellt",
+            "expired": "Abgelaufen",
+            "held": "Nach einer Meldung gesperrt",
+            "failed": "Fehlgeschlagen"
+        },
+        "explainer": {
+            "title": "Öffnet sich, während Ihre Sandbox aus ist",
+            "sandboxOff": "Ihre Sandbox, aus",
+            "lockedCopy": "Verschlüsselte Kopie",
+            "linkHolder": "Wer den Link hat",
+            "cannotRead": "Der Schlüssel steckt im Link. Intentic kann die Kopie nicht lesen.",
+            "snapshot": "Ein Link ist eine Momentaufnahme. Aktualisieren nimmt eine neue Kopie.",
+            "stop": "Teilen beenden löscht die Kopie."
+        }
     }
 }

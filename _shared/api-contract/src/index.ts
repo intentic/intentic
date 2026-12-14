@@ -52,6 +52,7 @@ import {
     AdminDirectoryListSchema,
     AdminFunnelSchema,
     AdminOverviewSchema,
+    AdminReportedSharesSchema,
     AdminTrendsSchema,
     AdminUserDetailSchema,
     AdminUserListSchema,
@@ -403,6 +404,24 @@ export const adminContract = {
     directoryUnhide: oc
         .route({ method: "POST", path: "/admin/directory/unhide" })
         .input(z.object({ sandboxId: z.string().min(1), confirm: z.string() }))
+        .output(AdminActionResultSchema),
+    // (2026-12-14) Reported shared links, and holding one while it is looked at (AdminReportedShareSchema).
+    shares: oc
+        .route({ method: "GET", path: "/admin/shares" })
+        .input(
+            z.object({
+                state: z.enum(["all", "held", "open"]).default("all"),
+                limit: z.coerce.number().int().min(1).max(200).default(100),
+            }),
+        )
+        .output(AdminReportedSharesSchema),
+    shareHold: oc
+        .route({ method: "POST", path: "/admin/share/hold" })
+        .input(z.object({ shareId: z.string().min(1), reason: z.string().trim().min(3).max(200), confirm: z.string() }))
+        .output(AdminActionResultSchema),
+    shareRelease: oc
+        .route({ method: "POST", path: "/admin/share/release" })
+        .input(z.object({ shareId: z.string().min(1), confirm: z.string() }))
         .output(AdminActionResultSchema),
 };
 

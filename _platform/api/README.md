@@ -1,6 +1,6 @@
 # api
 
-The platform's HTTP server (`@intentic/api`): sign-in, the registry of sandboxes and their addresses, hosted Fly machines, the hosted plan and the agent wallet.
+The platform's HTTP server (`@intentic/api`): sign-in, the registry of sandboxes and their addresses, hosted Fly machines, the hosted plan, the agent wallet and the encrypted copies behind shared links.
 
 [Tracing](src/tracing/setup.ts) starts only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. OpenTelemetry SDK 3 is configured through `NodeSDK`
 to retain standard `OTEL_*` sampler, span-limit and batch settings. Hono supplies the HTTP spans; automatic
@@ -411,6 +411,16 @@ flowchart LR
   after its latest change, the minutes when their month ends, and the row once both are gone. Rotating
   `BETTER_AUTH_SECRET` orphans every record. (2026-09-29: derived rather than a new env var, so no deployment has to
   carry one more secret. A dedicated key would survive a session-secret rotation, at the cost of one more thing to set.)
+- Shared links (`src/share`, [platform.md](../../docs/architecture/platform.md#shared-links)) are off until
+  `SHARE_ORIGIN` names their origin: unset, the sandbox's share routes answer 503 and the share host serves nothing.
+  `SHARE_STORAGE` is `fs` (`SHARE_DIR`, default `.local/shares`) or `s3` (`SHARE_S3_BUCKET`, `SHARE_S3_ENDPOINT`,
+  `SHARE_S3_REGION`, `SHARE_S3_ACCESS_KEY_ID`, `SHARE_S3_SECRET_ACCESS_KEY`; with an origin set and any of them missing
+  the boot refuses). `SHARE_PASS_SECRET` keys the passes (empty derives one from `BETTER_AUTH_SECRET`, so rotating that
+  ends every pass), `SHARE_GOOGLE_CLIENT_ID` offers invited visitors Google sign-in, and `SHARE_FILE_MAX_BYTES`,
+  `SHARE_MAX_BYTES` and `SHARE_ACCOUNT_MAX_BYTES` lower or raise the contract's limits. The share routes are mounted
+  as apps of their own (`share-mount.ts`), never `app.route`d in: their paths in the api's router turn Hono's
+  SmartRouter to its TrieRouter, under which `/api/auth/**` matches nothing. The viewer's build comes from
+  `@intentic/share-viewer`, resolved at the first request for it.
 - `src/config.ts` is the one config schema; each field is an env var in SCREAMING_SNAKE. A lane whose credential is
   unset (Stripe, APNs, FCM, trial keys, Fly) is switched off rather than failing the boot. `SECRETS_KEY` is the
   exception: with `NODE_ENV=production` (the image's) and no key, the boot refuses, since every OAuth token, connect
@@ -455,7 +465,8 @@ flowchart LR
 | `src/trial` | Free-trial model API, OpenAI-compatible, on the platform's credential. Metered per model call (`TRIAL_DAILY_MESSAGES`, default 12 a day); a turn the daemon opens with a call left may finish on up to `TRIAL_GRACE_STEPS` more (default 25 a day, `POST /trial/turn`) |
 | `src/wallet` | Agent wallet: payments signed by a custody provider under per-member caps |
 | `src/google-connect` | Connect Google: the Google Workspace card's sign-in on the platform's own OAuth client (`GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_CLIENT_SECRET`; redirect URI `WEB_ORIGIN/oauth/google.html`). Builds the consent URL, trades the popup's code (PKCE, session required), and trades a sandbox's refresh token for an hour of access (`POST /google-connect/access-token`, connect token). Stores nothing; both unset, it 404s |
-| `src/e2e` | Suites against real Fly and Stripe, gated by `INTENTIC_E2E` |
+| `src/share` | Shared links ([platform.md](../../docs/architecture/platform.md#shared-links)): the sandbox's routes (`/sandbox/shares…`, connect token), the share origin's page, frame, assets and viewer API (`SHARE_ORIGIN`, a host of its own, routed by Host ahead of everything else in `app.ts`), passes, rate limits, view counts, the opened and report mails, expiry and purges, and the store (a directory or an S3/R2 bucket). The platform holds only ciphertext and never a link's key |
+| `src/e2e` | Suites against real Fly and Stripe, gated by `INTENTIC_E2E`; hermetic ones on Docker's Postgres (the hosted plan, wake signals, shared links), gated by `INTENTIC_E2E_HERMETIC` |
 
 ## Model browsing
 

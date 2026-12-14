@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+// The in-sandbox share-links command: hand a file or folder over as a link that keeps opening while this sandbox is off.
+// The daemon copies it, encrypts the copy (ishare/1) and hands the ciphertext to the platform, which cannot read it; the
+// key rides in the link's #fragment (src/share-links/). Making a link, or taking its copy again, publishes: the daemon
+// asks the owner's guardrail for outward actions first (item share-links.link.create / share-links.link.update), so
+// under Secure it waits on a card or for the owner's later yes, never on this command.
+
+import { statSync } from "node:fs";
+import { basename, relative, resolve, sep } from "node:path";
+import { call, die, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "share-links";
+
+// The workspace as this shell sees it, and where an isolated turn's own checkout sits (as `instructions` reads them).
+const WORKSPACE = process.env.WORKSPACE_ROOT ?? "/work";
+const WORKTREES = process.env.INTENTIC_WORKTREES_ROOT ?? "/history/worktrees";
+
+const EXPIRIES = ["7d", "30d", "90d", "never"];
+
+const USAGE = `share-links — hand a file or folder over as a link that opens while this sandbox is off
+
+  share-links create <path> [--title "…"] [--invite <email>]... [--expires 7d|30d|90d|never] [--notify]
+                          copy a file, or a folder (shared whole, as a small site when it holds an index.html),
+                          encrypt it and put it behind a link; prints the link. Anyone holding the link opens it, or
+                          with --invite only those addresses, each signing in. Expires in 30 days unless --expires
+                          says otherwise; --notify emails the owner when it is opened, which tells the platform the
+                          title. What the workspace ignores, hidden files and anything that looks like a credential
+                          stay out of a folder's copy.
+  share-links list [--json]
+                          every link made here: who may open it, how often it was opened, when it expires, and
+                          whether a new one can be made now
+  share-links update <id> take the copy again from where it came from: same link, what is there now. A link is a
+                          snapshot, so later edits are not in it until this runs
+  share-links stop <id>   take the link down and delete its copy, so it stops opening for everyone
+
+A link reads from the shared workspace (what has landed) or your records (.intentic/records/artifacts/): to hand over
+something you made in a checkout of your own, put it in your records first. Use a link for anything a person should
+open while this sandbox may be off (a report, a build, a screenshot set); use public/ only for a live site served from
+here. A password, and every other setting, is set by a person in the editor's Share dialog.
+
+Publishing is an outward action: the owner's guardrails decide it (\`guardrails\`, outward.actions). Allowed, it runs;
+queued, nothing was published, the call says so, and the owner's yes wakes this conversation to make it again; asked,
+it waits on a card in this chat. Exit 0: done. Exit 1: refused or held: read the sentence. Exit 2: an error.`;
+
+// A path as the daemon resolves it: relative to the workspace root, from wherever this shell stands.
+const workspacePath = (raw) => {
+    const absolute = resolve(process.cwd(), raw);
+    const own = relative(WORKTREES, absolute);
+    if (own !== "" && !own.startsWith("..")) {
+        // Past the checkout's own folder, named for its conversation; the checkout itself is the root.
+        return own.includes(sep) ? own.slice(own.indexOf(sep) + 1) : die(COMMAND, "share a file or folder inside the workspace, not all of it");
+    }
+    const shared = relative(WORKSPACE, absolute);
+    if (shared === "" || shared.startsWith("..") || resolve(WORKSPACE, shared) !== absolute) {
+        return die(COMMAND, `${raw} is not inside the workspace (${WORKSPACE})`);
+    }
+    return shared.split(sep).join("/");
+};
+
+const kindOf = (raw) => {
+    try {
+        return statSync(resolve(process.cwd(), raw)).isDirectory() ? "folder" : "file";
+    } catch {
+        // allow(silent-catch): a path this shell cannot see is the daemon's to resolve, or refuse in its own words.
+        return "file";
+    }
+};
+
+const day = (ms) => (ms === null ? "never" : new Date(ms).toISOString().slice(0, 10));
+
+const accessWords = (access) => {
+    if (access.kind === "password") {
+        return "link + password";
+    }
+    return access.kind === "invite" ? `invited: ${access.emails.join(", ")}` : "anyone with the link";
+};
+
+const describe = (link) =>
+    `${link.id}  ${link.state}${link.error === undefined ? "" : ` (${link.error})`}  ${accessWords(link.access)}  ` +
+    `${link.files} file${link.files === 1 ? "" : "s"}  ${link.views} view${link.views === 1 ? "" : "s"}  expires ${day(link.expiresAt)}  "${link.title}"\n    ${link.url}`;
+
+const UNAVAILABLE = {
+    "no-platform": "this sandbox is not registered with a platform, which is what keeps a link's copy",
+    "not-offered": "the platform this sandbox is registered with does not keep shared links",
+    unreachable: "the platform cannot be reached right now",
+};
+
+// One call; a refusal printed as the daemon worded it, exit 1 for a refusal it chose, 2 for anything else.
+const ask = async (method, path, body) => {
+    const { status, text } = await call(COMMAND, method, path, body === undefined ? undefined : JSON.stringify(body));
+    if (status >= 200 && status < 300) {
+        return JSON.parse(text);
+    }
+    process.stdout.write(`${COMMAND}: ${refusalOf(text)}\n`);
+    return process.exit(status >= 400 && status < 500 ? 1 : 2);
+};
+
+const created = (link) => {
+    if (link.state === "failed") {
+        process.stdout.write(`${COMMAND}: the copy did not finish uploading (${link.error ?? "no reason given"}); \`share-links update ${link.id}\` tries again.\n`);
+        process.exit(1);
+    }
+    process.stdout.write(`${COMMAND}: ${link.state === "live" ? "shared" : "sharing"} "${link.title}" (${link.files} file${link.files === 1 ? "" : "s"}, ${accessWords(link.access)}, expires ${day(link.expiresAt)}, id ${link.id}):\n${link.url}\n`);
+    process.stdout.write(`It opens while this sandbox is off. It is a snapshot: \`share-links update ${link.id}\` after changing what it copies.\n`);
+};
+
+const create = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["title", "expires"], repeated: ["invite"], switches: ["notify"] });
+    const [raw, ...extra] = rest;
+    if (raw === undefined || extra.length > 0) {
+        return die(COMMAND, "create takes one path: share-links create <path>");
+    }
+    const expiry = flags.expires ?? "30d";
+    if (!EXPIRIES.includes(expiry)) {
+        return die(COMMAND, `--expires is one of ${EXPIRIES.join(", ")}`);
+    }
+    const path = workspacePath(raw);
+    const title = (flags.title ?? basename(path)).trim().slice(0, 120);
+    const invite = flags.invite ?? [];
+    const body = {
+        source: { kind: kindOf(raw), path },
+        title,
+        access: invite.length === 0 ? { kind: "link" } : { kind: "invite", emails: invite },
+        expiry,
+        notify: flags.notify === true,
+    };
+    created(await ask("POST", "/share-links", body));
+};
+
+const list = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { switches: ["json"] });
+    if (rest.length > 0) {
+        return die(COMMAND, `list takes no ${rest.join(" ")}`);
+    }
+    const answer = await ask("GET", "/share-links");
+    if (flags.json === true) {
+        process.stdout.write(`${JSON.stringify(answer, undefined, 2)}\n`);
+        return;
+    }
+    if (!answer.available) {
+        process.stdout.write(`${COMMAND}: no new link can be made now: ${UNAVAILABLE[answer.unavailable] ?? answer.unavailable}.\n`);
+    }
+    if (answer.links.length === 0) {
+        process.stdout.write(`${COMMAND}: no links yet. \`share-links create <path>\` makes one.\n`);
+        return;
+    }
+    process.stdout.write(`${answer.links.map(describe).join("\n")}\n`);
+};
+
+const one = async (verb, args, path) => {
+    const { rest } = parseArgs(COMMAND, args);
+    const [id, ...extra] = rest;
+    if (id === undefined || extra.length > 0) {
+        return die(COMMAND, `${verb} takes one link id (\`share-links list\` shows them)`);
+    }
+    return ask("POST", path, { id });
+};
+
+const main = async () => {
+    const [verb, ...args] = process.argv.slice(2);
+    if (verb === "create") {
+        return create(args);
+    }
+    if (verb === "list") {
+        return list(args);
+    }
+    if (verb === "update") {
+        const link = await one(verb, args, "/share-links/update");
+        if (link.state === "failed") {
+            process.stdout.write(`${COMMAND}: the copy did not finish uploading (${link.error ?? "no reason given"}); the link still opens the copy before it, if there was one.\n`);
+            process.exit(1);
+        }
+        process.stdout.write(`${COMMAND}: updated "${link.title}" (${link.files} file${link.files === 1 ? "" : "s"}): ${link.url}\n`);
+        return undefined;
+    }
+    if (verb === "stop") {
+        await one(verb, args, "/share-links/remove");
+        process.stdout.write(`${COMMAND}: stopped; the link no longer opens and its copy is deleted.\n`);
+        return undefined;
+    }
+    process.stdout.write(`${USAGE}\n`);
+    return process.exit(verb === undefined || verb === "--help" || verb === "-h" || verb === "help" ? 0 : 2);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

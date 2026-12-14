@@ -1,0 +1,81 @@
+{
+    "bar": {
+        "download": "Descargar",
+        "files": "Archivos",
+        "report": "Denunciar",
+        "sharedBy": "Compartido por {name} con {intentic}",
+        "sharedVia": "Compartido con {intentic}"
+    },
+    "closed": {
+        "damaged": "La clave de este enlace no abre esta página",
+        "damagedLine": "Puede que algún carácter del enlace haya cambiado por el camino. Vuelve a pedir el enlace.",
+        "expired": "Este enlace ha caducado",
+        "expiredLine": "Pide uno nuevo a la persona que lo compartió.",
+        "held": "Esta página no está disponible mientras se revisa.",
+        "incomplete": "Este enlace está incompleto",
+        "incompleteLine": "La parte que va después de # contiene la clave y se ha perdido. Pasa cuando un enlace se copia a mano o se corta. Vuelve a pedir el enlace.",
+        "notALink": "No hay nada en esta dirección",
+        "notALinkLine": "Abre el enlace que te enviaron.",
+        "removed": "Este enlace se ha retirado",
+        "removedLine": "La persona que lo compartió lo ha retirado.",
+        "retry": "Reintentar",
+        "unknown": "Este enlace no abre nada",
+        "unknownLine": "Comprueba que se copió el enlace completo.",
+        "unreachable": "No se puede conectar con Intentic",
+        "unreachableLine": "Comprueba tu conexión y vuelve a intentarlo."
+    },
+    "file": {
+        "couldNotOpen": "No se pudo abrir este archivo",
+        "couldNotOpenLine": "Su copia no se abrió con la clave de este enlace.",
+        "opening": "Abriendo {name}",
+        "pdfFailed": "No se pudo mostrar este PDF",
+        "progress": "{done} de {total}"
+    },
+    "folder": {
+        "close": "Cerrar",
+        "count": "{count} archivo | {count} archivos"
+    },
+    "report": {
+        "cancel": "Cancelar",
+        "close": "Cerrar",
+        "details": "Detalles",
+        "email": "Tu correo",
+        "failed": "No se pudo enviar la denuncia. Vuelve a intentarlo.",
+        "includeKey": "Incluir la clave del enlace para que los revisores de Intentic vean lo que denuncias",
+        "includeKeyLine": "Intentic solo guarda una copia cifrada: sin la clave, sus revisores no pueden abrirla.",
+        "optional": "opcional",
+        "reason": "¿Qué tiene de malo?",
+        "reasons": {
+            "abuse": "Acoso o abuso",
+            "copyright": "Infracción de derechos de autor",
+            "illegal": "Contenido ilegal",
+            "malware": "Software malicioso",
+            "other": "Otra cosa",
+            "phishing": "Phishing o estafa"
+        },
+        "send": "Enviar denuncia",
+        "sent": "Denuncia enviada",
+        "title": "Denunciar esta página"
+    },
+    "wall": {
+        "chooseAnother": "Usar otra dirección",
+        "code": "Código",
+        "codeHint": "Si {email} está invitado, va de camino un código de 6 dígitos.",
+        "email": "Correo electrónico",
+        "notInvited": "{email} no está invitado a esta página.",
+        "open": "Abrir",
+        "or": "o",
+        "password": "Contraseña",
+        "passwordLine": "Está protegido con contraseña.",
+        "sendCode": "Envíame un código",
+        "sharedWithYou": "{name} ha compartido esto contigo",
+        "sharedWithYouAnon": "Han compartido esto contigo",
+        "signInAgain": "Tu sesión ha caducado. Vuelve a iniciar sesión para seguir leyendo.",
+        "signInLine": "Inicia sesión con la dirección con la que se compartió.",
+        "tooMany": "Demasiados intentos. Vuelve a intentarlo en {wait}.",
+        "unexpected": "No ha funcionado. Vuelve a intentarlo.",
+        "unlocking": "Desbloqueando",
+        "wrongCode": "Ese código no es correcto.",
+        "wrongPassword": "Esa contraseña no es correcta."
+    }
+}

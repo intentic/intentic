@@ -1,6 +1,7 @@
 // A cache write the browser refuses (a full or disabled IndexedDB) is dropped, never an unhandled rejection.
 import type { PersistedClient } from "@tanstack/query-persist-client-core";
 import { advanceTimersByTimeAsync, freshImport, waitFor } from "@intentic/testing/bun";
+import { rpcKeyAt } from "../queryKeys";
 
 // Typed as idb-keyval's own `set`, so a test reads back the client it was handed.
 const set = jest.fn(async (_key: IDBValidKey, _client: PersistedClient): Promise<void> => {
@@ -49,6 +50,17 @@ describe(`how often the mirror is written`, () => {
 
     afterEach(() => {
         jest.useRealTimers();
+    });
+
+    it(`keeps shared links and their fragment keys out of IndexedDB`, async () => {
+        const { queryClient: cache, restorePersistedQueries: restore } = await load();
+        await restore(`user_1`);
+        jest.useFakeTimers();
+        cache.setQueryData(rpcKeyAt(`here`, `shareLinks.list`), { links: [{ url: `https://share.test/s/example#private-key` }] });
+        cache.setQueryData([`settings`], { theme: `dark` });
+        await advanceTimersByTimeAsync(SETTLE_MS + 500);
+        const saved = set.mock.calls[0]?.[1];
+        expect(saved?.clientState.queries.map((query) => query.queryKey)).toEqual([[`settings`]]);
     });
 
     it(`keeps one write in flight, and writes only the newest cache after it once the interval is up`, async () => {

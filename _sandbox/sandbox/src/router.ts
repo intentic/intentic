@@ -68,6 +68,7 @@ import { createSettingsRoutes } from "./settings/settings.routes.js";
 import { createSealRoutes } from "./conversations/seal/seal.routes.js";
 import { placePeopleShells } from "./agent/run/placement/jail-placement.js";
 import { createShareRoutes } from "./share/share.routes.js";
+import { createShareLinksRoutes } from "./share-links/share-links.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
 import { createAreasRoutes } from "./areas/areas.routes.js";
 import { createStorageRoutes } from "./system/resources/storage/storage.routes.js";
@@ -187,6 +188,14 @@ const systemRoutes = (services: Services) => ({
     ...createReclaimRoutes(services),
 });
 
+// What leaves the sandbox for others to open: the outbox (`public`), a conversation published into it (`share`), and a
+// file, folder or conversation copied, encrypted, to the platform, so its link opens while this sandbox is off.
+const sharingRoutes = (services: Services) => ({
+    public: createPublicRoutes(services),
+    share: createShareRoutes(services),
+    shareLinks: createShareLinksRoutes(services),
+});
+
 export const createRouter = (services: Services): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
     accounts: createAccountsRoutes(services),
@@ -218,7 +227,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     seal: createSealRoutes(services, () => {
         void placePeopleShells(services).catch((error) => services.logger.warn({ err: error }, "seal: people's shells could not be placed"));
     }),
-    share: createShareRoutes(services),
+    ...sharingRoutes(services),
     // Connections kept on the owner's computer, saved from here and taken in (hub/).
     hub: createHubRoutes(services),
     skills: createSkillsRoutes(services),
@@ -259,7 +268,6 @@ export const createRouter = (services: Services): SandboxRouter => ({
     }),
     // A repository's programs run on the owner's own computers: its declared targets, and the button that runs one.
     runs: createRunsRoutes(services),
-    public: createPublicRoutes(services),
     providers: createProvidersRoutes(services),
     push: createPushRoutes(services),
     translator: createTranslatorRoutes(services),

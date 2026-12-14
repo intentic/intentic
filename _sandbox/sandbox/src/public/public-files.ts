@@ -94,9 +94,13 @@ export const blockByName = (relPath: string): PublicBlock | undefined => {
     return CREDENTIAL_NAMES.test(name) || CREDENTIAL_EXTS.has(extname(name).toLowerCase()) ? "credential-name" : undefined;
 };
 
+// Also applied to the first plaintext chunk as a shared link seals it, in case the file changed after the listing.
+export const blockByHead = (buffer: Buffer, contentType: string): PublicBlock | undefined =>
+    sniffable(contentType) && holdsCredentialToken(buffer.subarray(0, SNIFF_BYTES).toString("utf8")) ? "credential-content" : undefined;
+
 // Rule 5, on the bytes. Reads the head of the file, never the whole thing. Fails closed: "gone" when the file vanished
 // after it was found, and any other open failure throws, since a sniff that can't read must never pass a file.
-const blockByContent = async (absPath: string, contentType: string): Promise<PublicBlock | "gone" | undefined> => {
+export const blockByContent = async (absPath: string, contentType: string): Promise<PublicBlock | "gone" | undefined> => {
     if (!sniffable(contentType)) {
         return undefined;
     }
@@ -107,14 +111,14 @@ const blockByContent = async (absPath: string, contentType: string): Promise<Pub
     try {
         const buffer = Buffer.alloc(SNIFF_BYTES);
         const { bytesRead } = await handle.read(buffer, 0, SNIFF_BYTES, 0);
-        const head = buffer.subarray(0, bytesRead).toString("utf8");
-        return holdsCredentialToken(head) ? "credential-content" : undefined;
+        return blockByHead(buffer.subarray(0, bytesRead), contentType);
     } finally {
         await handle.close();
     }
 };
 
-const contentTypeOf = (name: string): { readonly type: string; readonly inline: boolean } => TYPES[extname(name).toLowerCase()] ?? DOWNLOAD;
+// A file's media type by its name, and whether a browser shows it in place; a shared link's manifest names it too.
+export const contentTypeOf = (name: string): { readonly type: string; readonly inline: boolean } => TYPES[extname(name).toLowerCase()] ?? DOWNLOAD;
 
 // What the outbox answers with: a file to stream, or a branded status page.
 export type PublicResolution =

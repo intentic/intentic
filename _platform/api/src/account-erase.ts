@@ -8,6 +8,7 @@ import { eraseStripeCustomer, queueStripeErasure } from "./sandbox/hosted/plan/h
 import type { StripeGateway } from "./sandbox/hosted/plan/hosted-plan-stripe.js";
 import { accountHoursOf, usageMonth } from "./sandbox/hosted/hosted-usage.js";
 import { lockOrganisation, rulesOf } from "./org/org-policy.js";
+import { purgeGoneShares } from "./share/share-lifecycle.js";
 
 /* Before deleting the user row, atomically queue all owned hosted resources and Stripe erasure, move standing to the Google-subject hash,
  * delete sandbox/trash rows so in-flight provisions clean themselves up, and drop every row keyed by the address rather than the
@@ -189,6 +190,8 @@ export const eraseAccount = async (
         return { apps: names, stripe: queued, carried: wrote };
     });
     const destroyed = await destroyQueuedApps(prisma, config, logger, apps);
+    // The account's shared links went with its sandboxes; their ciphertext goes from the store now (share-lifecycle.ts).
+    purgeGoneShares(prisma, config, logger);
     const erased = stripe === undefined ? undefined : await eraseStripeCustomer(prisma, config, logger, stripe, opts.gateway);
     const outcome: AccountErasure = { apps, destroyed, stripe: erased === undefined ? `none` : erased ? `erased` : `queued`, carried };
     logger.info({ userId, ...outcome }, `account erase: hosted apps, Stripe customer and standing handled before the account goes`);

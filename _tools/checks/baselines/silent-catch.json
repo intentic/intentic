@@ -280,7 +280,7 @@
     "_sandbox/sandbox/src/sessions/search/search-store.ts": 1,
     "_sandbox/sandbox/src/sessions/session-store.ts": 1,
     "_sandbox/sandbox/src/sessions/turn-transcript.ts": 1,
-    "_sandbox/sandbox/src/share/share-publish.ts": 4,
+    "_sandbox/sandbox/src/share/share-publish.ts": 3,
     "_sandbox/sandbox/src/store/conversation-units.ts": 1,
     "_sandbox/sandbox/src/store/loaded-skills.ts": 7,
     "_sandbox/sandbox/src/store/newest-run.ts": 1,

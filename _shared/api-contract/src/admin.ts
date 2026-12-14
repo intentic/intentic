@@ -310,3 +310,41 @@ export const AdminDirectoryListSchema = z.object({
     total: z.number(),
 });
 export type AdminDirectoryList = z.infer<typeof AdminDirectoryListSchema>;
+
+// (2026-12-14) A shared link somebody reported (api share/), as the operator moderates it: who shared it, how big, its
+// state and its reports, never its content, which the platform holds only as ciphertext. A report's `link` opens it only
+// when its reporter chose to include the link's key. An operator may hold one, which every visitor and its sandbox read
+// as `held`, and release it.
+export const AdminShareReportSchema = z.object({
+    reason: z.string(),
+    details: z.string().nullable(),
+    reporterEmail: z.string().nullable(),
+    link: z.string().nullable(),
+    at: z.iso.datetime(),
+});
+export type AdminShareReport = z.infer<typeof AdminShareReportSchema>;
+
+export const AdminReportedShareSchema = z.object({
+    shareId: z.string(),
+    sandboxId: z.string(),
+    sandboxName: z.string(),
+    ownerEmail: z.email(),
+    state: z.enum([`draft`, `live`, `expired`, `removed`, `held`]),
+    bytes: z.number(),
+    views: z.number(),
+    createdAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime().nullable(),
+    heldAt: z.iso.datetime().nullable(),
+    heldReason: z.string().nullable(),
+    // Newest first, the latest 20.
+    reports: z.array(AdminShareReportSchema),
+    reportCount: z.number(),
+});
+export type AdminReportedShare = z.infer<typeof AdminReportedShareSchema>;
+
+// The most recently reported first; `total` counts every reported share the filter matches.
+export const AdminReportedSharesSchema = z.object({
+    shares: z.array(AdminReportedShareSchema),
+    total: z.number(),
+});
+export type AdminReportedShares = z.infer<typeof AdminReportedSharesSchema>;

@@ -132,6 +132,12 @@
         "_editor/share-view": {
             "entry": ["src/**/*.test.{ts,mts,mjs}", "bun.setup.ts"]
         },
+        // The page a shared link opens: the suite and its preload (vite finds both documents' scripts). The app's
+        // chat code comes in compiled, through share-view's mount and an alias, never imported by name here.
+        "_editor/share-viewer": {
+            "entry": ["src/**/*.test.{ts,mts,mjs}", "bun.setup.ts"],
+            "ignoreDependencies": ["@intentic/web"]
+        },
         "_platform/api": {
             // browser-api.ts: the api as the sign-in tier boots it (_tools/e2e/signin), run by path with bun.
             "entry": ["src/**/*.test.{ts,mts,mjs}", "src/e2e/browser-api.ts"]

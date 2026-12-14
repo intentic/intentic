@@ -137,6 +137,20 @@ it("never copies from the control plane outside the records, nor through a symli
     expect(await readdir(files).catch(() => [])).toEqual([]);
 });
 
+it("never copies a credential or unrelated document disguised as an image or a page", async () => {
+    const [root, dist] = await Promise.all([workspace(), viewer()]);
+    await writeFile(join(root, ".env"), "private");
+    await writeFile(join(root, "ledger.txt"), "private");
+    await symlink(".env", join(root, "logo.png"));
+    await symlink("ledger.txt", join(root, "chart.png"));
+    await symlink("ledger.txt", join(root, "page.html"));
+    await publishShare(root, dist, "chat-4c5d", payload(), [
+        { source: "logo.png", published: "files/1-logo.png" },
+        { source: "chart.png", published: "files/2-chart.png" },
+    ], undefined, [{ source: "page.html", published: "files/page-1.html" }]);
+    expect(await exists(join(shareRoot(root), "chat-4c5d", "files"))).toBe(false);
+});
+
 it("still copies a picture from the records and from an ordinary workspace folder", async () => {
     const [root, dist] = await Promise.all([workspace(), viewer()]);
     await mkdir(join(root, "docs"));

@@ -1,0 +1,344 @@
+<!-- The Share dialog: a file, a folder or a conversation as a link that keeps opening while this sandbox is off, or a link
+     already made with who may open it changed. Where no link can be made it says why, and offers what `public/` can do
+     instead: a conversation becomes a page there, a file or folder is put there, served while the sandbox is on. -->
+<script setup lang="ts">
+import type { PublishResult } from "@intentic/sandbox-contract/schemas/public";
+import type { SharedConversation } from "@intentic/sandbox-contract/schemas/share";
+import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
+import { AddressField, Button, Icon, Modal, Notice } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
+import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
+import { here, page } from "../../lib/routes/links";
+import type { ShareLinkTarget } from "../../models/share-links/shareLinkAsk";
+import { canOfferPublicCopy, createInput, draftOf, draftProblem, newDraft, type ShareDraft, settingsInput } from "../../models/share-links/shareLinkDraft";
+import { shareHeading, unavailableWords } from "../../models/share-links/shareLinkWords";
+import { useShareLinks } from "../../models/share-links/useShareLinks";
+import { useOperation } from "../../workbench/operations/operations";
+import ShareLinkForm from "./ShareLinkForm.vue";
+
+const t = useT();
+// The Share dialog speaks to the sandbox it was opened in: the active one, where the shell mounts it.
+const scope = useSandboxScope();
+
+const { target } = defineProps<{ target: ShareLinkTarget }>();
+const emit = defineEmits<{ close: [link: ShareLink | undefined] }>();
+
+const { list, error, retry, invalidate } = useShareLinks();
+
+const editId = `id` in target ? target.id : undefined;
+const editing = computed(() => (editId === undefined ? undefined : list.value?.links.find((link) => link.id === editId)));
+const source = computed(() => (`source` in target ? target.source : editing.value?.source));
+const subject = computed(() => {
+    const at = source.value;
+    return at === undefined ? `` : at.kind === `conversation` ? at.conversationId : at.path;
+});
+
+// Each act is the subject's rather than the dialog's (ChatShareDialog's reason): closed mid-way and opened again, a press
+// still in the air is still held, and a link once made waits here until Done puts it away, being a link to pass on.
+const making = useOperation<ShareLink>(() => `share-links/new/${subject.value}`);
+const changing = useOperation<ShareLink>(() => `share-links/${editId ?? ``}/settings`);
+const retrying = useOperation<ShareLink>(() => `share-links/${making.value.value?.id ?? ``}/update`);
+const paging = useOperation<SharedConversation>(() => `chat/${subject.value}/share`);
+const placing = useOperation<PublishResult>(() => `public/${subject.value}`);
+
+const draft = ref<ShareDraft>(`source` in target ? newDraft(target.source, target.title) : newDraft({ kind: `file`, path: `-` }));
+// A link being changed is read into the form once its list has answered, and never again: a refresh on focus must not
+// wipe what the reader is typing.
+const seeded = ref(editId === undefined);
+watch(
+    editing,
+    (link) => {
+        if (link !== undefined && !seeded.value) {
+            draft.value = draftOf(link);
+            seeded.value = true;
+        }
+    },
+    { immediate: true },
+);
+
+const pressed = ref(false);
+const problem = computed(() => draftProblem(draft.value, editing.value?.access));
+const publicCopy = computed(() => editId === undefined && canOfferPublicCopy(list.value?.unavailable, draft.value.access));
+
+type Phase = `asking` | `failed` | `missing` | `unavailable` | `page` | `form` | `made` | `paged` | `placed`;
+const phase = computed((): Phase => {
+    if (making.value.value !== undefined) {
+        return `made`;
+    }
+    if (paging.value.value !== undefined) {
+        return `paged`;
+    }
+    if (placing.value.value !== undefined) {
+        return `placed`;
+    }
+    const answer = list.value;
+    if (answer === undefined) {
+        // A new link's form is drawn at once, its press held until the sandbox says whether it can make one.
+        return error.value !== undefined ? `failed` : editId === undefined ? `form` : `asking`;
+    }
+    if (editId !== undefined && editing.value === undefined) {
+        return `missing`;
+    }
+    if (!answer.available) {
+        return publicCopy.value && source.value?.kind === `conversation` ? `page` : `unavailable`;
+    }
+    return `form`;
+});
+
+const why = computed(() => unavailableWords(list.value?.unavailable));
+// The live copy in `public/` is the way forward only where the sandbox cannot keep one elsewhere; offline, it is to wait.
+const placeable = computed(() => publicCopy.value && source.value !== undefined && source.value.kind !== `conversation`);
+
+const made = computed(() => retrying.value.value ?? making.value.value);
+const heading = computed(() => {
+    if (editId !== undefined) {
+        return t(`shareLinks.shareLinkDialog.changeAccess`);
+    }
+    return shareHeading(source.value?.kind ?? `file`);
+});
+
+const busy = computed(() => making.busy.value || changing.busy.value || paging.busy.value || placing.busy.value || retrying.busy.value);
+const failure = computed(
+    () => making.failure.value ?? changing.failure.value ?? paging.failure.value ?? placing.failure.value ?? retrying.failure.value,
+);
+
+const create = async (): Promise<void> => {
+    const at = source.value;
+    pressed.value = true;
+    if (at === undefined || problem.value !== undefined || list.value?.available !== true) {
+        return;
+    }
+    const input = createInput(at, draft.value);
+    await making.run({
+        what: t(`shareLinks.shareLinkDialog.sharing`, { title: input.title }),
+        failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
+        keep: true,
+        task: () => scope.rpc.shareLinks.create(input),
+    });
+    void invalidate();
+};
+
+const save = async (): Promise<void> => {
+    const link = editing.value;
+    pressed.value = true;
+    if (link === undefined || problem.value !== undefined) {
+        return;
+    }
+    const input = settingsInput(link, draft.value);
+    if (input === undefined) {
+        emit(`close`, link);
+        return;
+    }
+    const ended = await changing.run({
+        what: t(`shareLinks.shareLinkDialog.changing`, { title: link.title }),
+        failed: t(`shareLinks.shareLinkDialog.couldNotChange`),
+        task: () => scope.rpc.shareLinks.settings(input),
+    });
+    void invalidate();
+    if (ended?.state === `done`) {
+        changing.dismiss();
+        emit(`close`, ended.value);
+    }
+};
+
+// An upload that did not finish is tried again behind the same link, which is already in the reader's hands.
+const tryAgain = async (): Promise<void> => {
+    const link = made.value;
+    if (link === undefined) {
+        return;
+    }
+    await retrying.run({
+        what: t(`shareLinks.shareLinkDialog.sharing`, { title: link.title }),
+        failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
+        keep: true,
+        task: () => scope.rpc.shareLinks.update({ id: link.id }),
+    });
+    void invalidate();
+};
+
+// No platform to keep a copy: a conversation becomes a page in `public/`, as Share always made it.
+const sharePage = async (): Promise<void> => {
+    const at = source.value;
+    pressed.value = true;
+    if (at?.kind !== `conversation` || draft.value.title.trim() === ``) {
+        return;
+    }
+    const title = draft.value.title.trim();
+    const detail = draft.value.detail;
+    await paging.run({
+        what: t(`shareLinks.shareLinkDialog.sharing`, { title }),
+        failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
+        keep: true,
+        task: () => scope.rpc.share.create({ conversationId: at.conversationId, title, detail }),
+    });
+};
+
+// …and a file or folder is put there, where it is served for as long as this sandbox is on.
+const placeInPublic = async (): Promise<void> => {
+    const at = source.value;
+    if (at === undefined || at.kind === `conversation`) {
+        return;
+    }
+    await placing.run({
+        what: t(`shareLinks.shareLinkDialog.placing`, { path: at.path }),
+        failed: t(`shareLinks.shareLinkDialog.couldNotPlace`),
+        keep: true,
+        task: () => scope.rpc.public.publish({ path: at.path }),
+    });
+};
+
+const submit = (): void => {
+    if (phase.value === `page`) {
+        void sharePage();
+    } else if (editId !== undefined) {
+        void save();
+    } else {
+        void create();
+    }
+};
+
+const close = (): void => {
+    const link = made.value;
+    making.dismiss();
+    retrying.dismiss();
+    paging.dismiss();
+    placing.dismiss();
+    emit(`close`, link);
+};
+
+// A failure read here goes with the dialog; only a link is worth keeping past it.
+onBeforeUnmount(() => {
+    for (const run of [making, changing, paging, placing, retrying]) {
+        if (run.operation.value?.state === `failed`) {
+            run.dismiss();
+        }
+    }
+});
+
+const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? placing.value.value?.url);
+</script>
+
+<template>
+    <Modal :open="true" size="md" :header="heading" @update:open="!$event && close()">
+        <!-- After: the link, and the two facts that decide how it is used. -->
+        <div v-if="phase === `made` && made" class="flex flex-col gap-3">
+            <AddressField
+                :value="made.url"
+                openable
+                :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)"
+                :open-label="t(`shareLinks.shareLinkDialog.openLink`)"
+            />
+            <Notice v-if="made.state === `failed`" tone="danger" size="sm">
+                {{ made.error ?? t(`shareLinks.shareLinkDialog.couldNotShare`) }}
+                <template #actions>
+                    <Button size="small" tier="accent" :label="t(`shareLinks.shareLinkDialog.tryAgain`)" :loading="retrying.busy.value" @click="tryAgain" />
+                </template>
+            </Notice>
+            <Notice v-else-if="failure" :of="failure" size="sm" />
+            <ul v-else class="flex flex-col gap-1.5 text-xs text-muted">
+                <li class="flex items-start gap-2">
+                    <Icon name="cloud" class="shrink-0 text-subtle" />
+                    <span>{{ t(`shareLinks.shareLinkDialog.opensWhileOff`) }}</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <Icon name="refresh" class="shrink-0 text-subtle" />
+                    <span>{{ t(`shareLinks.shareLinkDialog.editsNeedUpdate`) }}</span>
+                </li>
+            </ul>
+        </div>
+
+        <!-- The fallbacks' result: an address in `public/`, which is only there while the sandbox is. -->
+        <div v-else-if="(phase === `paged` || phase === `placed`) && madeUrl" class="flex flex-col gap-3">
+            <AddressField :value="madeUrl" openable :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)" :open-label="t(`shareLinks.shareLinkDialog.openLink`)" />
+            <p class="flex items-start gap-2 text-xs text-muted">
+                <Icon name="globe" class="shrink-0 text-subtle" />
+                <span>{{ phase === `paged` ? t(`shareLinks.shareLinkDialog.pageMade`) : t(`shareLinks.shareLinkDialog.placedMade`) }}</span>
+            </p>
+        </div>
+
+        <div v-else-if="phase === `asking`" class="flex flex-col gap-3" role="status" aria-busy="true">
+            <span class="sr-only">{{ t(`shareLinks.shareLinkDialog.reading`) }}</span>
+            <span v-for="row in 4" :key="row" class="skeleton block h-9 rounded-lg" aria-hidden="true" />
+        </div>
+
+        <Notice v-else-if="phase === `failed`" tone="danger" size="sm">
+            <span class="block font-medium">{{ t(`shareLinks.words.unreachable`) }}</span>
+            {{ error }}
+        </Notice>
+
+        <Notice v-else-if="phase === `missing`" tone="info" size="sm">{{ t(`shareLinks.shareLinkDialog.gone`) }}</Notice>
+
+        <div v-else-if="phase === `unavailable`" class="flex flex-col gap-3">
+            <Notice :tone="list?.unavailable === `unreachable` ? `warning` : `info`" size="sm">
+                <span class="block font-medium">{{ why.title }}</span>
+                {{ why.body }}
+            </Notice>
+            <Notice v-if="failure" :of="failure" size="sm" />
+        </div>
+
+        <!-- Before: the answers. A conversation with nowhere to keep a copy keeps only its title and depth, and says where it goes instead. -->
+        <form v-else class="flex flex-col gap-4" @submit.prevent="submit">
+            <Notice v-if="phase === `page`" tone="info" size="sm">
+                <span class="block font-medium">{{ why.title }}</span>
+                {{ t(`shareLinks.shareLinkDialog.asPageInstead`) }}
+            </Notice>
+            <Notice v-if="failure" :of="failure" size="sm" />
+            <ShareLinkForm
+                v-model="draft"
+                :conversation="source?.kind === `conversation`"
+                :editing="editing"
+                :problem="pressed ? problem : undefined"
+                :access-only="phase === `page`"
+            />
+            <!-- Enter in a field submits; the buttons below are the footer's, outside this form. -->
+            <button type="submit" class="hidden" tabindex="-1" aria-hidden="true" />
+        </form>
+
+        <template #footer>
+            <template v-if="phase === `made` || phase === `paged` || phase === `placed`">
+                <Button
+                    v-if="phase === `made`"
+                    :as="RouterLink"
+                    :to="here(page.sandboxSettings(`public`))"
+                    tier="quiet"
+                    class="mr-auto"
+                    :label="t(`shareLinks.shareLinkDialog.allSharedLinks`)"
+                    @click="close"
+                />
+                <Button tier="accent" :label="t(`ui.action.done`)" @click="close" />
+            </template>
+            <template v-else-if="phase === `unavailable` || phase === `failed`">
+                <Button tier="quiet" :label="t(`ui.action.cancel`)" @click="close" />
+                <Button
+                    v-if="phase === `unavailable` && placeable"
+                    tier="accent"
+                    :label="t(`shareLinks.shareLinkDialog.putInPublic`)"
+                    :loading="placing.busy.value"
+                    @click="placeInPublic"
+                />
+                <Button v-else-if="phase === `failed` || list?.unavailable === `unreachable`" tier="accent" :label="t(`shareLinks.shareLinkDialog.tryAgain`)" @click="retry" />
+            </template>
+            <template v-else-if="phase === `missing`">
+                <Button tier="accent" :label="t(`ui.action.done`)" @click="close" />
+            </template>
+            <template v-else>
+                <Button tier="quiet" :label="t(`ui.action.cancel`)" @click="close" />
+                <Button
+                    tier="accent"
+                    :label="
+                        phase === `page`
+                            ? t(`shareLinks.shareLinkDialog.shareAsPage`)
+                            : editId !== undefined
+                              ? t(`ui.action.save`)
+                              : t(`shareLinks.shareLinkDialog.createLink`)
+                    "
+                    :loading="busy || (phase === `form` && list === undefined)"
+                    :disabled="phase === `asking`"
+                    @click="submit"
+                />
+            </template>
+        </template>
+    </Modal>
+</template>

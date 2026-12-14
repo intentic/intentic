@@ -7,6 +7,7 @@ import ResultPreview from "../../../../parts/workspace/ResultPreview.vue";
 import { saveResult } from "../../../../models/workspace/viewers/resultFiles";
 import { setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
+import { askShareLink } from "../../../../models/share-links/shareLinkAsk";
 import { type ChatDeliverable, deliverableName } from "./deliverables";
 
 // The documents a finished turn made or changed, under its answer where it is read: one chip each, the file's name over
@@ -73,6 +74,12 @@ const chips = computed(() =>
 // Over the chat for a reader with no Files, or where nothing else can open it; in the viewer for everyone else.
 const inPlace = computed(() => conversationId.value !== undefined && (surface.resultsInPlace?.() === true || openFile === undefined));
 const openable = computed(() => inPlace.value || openFile !== undefined);
+// A link that opens while the sandbox is off, for whoever the document was made for: offered to a reader with Files, since
+// a guest reading the results over the chat has no workspace to share from.
+const shareable = computed(() => openFile !== undefined && surface.resultsInPlace?.() !== true);
+const share = (deliverable: ChatDeliverable): void => {
+    void askShareLink({ source: { kind: `file`, path: deliverable.path } });
+};
 
 const open = (deliverable: ChatDeliverable): void => {
     if (inPlace.value) {
@@ -114,10 +121,20 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
                 </span>
             </button>
             <!-- What a person does with a result besides reading it, beside it in words, not behind a menu. -->
+            <button
+                v-if="shareable"
+                type="button"
+                :class="[ACTION, `border-l border-line`]"
+                :aria-label="t(`workspace.results.shareNamed`, { name: chip.name })"
+                @click="share(chip.deliverable)"
+            >
+                <Icon name="send" />
+                <span>{{ t(`workspace.results.share`) }}</span>
+            </button>
             <template v-if="conversationId !== undefined">
                 <button
                     type="button"
-                    :class="[ACTION, `border-l border-line`]"
+                    :class="[ACTION, shareable ? `` : `border-l border-line`]"
                     :aria-label="t(`workspace.results.downloadNamed`, { name: chip.name })"
                     @click="download(chip.deliverable.path)"
                 >

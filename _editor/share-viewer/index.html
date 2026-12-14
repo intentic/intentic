@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- The page a shared link opens. Its CSP allows scripts from this origin only, so nothing here is inline: the colour
+     scheme is set before first paint by /assets/scheme.js (public/assets), the rest by src/main.ts. -->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Intentic</title>
+        <link rel="icon" type="image/svg+xml" href="../web/public/favicon.svg" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <!-- A shared link is handed to a person, not to a crawler, and its address must not travel on as a referrer. -->
+        <meta name="robots" content="noindex, nofollow" />
+        <meta name="referrer" content="no-referrer" />
+        <meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
+        <script src="/assets/scheme.js"></script>
+    </head>
+    <body class="bg-canvas text-content">
+        <div id="app"></div>
+        <script type="module" src="/src/main.ts"></script>
+        <noscript>This shared page needs JavaScript to open: its contents are decrypted in your browser.</noscript>
+    </body>
+</html>

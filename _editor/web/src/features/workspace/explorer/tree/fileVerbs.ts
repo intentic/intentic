@@ -54,6 +54,8 @@ export interface FileVerbSeams {
     readonly download?: (targets: readonly DownloadTarget[]) => Promise<string | undefined>;
     // Asks how a move lands where its names are taken (moveConflicts.ts); without it both are kept.
     readonly askConflict?: TreeTransferHost["askConflict"];
+    // The press that shares one entry as a link (models/share-links), or undefined where none can be made from here.
+    readonly share?: (entry: DownloadTarget) => (() => void) | undefined;
 }
 
 export interface FileVerbsOptions {
@@ -151,7 +153,7 @@ export const createFileVerbs = (options: FileVerbsOptions) => {
         askConflict: seams.askConflict,
     });
     const createIn = options.createIn;
-    const { openTerminal, download } = seams;
+    const { openTerminal, download, share } = seams;
     const menu = useTreeMenu({
         rootDir: options.rootDir,
         rowActions: options.rowActions,
@@ -188,6 +190,7 @@ export const createFileVerbs = (options: FileVerbsOptions) => {
                       );
                   },
         ask: options.ask,
+        share,
         // Through the surface's own window, so a popped-out tree writes to the clipboard of the window it is in.
         copyPaths: (paths) =>
             void writeClipboard(paths.join(`\n`), options.el.value).then((landed) => {

@@ -236,4 +236,7 @@
 // extension: the Pi card moved into acp-agents beside OpenCode and Gemini, and names the `pi` pack. Additive: a card
 // without it is unchanged, and an older host drops the field and installs nothing for it. The recorded surface's
 // manifest schema moves.
-export const extensionApiVersion = "2.68.0";
+// 2.69.0 (2026-12-14) gives a view the host's Share dialog: `api.shareLinks.open({ source, title })` shares a file, folder
+// or conversation as a link that opens while the sandbox is off, and `open({ id })` changes who may open one already made.
+// The preview extension's Shared links list is its first caller. Additive. The recorded surface grows `api`.
+export const extensionApiVersion = "2.69.0";

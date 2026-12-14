@@ -19,9 +19,10 @@ const LIMITS = { label: 2, title: 3, rowLabel: 2, note: 5 };
 
 // The same catalogs, mounted the same way, as i18n-keys.mjs reads them.
 const CATALOGS = [
-    { dir: "_editor/ui/src/i18n/locales", prefix: "ui.", owns: ["_editor/ui/src/", "_editor/web/src/", "_editor/desktop-app/src/", "_editor/share-view/src/"] },
+    { dir: "_editor/ui/src/i18n/locales", prefix: "ui.", owns: ["_editor/ui/src/", "_editor/web/src/", "_editor/desktop-app/src/", "_editor/share-view/src/", "_editor/share-viewer/src/"] },
     { dir: "_editor/desktop-app/src/i18n/locales", prefix: "desktop.", owns: ["_editor/desktop-app/src/"] },
     { dir: "_editor/share-view/src/i18n/locales", prefix: "share.", owns: ["_editor/share-view/src/"] },
+    { dir: "_editor/share-viewer/src/i18n/locales", prefix: "viewer.", owns: ["_editor/share-viewer/src/"] },
     { dir: "_editor/web/src/app/i18n/locales", prefix: "", owns: ["_editor/web/src/", "_editor/share-view/src/"] },
 ];
 
@@ -60,7 +61,7 @@ const wordsIn = (message) =>
             .map((form) => form.replaceAll(/\{[^}]*\}/g, "X").trim().split(/\s+/).filter(Boolean).length),
     );
 
-const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-view/src/", "_extensions/"];
+const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-view/src/", "_editor/share-viewer/src/", "_extensions/"];
 const NOT_FOR_READERS = new Set(["_editor/web/src/features/settings/DesignKit.vue"]);
 const files = subjectFiles("**/*.vue").filter((path) => TRANSLATED.some((dir) => path.startsWith(dir)) && !NOT_FOR_READERS.has(path));
 

@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "category": "workspace",
     "icon": "globe",
-    "engines": { "intentic": "^2.34.0" },
+    "engines": { "intentic": "^2.69.0" },
     "permissions": {
         "sandbox": [
             "GET /ports",
@@ -16,7 +16,10 @@
             "POST /public/unpublish",
             "GET /share",
             "POST /share/update",
-            "POST /share/remove"
+            "POST /share/remove",
+            "GET /share-links",
+            "POST /share-links/update",
+            "POST /share-links/remove"
         ]
     },
     "contributes": {

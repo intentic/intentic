@@ -245,12 +245,34 @@ services:
             # boot migrate when its dump failed. Leave that one unset except for the one boot that needs it.
             MIGRATION_BACKUP_KEEP: ${MIGRATION_BACKUP_KEEP:-}
             MIGRATE_WITHOUT_BACKUP: ${MIGRATE_WITHOUT_BACKUP:-}
+            # Shared links (docs/architecture/platform.md "Shared links"): the origin links are made on, a host of its own
+            # that this api answers too (point it at the same container). Empty → no shared links: sandboxes are told so.
+            SHARE_ORIGIN: ${SHARE_ORIGIN:-}
+            # Where the encrypted copies are kept: `fs` (the shares volume below) or `s3` (an S3-compatible bucket such as
+            # Cloudflare R2, with the four SHARE_S3_* keys).
+            SHARE_STORAGE: ${SHARE_STORAGE:-}
+            SHARE_DIR: ${SHARE_DIR:-/shares}
+            SHARE_S3_BUCKET: ${SHARE_S3_BUCKET:-}
+            SHARE_S3_ENDPOINT: ${SHARE_S3_ENDPOINT:-}
+            SHARE_S3_REGION: ${SHARE_S3_REGION:-}
+            SHARE_S3_ACCESS_KEY_ID: ${SHARE_S3_ACCESS_KEY_ID:-}
+            SHARE_S3_SECRET_ACCESS_KEY: ${SHARE_S3_SECRET_ACCESS_KEY:-}
+            # Signs a gated link's passes; blank derives a key from BETTER_AUTH_SECRET.
+            SHARE_PASS_SECRET: ${SHARE_PASS_SECRET:-}
+            # A Google Web client whose authorized JavaScript origin is SHARE_ORIGIN, for invited visitors; blank offers
+            # only a mailed code.
+            SHARE_GOOGLE_CLIENT_ID: ${SHARE_GOOGLE_CLIENT_ID:-}
+            SHARE_FILE_MAX_BYTES: ${SHARE_FILE_MAX_BYTES:-}
+            SHARE_MAX_BYTES: ${SHARE_MAX_BYTES:-}
+            SHARE_ACCOUNT_MAX_BYTES: ${SHARE_ACCOUNT_MAX_BYTES:-}
         # WHERE THE DATABASE IS DUMPED BEFORE EVERY MIGRATION. The api's boot pg_dumps the database here when the image
         # carries migrations the database has not applied, and refuses to migrate when it cannot: there are no down
         # migrations, and an older api image will not run over a newer schema, so this dump is the only way back. Its
         # own volume, apart from postgres-data, so losing one never takes the other. Restoring: _platform/api/README.md.
+        # And where the `fs` store keeps shared links' ciphertext (SHARE_DIR), apart from both.
         volumes:
             - migration-backups:/backups
+            - shares:/shares
         healthcheck:
             test: ["CMD", "bun", "--eval", "fetch('http://127.0.0.1:6480/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
             interval: 10s
@@ -340,3 +362,5 @@ volumes:
         name: intentic-platform-db
     migration-backups:
         name: intentic-platform-migration-backups
+    shares:
+        name: intentic-platform-shares

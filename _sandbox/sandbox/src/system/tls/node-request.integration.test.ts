@@ -32,6 +32,28 @@ const serve = async (handler: (request: IncomingMessage, response: ServerRespons
 };
 
 describe("nodeRequest", () => {
+    it("streams a body a chunk at a time, under the length it said, and fails when a chunk fails to come", async () => {
+        const { url } = await serve((request, response) => {
+            const parts: Buffer[] = [];
+            request.on("data", (part: Buffer) => parts.push(part));
+            request.on("end", () => response.end(`${request.headers["content-length"] ?? "-"}:${Buffer.concat(parts).toString("utf8")}`));
+        });
+        async function* chunks(): AsyncGenerator<Uint8Array> {
+            yield Buffer.from("seal");
+            await pause(10);
+            yield Buffer.from("ed");
+        }
+
+        const answer = await nodeRequest(url, { method: "POST", headers: { "content-length": "6" }, stream: chunks() });
+
+        expect(answer.body.toString("utf8")).toBe("6:sealed");
+        async function* broken(): AsyncGenerator<Uint8Array> {
+            yield Buffer.from("half");
+            throw new Error("the file went away");
+        }
+        await expect(nodeRequest(url, { method: "POST", headers: { "content-length": "8" }, stream: broken() })).rejects.toThrow("the file went away");
+    });
+
     it("decodes a character whose bytes arrive in two chunks", async () => {
         const bytes = Buffer.from("zł€", "utf8");
         const { url } = await serve((_request, response) => {

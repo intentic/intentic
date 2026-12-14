@@ -37,6 +37,8 @@ export interface EntryVerbs {
     readonly moveHere?: () => void;
     // Puts the entry's workspace path, or the selection's one per line, on the clipboard as text.
     readonly copyPath?: () => void;
+    // Shares the one entry as a link that opens while the sandbox is off (the shell's Share dialog).
+    readonly share?: () => void;
 }
 
 // The key each verb answers to on the surface, drawn at the right of its row: how a reader learns them.
@@ -143,6 +145,10 @@ const downloadRow = (input: EntryMenuInput): MenuItem[] => {
           : t(`workspace.entryMenu.download`);
     return [{ label, icon: `download`, command: verbs.download }];
 };
+
+// One entry at a time, since a link is to one file or folder; an outward act, so a writer's menu has it and a reader's not.
+const shareRow = ({ target, multi, verbs }: EntryMenuInput): MenuItem[] =>
+    target === undefined || multi || verbs.share === undefined ? [] : [{ label: t(`workspace.entryMenu.share`), icon: `send`, command: verbs.share }];
 
 // Changes nothing and is read anywhere, so every menu with a target has it: the read-only one and an archive's too.
 const copyPathRow = ({ target, multi, count, verbs }: EntryMenuInput): MenuItem[] =>
@@ -255,6 +261,7 @@ const entryVerbs = (input: EntryMenuInput): MenuItem[] => {
             : []),
         ...copyPathRow(input),
         ...downloadRow(input),
+        ...shareRow(input),
     ];
     return [...withSeparator(changes), ...withSeparator(carries)];
 };

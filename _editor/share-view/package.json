@@ -14,7 +14,8 @@
         "dist"
     ],
     "exports": {
-        "./page": "./dist/index.html"
+        "./page": "./dist/index.html",
+        "./mount": "./src/mount.ts"
     },
     "scripts": {
         "build": "vite build",

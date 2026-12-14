@@ -1,0 +1,127 @@
+<script setup lang="ts">
+import { useT } from "@intentic/ui/i18n";
+import type { ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
+import { computed, defineAsyncComponent, onMounted, ref, watch } from "vue";
+import FileView from "./components/FileView.vue";
+import FolderView from "./components/FolderView.vue";
+import PasswordWall from "./components/PasswordWall.vue";
+import PrimaryButton from "./components/PrimaryButton.vue";
+import ReportDialog from "./components/ReportDialog.vue";
+import SignInWall from "./components/SignInWall.vue";
+import StatusScreen from "./components/StatusScreen.vue";
+import TopBar from "./components/TopBar.vue";
+import { saveBytes } from "./download";
+import { readLink } from "./link";
+import { fileName } from "./renderers";
+import { createShareSession } from "./session";
+
+// The page a shared link opens: read the link, ask the share host what stands before the copy, pass the wall, open
+// the manifest, then draw the share as what it is (one file, a folder, a conversation).
+
+// The conversation view brings share-view's components and the editor's chat with them; only a conversation pays.
+const ConversationView = defineAsyncComponent(() => import(`./components/ConversationView.vue`));
+
+const t = useT();
+const link = readLink(window.location);
+const session = link.ok ? createShareSession(link) : undefined;
+const state = computed(() => session?.state.value);
+
+onMounted(() => void session?.start());
+
+const manifest = computed(() => (state.value?.kind === `open` ? state.value.manifest : undefined));
+const sender = computed(() => {
+    const now = state.value;
+    return now !== undefined && `sender` in now ? now.sender : undefined;
+});
+
+// The file Download saves: the one on screen.
+const current = ref<ShareManifestFile>();
+watch(manifest, (opened) => {
+    current.value = opened?.kind === `file` ? opened.files.find((file) => file.path === opened.entry) : undefined;
+    document.title = opened === undefined ? `Intentic` : opened.title;
+});
+
+const drawer = ref(false);
+const reporting = ref(false);
+const downloadProgress = ref<number>();
+
+const download = async (): Promise<void> => {
+    const file = current.value;
+    if (session === undefined || file === undefined || downloadProgress.value !== undefined) {
+        return;
+    }
+    downloadProgress.value = 0;
+    try {
+        const bytes = await session.file(file, (done, total) => {
+            downloadProgress.value = total === 0 ? 100 : Math.round((done / total) * 100);
+        });
+        saveBytes(fileName(file.path), file.type, bytes);
+    } finally {
+        downloadProgress.value = undefined;
+    }
+};
+
+// What a link that does not open says: a title in the display face and, where there is one, what to do about it.
+const closedWords = computed((): { readonly title: string; readonly line: string } | undefined => {
+    if (!link.ok) {
+        return link.reason === `incomplete`
+            ? { title: t(`viewer.closed.incomplete`), line: t(`viewer.closed.incompleteLine`) }
+            : { title: t(`viewer.closed.notALink`), line: t(`viewer.closed.notALinkLine`) };
+    }
+    const now = state.value;
+    if (now?.kind === `damaged`) {
+        return { title: t(`viewer.closed.damaged`), line: t(`viewer.closed.damagedLine`) };
+    }
+    if (now?.kind !== `closed`) {
+        return undefined;
+    }
+    switch (now.why) {
+        case `expired`:
+            return { title: t(`viewer.closed.expired`), line: t(`viewer.closed.expiredLine`) };
+        case `removed`:
+            return { title: t(`viewer.closed.removed`), line: t(`viewer.closed.removedLine`) };
+        case `held`:
+            return { title: t(`viewer.closed.held`), line: `` };
+        default:
+            return { title: t(`viewer.closed.unknown`), line: t(`viewer.closed.unknownLine`) };
+    }
+});
+</script>
+
+<template>
+    <div class="flex h-dvh flex-col overflow-hidden">
+        <TopBar
+            :sender="sender"
+            :title="manifest?.title"
+            :can-download="current !== undefined"
+            :can-report="session !== undefined && (state?.kind === `open` || state?.kind === `password` || state?.kind === `sign-in`)"
+            :show-files="manifest?.kind === `folder`"
+            :download-progress="downloadProgress"
+            @download="download"
+            @report="reporting = true"
+            @files="drawer = true"
+        />
+        <main class="relative min-h-0 flex-1 overflow-y-auto">
+            <StatusScreen v-if="closedWords" :title="closedWords.title" :line="closedWords.line" muted />
+            <StatusScreen v-else-if="state?.kind === `unreachable`" :title="t(`viewer.closed.unreachable`)" :line="t(`viewer.closed.unreachableLine`)" muted>
+                <PrimaryButton @click="session?.start()">{{ t(`viewer.closed.retry`) }}</PrimaryButton>
+            </StatusScreen>
+            <PasswordWall v-else-if="session && state?.kind === `password`" :session="session" :sender="state.sender" />
+            <SignInWall
+                v-else-if="session && state?.kind === `sign-in`"
+                :session="session"
+                :sender="state.sender"
+                :google-client-id="state.googleClientId"
+                :again="state.again"
+            />
+            <template v-else-if="session && manifest">
+                <FolderView v-if="manifest.kind === `folder`" v-model:drawer="drawer" :session="session" :manifest="manifest" @current="current = $event" @download="download" />
+                <ConversationView v-else-if="manifest.kind === `conversation`" :session="session" :manifest="manifest" />
+                <FileView v-else-if="current" :session="session" :file="current" :set="manifest.files" @download="download" />
+            </template>
+            <!-- Loading the status, or opening the manifest: the seal alone, at rest, for the moment that takes. -->
+            <StatusScreen v-else />
+        </main>
+        <ReportDialog v-if="session" v-model:open="reporting" :session="session" />
+    </div>
+</template>

@@ -4,6 +4,7 @@ import {
     type IngressOutput,
     type IngressRouteName,
     type IngressRouteSpec,
+    ingressPath,
     ingressRefusalOf,
     PLATFORM_INGRESS,
 } from "@intentic/api-contract/ingress";
@@ -27,6 +28,8 @@ export interface PlatformExchange {
     readonly path: string;
     readonly headers: Readonly<Record<string, string>>;
     readonly payload?: string;
+    // A raw body streamed as the socket takes it, for a route whose body is bytes (a shared link's blob).
+    readonly raw?: RawBody;
     // Cuts a socket that has gone quiet this long (PLATFORM_IDLE_MS unless set), rejecting with `idleError`; `signal`
     // bounds the whole exchange.
     readonly idleMs?: number;
@@ -40,14 +43,29 @@ export interface PlatformAnswer {
     readonly contentType: string | undefined;
 }
 
+// A raw body: its length, said up front so the platform can refuse one past its limits before reading it, and its bytes
+// as chunks, read one at a time.
+export interface RawBody {
+    readonly length: number;
+    readonly chunks: AsyncIterable<Uint8Array>;
+}
+
+const contentHeaders = (call: PlatformExchange) => {
+    if (call.raw !== undefined) {
+        return { "content-type": "application/octet-stream", "content-length": String(call.raw.length) };
+    }
+    return call.payload === undefined ? {} : { "content-type": "application/json" };
+};
+
 // Resolves with whatever the platform answered, a refusal included; rejects only when it could not be reached.
 export const exchangeWithPlatform = async (config: Config, call: PlatformExchange): Promise<PlatformAnswer> => {
     const url = new URL(call.path, config.platform.url);
     const idleError = call.idleError ?? "the platform did not respond in time";
     const answer = await nodeRequest(url, {
         method: call.method,
-        headers: { ...call.headers, ...(call.payload === undefined ? {} : { "content-type": "application/json" }) },
+        headers: { ...call.headers, ...contentHeaders(call) },
         body: call.payload,
+        stream: call.raw?.chunks,
         insecure: isLocalHost(url.hostname),
         idleMs: call.idleMs ?? PLATFORM_IDLE_MS,
         idleError: () => new Error(idleError),
@@ -73,6 +91,10 @@ export interface IngressCall<K extends DaemonIngressRoute> {
     readonly input?: IngressInput<K>;
     // The account's provisioning token, for the routes that take one rather than this sandbox's connect token.
     readonly bearer?: string;
+    // The route's `{param}` segments, for a path that has them.
+    readonly params?: Readonly<Record<string, string>>;
+    // The body of a route that takes raw bytes.
+    readonly raw?: RawBody;
     readonly idleMs?: number;
     readonly idleError?: string;
     readonly signal?: AbortSignal;
@@ -87,9 +109,10 @@ export const ingressExchange = <K extends DaemonIngressRoute>(config: Config, ca
     }
     return {
         method: route.method,
-        path: route.path,
+        path: ingressPath(call.route, call.params),
         headers: route.auth === "provisioning" ? { authorization: `Bearer ${credential}` } : { [CONNECT_TOKEN_HEADER]: credential },
         ...(route.body === "json" ? { payload: JSON.stringify(call.input ?? {}) } : {}),
+        ...opt("raw", route.body === "raw" ? call.raw : undefined),
         ...(call.idleMs === undefined ? {} : { idleMs: call.idleMs }),
         ...(call.idleError === undefined ? {} : { idleError: call.idleError }),
         ...(call.signal === undefined ? {} : { signal: call.signal }),

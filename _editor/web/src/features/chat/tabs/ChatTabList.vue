@@ -17,7 +17,6 @@ import { chatDoneWith, type FinishedFold, foldFinished, runDoneWith } from "./do
 import { windowRole } from "../../../lib/windows/windowRole";
 import { tabLabel, tabsInLane } from "./tabs";
 import { createChatRowActions, provideChatRowActions } from "./useChatRowActions";
-import ChatShareDialog from "../panel/ChatShareDialog.vue";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { chatRun, showingRunGraph } from "../../../models/conversations/run/chatRun";
 import { openRunInChat } from "../../../models/fleet/openRun";
@@ -48,7 +47,7 @@ const emit = defineEmits<{
 const { conversations, activeId, tabReveal, panes } = useChat();
 const { agentById, fleet, loadArchived } = useAgents();
 
-// One set of row verbs; this list draws only their menu, hover card, share dialog and rename error.
+// One set of row verbs; this list draws only their menu, hover card and rename error (Share is the shell's dialog).
 const root = ref<HTMLElement | null>(null);
 const actions = createChatRowActions({
     // A press on a card means that chat: one showing a subagent in its column steps back out of it (subagentView.ts).
@@ -61,7 +60,7 @@ const actions = createChatRowActions({
     rowOrder: () => [...(root.value?.querySelectorAll(`[data-chat-tab]`) ?? [])].map((row) => row.getAttribute(`data-chat-tab`) ?? ``),
 });
 provideChatRowActions(actions);
-const { edit, hoverCard, menu: tabMenu, menuId, menuItems: tabMenuItems, shareTarget } = actions;
+const { edit, hoverCard, menu: tabMenu, menuId, menuItems: tabMenuItems } = actions;
 
 // Runs are grouped by lane as long as the ledger holds them; chatRun marks only which row is selected.
 const { runs: workflowRuns } = useWorkflowRuns();
@@ -363,12 +362,5 @@ defineExpose({ beginRename: actions.beginRename });
         <HoverCard ref="hoverCard" />
         <!-- Unnamed again on close, so the model above collapses to its one dependency until the next right-click. -->
         <ContextMenu ref="tabMenu" :model="tabMenuItems" :min-width="13" @hide="menuId = undefined" />
-        <ChatShareDialog
-            v-if="shareTarget"
-            visible
-            :conversation-id="shareTarget.id"
-            :title="shareTarget.title"
-            @update:visible="!$event && (shareTarget = undefined)"
-        />
     </div>
 </template>

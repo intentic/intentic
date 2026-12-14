@@ -5,6 +5,7 @@ import { repoRoot } from "@intentic/constants/node";
 import { defineConfig } from "vite";
 import { sourceAliases } from "../web/source-aliases.ts";
 import { SHARE_VIEWER_BASE } from "../../_shared/sandbox-contract/src/ids/share-paths.ts";
+import { sharePageEnvironment } from "./vite.app-environment.ts";
 
 // Builds the page a shared conversation renders as, compiling the app's own chat components directly so a
 // recipient sees the same code, with no router, daemon client or store in the bundle. `base` is fixed
@@ -14,7 +15,7 @@ const fromRoot = (path: string): string => join(repoRoot(import.meta.url), path)
 
 export default defineConfig({
     base: SHARE_VIEWER_BASE,
-    plugins: [vue(), tailwindcss()],
+    plugins: [sharePageEnvironment(), vue(), tailwindcss()],
     resolve: {
         alias: {
             // Listed before the workspace aliases, since a string alias also matches `<key>/…`.

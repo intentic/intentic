@@ -76,5 +76,45 @@
     "common": {
         "actionFailed": "L'action a échoué.",
         "newTab": "Nouvel onglet"
+    },
+    "sharedLinks": {
+        "sharedLinks": "Liens partagés",
+        "anyone": "Quiconque a le lien",
+        "password": "Lien et mot de passe",
+        "invitedMore": "{first} et {n} de plus",
+        "neverExpires": "N'expire jamais",
+        "expires": "Jusqu'au {date}",
+        "expiredOn": "Expiré le {date}",
+        "notOpened": "Pas encore ouvert",
+        "views": "Ouvert une fois, {when} | Ouvert {n} fois, la dernière {when}",
+        "viewerViews": "une fois, {when} | {n} fois, la dernière {when}",
+        "copyLink": "Copier le lien",
+        "update": "Mettre à jour",
+        "tryAgain": "Réessayer",
+        "updateNote": "Prend une nouvelle copie. Même lien.",
+        "changeAccess": "Modifier l'accès",
+        "stopSharing": "Cesser de partager",
+        "stopHeader": "Cesser de partager « {title} » ?",
+        "stopDescription": "Le lien ne s'ouvre plus pour personne, et sa copie est supprimée.",
+        "usage": "{used} sur {max} utilisés",
+        "empty": "Rien n'est encore partagé par lien. Appuyez sur Partager sur un fichier, un dossier ou une discussion.",
+        "noPlatform": "Ce sandbox n'est pas connecté à Intentic : il ne peut donc pas créer de liens qui s'ouvrent quand il est éteint.",
+        "notOffered": "La plateforme Intentic de ce sandbox ne garde pas de liens partagés.",
+        "unreachable": "Intentic est injoignable pour le moment. Les liens s'ouvrent toujours ; les nouveaux attendent que ce sandbox soit en ligne.",
+        "state": {
+            "pending": "En cours",
+            "expired": "Expiré",
+            "held": "Retenu après un signalement",
+            "failed": "Échec"
+        },
+        "explainer": {
+            "title": "S'ouvre quand votre sandbox est éteint",
+            "sandboxOff": "Votre sandbox, éteint",
+            "lockedCopy": "Copie chiffrée",
+            "linkHolder": "Qui a le lien",
+            "cannotRead": "La clé est dans le lien. Intentic ne peut pas lire la copie.",
+            "snapshot": "Un lien est un instantané. Mettre à jour prend une nouvelle copie.",
+            "stop": "Cesser de partager supprime la copie."
+        }
     }
 }

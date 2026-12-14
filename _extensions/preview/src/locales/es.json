@@ -76,5 +76,45 @@
     "common": {
         "actionFailed": "La acción falló.",
         "newTab": "Nueva pestaña"
+    },
+    "sharedLinks": {
+        "sharedLinks": "Enlaces compartidos",
+        "anyone": "Cualquiera con el enlace",
+        "password": "Enlace y contraseña",
+        "invitedMore": "{first} y {n} más",
+        "neverExpires": "No caduca",
+        "expires": "Hasta el {date}",
+        "expiredOn": "Caducó el {date}",
+        "notOpened": "Aún no se ha abierto",
+        "views": "Abierto una vez, {when} | Abierto {n} veces, la última {when}",
+        "viewerViews": "una vez, {when} | {n} veces, la última {when}",
+        "copyLink": "Copiar el enlace",
+        "update": "Actualizar",
+        "tryAgain": "Reintentar",
+        "updateNote": "Hace una copia nueva. Mismo enlace.",
+        "changeAccess": "Cambiar el acceso",
+        "stopSharing": "Dejar de compartir",
+        "stopHeader": "¿Dejar de compartir «{title}»?",
+        "stopDescription": "El enlace deja de abrirse para todos y su copia se borra.",
+        "usage": "{used} de {max} usados",
+        "empty": "Aún no hay nada compartido como enlace. Pulsa Compartir en un archivo, una carpeta o un chat.",
+        "noPlatform": "Este sandbox no está conectado a Intentic, así que no puede crear enlaces que se abran mientras está apagado.",
+        "notOffered": "La plataforma Intentic que usa este sandbox no guarda enlaces compartidos.",
+        "unreachable": "No se puede llegar a Intentic ahora. Los enlaces siguen abriéndose; los nuevos esperan a que este sandbox esté en línea.",
+        "state": {
+            "pending": "Creándose",
+            "expired": "Caducado",
+            "held": "Retenido tras una denuncia",
+            "failed": "Falló"
+        },
+        "explainer": {
+            "title": "Se abre con tu sandbox apagado",
+            "sandboxOff": "Tu sandbox, apagado",
+            "lockedCopy": "Copia cifrada",
+            "linkHolder": "Quien tenga el enlace",
+            "cannotRead": "La clave va en el enlace. Intentic no puede leer la copia.",
+            "snapshot": "Un enlace es una instantánea. Actualizar hace una copia nueva.",
+            "stop": "Dejar de compartir borra la copia."
+        }
     }
 }

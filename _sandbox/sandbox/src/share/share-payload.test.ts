@@ -229,6 +229,7 @@ describe("a shared page the outbox then sniffs", () => {
         anthropic: `sk-ant-api03-${"a1B2".repeat(6)}`,
         "stripe secret": `sk_live_${"a1B2".repeat(6)}`,
         "stripe restricted": `rk_live_${"a1B2".repeat(6)}`,
+        "shared link": `https://share.example/s/${"a".repeat(22)}#${"b".repeat(43)}`,
         "aws access key": `AKIA${"ABCD2345".repeat(2)}`,
         "aws session key": `ASIA${"ABCD2345".repeat(2)}`,
         google: `AIza${"a1B2_c3D4-".repeat(3)}abcde`,

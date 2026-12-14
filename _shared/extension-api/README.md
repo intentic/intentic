@@ -199,6 +199,9 @@ flowchart LR
   `ViewAsk` per decision, which the host draws in its Needs you inbox beside what agents are waiting on, with up to
   three presses answered in place and an `open` path back to the view for editing, scheduling and history. Read it off
   module state that stays current while the view is closed (`sandboxPoll`), as the badge is.
+- `api.shareLinks.open` (2.69.0) opens the host's Share dialog on a file, folder or conversation, or on a link already
+  made, and answers the link it closed on. The link keeps opening while the sandbox is off; the list of links is
+  `api.sandbox.rpc.shareLinks.list()` ([share-links.ts](src/share-links.ts)).
 - `./protocol` exports only the version and the engines matcher, for the daemon, which cannot load the Vue-dependent
   barrel. `./runtime` and `./testing` are Node-only and free of Vue too.
 

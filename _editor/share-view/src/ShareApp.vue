@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PAGE_BRIDGE } from "@intentic/sandbox-contract/text/pages";
 import { PAGE_MAX_HEIGHT } from "@intentic/sandbox-contract/events/requests";
-import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import type { SharePayload, TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import Icon from "@intentic/ui/icon";
 import Markdown from "@intentic/ui/markdown-view";
 import { formatDate, formatDateTime } from "@intentic/ui/format";
@@ -10,21 +10,35 @@ import { dayMarksOf, turnsOf } from "@intentic/web/models/conversations/transcri
 import ChatToolCard from "@intentic/web/features/chat/tools/ChatToolCard.vue";
 import ChatReviewCard from "@intentic/web/features/chat/transcript/review/ChatReviewCard.vue";
 import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
-import { readPayload } from "./payload";
-import { shareSurface } from "./shareSurface";
+import { type PayloadResult, readPayload } from "./payload";
+import { publishedHost, type ShareHost } from "./shareHost";
 import { useT } from "@intentic/ui/i18n";
 
 // Renders the published conversation using the app's own markdown engine and tool card, adding only the bubble,
 // thinking fold and day markers around them. Deliberately not ChatMessageView (the live row): a record has no
 // pending card, no streaming, nobody to answer anything.
 
+// Published, the page reads the conversation from its own document and its pictures sit beside it. Mounted by another
+// page (mount.ts, for a shared link), that page hands over the parsed conversation and says where its files are.
+const { payload: given, host = publishedHost } = defineProps<{ payload?: SharePayload; host?: ShareHost }>();
+
 const t = useT();
 
-const result = readPayload();
+const result: PayloadResult = given === undefined ? readPayload() : { ok: true, payload: given };
 const payload = computed(() => (result.ok ? result.payload : undefined));
 
 // Tool cards here reach nothing beyond their own pictures — the whole difference from the app's live transcript.
-provide(CHAT_SURFACE, shareSurface);
+provide(CHAT_SURFACE, { imageUrl: host.picture });
+
+// Each page frame is handed its content once, by a host that frames pages itself.
+const framed = new WeakSet<HTMLIFrameElement>();
+const onPageLoad = (event: Event, path: string): void => {
+    const frame = event.currentTarget;
+    if (frame instanceof HTMLIFrameElement && !framed.has(frame)) {
+        framed.add(frame);
+        host.page.loaded?.(frame, path);
+    }
+};
 
 // The shared prose renderer gets no file-link decorator here (there's no workspace to link into) but keeps
 // everything else, including figures, so a diagram-focused share still shows its diagram.
@@ -56,6 +70,9 @@ const pageHeights = ref<Record<string, number>>({});
 const pageHeight = (page: NonNullable<TranscriptRow["page"]>): number =>
     Math.min(page.height ?? PAGE_MAX_HEIGHT, Math.max(48, pageHeights.value[page.path] ?? page.measured ?? 320));
 const onPageMessage = (event: MessageEvent): void => {
+    if (event.origin !== `null` || event.source === null) {
+        return;
+    }
     const height = (event.data as { method?: unknown; params?: { height?: unknown } } | null)?.params?.height;
     if ((event.data as { method?: unknown } | null)?.method !== PAGE_BRIDGE.sizeChanged || typeof height !== `number` || !Number.isFinite(height)) {
         return;
@@ -105,13 +122,9 @@ const toggleThinking = (index: number): void => {
                         </div>
                         <!-- Published beside the page: these are the actual bytes the agent looked at, not a filename standing in. -->
                         <div v-if="message.attachments?.length" class="flex flex-wrap justify-end gap-1">
-                            <img
-                                v-for="path in message.attachments"
-                                :key="path"
-                                :src="path"
-                                :alt="path"
-                                class="max-h-40 rounded border border-line object-contain"
-                            />
+                            <template v-for="path in message.attachments" :key="path">
+                                <img v-if="host.picture(path)" :src="host.picture(path)" :alt="path" class="max-h-40 rounded border border-line object-contain" />
+                            </template>
                         </div>
                     </div>
 
@@ -150,9 +163,9 @@ const toggleThinking = (index: number): void => {
                         />
 
                         <!-- A page the agent showed, published beside this one: its scripts run, sealed off from this page and the network. -->
-                        <div v-if="message.page" class="px-3.5">
+                        <div v-if="message.page && host.page.src(message.page.path)" class="px-3.5">
                             <iframe
-                                :src="message.page.path"
+                                :src="host.page.src(message.page.path)"
                                 :title="message.page.title"
                                 sandbox="allow-scripts"
                                 referrerpolicy="no-referrer"
@@ -160,6 +173,7 @@ const toggleThinking = (index: number): void => {
                                 class="block w-full border-0"
                                 :style="{ height: `${pageHeight(message.page)}px` }"
                                 :data-share-page="message.page.path"
+                                @load="onPageLoad($event, message.page.path)"
                             />
                         </div>
 
@@ -177,7 +191,7 @@ const toggleThinking = (index: number): void => {
         </div>
 
         <!-- Same attribution volume as the outbox's status pages, placed after the content rather than before it. -->
-        <footer class="chat-footer mt-2 border-t border-line pt-3 text-center text-2xs text-subtle">
+        <footer v-if="host.footer" class="chat-footer mt-2 border-t border-line pt-3 text-center text-2xs text-subtle">
             <a href="https://intentic.dev" target="_blank" rel="noopener" class="text-link hover:underline">
                 {{ t(`share.shareApp.shared`) }} <b>Intentic</b>{{ t(`share.shareApp.runOwnAgents`) }}
             </a>

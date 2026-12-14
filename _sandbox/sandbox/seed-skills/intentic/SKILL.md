@@ -123,7 +123,7 @@ with no restart (`references/instructions-and-settings.md`).
 | to deploy, roll back or promote a stack a repository declares in `.intentic/stacks.json`, or see what runs where | the Deployments extension's tools: `environments`, `deploy_environment`, `rollback_environment`, `promote_environment`, `environment_history`. Its secrets reach the server only under the owner's grant: `secrets grant-stack <repo> <stack> <device> NAME... --why "…"` asks on a card (`references/secrets-and-privacy.md`) |
 | a credential that says it needs approval, an account that looks unconnected, or a secret refused for where it was going | it is gated or host-guarded: `secrets gates`, `secrets hosts NAME`, `secrets request <id> --why "…"` (`references/secrets-and-privacy.md`) |
 | personal data kept from untrusted model providers, or tokens like `⟦PERSON_3⟧` in what you read | the privacy shield: write a token exactly as given and it resolves before anything runs; `privacy` says whether it is on, `privacy learn` teaches it a dataset (`references/secrets-and-privacy.md`) |
-| a file handed over by link | `/work/public/`, and say the link is public |
+| a file handed over by link | `share-links create <path>` (a file, or a folder whole, as a small site with an `index.html`): an encrypted copy behind a link that opens while this sandbox is off, made only as the owner's guardrails allow; it is a snapshot, so `share-links update <id>` after a change, `share-links stop <id>` to take it down. `/work/public/` only for a live site served from here, and say that link is public |
 | an outside codebase studied | clone it into `/work/refs/` (`git clone --filter=blob:none`); in a fenced conversation, where the shelf is read-only, under `$TMPDIR` |
 | the version before your change built, tested or run, to compare with yours | `base run <command>` runs it in a shared read-only checkout of where your work started (`--at main` or a commit for another), builds warm, exit code the command's; never `git archive`, a reverted tree or a copied binary (`references/paths.md`) |
 | several pictures seen at once (screenshots, renders, sprites), a before and after compared, a video's frames, part of a picture enlarged | `glance sheet <files\|dir\|glob>`, `glance pair <before> <after> [--diff]` (prints changed-pixel %, max and mean delta and the changed region, so "unchanged" needs no eyeballing), `glance frames <video>`, `glance crop <image> x,y,w,h`. Each prints the path of one labelled image sized for a single Read, under `.intentic/records/artifacts/glance/`; `glance --help`. Not ffmpeg filter chains or PIL scripts by hand |
@@ -134,10 +134,11 @@ with no restart (`references/instructions-and-settings.md`).
 ## Key paths
 
 `/work` is the workspace (your worktree, in an isolated turn); `/work/refs/` the reference shelf (read and clone
-into, never edit); `/work/public/` the outbox (public on the internet); `/work/.intentic/config/` the daemon's
-tracked configuration; `/opt/sandbox/package.json` the daemon's version (`0.0.0`: an unreleased build);
-`/history/logs/` its logs, read through the diagnostics tools. Every other path, what each config file holds, where a
-skill, SDK or dependency's source lives, and what a restart or a checkpoint does under a turn: `references/paths.md`.
+into, never edit); `/work/public/` the outbox (public on the internet, served only while this sandbox runs);
+`/work/.intentic/config/` the daemon's tracked configuration; `/opt/sandbox/package.json` the daemon's version
+(`0.0.0`: an unreleased build); `/history/logs/` its logs, read through the diagnostics tools. Every other path, what
+each config file holds, where a skill, SDK or dependency's source lives, and what a restart or a checkpoint does under
+a turn: `references/paths.md`.
 
 ## The editor
 

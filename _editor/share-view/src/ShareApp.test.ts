@@ -2,7 +2,8 @@
 // This is the one surface an outsider touches, so "nothing here reaches back into the workspace" is checked
 // against real output, not the source.
 import type { TranscriptRow, SharePayload } from "@intentic/sandbox-contract/events/transcript";
-import { type App, createApp } from "vue";
+import { PAGE_BRIDGE } from "@intentic/sandbox-contract/text/pages";
+import { type App, createApp, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { formatDate } from "@intentic/ui/format";
 
@@ -145,4 +146,47 @@ it(`names a day above the first turn sent on it and nowhere else`, () => {
     );
     const marks = [...element.querySelectorAll(`main > div.items-center:not(.justify-center)`)].map((mark) => mark.textContent?.trim());
     expect(marks).toEqual([formatDate(monday), formatDate(tuesday)]);
+});
+
+// Mounted by a shared link's page (mount.ts), the conversation arrives parsed and its files are wherever that page
+// says: decrypted in the reader's browser, each at a blob: URL, each page framed by the host.
+it(`draws a conversation it was handed, with its pictures and pages where the host says they are`, async () => {
+    const element = document.createElement(`div`);
+    document.body.append(element);
+    const framed: string[] = [];
+    app = createApp(ShareApp, {
+        payload: conversation([
+            { role: `user`, text: `what does the chart say`, attachments: [`files/1-chart.png`, `files/2-gone.png`] },
+            { role: `assistant`, text: `It rises.`, page: { id: `p1`, path: `files/page-1.html`, title: `Chart` } },
+        ]),
+        host: {
+            picture: (path: string) => (path === `files/1-chart.png` ? `blob:viewer/1` : undefined),
+            page: { src: () => `/frame.html`, loaded: (_frame: HTMLIFrameElement, path: string) => framed.push(path) },
+            footer: false,
+        },
+    });
+    app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
+    app.mount(element);
+
+    expect(element.textContent).toContain(`what does the chart say`);
+    // A picture the host cannot place draws nothing rather than a broken image.
+    expect([...element.querySelectorAll(`img`)].map((img) => img.getAttribute(`src`))).toEqual([`blob:viewer/1`]);
+    const frame = element.querySelector(`iframe`);
+    expect(frame?.getAttribute(`src`)).toBe(`/frame.html`);
+    frame?.dispatchEvent(new Event(`load`));
+    frame?.dispatchEvent(new Event(`load`));
+    // Handed its content once, however often the frame says it loaded.
+    expect(framed).toEqual([`files/page-1.html`]);
+    const resize = async (origin: string) => {
+        const data = { method: PAGE_BRIDGE.sizeChanged, params: { height: 215 } };
+        window.dispatchEvent(new MessageEvent(`message`, { source: frame?.contentWindow ?? null, origin, data }));
+        await nextTick();
+    };
+    await resize(`https://other.test`);
+    expect(frame?.style.height).toBe(`320px`);
+    await resize(`null`);
+    expect(frame?.style.height).toBe(`215px`);
+    // The host page carries its own attribution.
+    expect(element.querySelector(`footer`)).toBeNull();
 });

@@ -1,0 +1,10 @@
+<!-- The one Share dialog, drawn by the shell for whichever surface asked (models/share-links/shareLinkAsk.ts). Keyed by
+     its ask, so a second Share opens on its own target rather than inheriting the first one's form. -->
+<script setup lang="ts">
+import { settleShareLink, shareLinkAsk } from "../../models/share-links/shareLinkAsk";
+import ShareLinkDialog from "./ShareLinkDialog.vue";
+</script>
+
+<template>
+    <ShareLinkDialog v-if="shareLinkAsk" :key="JSON.stringify(shareLinkAsk.target)" :target="shareLinkAsk.target" @close="settleShareLink" />
+</template>

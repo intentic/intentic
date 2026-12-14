@@ -15,6 +15,7 @@ import { hostedPlanEnabled } from "./hosted/plan/hosted-plan.js";
 import { stripeGateway } from "./hosted/plan/hosted-plan-stripe.js";
 import { decideRelease, nextSeatOf } from "./hosted/plan/plan-change.js";
 import { carryOutPlanChange } from "./hosted/plan/plan-ledger.js";
+import { purgeGoneShares } from "../share/share-lifecycle.js";
 
 /* THE OWNER HAS NO SANDBOX IN THE TRASH BY THAT ID. */
 export class TrashedSandboxGone extends Error {}
@@ -106,6 +107,8 @@ export const trashSandbox = async (prisma: PrismaClient, config: Config, logger:
         // The app the dropped row named is now spoken for by the trash row above, which keeps the orphan reaper off it.
         await tx.sandbox.delete({ where: { id: sandboxId } });
     });
+    // Its shared links went with the row; their ciphertext goes from the store now (share-lifecycle.ts).
+    purgeGoneShares(prisma, config, logger);
     // Stopped once the row is gone, never before: a wake between a stop and the delete would restart it unbilled.
     if (hosted !== null) {
         await stopForTrash(config, logger, hosted);

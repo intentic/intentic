@@ -13,6 +13,7 @@ import { useAudience } from "../app/useAudience";
 import { effortLabelOf, effortRungOf } from "../models/providers/effortScale";
 import { modelLabelFor } from "../models/providers/providerCatalog";
 import { agentRunChoice, runAllowance, shellModelPicking } from "../models/conversations/accounts/shellModelPicking";
+import { askShareLink } from "../models/share-links/shareLinkAsk";
 import { summonChat } from "../models/conversations/run/summon";
 import { useChat } from "../models/conversations/run/useChat";
 import { accountsOf } from "../models/conversations/accounts/useChat-accounts";
@@ -536,6 +537,9 @@ export const createExtensionApi = (
                 };
             },
         },
+        // The shell's own Share dialog (models/share-links/shareLinkAsk.ts), the one every file and chat surface opens; its
+        // reads and writes are the app's, so they are not gated on the asking extension's manifest.
+        shareLinks: { open: askShareLink },
         // The app's pages, and the way to each from a view (apiLinks.ts).
         ...linksApi,
         // `navigation().currentRoute` rather than `useRoute()`: an extension may read this outside any component's setup,

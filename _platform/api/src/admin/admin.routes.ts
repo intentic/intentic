@@ -8,6 +8,7 @@ import { adminCosts } from "./admin-costs.js";
 import { adminDirectory, setDirectoryHidden } from "./admin-directory.js";
 import { adminFunnel } from "./admin-funnel.js";
 import { adminOverview } from "./admin-overview.js";
+import { adminShares, setShareHeld } from "./admin-shares.js";
 import { adminTrends } from "./admin-trends.js";
 import { adminUserDetail } from "./admin-user.js";
 import { adminUsers } from "./admin-users.js";
@@ -130,5 +131,20 @@ export const adminRoutes = {
         const admin = await mutating(context, `admin.directoryUnhide`, input.confirm, input.sandboxId);
         context.logger.warn({ admin: admin.email, sandboxId: input.sandboxId }, `directory card shown again`);
         return setDirectoryHidden(context.prisma, input.sandboxId, undefined);
+    }),
+
+    shares: os.admin.shares.handler(async ({ context, input }) => {
+        await audited(context, `admin.shares`);
+        return adminShares(context.prisma, context.config, input);
+    }),
+    shareHold: os.admin.shareHold.handler(async ({ context, input }) => {
+        const admin = await mutating(context, `admin.shareHold`, input.confirm, input.shareId);
+        context.logger.warn({ admin: admin.email, shareId: input.shareId, reason: input.reason }, `shared link held`);
+        return setShareHeld(context.prisma, input.shareId, { reason: input.reason.trim() });
+    }),
+    shareRelease: os.admin.shareRelease.handler(async ({ context, input }) => {
+        const admin = await mutating(context, `admin.shareRelease`, input.confirm, input.shareId);
+        context.logger.warn({ admin: admin.email, shareId: input.shareId }, `shared link released`);
+        return setShareHeld(context.prisma, input.shareId, undefined);
     }),
 };

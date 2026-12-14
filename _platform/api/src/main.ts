@@ -25,6 +25,8 @@ import { startSetupFailureMail } from "./sandbox/setup-failure-email.js";
 import { startWakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { bootIdentityOf, watchPlatformIdentity } from "./sandbox/recovery.js";
 import { startRetention } from "./retention.js";
+import { shareOriginRefusal } from "./share/share-rules.js";
+import { shareStoreRefusal } from "./share/share-store.js";
 import { emailSignInEnabled } from "./sign-in.js";
 import { startTracing } from "./tracing/setup.js";
 import { startBrowsingCatalog } from "./models/model-catalog.js";
@@ -49,6 +51,18 @@ const hybridKeyRefusal = hybridKeysRefusal(config);
 if (hybridKeyRefusal !== undefined) {
     logger.fatal(hybridKeyRefusal);
     process.exit(1);
+}
+// Shared links say at boot whether they are on; a bucket store missing a key stops the boot, not the first upload.
+const shareOriginProblem = shareOriginRefusal(config);
+if (shareOriginProblem !== undefined) {
+    logger.error(`${shareOriginProblem}: shared links are off until it is fixed`);
+} else if (config.share.origin !== ``) {
+    const storeProblem = shareStoreRefusal(config);
+    if (storeProblem !== undefined) {
+        logger.fatal(storeProblem);
+        process.exit(1);
+    }
+    logger.info({ origin: config.share.origin, storage: config.share.storage }, `shared links on`);
 }
 if (!config.secrets.key) {
     logger.warn(`SECRETS_KEY unset: OAuth/sandbox tokens will be persisted in plaintext (production refuses to start like this)`);

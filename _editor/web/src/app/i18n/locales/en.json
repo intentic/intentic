@@ -4383,24 +4383,6 @@
             "turnOnWorkflows": "Turn Workflows on to set up loops and workflows",
             "workflow": "workflow"
         },
-        "chatShareDialog": {
-            "addsWorkAgentDid": "Adds the work the agent did, the files it read and changed, what it ran, and its thinking. This publishes the code and command output that appear in those blocks.",
-            "anyoneLinkReadConversation": "Anyone with this link can read the conversation. It shows what was said up to now, and nothing after.",
-            "anyoneLinkReadNo": "Anyone with the link can read it: no sign-in. Secrets are stripped, but nothing else is.",
-            "couldNotShare": "The conversation could not be shared.",
-            "everything": "Everything",
-            "messagesOnly": "Messages only",
-            "noPublicAddress": "No public address",
-            "openSharedConversationIn": "Open the shared conversation in a new tab",
-            "promptsAgentsWrittenAnswers": "Your prompts and the agent's written answers.",
-            "share": "Share",
-            "shareConversation": "Share this conversation",
-            "sharing": "Sharing {title}",
-            "shownAtTopPage": "Shown at the top of the page, and used to name the link.",
-            "title": "Title",
-            "updateStopSharingAny": "You can update or stop sharing it any time from Sandbox ▸ Public.",
-            "whatToInclude": "What to include"
-        },
         "chatShotViewer": {
             "filmstrip": "Every picture in this conversation"
         },
@@ -15925,7 +15907,8 @@
             "newFolder": "New Folder",
             "openTerminal": "Open Terminal",
             "copyPath": "Copy Path",
-            "copyPaths": "Copy {count} Paths"
+            "copyPaths": "Copy {count} Paths",
+            "share": "Share…"
         },
         "fileBreadcrumb": {
             "alsoViewingFile": "also viewing this file"
@@ -16655,7 +16638,9 @@
             "printFailed": "Could not print this preview.",
             "downloadNamed": "Download {name}",
             "printNamed": "Print {name}",
-            "listFailed": "Could not read which documents this conversation made."
+            "listFailed": "Could not read which documents this conversation made.",
+            "share": "Share",
+            "shareNamed": "Share {name}"
         },
         "indexRuns": {
             "commitStopped": "Commit stopped. Nothing was recorded; anything already staged stays staged.",
@@ -17089,6 +17074,76 @@
         "badge": {
             "failed": "{count} stopped with an error | {count} stopped with an error",
             "starting": "{count} starting | {count} starting"
+        }
+    },
+    "shareLinks": {
+        "words": {
+            "accessLink": "Anyone with the link",
+            "accessPassword": "Link and password",
+            "accessInvite": "Only people I invite",
+            "never": "Never",
+            "days": "{n} days",
+            "shareFile": "Share file",
+            "shareFolder": "Share folder",
+            "shareConversation": "Share conversation",
+            "noPlatform": "This sandbox isn't connected to Intentic",
+            "noPlatformBody": "Nothing can keep a copy while it is off. A file in the public/ folder is shared live instead, while this sandbox is on.",
+            "notOffered": "Shared links aren't offered here",
+            "notOfferedBody": "The Intentic platform this sandbox uses keeps no shared links. A file in the public/ folder is shared live instead, while this sandbox is on.",
+            "unreachable": "Can't reach Intentic right now",
+            "unreachableBody": "Try again once this sandbox is online."
+        },
+        "shareLinkForm": {
+            "title": "Title",
+            "whatToInclude": "What to include",
+            "messagesOnly": "Messages only",
+            "messagesOnlyNote": "Your prompts and the agent's written answers.",
+            "everything": "Everything",
+            "everythingNote": "Adds the work the agent did: files it read and changed, commands it ran, its thinking.",
+            "whoCanOpen": "Who can open it",
+            "accessLinkNote": "No sign-in.",
+            "accessPasswordNote": "They type a password you choose.",
+            "accessInviteNote": "They sign in with Google or a code sent to their email.",
+            "password": "Password",
+            "keepPassword": "Keep the current password",
+            "atLeast": "At least {n} characters",
+            "showPassword": "Show password",
+            "hidePassword": "Hide password",
+            "invite": "Email addresses",
+            "addAnAddress": "Add at least one address.",
+            "notAnAddress": "One of these isn't an email address.",
+            "linkExpires": "Link expires",
+            "nowUntil": "now until {date}",
+            "nowNever": "now never",
+            "emailMe": "Email me when it's opened",
+            "emailMeNote": "This tells Intentic the title."
+        },
+        "shareLinkDialog": {
+            "changeAccess": "Change access",
+            "createLink": "Create link",
+            "shareAsPage": "Share as a page",
+            "asPageInstead": "It will be a page in the public/ folder instead, which opens only while this sandbox is on.",
+            "sharing": "Sharing {title}",
+            "couldNotShare": "It could not be shared.",
+            "changing": "Changing {title}",
+            "couldNotChange": "The link could not be changed.",
+            "placing": "Putting {path} in public/",
+            "couldNotPlace": "It could not be put in public/.",
+            "putInPublic": "Put it in public/",
+            "copyLink": "Copy link",
+            "openLink": "Open the link in a new tab",
+            "tryAgain": "Try again",
+            "opensWhileOff": "Opens even while this sandbox is off.",
+            "editsNeedUpdate": "Later changes reach it only when you press Update.",
+            "pageMade": "Shared as a page in public/. It opens only while this sandbox is on.",
+            "placedMade": "Put in public/. It opens only while this sandbox is on.",
+            "reading": "Reading the shared links",
+            "gone": "This link is no longer shared.",
+            "allSharedLinks": "All shared links"
+        },
+        "emailChips": {
+            "placeholder": "name{'@'}example.com",
+            "remove": "Remove {email}"
         }
     }
 }

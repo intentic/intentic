@@ -16,6 +16,8 @@ flowchart LR
     desktop -->|"starts a local one"| daemon
     daemon -->|"publishes a share"| share["share-view<br/>public page"]
     ui -.->|"compiled in"| share
+    api -->|"serves a shared link"| viewer["share-viewer<br/>shared link page"]
+    share -.->|"conversations, compiled in"| viewer
 ```
 
 | Package | Role |
@@ -28,3 +30,4 @@ flowchart LR
 | [mobile-core](mobile-core) | Rust core of the native app: sessions, the daemon's streams, the local store, rendered rows. |
 | [android-native](android-native) | The spike and bench that chose the native app's stack, measured on a Galaxy S10. |
 | [share-view](share-view) | Read-only page a shared conversation is published as. |
+| [share-viewer](share-viewer) | Page a shared link opens: decrypts the copy in the recipient's browser and shows it. |

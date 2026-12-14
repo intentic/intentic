@@ -1,15 +1,15 @@
-import { cp, mkdir, readFile, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, realpath, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { publishedPage } from "@intentic/sandbox-contract/text/pages";
 import type { SharePayload } from "@intentic/sandbox-contract/events/transcript";
 import { SHARE_DIR, SHARE_VIEWER_DIR } from "@intentic/sandbox-contract/share-paths";
-import { publicRoot } from "../public/public-files.js";
+import { blockByName, publicRoot } from "../public/public-files.js";
 import { stateRelPath } from "../state-paths.js";
 import { resolveRealWithin, resolveWithin, resolveWorkspacePath } from "../workspace/files/workspace-files-paths.js";
 import { readRegularFile } from "../store/plain-files/regular-file.js";
 import { sharePage } from "./share-page.js";
-import { redactSecrets, type SharePage, type SharePicture } from "./share-payload.js";
+import { isPicture, redactSecrets, type SharePage, type SharePicture } from "./share-payload.js";
 
 // Writes a share into the outbox, the only disk-touching part of sharing. Maintains two things: one shared copy of the
 // page's built assets, and a directory per share holding its own page and pictures (tree in share-paths.ts). Assets
@@ -44,14 +44,27 @@ const ARTIFACTS = stateRelPath(".intentic/records/artifacts/");
 // Where a transcript-named source really is, or undefined to copy nothing of it. Asked on disk as well as lexically,
 // since the path is the agent's choice: anything in the workspace outside the control plane, or anything in the
 // records above, and never through a symlinked folder that leads elsewhere (the vault, or out of /work).
-const shareSource = async (workspaceRoot: string, relPath: string): Promise<string | undefined> => {
+export const shareSource = async (workspaceRoot: string, relPath: string): Promise<string | undefined> => {
     const artifacts = join(workspaceRoot, ARTIFACTS);
     const lexical = resolveWithin(workspaceRoot, relPath);
     if (lexical !== undefined && lexical.startsWith(artifacts + sep)) {
-        return (await resolveRealWithin(artifacts, relative(artifacts, lexical)))?.real;
+        // The artifacts folder itself must not have been redirected into the vault or out of the workspace.
+        const found = await resolveRealWithin(artifacts, relative(artifacts, lexical));
+        return found?.real.startsWith(join(await realpath(workspaceRoot), ARTIFACTS) + sep) ? found.real : undefined;
     }
     const resolved = await resolveWorkspacePath(workspaceRoot, relPath);
     return resolved.kind === "inside" ? resolved.real : undefined;
+};
+
+// Apply the outbox's name checks to the resolved source before giving the attachment its public name.
+const attachmentSource = async (workspaceRoot: string, path: string): Promise<string | undefined> => {
+    const source = await shareSource(workspaceRoot, path);
+    if (source === undefined) {
+        return undefined;
+    }
+    const name = relative(await realpath(workspaceRoot), source).split(sep).join("/");
+    const visible = name.startsWith(`${ARTIFACTS}/`) ? name.slice(ARTIFACTS.length + 1) : name;
+    return blockByName(visible) === undefined ? source : undefined;
 };
 
 // What is published of a picture's bytes, or undefined to publish nothing of it: the privacy shield's painted copy while
@@ -63,24 +76,30 @@ export type PictureFilter = (bytes: Buffer) => Promise<Buffer | undefined>;
 // draws the picture's path as text.
 const copyPictures = async (workspaceRoot: string, dir: string, pictures: readonly SharePicture[], filter?: PictureFilter): Promise<void> => {
     for (const picture of pictures) {
-        const source = await shareSource(workspaceRoot, picture.source);
-        if (source === undefined) {
-            continue;
-        }
-        // Read through one descriptor that must still be a regular file inside where the source resolved: the name could be
-        // swapped for a link out of the workspace between resolving it and copying, and this copy is public.
-        // allow(silent-catch): a picture that cannot be read is skipped, as one that cannot be copied always was.
-        const read = await readRegularFile(source, { follow: false, roots: [dirname(source)], maxBytes: MAX_PICTURE_BYTES }).catch(() => undefined);
-        if (read === undefined) {
-            continue;
-        }
-        const target = join(dir, picture.published);
-        const published = filter === undefined ? read.bytes : await filter(read.bytes);
+        const published = await sharedPictureBytes(workspaceRoot, picture, filter);
         if (published !== undefined) {
+            const target = join(dir, picture.published);
             await mkdir(dirname(target), { recursive: true });
             await writeFile(target, published);
         }
     }
+};
+
+// What a share carries of one picture, or undefined for nothing: one that cannot be found, read or is withheld by the
+// filter. A shared link (share-links/) takes the bytes this way too, sealing them where the page copies them.
+export const sharedPictureBytes = async (workspaceRoot: string, picture: SharePicture, filter?: PictureFilter): Promise<Buffer | undefined> => {
+    const source = await attachmentSource(workspaceRoot, picture.source);
+    if (source === undefined || !isPicture(source)) {
+        return undefined;
+    }
+    // Read through one descriptor that must still be a regular file inside where the source resolved: the name could be
+    // swapped for a link out of the workspace between resolving it and copying, and this copy is public.
+    // allow(silent-catch): a picture that cannot be read is skipped, as one that cannot be copied always was.
+    const read = await readRegularFile(source, { follow: false, roots: [source], maxBytes: MAX_PICTURE_BYTES }).catch(() => undefined);
+    if (read === undefined) {
+        return undefined;
+    }
+    return filter === undefined ? read.bytes : await filter(read.bytes);
 };
 
 // A page is far smaller than any picture cap; one past this is a document, not a reply, and stays out.
@@ -91,17 +110,26 @@ const MAX_PAGE_BYTES = 25 * 1024 * 1024;
 // draws nothing where it stood.
 const copyPages = async (workspaceRoot: string, dir: string, pages: readonly SharePage[]): Promise<void> => {
     for (const page of pages) {
-        const source = await shareSource(workspaceRoot, page.source);
-        // Read through one descriptor, as a picture is (copyPictures).
-        // allow(silent-catch): a page that cannot be read is left out of the share, as this function's comment says.
-        const read = source === undefined ? undefined : await readRegularFile(source, { follow: false, roots: [dirname(source)], maxBytes: MAX_PAGE_BYTES }).catch(() => undefined);
-        if (read === undefined) {
+        const published = await sharedPageText(workspaceRoot, page);
+        if (published === undefined) {
             continue;
         }
         const target = join(dir, page.published);
         await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, publishedPage(redactSecrets(read.bytes.toString("utf8"))));
+        await writeFile(target, published);
     }
+};
+
+// What a share carries of one page, masked and sealed off the network, or undefined when it cannot be read.
+export const sharedPageText = async (workspaceRoot: string, page: SharePage): Promise<string | undefined> => {
+    const source = await attachmentSource(workspaceRoot, page.source);
+    if (source === undefined || !/\.html?$/iu.test(source)) {
+        return undefined;
+    }
+    // Read through one descriptor, as a picture is (sharedPictureBytes).
+    // allow(silent-catch): a page that cannot be read is left out of the share, as copyPages says.
+    const read = await readRegularFile(source, { follow: false, roots: [source], maxBytes: MAX_PAGE_BYTES }).catch(() => undefined);
+    return read === undefined ? undefined : publishedPage(redactSecrets(read.bytes.toString("utf8")));
 };
 
 // Writes one share whole; an update is the same write over the same id, with the directory cleared first so a picture

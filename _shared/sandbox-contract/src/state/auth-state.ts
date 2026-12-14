@@ -48,6 +48,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // This sandbox's one inbound wake secret, which every contact granted `wake` holds, and the wake secrets contacts
     // handed it (the daemon's s2s/contacts/s2s-secrets.ts).
     { path: "s2s-secrets.json", portability: "secret" },
+    // The links this sandbox shared with their secrets, and a password share's master key (the daemon's
+    // share-links/share-links-store.ts): whoever holds one opens that link's copy.
+    { path: "share-links.json", portability: "secret" },
     // The personal data the shield masked, by token, and the pictures it painted over.
     { path: "privacy-vault.json", portability: "secret" },
     { path: "privacy-images/", portability: "secret" },

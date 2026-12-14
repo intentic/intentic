@@ -3,12 +3,15 @@ import { ACCOUNT_HEADER, API_BASE_PATH, type BootReport, type SetupReport } from
 import { presentationDigest, type ReachabilityDeleted } from "@intentic/api-contract/ingress";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { ORPCError } from "@orpc/server";
-import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { type Auth, createAuth } from "./auth.js";
 import { crossSiteGuard } from "./http/cross-site-guard.js";
+import { type BunBindings, keepMachineChangesOpen } from "./http/machine-change.js";
+import { mountShares } from "./share/share-mount.js";
+import { shareDepsOf } from "./share/share-context.js";
 import { adminUpstreamRoutes } from "./admin/admin-upstream.routes.js";
 import { localHostname } from "@intentic/sandbox-contract/ids/hostnames";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
@@ -57,30 +60,12 @@ import { modelCatalogRoutes } from "./models/model-catalog.routes.js";
 import { databaseCatalogStore } from "./models/model-catalog.js";
 import { catalogSources } from "./models/catalog-sources.js";
 
-// `Bindings` is Bun's server as Bun.serve hands it to `fetch`, of which only the per-request idle timeout is used; it is
-// absent wherever the app is not served by Bun (the suites' app.request).
-type AppEnv = { Bindings: { readonly timeout?: (request: Request, seconds: number) => void } | undefined; Variables: { logger: Logger } };
+// `Bindings` is Bun's server as Bun.serve hands it to `fetch` (http/machine-change.ts).
+type AppEnv = { Bindings: BunBindings; Variables: { logger: Logger } };
 
 // The request-body ceilings (see the middleware in createApp): the platform's, and the trial's larger one.
 const BODY_LIMIT_BYTES = 1024 * 1024;
 const TRIAL_BODY_LIMIT_BYTES = 32 * 1024 * 1024;
-
-/* THE ROUTES THAT CHANGE A HOSTED MACHINE AND WAIT FOR IT. A restart, a rollback or a rebuild's swap waits for the new
- * version's daemon to come up (minutes, sandbox/hosted/gate/daemon-health.ts), a wake for a heal or a judged start, a
- * provision for a machine to start, a tier change for a move. Bun closes a request that has sent nothing for its idle
- * timeout (10s by default) with no response at all, which cut the owner off from the answer, the reason a version was
- * put back included, while the change went on without them; these lift it for themselves. */
-const MACHINE_CHANGE_PATHS = new Set([
-    ...[`hosted-restart`, `hosted-rollback`, `hosted-rebuild`, `wake`, `hosted-provision`].map((route) => `${API_BASE_PATH}/sandbox/${route}`),
-    `${API_BASE_PATH}/hosted-plan/tier`,
-]);
-
-const keepMachineChangesOpen: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (MACHINE_CHANGE_PATHS.has(c.req.path)) {
-        c.env?.timeout?.(c.req.raw, 0);
-    }
-    await next();
-};
 
 const hostOf = (url: string): string | undefined => (URL.canParse(url) ? new URL(url).host : undefined);
 
@@ -131,6 +116,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         }
     });
 
+    mountShares(app, shareDepsOf(config, prisma, logger)); // (2026-12-14) Shared links, ahead of CORS and the body limit (share-mount.ts).
     // CORS is required, not a safety net: the SPA calls this API cross-origin with no dev proxy.
     app.use(
         `*`,
@@ -585,7 +571,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.route(`/upstream`, adminUpstreamRoutes({ config, prisma, auth }));
 
     // A request that waits on a machine keeps its connection however long the wait (MACHINE_CHANGE_PATHS above).
-    app.use(`${API_BASE_PATH}/*`, keepMachineChangesOpen);
+    app.use(`${API_BASE_PATH}/*`, keepMachineChangesOpen<AppEnv>());
 
     // Everything under /rpc flows through the oRPC OpenAPI handler, with the request logger on the context.
     app.all(`${API_BASE_PATH}/*`, async (c) => {

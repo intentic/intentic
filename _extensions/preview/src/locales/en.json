@@ -76,5 +76,45 @@
     "common": {
         "actionFailed": "The action failed.",
         "newTab": "New tab"
+    },
+    "sharedLinks": {
+        "sharedLinks": "Shared links",
+        "anyone": "Anyone with the link",
+        "password": "Link and password",
+        "invitedMore": "{first} and {n} more",
+        "neverExpires": "Never expires",
+        "expires": "Until {date}",
+        "expiredOn": "Expired {date}",
+        "notOpened": "Not opened yet",
+        "views": "Opened once, {when} | Opened {n} times, last {when}",
+        "viewerViews": "once, {when} | {n} times, last {when}",
+        "state": {
+            "pending": "Being made",
+            "expired": "Expired",
+            "held": "Held after a report",
+            "failed": "Failed"
+        },
+        "copyLink": "Copy link",
+        "update": "Update",
+        "tryAgain": "Try again",
+        "updateNote": "Takes a new copy. Same link.",
+        "changeAccess": "Change access",
+        "stopSharing": "Stop sharing",
+        "stopHeader": "Stop sharing “{title}”?",
+        "stopDescription": "The link stops opening for everyone, and its copy is deleted.",
+        "usage": "{used} of {max} used",
+        "empty": "Nothing is shared as a link yet. Press Share on a file, a folder or a chat.",
+        "noPlatform": "This sandbox isn't connected to Intentic, so it can't make links that open while it's off.",
+        "notOffered": "The Intentic platform this sandbox uses doesn't keep shared links.",
+        "unreachable": "Can't reach Intentic right now. The links still open; new ones wait until this sandbox is online.",
+        "explainer": {
+            "title": "Opens while your sandbox is off",
+            "sandboxOff": "Your sandbox, off",
+            "lockedCopy": "Encrypted copy",
+            "linkHolder": "Whoever has the link",
+            "cannotRead": "The key is in the link. Intentic can't read the copy.",
+            "snapshot": "A link is a snapshot. Update takes a new copy.",
+            "stop": "Stop sharing deletes the copy."
+        }
     }
 }

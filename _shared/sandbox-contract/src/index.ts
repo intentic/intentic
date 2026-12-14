@@ -54,6 +54,7 @@ import { servicesContract } from "./contracts/services.contract.js";
 import { sessionsContract } from "./contracts/sessions.contract.js";
 import { settingsContract } from "./contracts/settings.contract.js";
 import { shareContract } from "./contracts/share.contract.js";
+import { shareLinksContract } from "./contracts/share-links.contract.js";
 import { skillsContract } from "./contracts/skills.contract.js";
 import { stackGrantsContract } from "./contracts/stack-grants.contract.js";
 import { systemContract } from "./contracts/system.contract.js";
@@ -120,6 +121,7 @@ export const sandboxContract: {
     sessions: typeof sessionsContract;
     settings: typeof settingsContract;
     share: typeof shareContract;
+    shareLinks: typeof shareLinksContract;
     skills: typeof skillsContract;
     stackGrants: typeof stackGrantsContract;
     system: typeof systemContract;
@@ -180,6 +182,7 @@ export const sandboxContract: {
     sessions: sessionsContract,
     settings: settingsContract,
     share: shareContract,
+    shareLinks: shareLinksContract,
     skills: skillsContract,
     stackGrants: stackGrantsContract,
     system: systemContract,

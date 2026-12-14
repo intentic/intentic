@@ -24,7 +24,7 @@ export const redactSecrets = (text: string): string => maskCredentialMaterial(te
 // arbitrary file.
 const PICTURE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"]);
 
-const isPicture = (path: string): boolean => PICTURE_EXTS.has(extname(path).toLowerCase());
+export const isPicture = (path: string): boolean => PICTURE_EXTS.has(extname(path).toLowerCase());
 
 // One picture to copy: where it is in the workspace, and what it is called beside the page.
 export interface SharePicture {

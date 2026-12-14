@@ -1,0 +1,81 @@
+{
+    "bar": {
+        "download": "Herunterladen",
+        "files": "Dateien",
+        "report": "Melden",
+        "sharedBy": "Geteilt von {name} über {intentic}",
+        "sharedVia": "Geteilt über {intentic}"
+    },
+    "closed": {
+        "damaged": "Der Schlüssel dieses Links öffnet diese Seite nicht",
+        "damagedLine": "Möglicherweise hat sich unterwegs ein Zeichen des Links geändert. Bitte um den Link noch einmal.",
+        "expired": "Dieser Link ist abgelaufen",
+        "expiredLine": "Bitte die Person, die ihn geteilt hat, um einen neuen.",
+        "held": "Diese Seite ist nicht verfügbar, solange sie geprüft wird.",
+        "incomplete": "Dieser Link ist unvollständig",
+        "incompleteLine": "Der Teil nach dem # enthält den Schlüssel und ist verloren gegangen. Das passiert, wenn ein Link abgetippt oder abgeschnitten wird. Bitte um den Link noch einmal.",
+        "notALink": "Unter dieser Adresse gibt es nichts",
+        "notALinkLine": "Öffne den Link, den du bekommen hast.",
+        "removed": "Dieser Link wurde entfernt",
+        "removedLine": "Die Person, die ihn geteilt hat, hat ihn entfernt.",
+        "retry": "Erneut versuchen",
+        "unknown": "Dieser Link öffnet nichts",
+        "unknownLine": "Prüfe, ob der ganze Link kopiert wurde.",
+        "unreachable": "Intentic ist nicht erreichbar",
+        "unreachableLine": "Prüfe deine Verbindung und versuche es erneut."
+    },
+    "file": {
+        "couldNotOpen": "Diese Datei konnte nicht geöffnet werden",
+        "couldNotOpenLine": "Ihre Kopie ließ sich mit dem Schlüssel dieses Links nicht öffnen.",
+        "opening": "{name} wird geöffnet",
+        "pdfFailed": "Dieses PDF konnte nicht angezeigt werden",
+        "progress": "{done} von {total}"
+    },
+    "folder": {
+        "close": "Schließen",
+        "count": "{count} Datei | {count} Dateien"
+    },
+    "report": {
+        "cancel": "Abbrechen",
+        "close": "Schließen",
+        "details": "Details",
+        "email": "Deine E-Mail",
+        "failed": "Die Meldung konnte nicht gesendet werden. Versuche es erneut.",
+        "includeKey": "Den Schlüssel des Links mitsenden, damit die Prüfer von Intentic sehen, was du meldest",
+        "includeKeyLine": "Intentic speichert nur eine verschlüsselte Kopie: Ohne den Schlüssel können die Prüfer sie nicht öffnen.",
+        "optional": "optional",
+        "reason": "Was stimmt damit nicht?",
+        "reasons": {
+            "abuse": "Belästigung oder Missbrauch",
+            "copyright": "Urheberrechtsverletzung",
+            "illegal": "Illegale Inhalte",
+            "malware": "Schadsoftware",
+            "other": "Etwas anderes",
+            "phishing": "Phishing oder Betrug"
+        },
+        "send": "Meldung senden",
+        "sent": "Meldung gesendet",
+        "title": "Diese Seite melden"
+    },
+    "wall": {
+        "chooseAnother": "Andere Adresse verwenden",
+        "code": "Code",
+        "codeHint": "Wenn {email} eingeladen wurde, ist ein 6-stelliger Code unterwegs.",
+        "email": "E-Mail-Adresse",
+        "notInvited": "{email} ist zu dieser Seite nicht eingeladen.",
+        "open": "Öffnen",
+        "or": "oder",
+        "password": "Passwort",
+        "passwordLine": "Es ist mit einem Passwort geschützt.",
+        "sendCode": "Code per E-Mail senden",
+        "sharedWithYou": "{name} hat das mit dir geteilt",
+        "sharedWithYouAnon": "Das wurde mit dir geteilt",
+        "signInAgain": "Deine Anmeldung ist abgelaufen. Melde dich erneut an, um weiterzulesen.",
+        "signInLine": "Melde dich mit der Adresse an, mit der es geteilt wurde.",
+        "tooMany": "Zu viele Versuche. Versuche es in {wait} erneut.",
+        "unexpected": "Das hat nicht geklappt. Versuche es erneut.",
+        "unlocking": "Wird entsperrt",
+        "wrongCode": "Dieser Code stimmt nicht.",
+        "wrongPassword": "Dieses Passwort stimmt nicht."
+    }
+}

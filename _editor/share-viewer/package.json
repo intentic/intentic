@@ -1,0 +1,47 @@
+{
+    "name": "@intentic/share-viewer",
+    "version": "0.0.0",
+    "description": "The page a shared link opens on the share host: it decrypts the copy in the recipient's browser and shows it",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/intentic/intentic.git",
+        "directory": "_editor/share-viewer"
+    },
+    "files": [
+        "dist"
+    ],
+    "exports": {
+        "./page": "./dist/index.html"
+    },
+    "scripts": {
+        "build": "vite build && vite build --config vite.frame.config.ts",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
+        "test": "suites",
+        "test:watch": "suites --watch"
+    },
+    "devDependencies": {
+        "@intentic/api-contract": "workspace:*",
+        "@intentic/constants": "workspace:*",
+        "@intentic/sandbox-contract": "workspace:*",
+        "@intentic/share-view": "workspace:*",
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@intentic/ui": "workspace:*",
+        "@intentic/web": "workspace:*",
+        "@tailwindcss/vite": "catalog:",
+        "@types/bun": "catalog:",
+        "@vitejs/plugin-vue": "catalog:",
+        "pdfjs-dist": "catalog:",
+        "playwright": "catalog:",
+        "shiki": "catalog:",
+        "tailwindcss": "catalog:",
+        "typescript": "catalog:typescript6",
+        "vite": "catalog:",
+        "vue": "catalog:",
+        "vue-tsc": "catalog:",
+        "zod": "catalog:"
+    }
+}

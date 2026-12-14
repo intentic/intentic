@@ -531,6 +531,7 @@ export interface IntenticApi {
             readonly schedules?: boolean | undefined;
         }): Promise<PickedModel | undefined>;
     };
+    readonly shareLinks: import("./share-links.js").ShareLinksApi; // The host's Share dialog (share-links.ts, 2.69.0).
     // The app's pages, one constructor each, as the editor names them (`links.capabilities()`, `links.agent(id)`,
     // `links.extension("pipelines", undefined, { query: { repo } })`): what `navigate` and `href` take. A link names the
     // page, not its address, so the host draws it in the frame and the sandbox the reader is in, and a page the editor

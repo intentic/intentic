@@ -5,3 +5,4 @@
 export * from "./hkem.js";
 export * from "./hsig.js";
 export * from "./suites.js";
+export * from "./ishare.js";

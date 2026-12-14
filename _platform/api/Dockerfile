@@ -6,6 +6,8 @@
 # deps into a temporary directory outside the repository — see _tools/scripts/platform/docker-release.sh). The pruned
 # tree IS the build context, so there is no .dockerignore and nothing else can leak in:
 #   pnpm --filter=@intentic/api deploy --prod "$tree" && docker build -f Dockerfile -t …/api "$tree"
+# The shared-link viewer's built page (@intentic/share-viewer's dist, served on SHARE_ORIGIN) rides in the same way: a
+# production dependency of the api, built by that task's `^build` and carried by `pnpm deploy` as its package's `files`.
 #
 # Runtime config (see src/config.ts) is injected by the deployment, never baked: DATABASE_URL,
 # BETTER_AUTH_SECRET, SECRETS_KEY, WEB_ORIGIN, API_URL, GOOGLE_CLIENT_*, INTENTIC_CLOUDFLARE_*, STRIPE_*, …

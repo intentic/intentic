@@ -19,6 +19,11 @@ flowchart LR
 - Public lists the workspace outbox, `public/`, which is served with no auth in front. Files the daemon refuses to
   serve are listed with the reason. The manifest's `files` binding refreshes the tab when anything writes there,
   an agent included.
+- Public leads with Shared links: files, folders and conversations shared as links that open while the sandbox is off,
+  from an encrypted copy the platform keeps. Each row says who can open it, until when, and how often it was opened
+  (who opened it, for an invite). Update re-takes the copy behind the same link, Change access opens the editor's
+  Share dialog through `api.shareLinks.open`, and Stop sharing deletes the copy. The list is read when the tab opens and
+  when the window is looked at again, never on a timer.
 - The same tab lists conversations shared as pages: Update re-takes the snapshot behind an existing link, and
   removing a share takes the page down.
 - The live app is a tab of the core Browsers view, built from
@@ -33,3 +38,5 @@ flowchart LR
 - [src/usePorts.ts](src/usePorts.ts) — ports and forwarding through the daemon's `ports` procedures.
 - [src/usePublic.ts](src/usePublic.ts) — the outbox through the daemon's `public` procedures.
 - [src/useShares.ts](src/useShares.ts) — shared conversation pages through the `share` procedures.
+- [src/SharedLinks.vue](src/SharedLinks.vue) — the Shared links list; [src/sharedLinkRows.ts](src/sharedLinkRows.ts) says
+  what each row reads, and [src/useShareLinks.ts](src/useShareLinks.ts) reaches the `shareLinks` procedures.

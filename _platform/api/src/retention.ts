@@ -17,6 +17,8 @@ import type { PrismaClient } from "@intentic/prisma";
 import { DAY_MS } from "./durations.js";
 import { sweepCodeAllowances } from "./sign-in.js";
 import { sweepLapsedListings } from "./directory/directory-retention.js";
+import { sweepShares } from "./share/share-lifecycle.js";
+import { shareStoreOf, shareStoreRefusal } from "./share/share-store.js";
 
 // GDPR storage limitation: expired sessions/verifications/handoffs, plus invites unclaimed past this age.
 const INVITE_MAX_AGE_MS = 90 * DAY_MS;
@@ -156,6 +158,9 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
         // What the sweeps below leave for a human; the digest at the end carries it.
         const findings: AdminDigestLine[] = [];
         await step(logger, `retention sweep`, () => runRetention(prisma));
+        // (2026-12-14) Shared links past their expiry end and lose their blobs, and the store is emptied of what every
+        // ended, updated or deleted share let go (share/share-lifecycle.ts); a store misconfigured keeps its purges queued.
+        await step(logger, `shared links sweep`, () => sweepShares(prisma, shareStoreRefusal(config) === undefined ? shareStoreOf(config) : undefined, logger));
         // A deleted account's carried hosted standing: twelve months after its latest change, its minutes at month's end.
         await step(logger, `hosted standing sweep`, () => sweepHostedStanding(prisma));
         // Deleted accounts' Stripe customers an erase could not delete at once; self-gated on the Stripe key.

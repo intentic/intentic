@@ -31,6 +31,7 @@ import {
     useAddsOnHome,
 } from "../models/sandbox/addSandbox";
 import { removeSandboxNeeded } from "../models/sandbox/removeSandbox";
+import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
 import { newSandboxBusy, newSandboxGeneration, newSandboxShownBy } from "../features/home/newSandbox/newSandbox";
 import { tellHomeRuns } from "../features/home/homeProcesses";
 import { useAuth } from "../client/auth/useAuth";
@@ -54,6 +55,8 @@ const AddSandboxDialog = defineAsyncComponent(loadAddSandboxDialog);
 // so a removal's run and its closing fade outlive the page that asked, which removing the sandbox on screen takes away.
 const RemoveSandboxHost = defineAsyncComponent(() => import(`../features/sandbox/gates/removal/RemoveSandboxHost.vue`));
 const NewSandboxHost = defineAsyncComponent(loadNewSandboxHost);
+// The window's one Share dialog (models/share-links/shareLinkAsk.ts), fetched on the first Share pressed anywhere.
+const ShareLinkHost = defineAsyncComponent(() => import(`../features/share-links/ShareLinkHost.vue`));
 
 const { mobile } = useDevice();
 // The chrome is the screen the desktop app's workspace face is first seen with: its rail and its columns, drawn by a
@@ -158,4 +161,5 @@ tellHomeRuns();
     <AddSandboxDialog v-if="addSandboxAsked" @close="closeAddSandbox" />
     <RemoveSandboxHost v-if="removeSandboxNeeded" />
     <NewSandboxHost v-if="newSandboxHosted" :key="newSandboxGeneration" />
+    <ShareLinkHost v-if="shareLinkAsk" />
 </template>

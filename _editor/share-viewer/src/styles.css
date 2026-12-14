@@ -1,0 +1,22 @@
+/* The page's stylesheet: the design system's own sheets, in the app's order, and the faces it is set in. */
+@layer theme, base, primeng, components, utilities;
+
+@import "tailwindcss";
+
+@import "../../ui/src/styles/index.css";
+@import "../../ui/src/styles/opt-in/prose.css";
+/* A shared conversation draws with share-view's components, which wear the chat's own classes. */
+@import "../../web/src/features/chat/panel/chat.css";
+@import "./faces.css";
+
+/* The one display face, for the line that says who shared a page or why it does not open. */
+@theme {
+    --font-display: "Spectral", ui-serif, Georgia, "Times New Roman", serif;
+}
+
+/* WHAT TAILWIND SCANS. */
+@source "../../ui/src/**/*.{ts,html,vue}";
+@source "../../web/src/features/chat/**/*.{ts,vue}";
+@source "../../share-view/src/**/*.{ts,vue}";
+@source "./**/*.{ts,vue}";
+@source "../index.html";

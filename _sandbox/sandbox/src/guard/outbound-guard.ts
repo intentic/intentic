@@ -18,8 +18,9 @@ import { conversationTaintSource, taintWords } from "./turn-taint.js";
 /* THE OWNER'S GUARDRAIL ON AN OUTWARD ACTION (docs/architecture/guardrails.md, `outward.actions`), wherever the sandbox
    sees one: the shared command guard reads a command of an extension's own tool, the credential gateway a request on its
    way to the service (capabilities/broker/broker-actions.ts), the messages door an agent's message to a contact
-   (s2s/messages/send-guard.ts), and the outward-action door an action an extension's backend carries out
-   (capabilities/broker/outward-door.ts). Each classifies by what the enabled extensions declare (activity/outbound.ts),
+   (s2s/messages/send-guard.ts), the outward-action door an action an extension's backend carries out
+   (capabilities/broker/outward-door.ts), and the shared-links routes a link a program makes or takes again
+   (share-links/share-links-gate.ts). Each classifies by what the enabled extensions declare (activity/outbound.ts),
    so none knows a provider.
 
    The answer is the guardrail for the item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture;

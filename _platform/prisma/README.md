@@ -26,6 +26,13 @@ flowchart LR
 - `sleep_watch` holds a hosted sandbox's Discord bot token while it sleeps, encrypted with `SECRETS_KEY`, for a
   connection whose owner turned that on, and `sleep_heard` where the messages for the bot were while it slept, ids only
   (`20261127140000_sleep_watches`, the api's `sandbox/hosted/sleep-watch/`). Both go with their sandbox.
+- Shared links (`20261214120000_shared_links`, the api's `src/share`): `share` is one link, its owner, its access (a
+  password's salt and the SHA-256 of its check, never the password; the invited addresses), its version and counts;
+  `share_blob` each encrypted blob the store holds for it; `share_viewer` who opened it, an invited visitor by address
+  and anyone else by an HMAC under `share_visitor_salt`'s salt of the day (both deleted after two days);
+  `share_sign_in_code` a mailed code's HMAC; `share_report` visitors' reports. All go with their share, and a share goes
+  with its sandbox or its account. An `AFTER DELETE` trigger on `share` records a `share_purge` row for every deleted
+  share, so the store is emptied of it however the row went.
 - `trial_usage` holds each account's free-trial spend per UTC day. Its `graceOpen`, `graceOpenedAt` and `graceSteps`
   columns let a turn that started with allowance left finish past it, up to `TRIAL_GRACE_STEPS` (default 25) more
   calls a day (`20261019120000_trial_turn_grace`). A turn the daemon opened and never closed stops counting an hour

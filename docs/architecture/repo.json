@@ -12,6 +12,7 @@
                 "_editor/desktop-app",
                 "_editor/ios-app",
                 "_editor/share-view",
+                "_editor/share-viewer",
                 "_editor/ui",
                 "_editor/web"
             ]

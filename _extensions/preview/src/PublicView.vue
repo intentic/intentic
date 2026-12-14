@@ -2,6 +2,7 @@
 import { AddressField, Await, Button, Icon, Notice, noticeOf, Section, StatusBadge } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import SharedConversations from "./SharedConversations.vue";
+import SharedLinks from "./SharedLinks.vue";
 import SharePreview from "./SharePreview.vue";
 import { usePublic } from "./usePublic";
 import { t } from "./i18n.js";
@@ -49,7 +50,10 @@ const size = (bytes: number): string => {
     <div class="flex flex-col gap-4">
         <Notice v-if="notice" :of="noticeOf(notice)" />
 
-        <!-- Renders nothing when empty; a shared conversation is the most sensitive item here, so it leads when present. -->
+        <!-- What opens with the sandbox off leads; then the pages and files served only while it is on. -->
+        <SharedLinks />
+
+        <!-- Renders nothing when empty. -->
         <SharedConversations />
 
         <Section :label="t(`publicView.published`)" :heading="3">

@@ -51,6 +51,8 @@ model User {
     projectClaims    ProjectClaim[]
     poolSignals      ProviderPoolSignal[]
     poolKey          ProviderPoolKey?
+    // (2026-12-14) Shared links of this account's sandboxes, counted together against its storage (Share below).
+    shares           Share[]
 
     @@map("user")
 }
@@ -358,6 +360,8 @@ model Sandbox {
     // (SleepWatch, SleepHeard below).
     sleepWatches       SleepWatch[]
     sleepHeard         SleepHeard[]
+    // (2026-12-14) The encrypted copies behind its shared links (Share below), which go with it.
+    shares             Share[]
     // The organisation whose policy this sandbox is held to (Organisation below); null is a personal sandbox, which
     // is every sandbox until an admin of an organisation who owns it binds it. Set null if the organisation goes, so
     // its sandboxes fall back to personal rather than vanishing with it.
@@ -1273,4 +1277,150 @@ model CompatReport {
     @@index([catalogId, createdAt])
     @@index([createdAt])
     @@map("compat_report")
+}
+
+// (2026-12-14) A SHARED LINK: a copy of a file, a folder or a conversation that a sandbox encrypted (ishare/1,
+// sandbox-contract crypto/ishare.ts) and handed over so the link opens while the sandbox is off (api share/). The id is
+// the sandbox's, since every key is bound to it; the key is in the link's fragment, which no browser sends, so nothing
+// here opens a byte of the content. What is kept is who shared, how big, when, who may open it and how often it was
+// opened, and `notifyLabel`, the one name the owner chose to have mailed back to them.
+model Share {
+    id             String          @id
+    sandboxId      String
+    sandbox        Sandbox         @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    // The sandbox's owner at creation; a sandbox never changes owner. The account's shares are counted together
+    // against SHARE_ACCOUNT_MAX_BYTES, and go with the account.
+    ownerId        String
+    owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+    // draft | live | expired | removed | held (api-contract ShareStateSchema). An expired or removed share keeps its row,
+    // so its link says so, and loses its blobs; retention drops the row 90 days after `endedAt`.
+    state          String          @default("draft")
+    // link | password | invite. A password share keeps the scrypt salt it hands every visitor (base64url) and the SHA-256
+    // of the password check (hex), never the check; an invite share the addresses that may sign in, lowercased.
+    accessKind     String
+    passwordSalt   String?
+    passwordDigest String?
+    invitees       String[]        @default([])
+    // When it stops opening; null for never.
+    expiresAt      DateTime?
+    // Present only while the owner wants an email when a new visitor opens it, and the last such email (one an hour).
+    notifyLabel    String?
+    notifiedAt     DateTime?
+    // The committed version, 0 until the first commit, and its manifest's blob id.
+    version        Int             @default(0)
+    manifestBlobId String?
+    // What the committed version's blobs hold, ciphertext.
+    bytes          BigInt          @default(0)
+    // Opens counted on a manifest fetch, at most one per visitor an hour (ShareViewer).
+    views          Int             @default(0)
+    lastViewedAt   DateTime?
+    // Taken down by an operator after a report, until released; the reason is the operator's and never a visitor's.
+    heldAt         DateTime?
+    heldReason     String?
+    // When it expired or was removed.
+    endedAt        DateTime?
+    createdAt      DateTime        @default(now())
+    updatedAt      DateTime        @updatedAt
+    blobs          ShareBlob[]
+    viewers        ShareViewer[]
+    reports        ShareReport[]
+    codes          ShareSignInCode[]
+
+    @@index([sandboxId])
+    @@index([ownerId])
+    @@index([expiresAt])
+    @@index([endedAt])
+    @@map("share")
+}
+
+// One blob of a share's ciphertext (a file, or a version's manifest), written once under `storageKey` in the share
+// store (SHARE_STORAGE). `version` is the one its id names (`f<version>-<index>`, `manifest-<version>`); a later version
+// may name it again. `complete` once its upload ended whole; `live` while the committed version names it, the only
+// blobs a visitor is handed. A commit deletes the earlier blobs it does not name.
+model ShareBlob {
+    shareId    String
+    share      Share    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+    blobId     String
+    version    Int
+    size       BigInt   @default(0)
+    storageKey String
+    complete   Boolean  @default(false)
+    live       Boolean  @default(false)
+    createdAt  DateTime @default(now())
+
+    @@id([shareId, blobId])
+    @@map("share_blob")
+}
+
+// Who opened a share: per visitor, how many opens were counted and when. A visitor is the signed-in address on an
+// invite share (`email`), else a keyed hash of the client's address and user agent under a salt that changes every
+// UTC day (ShareVisitorSalt), never the address itself; such rows are dropped two days on, when no salt can match them.
+model ShareViewer {
+    id         String   @id @default(cuid())
+    shareId    String
+    share      Share    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+    visitorKey String
+    email      String?
+    views      Int      @default(1)
+    firstAt    DateTime @default(now())
+    // The last counted open.
+    lastAt     DateTime @default(now())
+
+    @@unique([shareId, visitorKey])
+    @@index([lastAt])
+    @@map("share_viewer")
+}
+
+// The day's salt for anonymous visitor keys: random, one per UTC day, deleted two days on so yesterday's keys cannot be
+// recomputed from an address.
+model ShareVisitorSalt {
+    day       String   @id
+    salt      String
+    createdAt DateTime @default(now())
+
+    @@map("share_visitor_salt")
+}
+
+// A visitor's report of a share, for the platform's people (admin.shares). `secret` is the link's secret when the
+// reporter chose to include it: without it nobody here can see what they are asked to judge. Goes with the share.
+model ShareReport {
+    id        String   @id @default(cuid())
+    shareId   String
+    share     Share    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+    reason    String
+    details   String?
+    secret    String?
+    email     String?
+    createdAt DateTime @default(now())
+
+    @@index([shareId])
+    @@index([createdAt])
+    @@map("share_report")
+}
+
+// A sign-in code mailed to an invited address for one share: hashed, single use, ten minutes, five wrong tries.
+model ShareSignInCode {
+    shareId   String
+    share     Share    @relation(fields: [shareId], references: [id], onDelete: Cascade)
+    email     String
+    codeHash  String
+    attempts  Int      @default(0)
+    expiresAt DateTime
+
+    @@id([shareId, email])
+    @@index([expiresAt])
+    @@map("share_sign_in_code")
+}
+
+// Ciphertext the share store still holds that no row needs: one object (`key`), or everything under a share when
+// `key` is null. Written by the code that lets blobs go, and by a trigger for every deleted share (a sandbox's or an
+// account's cascade included), so no delete path leaves bytes behind; the purge deletes them and then the row.
+model SharePurge {
+    id      String   @id @default(cuid())
+    shareId String
+    key     String?
+    at      DateTime @default(now())
+
+    @@index([at])
+    @@map("share_purge")
 }
