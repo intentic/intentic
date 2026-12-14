@@ -11732,7 +11732,7 @@
             },
             "workflowFix": {
                 "label": "Arreglos del flujo de trabajo",
-                "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución o compilación fallidos."
+                "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución o compilación fallidos. El sandbox también lo inicia automáticamente si no puede enviar una copia de seguridad."
             }
         },
         "roleBounds": {

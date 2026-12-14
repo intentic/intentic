@@ -211,9 +211,19 @@ const declaredActionKeys = (): string[] => {
 };
 
 it(`names every outward action the preset holds in words, not as a key`, () => {
-    const older = legacyOutwardActions(new Set([`intentic.e-urzad`, `intentic.discord`, `intentic.slack`])).map((action) => action.key);
+    const older = legacyOutwardActions(new Set([`intentic.e-urzad`, `intentic.discord`, `intentic.slack`, `intentic.whatsapp`])).map(
+        (action) => action.key,
+    );
     const keys = [...new Set([...declaredActionKeys(), ...older, `agents.spawn`])];
-    expect(keys).toEqual(expect.arrayContaining([`slack.message.send`, `whatsapp.message.send`, `imap.message.send`, `microsoft365.mail.send`]));
+    expect(keys).toEqual(
+        expect.arrayContaining([
+            `slack.message.send`,
+            `whatsapp.message.send`,
+            `whatsapp-agent.message.send`,
+            `imap.message.send`,
+            `microsoft365.mail.send`,
+        ]),
+    );
     for (const key of keys) {
         expect(presetLabel(item(`actionRules.${key}`, `actions`))).not.toMatch(/sandbox\.|imap|microsoft365|ezdrp|edoreczenia/u);
     }
@@ -224,4 +234,6 @@ it(`names every outward action the preset holds in words, not as a key`, () => {
     expect(actionLabel(`ticket.close`)).toBe(`ticket.close`);
     expect(actionLabel(`*`)).toBe(`Every action`);
     expect(presetLabel(item(`actionRules.imap.message.send`, `actions`))).toBe(`Sending messages on e-mail`);
+    expect(presetLabel(item(`actionRules.whatsapp.message.send`, `actions`))).toBe(`Sending messages on WhatsApp number`);
+    expect(presetLabel(item(`actionRules.whatsapp-agent.message.send`, `actions`))).toBe(`Sending messages on WhatsApp Agent`);
 });

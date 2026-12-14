@@ -11732,7 +11732,7 @@
             },
             "workflowFix": {
                 "label": "Workflow fixes",
-                "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run or build."
+                "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send."
             }
         },
         "roleBounds": {

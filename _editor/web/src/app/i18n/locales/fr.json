@@ -11732,7 +11732,7 @@
             },
             "workflowFix": {
                 "label": "Corrections du flux de travail",
-                "blurb": "L'agent lancé par « Corriger avec un agent » après une synchronisation, un push, un commit, une exécution ou une compilation en échec."
+                "blurb": "L'agent lancé par « Corriger avec un agent » après une synchronisation, un push, un commit, une exécution ou une compilation en échec. Le bac à sable le lance aussi automatiquement s'il ne peut pas envoyer une sauvegarde."
             }
         },
         "roleBounds": {
