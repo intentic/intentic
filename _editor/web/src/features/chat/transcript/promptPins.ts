@@ -30,6 +30,8 @@ interface Group {
     // view, or just resized.
     readonly dirty: Set<Row>;
     queued: boolean;
+    // Whether the scroller's `overflow-anchor` is held off, for a collapse drawn near the top (`lifts`, below).
+    anchorOff: boolean;
 }
 
 const groups = new WeakMap<HTMLElement, Group>();
@@ -60,14 +62,36 @@ const PIN_SLACK = 2;
 // one line over the Context figure in the seam above it (ChatSystemPrompt).
 const atTop = (scroller: HTMLElement): boolean => scroller.scrollTop <= 0 && scroller.scrollHeight > scroller.clientHeight;
 
+// A ROW COLLAPSING NEAR THE TOP WOULD SCROLL THE READER BACK TO THE TOP, so the frame that draws it has no scroll
+// anchoring. Anchoring keeps the words under the row still by scrolling back up by what the collapse freed, which is what
+// the hold above is built around mid-transcript. Scrolled down by less than that, it can only scroll back to 0, where
+// `atTop` opens the row again: every wheel step shorter than the collapse came to nothing, the prompt shutting and opening
+// as it went, and only a step that cleared it at once got through (2026-12-14: a first prompt 195px tall, 86px down,
+// freeing 132). Without anchoring the reader stays where they scrolled and the words move up into the room the title
+// freed. A row's open height bounds what its collapse can free, so anchoring is off while a row about to collapse is
+// fewer pixels down than that, and back on at the first pass that reads it collapsed, by which time the collapse is drawn.
+const holdAnchor = (group: Group, off: boolean): void => {
+    if (off === group.anchorOff) {
+        return;
+    }
+    group.anchorOff = off;
+    if (off) {
+        group.scroller.style.setProperty(`overflow-anchor`, `none`);
+    } else {
+        group.scroller.style.removeProperty(`overflow-anchor`);
+    }
+};
+
 const measure = (group: Group): void => {
     const rows = [...group.rows.values()].filter((row) => row.visible || group.dirty.has(row));
     group.dirty.clear();
     if (rows.length === 0) {
+        holdAnchor(group, false);
         return;
     }
     const edge = group.scroller.getBoundingClientRect().top + group.scroller.clientTop;
     const top = atTop(group.scroller);
+    const scrolled = group.scroller.scrollTop;
     const readings = rows.map((row) => {
         // Read off the row rather than off its `pinned` state, which leads the DOM by a render: the next measurement has
         // to account for the geometry on screen, not the intent.
@@ -77,8 +101,11 @@ const measure = (group: Group): void => {
             row.loose = box.height;
         }
         const hold = collapsed && !top ? Math.max(0, row.loose - box.height) + PIN_SLACK : 0;
-        return { row, height: box.height, stuck: box.top < edge - 0.5 + hold };
+        const stuck = box.top < edge - 0.5 + hold;
+        return { row, height: box.height, stuck, lifts: stuck && !collapsed && scrolled < row.loose };
     });
+    const lifting = readings.some(({ lifts }) => lifts);
+    holdAnchor(group, lifting);
     for (const { row, height, stuck } of readings) {
         // What this row covers while pinned: the row's last pixel sits 1px above the scroller's edge (`top: -1px`).
         const cover = `${height - 1}px`;
@@ -115,6 +142,7 @@ const groupOf = (scroller: HTMLElement): Group => {
         rows,
         dirty,
         queued: false,
+        anchorOff: false,
         intersection: new IntersectionObserver(
             (entries) => {
                 for (const entry of entries) {
@@ -162,6 +190,7 @@ const release = (group: Group, row: Row): void => {
     group.resize.unobserve(row.element);
     row.host?.style.removeProperty(`--chat-pin`);
     if (group.rows.size === 0) {
+        holdAnchor(group, false);
         group.intersection.disconnect();
         group.resize.disconnect();
         group.scroller.removeEventListener(`scroll`, group.onScroll);

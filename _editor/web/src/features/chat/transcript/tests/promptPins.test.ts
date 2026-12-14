@@ -172,6 +172,46 @@ it(`lets a collapsed prompt go at the top of a transcript taller than the pane`,
     expect(prompt.said.at(-1)).toBe(false);
 });
 
+// The 2026-12-14 trap, in the numbers it was reproduced with: a first prompt 195px tall, 86px down. A 100px wheel step
+// stuck it; anchoring scrolled back by the 132px its collapse freed, which from 100 is 0, where the row opened again —
+// every step short of 132 came to nothing. Its collapse is drawn without anchoring, which comes back once it is.
+it(`draws a collapse near the top without scroll anchoring, so it cannot scroll the reader back to the top`, async () => {
+    const scroller = scrollerAt(100);
+    Object.defineProperty(scroller, `scrollHeight`, { value: 7_000 });
+    Object.defineProperty(scroller, `clientHeight`, { value: 800 });
+    Object.defineProperty(scroller, `scrollTop`, { value: 0, writable: true });
+    const prompt = promptAt(scroller, { top: 186, height: 195 });
+    pinPrompt(scroller, prompt);
+    await settle();
+    intersections[0]!.callback([{ target: prompt.element, isIntersecting: true }]);
+    expect(prompt.said.at(-1)).toBe(false);
+
+    scroller.scrollTop = 100;
+    prompt.box.top = 99;
+    scroller.dispatchEvent(new Event(`scroll`));
+    expect(prompt.said.at(-1)).toBe(true);
+    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(`none`);
+
+    // Drawn collapsed where the reader scrolled to, stuck at the edge.
+    prompt.element.classList.add(`chat-prompt-pinned`);
+    prompt.box.height = 63;
+    resizes[0]!.callback([{ target: prompt.element }]);
+    expect(prompt.said.at(-1)).toBe(true);
+    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(``);
+});
+
+// Scrolled further down than the row is tall, anchoring can take back all it frees, and holds the words under it still.
+it(`leaves scroll anchoring on for a collapse the scroll position can absorb`, async () => {
+    const scroller = scrollerAt(100);
+    Object.defineProperty(scroller, `scrollTop`, { value: 1_600, writable: true });
+    const prompt = promptAt(scroller, { top: 99, height: 196 });
+    pinPrompt(scroller, prompt);
+    await settle();
+
+    expect(prompt.said.at(-1)).toBe(true);
+    expect(scroller.style.getPropertyValue(`overflow-anchor`)).toBe(``);
+});
+
 it(`remeasures when the content grows, and lets go of everything with its last prompt`, async () => {
     const scroller = scrollerAt(100);
     const prompt = promptAt(scroller, { top: 300, height: 40 });
