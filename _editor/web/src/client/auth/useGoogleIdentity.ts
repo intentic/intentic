@@ -529,4 +529,4 @@ export function useGoogleIdentity() {
 
 // One Google credential per window: a hot-reloaded rerun would forget the minted token and raise the sign-in gate
 // for a session that still holds one (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

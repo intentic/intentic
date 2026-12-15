@@ -159,4 +159,4 @@ effectScope(true).run(() => {
 });
 
 // One registry and one timer per window: a hot-reloaded rerun would split the panels' ids from the check reading them.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

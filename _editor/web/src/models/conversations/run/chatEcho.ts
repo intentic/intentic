@@ -95,4 +95,4 @@ if (typeof window !== `undefined`) {
     );
 }
 
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

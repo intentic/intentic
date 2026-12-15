@@ -18,4 +18,4 @@ export const activeSandboxId = ref<string | undefined>(storedValue(ACTIVE_KEY));
 export const sandboxKey = (...parts: readonly unknown[]): unknown[] => [...parts, activeSandboxId];
 
 // One active id per window: a re-run copy would scope the components it re-renders apart from useSandbox's (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

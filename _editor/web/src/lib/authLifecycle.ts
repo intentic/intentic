@@ -60,4 +60,4 @@ if (channel !== undefined) {
 
 // One channel and one set of listeners per window: a hot update that re-ran this module would leave another
 // tab's sign-out landing on listeners this window's shell no longer holds (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

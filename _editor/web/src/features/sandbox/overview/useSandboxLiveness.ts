@@ -392,4 +392,4 @@ export function useSandboxLiveness() {
 // One driver per window (hotReload.ts): this module is a running loop plus a `running` flag, so a hot update
 // re-executing it would leave two loops or none, quietly cutting the workspace off from its daemon while it still
 // looks healthy.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

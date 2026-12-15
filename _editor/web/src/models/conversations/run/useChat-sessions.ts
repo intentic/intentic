@@ -589,4 +589,4 @@ export const attachStarted = (ids: ReadonlySet<string>): void => {
 
 // Singleton per window: a hot update re-running this module would mint a second hydration ledger beside the
 // one still in use.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

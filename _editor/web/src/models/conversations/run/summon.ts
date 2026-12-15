@@ -147,4 +147,4 @@ export const summonTurn = (conversation: Conversation, prompt: string, files?: r
 };
 
 // One summons reader per window; a hot-reloaded rerun would apply board clicks to a stale copy of the tab store.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

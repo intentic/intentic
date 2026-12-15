@@ -542,4 +542,4 @@ export const releaseLanded = (ids: ReadonlySet<string>, box: string | undefined)
 };
 
 // One store per window: a hot update re-running this module would mint a second one beside it.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

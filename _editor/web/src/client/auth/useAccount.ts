@@ -246,4 +246,4 @@ export const useAccount = (): Account => (localFace() === undefined ? workspaceA
 
 // One account per window, as useAuth.ts keeps one user: a hot update re-running this module would otherwise leave
 // components reading a `localUser` no listener writes any more.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

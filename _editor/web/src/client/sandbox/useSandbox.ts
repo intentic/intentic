@@ -451,4 +451,4 @@ export function useSandbox() {
 // One sandbox list, active selection and connection per window: a hot update that re-ran this module would hand the
 // components it re-renders an empty list (no active sandbox, an empty rail) while the router keeps the old one
 // (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

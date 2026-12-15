@@ -559,4 +559,4 @@ export const completeConnect = async (pasted: string): Promise<boolean> => {
 
 // Singleton per window: a hot update re-running this module would mint a second sign-in flow beside the one
 // still in use.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

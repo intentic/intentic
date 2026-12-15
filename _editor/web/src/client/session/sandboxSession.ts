@@ -841,4 +841,4 @@ export function useSandboxSession() {
 }
 
 // One session store and channel per window: a hot-reloaded copy would mint into an instance nothing reads.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

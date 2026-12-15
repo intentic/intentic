@@ -86,4 +86,4 @@ export const echoPicksAcrossWindows = (): void => {
 };
 
 // One reader and one watch per window; a hot-reloaded rerun would tell every pick twice.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

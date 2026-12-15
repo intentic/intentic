@@ -426,4 +426,4 @@ export function useAuth() {
 // One signed-in account per window: a hot update that re-ran this module (a change to anything it imports, such as
 // the environment files) would mint a fresh `user` of null that no route guard re-resolves, dropping the account
 // from every component re-run with it while the rest keep the old one (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

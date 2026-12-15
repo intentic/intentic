@@ -270,4 +270,4 @@ export const resetAccountBoundaryForTests = (): void => {
 };
 
 // One account per page, as useAuth keeps one user: a hot update re-running this module would forget whom it is drawn for.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

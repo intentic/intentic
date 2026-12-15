@@ -65,4 +65,4 @@ export const receiveChatNote = (envelope: ChatEnvelope): void => {
 channel?.addEventListener(`message`, (event: MessageEvent<ChatEnvelope>) => receiveChatNote(event.data));
 
 // One channel and reader set per window; a hot-reloaded rerun would leave the old listener feeding a stale store.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

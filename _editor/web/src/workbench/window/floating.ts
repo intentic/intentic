@@ -641,4 +641,4 @@ export const createFloatingSurface = (panel: FloatingPanel, size: () => { width:
 };
 
 // One claim, sighting set and channel per window: a hot update must not leave stale state behind.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

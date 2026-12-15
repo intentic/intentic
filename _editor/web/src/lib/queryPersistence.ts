@@ -377,4 +377,4 @@ export const clearPersistedQueries = async (which: { readonly account?: string }
 
 // One query cache per window: a re-run copy would start empty beside the one every subscriber already holds
 // (hotReload.ts).
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

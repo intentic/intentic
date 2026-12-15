@@ -530,4 +530,4 @@ export const discardDraft = (conversationId: string): void => {
 };
 
 // Guards against a hot update re-running this module into an orphaned instance.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

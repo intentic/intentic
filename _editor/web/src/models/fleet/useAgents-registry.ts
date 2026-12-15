@@ -593,4 +593,4 @@ if (`document` in globalThis) {
     globalThis.window?.addEventListener(`pagehide`, () => saveRoster());
 }
 
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

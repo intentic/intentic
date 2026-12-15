@@ -399,4 +399,4 @@ export const usePaneView = (): ConversationView => {
 };
 
 // Singleton per window: a hot-reloaded rerun would mint a second injection key beside the one still in use.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

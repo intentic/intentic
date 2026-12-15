@@ -337,4 +337,4 @@ export const disconnect = async (id: string, target: AgentProvider = managedProv
 };
 
 // A singleton per window; a hot update re-running this module would mint a second account record.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

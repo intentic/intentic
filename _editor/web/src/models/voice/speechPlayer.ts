@@ -7,6 +7,7 @@ import {
     type VoiceStatus,
 } from "@intentic/sandbox-contract/schemas/voice";
 import { type Ref, shallowRef } from "vue";
+import { reloadOnHotUpdate } from "../../app/hotReload";
 import { socketUrl } from "../../client/sandbox/streams/wsTicket";
 import { type UtteranceDecoder, utteranceDecoder, voiceOpus } from "./opusVoice";
 
@@ -387,3 +388,7 @@ let shared: SpeechPlayer | undefined;
 
 /** The page's one player. */
 export const useSpeechPlayer = (): SpeechPlayer => (shared ??= createSpeechPlayer());
+
+// One voice per window: a hot update that re-ran this module would mint a second player beside one still speaking, which
+// the wake listener (deaf while the page speaks) no longer sees (hotReload.ts).
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

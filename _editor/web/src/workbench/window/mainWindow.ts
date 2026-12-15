@@ -234,4 +234,4 @@ export const useMainWindow = (show: (errand: MainWindowErrand) => void): void =>
 };
 
 // One channel and reader set per window: a hot update must not leave the listener on a stale instance.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

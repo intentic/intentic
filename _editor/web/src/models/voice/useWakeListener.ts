@@ -1,6 +1,7 @@
 import { WAKE_WORD_DEFAULT } from "@intentic/sandbox-contract/schemas/speech";
 import { computed, type ComputedRef, ref, shallowRef } from "vue";
 import { track } from "../../app/analytics";
+import { reloadOnHotUpdate } from "../../app/hotReload";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
 import { openSpeechLink, type SpeechLink, type SpeechLinkEvents } from "./speechLink";
 import { voiceUnsupported } from "./useVoiceInput";
@@ -559,3 +560,8 @@ export const pageWakeDeps = (): WakeDeps => ({
 // One listener per window, made by the first surface that asks (the shell's WakeListener.vue).
 let shared: WakeListener | undefined;
 export const useWakeListener = (): WakeListener => (shared ??= createWakeListener(pageWakeDeps()));
+
+// A hot update that re-ran this module (an edit to it or to anything it imports, landing in a dev build) left the old
+// listener holding the microphone and the Web Lock with nobody to hand a request to, and the shell's new one waiting on
+// that lock for good: "another tab is listening", deaf until a reload, whatever the switch said (hotReload.ts).
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

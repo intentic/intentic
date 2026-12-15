@@ -55,4 +55,4 @@ watch(
 );
 
 // Singleton per window: a hot-reloaded rerun would publish a second, competing strip.
-reloadOnHotUpdate(import.meta);
+reloadOnHotUpdate(import.meta.url, import.meta.hot);
