@@ -16,9 +16,8 @@ const WORKING_ROOM_TOKENS = LEAN_MINIMUM_WINDOW;
 // For a runtime nothing measured (harness-floors.ts), the card's default rung: at or above it nothing is shed.
 const FULL_TURN_WINDOW = Number(LOCAL_MODEL_WINDOW_DEFAULT);
 
-// Whether a declared window is too small for a full turn: under the loop's measured floor on the turn's profile, a reply
-// and room to work. 2026-12-05: Claude Code's full turn opens on about 15k (its MCP tools behind tool search), so it
-// sheds under 49k; its standard turn, everything loaded, under 69k; a lean Pi turn under 36k.
+// A full turn needs room for the opening request, a reply and working context. The opening floor depends on how the
+// loop and profile load tools, so Claude Code's tool search gives strong a lower floor than standard.
 const smallWindow = (window: number | undefined, runtime: AgentCapabilities["runtime"] | undefined, profile: HarnessProfile): window is number => {
     if (window === undefined) {
         return false;

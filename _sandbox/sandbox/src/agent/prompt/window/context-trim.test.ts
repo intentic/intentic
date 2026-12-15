@@ -45,9 +45,8 @@ test("a runtime that cannot replace its base keeps it whatever the window says",
 // A loop measured on the wire (harness-floors.ts) sheds by its own fixed cost: under its floor on the turn's profile, a
 // reply and room to work, rather than under a rung every loop shares.
 test("a measured loop sheds what is optional by its own floor on the turn's profile", () => {
-    // Claude Code's full turn opens on about 15k, its MCP tools behind tool search: 48k is short of a full turn, 50k is not.
-    expect(turnTrim(48_000, "replace", "strong", "claude-code")).toEqual({ window: 48_000, notes: true, guidance: true, base: false });
-    expect(turnTrim(50_000, "replace", "strong", "claude-code")).toBeUndefined();
+    expect(turnTrim(47_000, "replace", "strong", "claude-code")).toEqual({ window: 47_000, notes: true, guidance: true, base: false });
+    expect(turnTrim(48_000, "replace", "strong", "claude-code")).toBeUndefined();
     // Its standard turn loads every tool up front, which the card's default rung no longer holds whole.
     expect(turnTrim(FULL, "replace", "standard", "claude-code")).toEqual({ window: FULL, profile: "standard", notes: true, guidance: true, base: false });
     // A lean Pi turn carries 2k of its own, so 40k sheds nothing past what the profile does.

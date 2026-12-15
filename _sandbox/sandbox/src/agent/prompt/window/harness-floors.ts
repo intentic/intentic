@@ -24,7 +24,7 @@ import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-
 type Floors = { readonly [Profile in HarnessProfile]: number };
 
 const HARNESS_FLOORS = new Map<AgentCapabilities["runtime"], Floors>([
-    ["claude-code", { strong: 15_400, standard: 35_300, lean: 5_300 }],
+    ["claude-code", { strong: 13_700, standard: 33_300, lean: 5_300 }],
     ["opencode", { strong: 32_900, standard: 32_200, lean: 4_700 }],
     ["pi", { strong: 25_900, standard: 25_200, lean: 2_300 }],
     ["codex", { strong: 31_000, standard: 31_200, lean: 5_600 }],

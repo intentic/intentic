@@ -35,12 +35,12 @@ flowchart LR
 
 A turn's first request carries the loop's own instructions, one definition for each tool it can call, and the sandbox's instructions and notes, all before the person's words. On a local model that cost decides whether the window can hold a turn at all. The profiles set a budget for it in `promptBudgetTokens` (contract `models/harness/harness-profile.ts`): 8,000 tokens for lean and 20,000 for standard. Strong has no budget.
 
-Measured on 2026-12-05 with one endpoint turn per loop and profile. Each turn was planned by the daemon on a fresh sandbox's mounts and run on the real CLI at the image's pin. The model's server declared a window large enough that nothing was trimmed. Token counts use the o200k estimate (`estimateTokens` in `@intentic/base`, within 4% of the tokenizer); a local model's own tokenizer will count somewhat differently.
+Measured on 2026-12-05 with one endpoint turn per loop and profile. The Claude Code strong and standard rows were remeasured on 2026-12-15 with Claude Code 2.1.346 after the guidance cleanup. The daemon planned each turn on a fresh sandbox's mounts and ran it on the CLI at the image's pin. The model's declared window was large enough to hold the full turn. Token counts use the o200k estimate (`estimateTokens` in `@intentic/base`, within 4% of the tokenizer). A local model's tokenizer may count differently.
 
 | Loop | Profile | System | Tools (count) | Messages | On the wire | Published image | Floor |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Claude Code | strong | 4,156 | 10,351 (28) | 135 | 14,642 | 14,642 | 15,400 |
-| Claude Code | standard | 3,296 | 19,036 (47) | 136 | 22,468 | 33,618 | 35,300 |
+| Claude Code | strong | 3,355 | 9,503 (28) | 135 | 12,993 | 12,993 | 13,700 |
+| Claude Code | standard | 2,495 | 17,920 (47) | 136 | 20,551 | 31,701 | 33,300 |
 | Claude Code | lean | 688 | 4,152 (10) | 135 | 4,975 | 4,975 | 5,300 |
 | OpenCode | strong | 3,236 | 16,867 (57) | 8 | 20,111 | 31,261 | 32,900 |
 | OpenCode | standard | 3,257 | 16,222 (57) | 8 | 19,487 | 30,637 | 32,200 |

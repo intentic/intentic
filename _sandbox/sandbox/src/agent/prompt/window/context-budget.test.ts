@@ -39,15 +39,15 @@ const turnOn = (model: string | undefined, prompt = "Are you there?") =>
     ({ provider: "endpoint/tiny", runtime: "claude-code", model, prompt }) as const;
 
 test("a window that cannot hold the loop's own instructions refuses, naming the three numbers", async () => {
-    const sandbox = await withEndpoint([{ id: LOCAL_MODEL, label: "Llama-3.2-3B-Instruct-Q4_K_M", contextWindow: 16_384 }]);
+    const sandbox = await withEndpoint([{ id: LOCAL_MODEL, label: "Llama-3.2-3B-Instruct-Q4_K_M", contextWindow: 15_000 }]);
 
     const shortfall = await shortfallFor(sandbox, turnOn(LOCAL_MODEL));
 
-    expect(shortfall?.window).toBe(16_384);
+    expect(shortfall?.window).toBe(15_000);
     // Names all three numbers: what the model takes, what the turn needs, what the loop costs.
-    expect(shortfall?.message).toContain("16,384 tokens");
-    expect(shortfall?.message).toContain("17,404");
-    expect(shortfall?.message).toContain("15,400");
+    expect(shortfall?.message).toContain("15,000 tokens");
+    expect(shortfall?.message).toContain("15,704");
+    expect(shortfall?.message).toContain("13,700");
     // Points at the sandbox's own card, not a server flag, since this is a model the sandbox runs.
     expect(shortfall?.message).toContain("card");
     expect(shortfall?.message).not.toMatch(/server was started with/i);
@@ -56,7 +56,7 @@ test("a window that cannot hold the loop's own instructions refuses, naming the 
 test("a window on somebody else's server points at the server, not at a card", async () => {
     const sandbox = services({
         endpointModels: {
-            models: async () => ({ models: [{ id: "tiny", label: "tiny", contextWindow: 16_384 }], default: "tiny" }),
+            models: async () => ({ models: [{ id: "tiny", label: "tiny", contextWindow: 15_000 }], default: "tiny" }),
             forget: async () => {},
         },
     });
@@ -148,7 +148,7 @@ test("each loop is measured against its own floor on the turn's profile", async 
     const on = (runtime: AgentCapabilities["runtime"], profile: HarnessProfile) => shortfallFor(sandbox, { ...turnOn(LOCAL_MODEL), runtime, profile });
 
     // Everything a standard turn loads up front does not fit 16k on any loop, each refusal naming that loop's floor.
-    expect((await on("claude-code", "standard"))?.message).toContain("35,300");
+    expect((await on("claude-code", "standard"))?.message).toContain("33,300");
     expect((await on("opencode", "standard"))?.message).toContain("32,200");
     expect((await on("pi", "standard"))?.message).toContain("25,200");
     expect((await on("codex", "standard"))?.message).toContain("31,200");
@@ -169,12 +169,12 @@ test("a stale pin is measured against the model the turn will really run on", as
 // The prompt includes the map and retrieved-context capsule, so a short message and a long one can land on different
 // sides of a borderline window.
 test("what was composed counts: a big preamble is what tips a borderline window over", async () => {
-    const sandbox = await withEndpoint([{ id: "mid", label: "mid", contextWindow: 19_000 }]);
+    const sandbox = await withEndpoint([{ id: "mid", label: "mid", contextWindow: 16_384 }]);
 
     expect(await shortfallFor(sandbox, turnOn("mid", "hi"))).toBeUndefined();
     // Words, not one run of a letter: 12,000 characters of "word " are 2,401 tokens to o200k_base and to the estimate,
     // while 12,000 x's are one compressible run (1,500 real tokens) that only a flat four-characters rate called 3,000.
-    expect(await shortfallFor(sandbox, turnOn("mid", "word ".repeat(2_400)))).toMatchObject({ window: 19_000 });
+    expect(await shortfallFor(sandbox, turnOn("mid", "word ".repeat(2_400)))).toMatchObject({ window: 16_384 });
 });
 
 // a harness profile's floor (lean's 32k): judged on the window alone, before anything is composed

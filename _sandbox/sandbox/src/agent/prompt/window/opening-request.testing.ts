@@ -63,11 +63,11 @@ export const outsideServers = (loop: OpeningLoop, profile: HarnessProfile): numb
 
 /**
  * The loop's own share of the opening request, in tokens: what reached the wire less the sandbox's share
- * (daemonShare). Measured by the wire suite on 2026-12-05 at the image's pins (the Agent SDK's Claude Code 2.1.337,
- * OpenCode 2.4.5, Pi 1.7.0, Codex 0.174.0), which fails when a pin bump moves one by more than its tolerance.
+ * (daemonShare). The wire suite measured these on 2026-12-05 with Claude Code 2.1.337, OpenCode 2.4.5, Pi 1.7.0 and
+ * Codex 0.174.0. It remeasured Claude Code strong and standard on 2026-12-15 with 2.1.346 after the guidance cleanup.
  */
 export const LOOP_OWN = {
-    "claude-code": { strong: 6_237, standard: 14_773, lean: 3_737 },
+    "claude-code": { strong: 5_089, standard: 13_339, lean: 3_737 },
     opencode: { strong: 7_204, standard: 7_267, lean: 2_840 },
     pi: { strong: 621, standard: 621, lean: 590 },
     codex: { strong: 5_002, standard: 5_866, lean: 3_175 },
