@@ -5,6 +5,7 @@ import { isTurnFact } from "@intentic/sandbox-contract/events/agent-events";
 import { TranscriptFold, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { DESK_FEATURED_ID, OCTOBER_AFTER, OCTOBER_BEFORE } from "./fixture/desk";
 import { CHECKOUT_LIB_AFTER, CHECKOUT_LIB_BEFORE, CHECKOUT_ROUTE } from "./fixture/workspace";
+import { PRICING_SHOT_PATH } from "./fixture/browserShots";
 import { demoMode, demoQuiet } from "./mode";
 import type { StreamSink } from "@intentic/contract-serve";
 
@@ -141,6 +142,30 @@ Prices come from the existing \`STRIPE_PRICE_*\` env vars, so nothing new needs 
             content: [{ type: `diff`, path: `web/src/lib/checkout.ts`, oldText: CHECKOUT_LIB_BEFORE, newText: CHECKOUT_LIB_AFTER }],
         },
     },
+    // A look at the page mid-turn: the turn's strip shows it while the turn is still working, for the reader to steer by.
+    {
+        after: 400,
+        event: {
+            kind: `tool_call`,
+            id: `tc_shot_pricing`,
+            name: `Browser take screenshot`,
+            category: `other`,
+            status: `in_progress`,
+            target: `localhost:5173/pricing`,
+        },
+    },
+    {
+        after: 800,
+        event: {
+            kind: `tool_call_update`,
+            id: `tc_shot_pricing`,
+            status: `completed`,
+            content: [{ type: `image`, path: PRICING_SHOT_PATH }],
+        },
+    },
+    // Named bare, as agents do once the folder is said: the name links to the picture it took (namedPictures.ts).
+    { after: 300, event: { kind: `delta`, text: `The CTA now shows its pending state: \`pricing-cta.svg\`.` } },
+    { after: 200, event: { kind: `text_end` } },
     { after: 400, event: { kind: `terminal`, session: `agent-checkout-stripe` } },
     {
         after: 300,

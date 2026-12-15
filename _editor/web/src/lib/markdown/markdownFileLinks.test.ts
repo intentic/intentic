@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { WORKSPACE_ROOT } from "@intentic/constants";
+import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 // Needs jsdom: the linkifier and DOMPurify require a real document. Asserted end-to-end through renderMarkdown since
 // the order (parse, sanitize, then linkify) is what's pinned.
 
@@ -15,6 +15,7 @@ const seed = (tree: { root: string; tree: unknown[] }, agent?: string): void => 
 };
 
 const { fileLinkDecorator, renderMarkdown } = await import("./renderMarkdown");
+const { nameShownPictures } = await import("./namedPictures");
 const { renderMarkdown: renderEngine } = await import("@intentic/ui/markdown");
 
 // A previewed file renders through the kit's <Markdown> with the app's decorator, the only surface that knows a
@@ -221,5 +222,23 @@ describe(`links into a conversation's own copy of the workspace`, () => {
         const link = holder.querySelector(`a`);
         expect(link?.getAttribute(`target`)).toBe(`_blank`);
         expect(link?.classList.contains(`md-file-link`)).toBe(false);
+    });
+});
+
+describe(`a picture the conversation's tools showed, named bare`, () => {
+    const SHOT = `${STATE_DIR}/records/artifacts/browser/shot-apply.png`;
+
+    it(`links inline code naming it to that picture, in the copy the words are about`, () => {
+        nameShownPictures(`agent-a`, [SHOT]);
+        const anchor = linkTo(renderMarkdown(`Screenshot: \`shot-apply.png\`: the card`, `agent-a`), SHOT);
+        expect(anchor?.textContent).toBe(`shot-apply.png`);
+        // Another conversation never showed it, so the same name stays a word there.
+        expect(linkTo(renderMarkdown(`\`shot-apply.png\``, `agent-b`), SHOT)).toBeUndefined();
+    });
+
+    it(`leaves the name alone in running prose, and any name its tools never showed`, () => {
+        nameShownPictures(`agent-a`, [SHOT]);
+        expect(linkTo(renderMarkdown(`see shot-apply.png above`, `agent-a`), SHOT)).toBeUndefined();
+        expect(renderMarkdown(`\`other.png\``, `agent-a`)).not.toContain(`md-file-link`);
     });
 });

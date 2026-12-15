@@ -1,16 +1,19 @@
 // The pane's viewer state: it walks what the strips draw, set-aside pictures only for turns the reader revealed, and a
 // tool card opening a set-aside picture reveals that turn rather than landing on a picture no strip shows.
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { STATE_DIR } from "@intentic/constants";
 import { type ChatShot, shotKey } from "./shots";
 import type { ChatTurn } from "../../../../models/conversations/transcript/transcript";
 
 const plain = new Set<string>();
+const forgotten: string[] = [];
 jest.mock("./shotLooks", () => ({
     shotLook: (_agent: string | undefined, path: string) => ({ plain: plain.has(path), print: path }),
+    forgetShot: (_agent: string | undefined, path: string) => forgotten.push(path),
 }));
 
 const { useShotViewer } = await import("./useShotViewer");
+const { namedPicture } = await import("../../../../lib/markdown/namedPictures");
 
 const SHOTS = `${STATE_DIR}/records/artifacts/browser`;
 const shotAt = (turnId: number, name: string): ChatShot => {
@@ -32,6 +35,7 @@ const viewerOf = () =>
     );
 
 beforeEach(() => {
+    forgotten.length = 0;
     plain.clear();
     plain.add(blank.path);
 });
@@ -56,5 +60,29 @@ describe(`useShotViewer`, () => {
 
     it(`leaves a picture no strip holds to the card`, () => {
         expect(viewerOf().viewCall(`elsewhere`, `${SHOTS}/attached.png`)).toBe(false);
+    });
+
+    it(`forgets what it drew of a path a later call shows again, and nothing on first read`, async () => {
+        const turnShots = ref<ReadonlyMap<number, readonly ChatShot[]>>(new Map([[1, [blank, page]]]));
+        useShotViewer(ref<ChatTurn[]>([]), turnShots, ref(undefined));
+        expect(forgotten).toEqual([]);
+
+        // The same file taken again later in the turn: a new call, the same path.
+        const retaken: ChatShot = { key: shotKey(`retake`, page.path), path: page.path, toolId: `retake`, turnId: 1 };
+        turnShots.value = new Map([[1, [blank, retaken]]]);
+        await nextTick();
+        expect(forgotten).toEqual([page.path]);
+
+        // A new picture under a new name is drawn fresh anyway.
+        forgotten.length = 0;
+        turnShots.value = new Map([[1, [blank, retaken, later]]]);
+        await nextTick();
+        expect(forgotten).toEqual([]);
+    });
+
+    it(`names every picture it shows, so the prose can mention one bare`, () => {
+        viewerOf();
+        expect(namedPicture(undefined, `page.png`)).toBe(page.path);
+        expect(namedPicture(undefined, `later.png`)).toBe(later.path);
     });
 });

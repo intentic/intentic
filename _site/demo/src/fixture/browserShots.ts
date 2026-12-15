@@ -1,6 +1,8 @@
+import { STATE_DIR } from "@intentic/constants";
+
 /* Browser evidence carried by the recorded role conversation. */
 
-export const SUPPORT_SWEEP_PATH = `.intentic/records/artifacts/browser/maya-support-sweep.svg`;
+export const SUPPORT_SWEEP_PATH = `${STATE_DIR}/records/artifacts/browser/maya-support-sweep.svg`;
 
 export const SUPPORT_SWEEP_SHOT = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="520" viewBox="0 0 1280 520">
   <defs>
@@ -139,5 +141,49 @@ export const SUPPORT_SWEEP_SHOT = `<svg xmlns="http://www.w3.org/2000/svg" width
     <path d="M877 406l4 4 8-9" fill="none" stroke="#24966b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="906" y="407" font-size="12" font-weight="750" fill="#2d6952">Follow-up created</text>
     <text x="883" y="433" font-size="11" fill="#658174">Friday · confirm SCIM sync is healthy</text>
+  </g>
+</svg>`;
+
+/* What the featured live run (turn.ts) looks at mid-turn: the pricing page once its CTA is wired, so the strip of a turn
+   still writing has a picture to show. */
+
+export const PRICING_SHOT_PATH = `${STATE_DIR}/records/artifacts/browser/pricing-cta.svg`;
+
+export const PRICING_SHOT = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#f8fafc"/>
+  <rect width="1280" height="64" fill="#ffffff"/>
+  <rect y="63" width="1280" height="1" fill="#e2e8f0"/>
+  <circle cx="52" cy="32" r="12" fill="#4f46e5"/>
+  <text x="74" y="38" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="700" fill="#0f172a">Acme</text>
+  <text x="1040" y="38" font-family="Inter, Arial, sans-serif" font-size="15" fill="#475569">Docs</text>
+  <text x="1100" y="38" font-family="Inter, Arial, sans-serif" font-size="15" fill="#475569">Pricing</text>
+  <text x="1170" y="38" font-family="Inter, Arial, sans-serif" font-size="15" fill="#475569">Sign in</text>
+  <text x="640" y="150" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="40" font-weight="700" fill="#0f172a">Simple pricing</text>
+  <text x="640" y="188" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="17" fill="#64748b">Start free, upgrade when your team grows.</text>
+  <g font-family="Inter, Arial, sans-serif">
+    <rect x="150" y="240" width="300" height="400" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+    <text x="182" y="290" font-size="20" font-weight="600" fill="#0f172a">Starter</text>
+    <text x="182" y="350" font-size="44" font-weight="700" fill="#0f172a">$0</text>
+    <text x="182" y="400" font-size="15" fill="#64748b">1 project · community support</text>
+    <rect x="182" y="566" width="236" height="46" rx="10" fill="#f1f5f9"/>
+    <text x="300" y="595" text-anchor="middle" font-size="16" font-weight="600" fill="#334155">Get started</text>
+
+    <rect x="490" y="224" width="300" height="432" rx="16" fill="#ffffff" stroke="#4f46e5" stroke-width="3"/>
+    <rect x="590" y="210" width="100" height="28" rx="14" fill="#4f46e5"/>
+    <text x="640" y="229" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Popular</text>
+    <text x="522" y="290" font-size="20" font-weight="600" fill="#0f172a">Team</text>
+    <text x="522" y="350" font-size="44" font-weight="700" fill="#0f172a">$24</text>
+    <text x="612" y="350" font-size="16" fill="#64748b">/ seat / mo</text>
+    <text x="522" y="400" font-size="15" fill="#64748b">Unlimited projects · SSO · priority support</text>
+    <rect x="522" y="582" width="236" height="46" rx="10" fill="#4f46e5"/>
+    <circle cx="590" cy="605" r="8" fill="none" stroke="#c7d2fe" stroke-width="3" stroke-dasharray="30 20"/>
+    <text x="652" y="611" text-anchor="middle" font-size="16" font-weight="600" fill="#ffffff">Redirecting…</text>
+
+    <rect x="830" y="240" width="300" height="400" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+    <text x="862" y="290" font-size="20" font-weight="600" fill="#0f172a">Enterprise</text>
+    <text x="862" y="350" font-size="44" font-weight="700" fill="#0f172a">Custom</text>
+    <text x="862" y="400" font-size="15" fill="#64748b">Audit logs · SLA · dedicated support</text>
+    <rect x="862" y="566" width="236" height="46" rx="10" fill="#f1f5f9"/>
+    <text x="980" y="595" text-anchor="middle" font-size="16" font-weight="600" fill="#334155">Talk to sales</text>
   </g>
 </svg>`;

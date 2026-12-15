@@ -132,6 +132,19 @@ export const rememberOriginal = (path: string, url: string): void => pictures.pu
 // Forgets a remembered original whose object URL was just revoked, so nothing hands out a dead URL.
 export const forgetOriginal = (path: string): void => pictures.drop(keyOf(SHARED_SCOPE, path, `original`));
 
+// Every size held of a file written again since (a screenshot taken anew under the same name), so the next ask draws
+// what is on disk now rather than what was there when it was first drawn.
+export const forgetPicture = (scope: ViewScope, path: string): void => {
+    for (const size of [`tile`, `gallery`, `strip`, `view`, `original`, ...PICTURE_EDGES.map((edge) => `e${edge}` as const)] satisfies PictureSize[]) {
+        const key = keyOf(scope, path, size);
+        const url = pictures.cached(key)?.url;
+        if (url !== undefined) {
+            URL.revokeObjectURL(url);
+        }
+        pictures.drop(key);
+    }
+};
+
 // How long a download's object URL outlives the click that started it, in milliseconds.
 const DOWNLOAD_HOLD_MS = 10_000;
 

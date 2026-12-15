@@ -15,7 +15,7 @@ import { MAX_REF_CANDIDATES, rankRefCandidates, referenceTails } from "@intentic
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { demoQuiet, deskEdition, freshEdition } from "../mode";
 import { acceptanceFiles } from "./acceptance";
-import { SUPPORT_SWEEP_PATH, SUPPORT_SWEEP_SHOT } from "./browserShots";
+import { PRICING_SHOT, PRICING_SHOT_PATH, SUPPORT_SWEEP_PATH, SUPPORT_SWEEP_SHOT } from "./browserShots";
 import { BRIEF, BRIEF_PATH } from "./home/research";
 import { CHECKOUT_SHOT, CHECKOUT_SHOT_PATH, SHIPPING_AFTER, SHIPPING_PATH } from "./home/shop";
 import { choreFiles } from "./chores";
@@ -645,6 +645,8 @@ const RECORDED_AT = Date.now();
 const SOURCES: [string, string | number][] = [
     [`README.md`, README],
     [SUPPORT_SWEEP_PATH, SUPPORT_SWEEP_SHOT],
+    // What the featured live run (turn.ts) looks at while it is still working.
+    [PRICING_SHOT_PATH, PRICING_SHOT],
     // What the home recordings' turns open (fixture/home/): the checkout as the browser saw it, the file the fix went
     // into, and the research brief.
     [CHECKOUT_SHOT_PATH, CHECKOUT_SHOT],

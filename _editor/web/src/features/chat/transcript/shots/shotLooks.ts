@@ -1,7 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import { lazyByPath } from "../../../../client/sandbox/lazyByPath";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
-import { renditionBlob } from "../../../../models/workspace/home/thumbnails";
+import { forgetPicture, renditionBlob } from "../../../../models/workspace/home/thumbnails";
 import { agentScope } from "../../../../app/workspaceScope";
 import { lookOf, type ShotLook, UNJUDGED } from "./shotLook";
 
@@ -55,5 +55,12 @@ const looks = lazyByPath(async (key: string): Promise<ShotLook> => {
 
 // A shot's look, starting its read on first ask; undefined while it is on its way. The sandbox's own state is one
 // directory every checkout shares, so a shot in it is one entry whatever the scope.
-export const shotLook = (scope: string | undefined, path: string): ShotLook | undefined =>
-    looks.get(JSON.stringify([path.startsWith(`${STATE_DIR}/`) ? null : (scope ?? null), path]));
+const lookKey = (scope: string | undefined, path: string): string => JSON.stringify([path.startsWith(`${STATE_DIR}/`) ? null : (scope ?? null), path]);
+
+export const shotLook = (scope: string | undefined, path: string): ShotLook | undefined => looks.get(lookKey(scope, path));
+
+// A shot taken anew under the same name is drawn and judged again: what was held of it is the picture before it.
+export const forgetShot = (scope: string | undefined, path: string): void => {
+    forgetPicture(agentScope(scope), path);
+    looks.drop(lookKey(scope, path));
+};

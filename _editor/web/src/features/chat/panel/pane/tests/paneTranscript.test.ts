@@ -126,12 +126,9 @@ describe(`a turn's pictures`, () => {
         expect(pane.stripOf(first!)).toBeUndefined();
     });
 
-    it(`wait for the turn to stop writing, unless it is parked on the reader`, () => {
+    it(`show while the turn is still writing, so the reader can steer by them`, () => {
         const { state, pane } = paneOf(ROWS.slice(0, 2));
         state.streaming.value = true;
-        expect(pane.stripOf(pane.turns.value[0]!)).toBeUndefined();
-
-        state.awaitingDecision.value = true;
         expect(pane.stripOf(pane.turns.value[0]!)?.map((shot) => shot.path)).toEqual([`${STATE_DIR}/shots/home.png`]);
     });
 });

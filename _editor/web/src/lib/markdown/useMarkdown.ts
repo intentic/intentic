@@ -2,6 +2,7 @@ import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from "vue"
 import { fileRefTree } from "../files/fileRefs";
 import { agentScope } from "../../app/workspaceScope";
 import type { ScopedPicture } from "./markdownImages";
+import { namedPicturesOf } from "./namedPictures";
 import { createStreamingMarkdown, type ParsedMarkdown, parseMarkdownParts, type RenderedMarkdown, renderParsedMarkdown } from "./renderMarkdown";
 
 // Single markdown entry point for chat surfaces, returning a list of parts (rendered prose, figure data). Streaming
@@ -20,16 +21,21 @@ import { createStreamingMarkdown, type ParsedMarkdown, parseMarkdownParts, type 
 // parse made while one was still on its way holds its placeholder: it is kept only until one of those lands. Asking
 // again on each hit is what wakes the surface's computed when one does.
 const CACHED_PARSES = 400;
-const parses = new Map<string, { readonly tree: unknown; readonly waiting: readonly string[]; readonly parsed: ParsedMarkdown }>();
+const parses = new Map<
+    string,
+    { readonly tree: unknown; readonly named: unknown; readonly waiting: readonly string[]; readonly parsed: ParsedMarkdown }
+>();
 
 export const cachedParse = (source: string, agent: string | undefined, picture?: ScopedPicture): ParsedMarkdown => {
     const key = `${agent ?? ``}\u0000${picture === undefined ? `` : `p`}\u0000${source}`;
     const scope = agentScope(agent);
     // The tree of the copy these words are about, which is the one their file links resolved against.
     const tree = fileRefTree(scope);
+    // And the pictures its tools showed, which a bare file name in it links to (namedPictures.ts).
+    const named = namedPicturesOf(agent);
     const hit = parses.get(key);
     const landed = (path: string): boolean => picture?.(scope, path) !== undefined;
-    if (hit !== undefined && hit.tree === tree && !hit.waiting.some(landed)) {
+    if (hit !== undefined && hit.tree === tree && hit.named === named && !hit.waiting.some(landed)) {
         // Least recently used goes first: a hit moves to the back.
         parses.delete(key);
         parses.set(key, hit);
@@ -47,7 +53,7 @@ export const cachedParse = (source: string, agent: string | undefined, picture?:
                   return drawn;
               };
     const parsed = parseMarkdownParts(source, agent, draw);
-    parses.set(key, { tree, waiting, parsed });
+    parses.set(key, { tree, named, waiting, parsed });
     if (parses.size > CACHED_PARSES) {
         const oldest = parses.keys().next().value;
         if (oldest !== undefined) {

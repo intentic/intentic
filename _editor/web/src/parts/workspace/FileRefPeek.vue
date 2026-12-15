@@ -23,6 +23,8 @@ import { createPeekCache, PEEK_SPAN, peekKey, type PeekFile, type PeekIo, peekVi
 import { openWorkspaceRef, sharedStatePath } from "../../models/workspace/files/openFileRef";
 import { resolveWorkspaceRef } from "../../models/workspace/files/resolveFileRef";
 import { agentScope } from "../../app/workspaceScope";
+import { picture } from "../../models/workspace/home/thumbnails";
+import { pictureType } from "../../models/messages/messagePictures";
 
 // One card per surface, raised by every file link inside `host` through delegated listeners (the links live in v-html,
 // so no link carries a listener of its own). The pointer opens it after a dwell, keyboard focus at once; the pointer
@@ -287,6 +289,22 @@ const peek = useLoaded(() => ({
 }));
 
 const shownPath = computed(() => file.value?.path ?? target.value?.written ?? ``);
+
+// A picture is shown rather than called binary, or for an SVG read as its markup, unless the link names a line of it: the
+// daemon's viewer rendition, read in the tree the link names.
+const isPicture = computed(() => {
+    const shown = view.value;
+    return (
+        shown !== undefined &&
+        pictureType(shown.path) !== undefined &&
+        (shown.kind === `binary` || (shown.kind === `lines` && target.value?.line === undefined))
+    );
+});
+const pictureSrc = computed(() =>
+    isPicture.value && view.value !== undefined && target.value !== undefined
+        ? picture(agentScope(target.value.agent), view.value.path, `view`)?.url
+        : undefined,
+);
 const name = computed(() => basename(shownPath.value));
 // The folder part ends in its slash, so the path reads whole when nothing is cut.
 const folder = computed(() => {
@@ -300,7 +318,7 @@ const iconColour = computed(() => explorerColorClass(name.value, entryType.value
 // The fact beside the path: how long the file is once known, how big bytes are, how much a folder holds.
 const aside = computed(() => {
     const shown = view.value;
-    if (shown?.kind === `lines` && shown.total !== undefined) {
+    if (shown?.kind === `lines` && shown.total !== undefined && !isPicture.value) {
         return t(`workspace.fileRefPeek.lines`, { count: formatCount(shown.total) }, shown.total);
     }
     if (shown?.kind === `binary`) {
@@ -321,7 +339,7 @@ const note = computed(() => {
     if (shown?.kind === `empty`) {
         return t(`workspace.fileRefPeek.empty`);
     }
-    if (shown?.kind === `binary`) {
+    if (shown?.kind === `binary` && !isPicture.value) {
         return t(`workspace.fileRefPeek.binary`);
     }
     if (shown?.kind === `beyond`) {
@@ -399,7 +417,12 @@ const imprintName = computed(() => `peek:${target.value?.written ?? ``}`);
                  short file, a folder, a missing file's one line) is the thing the placeholder exists to hold. -->
             <Await :of="peek" :imprint="imprintName">
                 <template #default="{ data: shown }">
-                    <template v-if="shown.kind === 'lines'">
+                    <!-- A picture at the card's width, cropped from the top as the turn's strip is: that is the part that says which page it is. -->
+                    <div v-if="isPicture" data-peek-picture class="max-h-80 min-h-32 overflow-hidden bg-canvas">
+                        <img v-if="pictureSrc" :src="pictureSrc" alt="" class="block w-full object-cover object-top" />
+                        <div v-else class="skeleton h-32 w-full" aria-hidden="true" />
+                    </div>
+                    <template v-else-if="shown.kind === 'lines'">
                         <!-- One row per line, number and code side by side, so the marked line is one row's tint rather than a band laid over a block. Lines are cut, not wrapped or scrolled: a card the pointer passes through is glanced at, not read across. -->
                         <div class="min-h-0 overflow-hidden bg-canvas py-1.5 font-mono text-2xs leading-relaxed [tab-size:4]">
                             <div

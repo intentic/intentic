@@ -1,6 +1,7 @@
 import { agentScope, branchScope, scopeFields, type ViewScope } from "../../app/workspaceScope";
 import { FILE_REF, parseRef, resolveInTree, toWorkspacePath } from "../files/fileRefs";
 import { here, linkOf, page } from "../routes/links";
+import { namedPicture } from "./namedPictures";
 
 // File mentions in rendered markdown become clickable: a path is matched against the workspace tree and shown by
 // filename. Runs on the sanitized DOM, not the source or an HTML string, via a text-node walk, since a regex cannot
@@ -125,9 +126,33 @@ const linkifyAnchor = (anchor: HTMLAnchorElement, dir: string | undefined, scope
     markFileLink(anchor, target, line, scope);
 };
 
+// A bare file name with no folder (`shot-apply.png`), which FILE_REF leaves alone: too like any other word.
+const BARE_NAME = /^[\w@+-][\w.@+-]*\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/;
+
+// Inline code that is nothing but the bare name of a picture this conversation's tools showed (namedPictures.ts) links
+// to that picture. Only whole inline code: in running prose a name is too often the word, not the file.
+const linkifyNamedPicture = (node: Text, scope: ViewScope): boolean => {
+    const name = node.data.trim();
+    if (node.parentElement?.tagName !== `CODE` || node.parentElement.textContent?.trim() !== name || !BARE_NAME.test(name)) {
+        return false;
+    }
+    const path = namedPicture(scope.agent, name);
+    if (path === undefined) {
+        return false;
+    }
+    const anchor = document.createElement(`a`);
+    anchor.textContent = node.data;
+    markFileLink(anchor, path, undefined, scope);
+    node.replaceWith(anchor);
+    return true;
+};
+
 // Splits one text node around every file reference in it; left untouched as the original node when nothing maps
 // into the workspace.
 const linkifyText = (node: Text, dir: string | undefined, scope: ViewScope): void => {
+    if (linkifyNamedPicture(node, scope)) {
+        return;
+    }
     const text = node.data;
     FILE_REF_ALL.lastIndex = 0;
     const parts = document.createDocumentFragment();

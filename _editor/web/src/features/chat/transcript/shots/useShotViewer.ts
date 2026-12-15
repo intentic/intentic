@@ -1,7 +1,8 @@
-import { computed, type Ref, ref } from "vue";
+import { computed, type Ref, ref, watch } from "vue";
 import type { ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { type ChatShot, shotKey, sortShots, type SortedShots } from "./shots";
-import { shotLook } from "./shotLooks";
+import { forgetShot, shotLook } from "./shotLooks";
+import { nameShownPictures } from "../../../../lib/markdown/namedPictures";
 
 // The conversation's one picture viewer as a pane holds it: whether it is open, where it opened, and what it walks,
 // which is exactly the turns' strips in order, so stepping through it never lands on a picture no strip shows. Also
@@ -25,6 +26,33 @@ export const useShotViewer = (
     const displayed = (turnId: number, shots: readonly ChatShot[]): readonly ChatShot[] => (revealed.value.has(turnId) ? shots : sorted(shots).shown);
 
     const shots = computed<readonly ChatShot[]>(() => [...turnShots.value.entries()].flatMap(([turnId, of]) => displayed(turnId, of)));
+
+    // Which call last showed each path. A path shown again by a later call was most likely written again (an agent
+    // re-taking `shot.png` after a fix), and a picture is held by its path, so what was drawn of it is forgotten and
+    // read anew: without this a strip drawn while the turn still runs keeps the first take. Transcripts already open
+    // with their last takes, so the first read forgets nothing.
+    let lastShown: ReadonlyMap<string, string> | undefined;
+    watch(
+        turnShots,
+        (byTurn) => {
+            const now = new Map<string, string>();
+            for (const shots of byTurn.values()) {
+                for (const shot of shots) {
+                    now.set(shot.path, shot.key);
+                }
+            }
+            for (const [path, key] of now) {
+                const before = lastShown?.get(path);
+                if (before !== undefined && before !== key) {
+                    forgetShot(agent.value, path);
+                }
+            }
+            lastShown = now;
+            // The prose can then name each one bare (`shot-apply.png`) and still link to it (namedPictures.ts).
+            nameShownPictures(agent.value, now.keys());
+        },
+        { immediate: true },
+    );
 
     const reveal = (turnId: number, shown: boolean): void => {
         const next = new Set(revealed.value);

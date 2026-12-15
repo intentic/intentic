@@ -175,3 +175,24 @@ it(`raises nothing for a touch, whose tap is the click that opens the file`, asy
     await settle();
     expect([card(), reads.length, link.getAttribute(`title`)]).toEqual([null, 0, `notes/plan.txt:5`]);
 });
+
+it(`shows a picture rather than calling it binary`, async () => {
+    answer = (path) => ({ present: true, path, content: ``, size: 2048, offset: 0, bytes: 0, shared: true });
+    const { link } = await mount(`shots/home.png`, ``);
+    over(link);
+    jest.advanceTimersByTime(350);
+    await settle();
+    expect(card()?.querySelector(`[data-peek-picture]`)).not.toBeNull();
+    expect(card()?.textContent).not.toContain(`binary`);
+});
+
+it(`shows an SVG as its picture, and as its markup only when the link names a line`, async () => {
+    const SVG = `<svg xmlns="http://www.w3.org/2000/svg"/>`;
+    answer = (path) => ({ present: true, path, content: SVG, size: SVG.length, offset: 0, bytes: SVG.length, shared: true });
+    const { link } = await mount(`shots/page.svg`, ``);
+    over(link);
+    jest.advanceTimersByTime(350);
+    await settle();
+    expect(card()?.querySelector(`[data-peek-picture]`)).not.toBeNull();
+    expect(card()?.querySelector(`[data-peek-line]`)).toBeNull();
+});
