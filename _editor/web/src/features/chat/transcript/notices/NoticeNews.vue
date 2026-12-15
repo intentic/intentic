@@ -30,7 +30,8 @@ interface Line {
 }
 
 const lines = computed((): Line[] => props.rows.flatMap((row) => (row.childNews === undefined ? [] : [{ row, news: row.childNews }])));
-const block = computed(() => newsBlock(lines.value.map((line) => line.news)));
+// A sibling a waiting subagent names is said by its card's title too.
+const block = computed(() => newsBlock(lines.value.map((line) => line.news), (id) => agentById(id)?.title ?? id));
 // One piece of news is headed by its subagent's own name; more, by how many, their names listed under.
 const lone = computed(() => (lines.value.length === 1 ? lines.value[0] : undefined));
 

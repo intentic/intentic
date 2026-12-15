@@ -400,7 +400,7 @@ pub struct AgentWords {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChildNews {
     /// movedHere, stopped, restarted, otherModel, fellBack, working, notStarted, allowed, messageLost, answerLost,
-    /// question, landed, landConflict, drift.
+    /// question, landed, landConflict, drift, waiting.
     pub kind: String,
     /// The subagent's id.
     pub from: String,
@@ -414,7 +414,19 @@ pub struct ChildNews {
     pub runner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
+    /// The siblings that keep it from starting by itself (waiting).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blockers: Option<Vec<ChildBlocker>>,
     pub sent: String,
+}
+
+/// A sibling a waiting subagent was told to start after, and why it keeps it waiting.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChildBlocker {
+    /// The sibling's id.
+    pub child: String,
+    /// held, failed, cancelled or gone.
+    pub stands: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

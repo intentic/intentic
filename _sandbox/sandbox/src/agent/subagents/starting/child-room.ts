@@ -1,4 +1,5 @@
 import type { RoomJudgement } from "@intentic/constants/memory-room";
+import { notStartedWords } from "@intentic/sandbox-contract/events/child-news";
 import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { turnStandingOf } from "../../../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../../../conversations/registry/agents-store.js";
@@ -188,7 +189,7 @@ export const wakeParentUnstarted = async (
             { turns: services.turns },
             {
                 conversationId: kid.parent,
-                prompt: `Your subagent \`${childId}\` ("${taskLine(kid.spec)}") did not start. ${refused}`,
+                prompt: notStartedWords({ child: childId, title: taskLine(kid.spec) }, refused),
                 voice: "sandbox",
                 source: "subagents",
                 profile: conversationProfile(entry),

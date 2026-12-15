@@ -1,5 +1,5 @@
 import { oneLine } from "@intentic/base/one-line";
-import type { ChildNewsKind, TranscriptChildNews, TranscriptRow } from "./transcript.js";
+import type { ChildBlocker, ChildBlockerStands, ChildNewsKind, TranscriptChildNews, TranscriptRow } from "./transcript.js";
 
 // WHAT THE SANDBOX TELLS A PARENT ABOUT ONE OF ITS SUBAGENTS between its start and its report: it moved, it stays
 // stopped, it starts again, a message to it did not go. The parent reads each as a prompt nobody typed; a reader draws
@@ -53,8 +53,26 @@ export const fellBackWords = (who: NewsSubject, from: string, to: string, refusa
 export const workingWords = (who: NewsSubject, why: string): string =>
     `Your subagent ${named(who)} is working: ${why}. Its report reaches you when it ends, like any turn of its: do not send it the task again or give the task to another agent meanwhile.`;
 
-/** A start the owner had to allow never ran. */
-export const notStartedWords = (child: string, why: string): string => `Your subagent \`${child}\` did not start: ${why}`;
+/** A start the owner had to allow, or a seat the sandbox held for it, never ran. */
+export const notStartedWords = (who: string | NewsSubject, why: string): string =>
+    `Your subagent ${named(typeof who === "string" ? { child: who } : who)} did not start: ${why}`;
+
+// How an ended sibling is said, by how it stands.
+const ENDED_HOW = { failed: "failed", cancelled: "was cancelled", gone: "is gone" } as const satisfies Record<Exclude<ChildBlockerStands, "held">, string>;
+
+/** Why one sibling keeps a subagent that waits after it from starting by itself, and what starts it: said on the waiting
+ *  subagent's row, in a spawn's answer, and in the news below. */
+export const blockerWords = ({ child, stands }: ChildBlocker): string =>
+    stands === "held"
+        ? `\`${child}\`'s work waits on its branch, not in your checkout (a clash with your edits, or work you judge before taking it): it starts once you bring that work in with merge, or say you did with settle`
+        : `\`${child}\` ${ENDED_HOW[stands]}, so it does not start by itself: it starts once \`${child}\` finishes with its work in (send \`${child}\` what to do), or when you send it a message`;
+
+const WAITING_OPENS = "waits after";
+const WAITING_ENDS = ". To start it now anyway, send it a message: it opens on its task, then your words.";
+
+/** It waits after `after`, and `blockers` among them now keep it from starting by itself (child-after.ts). */
+export const waitingWords = (who: NewsSubject, after: readonly string[], blockers: readonly ChildBlocker[]): string =>
+    `Your subagent ${named(who)} ${WAITING_OPENS} ${listed(after)}, and ${blockers.map(blockerWords).join("; ")}${WAITING_ENDS} To drop it, cancel it.`;
 
 /** The owner allowed a held start; `note` says what the start did beyond that. */
 export const allowedWords = (child: string, note: string): string => `The owner allowed your subagent \`${child}\` to start. ${note}`;
@@ -128,10 +146,11 @@ interface Reading {
     readonly pattern: RegExp;
     // Whether the pattern reads a title after the id: then group 2 is the title and what the kind carries follows.
     readonly titled: boolean;
-    readonly carries?: (rest: readonly (string | undefined)[]) => Carried;
+    // `tail` is the prompt past what the pattern matched, for a kind whose rest is read without a regex.
+    readonly carries?: (rest: readonly (string | undefined)[], tail: string) => Carried;
 }
 
-type Carried = Pick<TranscriptChildNews, "runner" | "model" | "cause">;
+type Carried = Pick<TranscriptChildNews, "runner" | "model" | "cause" | "blockers">;
 
 // What a kind carries, each field only where the sentence had it.
 const carried = (fields: { readonly runner?: string | undefined; readonly model?: string | undefined; readonly cause?: string | undefined }): Carried => {
@@ -147,6 +166,34 @@ const carried = (fields: { readonly runner?: string | undefined; readonly model?
         kept.cause = cause;
     }
     return kept;
+};
+
+// Each sibling a waiting subagent's news names, off the clauses `blockerWords` wrote, joined by "; ". Cut by position
+// rather than by a regex over the whole list, which would backtrack polynomially on a list of many ", and ".
+const HELD_CLAUSE = /^`([^`]+)`'s work waits on its branch/u;
+const ENDED_CLAUSE = /^`([^`]+)` (failed|was cancelled|is gone), so it does not start by itself/u;
+const STANDS_OF: ReadonlyMap<string, ChildBlockerStands> = new Map((["failed", "cancelled", "gone"] as const).map((stands) => [ENDED_HOW[stands], stands]));
+const AND = ", and ";
+
+const blockersOf = (tail: string): Carried => {
+    const from = tail.indexOf(AND);
+    const to = tail.lastIndexOf(WAITING_ENDS);
+    if (from === -1 || to <= from) {
+        return {};
+    }
+    const blockers = tail
+        .slice(from + AND.length, to)
+        .split("; ")
+        .flatMap((clause): ChildBlocker[] => {
+            const held = HELD_CLAUSE.exec(clause)?.[1];
+            if (held !== undefined) {
+                return [{ child: held, stands: "held" }];
+            }
+            const [, child, how] = ENDED_CLAUSE.exec(clause) ?? [];
+            const stands = how === undefined ? undefined : STANDS_OF.get(how);
+            return child === undefined || stands === undefined ? [] : [{ child, stands }];
+        });
+    return blockers.length === 0 ? {} : { blockers };
 };
 
 // A line cut before the first ` (options: ` when it ends with `)`, as `/ \(options: .*\)$/` would, without the regex's
@@ -190,7 +237,8 @@ const READINGS: readonly Reading[] = [
         titled: true,
         carries: ([why]) => carried({ cause: why }),
     },
-    { kind: "notStarted", pattern: new RegExp(`^Your subagent ${BARE} did not start: ([\\s\\S]*)$`, "u"), titled: false, carries: ([why]) => carried({ cause: why }) },
+    // A start that never ran says so after a colon; a start refused its seat said it after a stop, its task's line as a title.
+    { kind: "notStarted", pattern: new RegExp(`^Your subagent ${NAME} did not start[:.] ([\\s\\S]*)$`, "u"), titled: true, carries: ([why]) => carried({ cause: why }) },
     { kind: "allowed", pattern: new RegExp(`^The owner allowed your subagent ${BARE} to start\\.`, "u"), titled: false },
     { kind: "messageLost", pattern: new RegExp(`^Your message to subagent ${BARE} did not go: ([\\s\\S]*)$`, "u"), titled: false, carries: ([why]) => carried({ cause: why }) },
     { kind: "answerLost", pattern: new RegExp(`^Your answer to subagent ${BARE} did not go: ([\\s\\S]*)$`, "u"), titled: false, carries: ([why]) => carried({ cause: why }) },
@@ -204,6 +252,7 @@ const READINGS: readonly Reading[] = [
         titled: true,
         carries: ([line]) => carried({ cause: line }),
     },
+    { kind: "waiting", pattern: new RegExp(`^Your subagent ${NAME} ${WAITING_OPENS} `, "u"), titled: true, carries: (_rest, tail) => blockersOf(tail) },
 ];
 
 /** Which subagent news a stored prompt is; undefined for every other prompt. */
@@ -220,7 +269,7 @@ export const childNewsOf = (prompt: string): TranscriptChildNews | undefined => 
         if (title !== undefined && title !== "") {
             news.title = title;
         }
-        return Object.assign(news, reading.kind === "question" ? firstQuestion(prompt) : reading.carries?.(rest));
+        return Object.assign(news, reading.kind === "question" ? firstQuestion(prompt) : reading.carries?.(rest, prompt.slice(match.index + match[0].length)));
     }
     return undefined;
 };
@@ -241,6 +290,10 @@ const HEADLINE = {
     landed: () => "landed",
     landConflict: () => "hit a merge conflict on Land",
     drift: () => "has held work your checkout moved under",
+    waiting: (news) => {
+        const on = (news.blockers ?? []).map((blocker) => `${blocker.child} (${blocker.stands})`);
+        return on.length === 0 ? "waits for its siblings" : `waits after ${on.join(", ")}`;
+    },
 } as const satisfies Record<ChildNewsKind, (news: TranscriptChildNews) => string>;
 
 const headline = (news: TranscriptChildNews): string => {

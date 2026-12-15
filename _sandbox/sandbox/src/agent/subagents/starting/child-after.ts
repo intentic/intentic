@@ -1,3 +1,5 @@
+import { blockerWords, waitingWords } from "@intentic/sandbox-contract/events/child-news";
+import type { ChildBlocker } from "@intentic/sandbox-contract/events/transcript";
 import type { WorkspaceEvent } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../../composition.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
@@ -18,7 +20,9 @@ import { noteSpawnedChild } from "../subagents.js";
    parent that judges its children's work first) keeps it waiting for the parent's merge or settle; one that failed or
    was cancelled keeps it waiting for the parent, since only the parent knows whether the rest still makes sense without
    it. Either way the parent is told, and a message sent to the waiting child starts it at once, its words after its task.
-   In this process's memory, rebuilt at boot from the held starts in spawned-children.ts (children.ts resumeHeldChild).
+   In this process's memory, rebuilt at boot from the held starts in spawned-children.ts (children.ts resumeHeldChild),
+   which also keep what the parent was already told, so a restart does not say it again (2026-12-15: one failed sibling
+   told three times, once per restart, each drawn in the owner's chat).
    A sibling's work brought in by the parent's own merge or settle, any land of it (an owner's press on its card
    included), or a sibling's next ending looks again; an owner's "Already merged" press does not, until one of those
    happens. */
@@ -36,7 +40,7 @@ export type Prerequisite =
     | { readonly kind: "working" }
     | { readonly kind: "in" }
     | { readonly kind: "held" }
-    | { readonly kind: "ended"; readonly how: "failed" | "was cancelled" | "is gone" };
+    | { readonly kind: "ended"; readonly stands: Exclude<ChildBlocker["stands"], "held"> };
 
 /** The `after` field's description, the same wherever a spawn takes it. */
 export const AFTER_WORDS =
@@ -114,13 +118,13 @@ export const prerequisiteOf = (actors: Actors, agents: AfterAgents, id: string):
         return { kind: "working" };
     }
     if (row === undefined) {
-        return kid === undefined ? { kind: "ended", how: "is gone" } : { kind: "working" };
+        return kid === undefined ? { kind: "ended", stands: "gone" } : { kind: "working" };
     }
     if (subagentRunning(row)) {
         return { kind: "working" };
     }
     if (row.status !== "completed") {
-        return { kind: "ended", how: row.status === "killed" ? "was cancelled" : "failed" };
+        return { kind: "ended", stands: row.status === "killed" ? "cancelled" : "failed" };
     }
     return workIn(agents, id) ? { kind: "in" } : { kind: "held" };
 };
@@ -136,11 +140,11 @@ export const AFTER_SKIPPED = "Started now, before the subagents it waited for we
 export const afterSummary = (after: readonly string[]): string =>
     `Waiting after ${listed(after)}: it starts by itself once ${after.length === 1 ? "it has" : "each has"} finished and its work is in your checkout, so it starts on that work. Send it a message to start it now; cancel it to drop it.`;
 
-// The words for a sibling that keeps the child waiting until the parent acts: on its row, and said to the parent.
-const stuckWords = (id: string, standing: Prerequisite): string =>
-    standing.kind === "held"
-        ? `\`${id}\`'s work waits on its branch, not in your checkout (a clash with your edits, or work you judge before taking it): it starts once you bring that work in with merge, or say you did with settle`
-        : `\`${id}\` ${standing.kind === "ended" ? standing.how : "ended"}, so it does not start by itself: it starts once \`${id}\` finishes with its work in (send \`${id}\` what to do), or when you send it a message`;
+// A sibling that keeps the child waiting until the parent acts, as the news names it (child-news.ts blockerWords): on its
+// row, in the spawn's answer, and said to the parent.
+type Stuck = readonly [string, Extract<Prerequisite, { readonly kind: "held" | "ended" }>];
+const blockerOf = ([child, standing]: Stuck): ChildBlocker => ({ child, stands: standing.kind === "held" ? "held" : standing.stands });
+const isStuck = (entry: readonly [string, Prerequisite]): entry is Stuck => entry[1].kind === "held" || entry[1].kind === "ended";
 
 /** One child waiting for its siblings. */
 export interface AfterWaiter {
@@ -156,7 +160,8 @@ type AfterServices = Pick<Services, "conversations" | "agents" | "turns" | "logg
 
 interface Waiting extends AfterWaiter {
     readonly services: AfterServices;
-    // Each sibling and the standing the parent was already told of, so news is said once.
+    // Each sibling and the standing the parent was already told of, so news is said once; what keeps it waiting is also
+    // kept on its held start, so it is said once across restarts too.
     readonly told: Map<string, Prerequisite["kind"]>;
     // What its row says now, so a look that changes nothing writes nothing.
     summary: string;
@@ -191,26 +196,43 @@ const look = (waiting: Waiting): string | undefined => {
         void waiting.start();
         return undefined;
     }
-    const stuck = standings.filter(([, standing]) => standing.kind === "held" || standing.kind === "ended");
-    const news = stuck.filter(([id, standing]) => waiting.told.get(id) !== standing.kind);
+    const stuck = standings.filter(isStuck);
+    const news = stuck.filter(([id, standing]) => waiting.told.get(id) !== standing.kind).map(blockerOf);
     for (const [id, standing] of standings) {
         waiting.told.set(id, standing.kind);
+    }
+    if (news.length > 0) {
+        keepTold(services, waiting.childId, stuck);
     }
     const summary =
         stuck.length === 0
             ? afterSummary(waiting.after)
-            : `Waiting after ${listed(waiting.after)}: ${stuck.map(([id, standing]) => stuckWords(id, standing)).join("; ")}. Send it a message to start it now, or cancel it.`;
+            : `Waiting after ${listed(waiting.after)}: ${stuck.map((each) => blockerWords(blockerOf(each))).join("; ")}. Send it a message to start it now, or cancel it.`;
     if (summary !== waiting.summary) {
         waiting.summary = summary;
         noteSpawnedChild(services.conversations, waiting.childId, { status: "pending", summary });
     }
-    return news.length === 0 ? undefined : news.map(([id, standing]) => stuckWords(id, standing)).join("; ");
+    return news.length === 0 ? undefined : news;
 };
 
+// What keeps it waiting, written on its held start as the parent is told it, for the next boot to start from.
+const keepTold = (services: AfterServices, childId: string, stuck: readonly Stuck[]): void => {
+    const kid = services.conversations.holdings(CHILDREN).get(childId);
+    if (kid?.startHold === undefined) {
+        return;
+    }
+    kid.startHold = { ...kid.startHold, told: Object.fromEntries(stuck.map(([id, standing]) => [id, standing.kind])) };
+    kid.persist?.();
+};
+
+// What the sandbox already told the parent keeps the child waiting, off its held start: none for a fresh spawn.
+const toldBefore = (services: AfterServices, childId: string): Map<string, Prerequisite["kind"]> =>
+    new Map(Object.entries(services.conversations.holdings(CHILDREN).get(childId)?.startHold?.told ?? {}));
+
 // What the parent is told of a waiting child that now waits for it.
-const stuckNews = (services: AfterServices, waiting: AfterWaiter, news: string): string => {
+const stuckNews = (services: AfterServices, waiting: AfterWaiter, news: readonly ChildBlocker[]): string => {
     const task = services.conversations.holdings(ROSTER).get(waiting.childId)?.description;
-    return `Your subagent \`${waiting.childId}\`${task === undefined ? "" : ` ("${task}")`} waits after ${listed(waiting.after)}, and ${news}. To start it now anyway, send it a message: it opens on its task, then your words. To drop it, cancel it.`;
+    return waitingWords({ child: waiting.childId, title: task }, waiting.after, news);
 };
 
 // Every child waiting after this sibling, looked at again once the step that moved it is over.
@@ -231,11 +253,11 @@ const recheck = (siblingId: string): void => {
  */
 export const waitForSiblings = (services: AfterServices, waiter: AfterWaiter, sayNow: boolean): string | undefined => {
     listening ??= onChildSettled((childId) => recheck(childId));
-    const waiting: Waiting = { ...waiter, services, told: new Map(), summary: afterSummary(waiter.after) };
+    const waiting: Waiting = { ...waiter, services, told: toldBefore(services, waiter.childId), summary: afterSummary(waiter.after) };
     WAITING.set(waiter.childId, waiting);
     const news = look(waiting);
     if (news === undefined || !sayNow) {
-        return news;
+        return news?.map(blockerWords).join("; ");
     }
     void tellParent(services, waiter.parent, stuckNews(services, waiter, news));
     return undefined;

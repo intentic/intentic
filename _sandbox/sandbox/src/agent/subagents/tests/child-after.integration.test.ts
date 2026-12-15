@@ -1,5 +1,6 @@
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { unstubbed } from "@intentic/testing";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { mkdtemp } from "node:fs/promises";
@@ -283,6 +284,36 @@ describe("a spawn that names siblings in after", () => {
         await waitFor(() => expect(started(turns)).toEqual(["sub-lexer"]), SETTLES);
         expect(turns[0]?.prompt).toBe("Build the lexer");
         expect(actors.holdings(CHILDREN).get("sub-lexer")?.after).toEqual(["sub-parser"]);
+    });
+
+    // 2026-12-15: a parent was told a failed sibling kept its child waiting once per restart, three times in one chat.
+    it("comes back from a restart telling its parent only what it was not told before", async () => {
+        const { turns, body } = gatedTurns();
+        const root = await mkdtemp(join(tmpdir(), "after-children-"));
+        const entries = new Map([["sub-parser", conversationEntry({ id: "sub-parser", identity: { startedBy: childActor(parent.conversationId) } })]]);
+        const { services: daemon, told } = daemonOver(body, entries);
+        const services = unstubbed<Services>("services", { ...daemon, config: unstubbed<Services["config"]>("config", { historyRoot: root }) });
+        const files = spawnedChildren(root, { warn: () => {} });
+        const spec = (prompt: string) => ({ prompt, description: prompt, ...SONNET });
+        const at = Date.now();
+        const held = (order: number, already?: Record<string, "held" | "ended">) =>
+            ({ kind: "after", order, after: ["sub-parser"], ...opt("told", already) }) as const;
+        files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: WORKSPACE_ROOT, sessionId: "s-1", startedAt: at - 3_000, state: "settled", turns: 1, ending: { status: "failed", at: at - 1_000 }, at: at - 1_000 });
+        // Told before the restart that the parser failed, and one whose parser failed while the sandbox was down.
+        files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 2_000, state: "held", startHold: held(1, { "sub-parser": "ended" }), turns: 0, at: at - 1_000 });
+        files.write("sub-tokens", { parent: parent.conversationId, spec: spec("Name the tokens"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 2_000, state: "held", startHold: held(2), turns: 0, at: at - 1_000 });
+        await files.list();
+
+        const [restoring, cut] = await readKinds(services, [spawnedChildrenInFlight, cutChildrenInFlight]);
+        await restoring?.recover(RESUMES);
+        await cut?.recover(RESUMES);
+        await looked();
+
+        expect(told).toEqual([waitingWords({ child: "sub-tokens", title: "Name the tokens" }, ["sub-parser"], [{ child: "sub-parser", stands: "failed" }])]);
+        expect(rowOf("sub-lexer")).toMatchObject({ status: "pending", summary: expect.stringContaining("`sub-parser` failed, so it does not start by itself") });
+        expect(started(turns)).toEqual([]);
+        // What it told is kept for the next restart.
+        expect(actors.holdings(CHILDREN).get("sub-tokens")?.startHold?.told).toEqual({ "sub-parser": "ended" });
     });
 });
 

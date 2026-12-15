@@ -2825,7 +2825,7 @@ describe("on a box short of memory", () => {
         }
         const why =
             "Not started: it waited 6 hours for memory and there was still no room (Sandbox memory is low: 15.0 GiB of 16.0 GiB used). Nothing was spent on it, and its task is kept: send it a message once there is room and it starts from its task, or cancel it.";
-        await waitFor(() => expect(said).toEqual([`Your subagent \`${result.id}\` ("Port the parser") did not start. ${why}`]), SETTLES);
+        await waitFor(() => expect(said).toEqual([`Your subagent \`${result.id}\` ("Port the parser") did not start: ${why}`]), SETTLES);
         expect(rowOf(result.id)).toMatchObject({ status: "failed", error: expect.stringContaining(why) });
     });
 

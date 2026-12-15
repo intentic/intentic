@@ -17,7 +17,10 @@ jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: 
 jest.mock("../../../client/sandbox/useSandbox", () => {
     const activeSandboxId = ref<string | undefined>(`sb1`);
     const reachable = ref(false);
-    return { useSandbox: () => ({ activeSandboxId, reachable }), sandboxKey: (...parts: unknown[]) => [...parts, activeSandboxId] };
+    // What useEndpoint.ts reads as it loads: no sandbox row, so no daemon URL.
+    const active = ref(undefined);
+    const daemonUrl = ref<string | undefined>(undefined);
+    return { useSandbox: () => ({ active, activeSandboxId, daemonUrl, reachable }), sandboxKey: (...parts: unknown[]) => [...parts, activeSandboxId] };
 });
 
 // Node has neither storage; the tab snapshot writes to both on every list change.

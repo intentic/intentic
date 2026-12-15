@@ -204,6 +204,11 @@ chat.noticeNews.kind.question
 chat.noticeNews.kind.landed
 chat.noticeNews.kind.landConflict
 chat.noticeNews.kind.drift
+chat.noticeNews.kind.waiting
+chat.noticeNews.blocker.failed
+chat.noticeNews.blocker.cancelled
+chat.noticeNews.blocker.gone
+chat.noticeNews.blocker.held
 
 # The messages the sandbox composed, by what they are for.
 chat.errands.resolvingLandConflict
@@ -220,6 +225,7 @@ chat.errands.fixingPushFindings
 chat.errands.sentBySandboxPush
 chat.errands.fixingFailedCi
 chat.errands.sentBySandboxCi
+chat.errands.fromSandbox
 
 # The documents a turn made.
 chat.chatTurnDeliverables.page

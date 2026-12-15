@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
-import { landedWords, movedHereWords, restartedWords, stoppedWords } from "@intentic/sandbox-contract/events/child-news";
+import { landedWords, movedHereWords, restartedWords, stoppedWords, waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
 import { RESUME_NOTES, resumeDisclosure, resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
 import { accountMovedRow, startingRow } from "@intentic/sandbox-contract/text/notice-rows";
@@ -840,6 +840,25 @@ const messages: TranscriptRow[] = [
     {
         ...unspokenPromptRow(movedHereWords({ child: `sub-jar-rzxq`, title: `Catch web and demo up with audio listening commit` }, `omen`, OMEN_TOO_OLD))!,
         openedAt: Date.now() - 46 * 60_000 + 8_000,
+    },
+    { role: `assistant`, text: ``, tools: [grep] },
+    // A subagent waiting after a sibling that failed, stored as the owner's chat held it before the chat could read it
+    // (2026-12-15, drawn then as six lines of the owner's own bubble): its name over what blocks it, by that sibling's title.
+    {
+        role: `user`,
+        text: waitingWords({ child: `sub-pale-wren-6t2v`, title: `Bill the new plans from the billing tables` }, [`sub-quiet-fern-2x7c`], [
+            { child: `sub-quiet-fern-2x7c`, stands: `failed` },
+        ]),
+        speaker: { kind: `sandbox`, source: `subagents` },
+        sentAt: Date.now() - 45 * 60_000,
+    },
+    { role: `assistant`, text: ``, tools: [read] },
+    // Words of the sandbox no reader has a name for: one quiet line of their opening, never the owner's bubble (errands.ts).
+    {
+        role: `user`,
+        text: "Capacity is back on claude: the account Work can serve again (it was spent). Your child `sub-kite-2m9d` on claude is failed or paused: send it a follow-up, or cancel a booked re-run and spawn again, rather than waiting for the re-run's own time.",
+        speaker: { kind: `sandbox`, source: `capacity` },
+        sentAt: Date.now() - 44 * 60_000,
     },
     {
         role: `assistant`,

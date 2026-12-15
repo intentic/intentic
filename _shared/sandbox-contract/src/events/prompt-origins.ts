@@ -61,8 +61,20 @@ export const ChildNewsKindSchema = z.enum([
     "landed",
     "landConflict",
     "drift",
+    "waiting",
 ]);
 export type ChildNewsKind = z.infer<typeof ChildNewsKindSchema>;
+
+// How a sibling a subagent was told to start after keeps it from starting by itself (child-after.ts): its work waits on
+// its branch, or it ended without its work in.
+export const ChildBlockerStandsSchema = z.enum(["held", "failed", "cancelled", "gone"]);
+export type ChildBlockerStands = z.infer<typeof ChildBlockerStandsSchema>;
+
+export const ChildBlockerSchema = z.object({
+    child: z.string().describe("The sibling's id."),
+    stands: ChildBlockerStandsSchema.describe("Why it keeps the subagent waiting."),
+});
+export type ChildBlocker = z.infer<typeof ChildBlockerSchema>;
 
 export const TranscriptChildNewsSchema = z.object({
     kind: ChildNewsKindSchema.describe("What became of the subagent."),
@@ -70,6 +82,7 @@ export const TranscriptChildNewsSchema = z.object({
     title: z.string().optional().describe("The subagent's title, when the news named one."),
     runner: z.string().optional().describe("The runner it could not start on (movedHere)."),
     model: z.string().optional().describe("The model it runs on now, where that is the news (otherModel, fellBack)."),
+    blockers: z.array(ChildBlockerSchema).optional().describe("The siblings that keep it from starting by itself, and how each stands (waiting)."),
     cause: z
         .string()
         .optional()

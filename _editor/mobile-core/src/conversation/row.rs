@@ -14,7 +14,7 @@ use crate::render::{
     SPAN_THINKING, SPAN_TITLE, TONE_MUTED, TONE_SUBTLE, press,
 };
 use crate::wire::cards::CardKind;
-use crate::wire::transcript::{Role, TranscriptRow};
+use crate::wire::transcript::{Role, Speaker, TranscriptRow};
 
 pub const KIND_USER: i32 = 0;
 pub const KIND_ASSISTANT: i32 = 1;
@@ -107,6 +107,8 @@ pub mod glyph {
         GIT_BRANCH = 49 => "git-branch",
         FILE_PDF = 50 => "file-pdf",
         COPY = 51 => "copy",
+        PAUSE = 52 => "pause",
+        SERVER = 53 => "server",
     }
 
     /// Glyph `id`'s name on the web.
@@ -154,7 +156,7 @@ pub fn render(row: &TranscriptRow, context: &Context) -> (i32, Rendered) {
         notices::need_wake(&mut builder, row);
         KIND_NOTICE
     } else if row.role == Role::User
-        && row.errand.is_some()
+        && (row.errand.is_some() || matches!(row.speaker, Some(Speaker::Sandbox { .. })))
         && notices::errand(&mut builder, row, context)
     {
         KIND_NOTICE

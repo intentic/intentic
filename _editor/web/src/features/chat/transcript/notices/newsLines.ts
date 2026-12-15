@@ -1,4 +1,4 @@
-import type { ChildNewsKind, TranscriptChildNews } from "@intentic/sandbox-contract/events/transcript";
+import type { ChildBlocker, ChildNewsKind, TranscriptChildNews } from "@intentic/sandbox-contract/events/transcript";
 import type { IconName, Tone } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
@@ -28,6 +28,7 @@ const TONE = {
     landed: `success`,
     landConflict: `danger`,
     drift: `warning`,
+    waiting: `warning`,
 } as const satisfies Record<ChildNewsKind, Tone>;
 
 // The glyph in a block's mark (NoticeMark): what kind of thing became of it. A neutral tone draws a bead instead.
@@ -46,6 +47,7 @@ const ICON = {
     landed: `check`,
     landConflict: `git-branch`,
     drift: `git-branch`,
+    waiting: `pause`,
 } as const satisfies Record<ChildNewsKind, IconName>;
 
 export const newsTone = (news: TranscriptChildNews): Tone => TONE[news.kind];
@@ -80,9 +82,18 @@ const OUTDATED = /^the runner "[^"]*" runs an older build \(/u;
 
 const capital = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
+/** A subagent's name for a reader: its title where one is known, else its id. */
+export type NameOf = (id: string) => string;
+
+// A sibling that keeps a waiting subagent from starting, by its name, and how it stands.
+const blockerLine = (blocker: ChildBlocker, nameOf: NameOf): string => t(`chat.noticeNews.blocker.${blocker.stands}`, { name: nameOf(blocker.child) });
+
 /** One piece of news as one sentence: what became of the subagent, and why where the news says. */
-export const newsSentence = (news: TranscriptChildNews): string => {
+export const newsSentence = (news: TranscriptChildNews, nameOf: NameOf = (id) => id): string => {
     const label = capital(newsLabel(news));
+    if (news.kind === `waiting` && news.blockers !== undefined) {
+        return `${label}: ${news.blockers.map((blocker) => blockerLine(blocker, nameOf)).join(`; `)}`;
+    }
     if (news.cause === undefined) {
         return label;
     }
@@ -122,8 +133,8 @@ export interface NewsBlock {
     readonly fix: NewsFix | undefined;
 }
 
-export const newsBlock = (items: readonly TranscriptChildNews[]): NewsBlock => {
-    const sentences = new Set(items.map(newsSentence));
+export const newsBlock = (items: readonly TranscriptChildNews[], nameOf?: NameOf): NewsBlock => {
+    const sentences = new Set(items.map((news) => newsSentence(news, nameOf)));
     const tone = RANK.find((rank) => items.some((news) => newsTone(news) === rank)) ?? `neutral`;
     // SAFETY of `!`: a block is never empty (noticeLayout.ts draws a group at its first row), and `tone` is one of theirs.
     const loudest = items.find((news) => newsTone(news) === tone) ?? items[0]!;

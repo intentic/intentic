@@ -1723,6 +1723,51 @@ pub const CHAT_NOTICE_NEWS_KIND_DRIFT: Word = Word([
     &[&[T("checkout przesunął się pod jego pracą")]],
 ]);
 
+/// `chat.noticeNews.kind.waiting`
+pub const CHAT_NOTICE_NEWS_KIND_WAITING: Word = Word([
+    &[&[T("blocked")]],
+    &[&[T("blockiert")]],
+    &[&[T("bloqueado")]],
+    &[&[T("bloqué")]],
+    &[&[T("zablokowany")]],
+]);
+
+/// `chat.noticeNews.blocker.failed`
+pub const CHAT_NOTICE_NEWS_BLOCKER_FAILED: Word = Word([
+    &[&[T("“"), N("name"), T("” failed")]],
+    &[&[T("„"), N("name"), T("“ ist fehlgeschlagen")]],
+    &[&[T("«"), N("name"), T("» falló")]],
+    &[&[T("« "), N("name"), T(" » a échoué")]],
+    &[&[T("„"), N("name"), T("” zakończył się błędem")]],
+]);
+
+/// `chat.noticeNews.blocker.cancelled`
+pub const CHAT_NOTICE_NEWS_BLOCKER_CANCELLED: Word = Word([
+    &[&[T("“"), N("name"), T("” was cancelled")]],
+    &[&[T("„"), N("name"), T("“ wurde abgebrochen")]],
+    &[&[T("«"), N("name"), T("» se canceló")]],
+    &[&[T("« "), N("name"), T(" » a été annulé")]],
+    &[&[T("„"), N("name"), T("” został anulowany")]],
+]);
+
+/// `chat.noticeNews.blocker.gone`
+pub const CHAT_NOTICE_NEWS_BLOCKER_GONE: Word = Word([
+    &[&[T("“"), N("name"), T("” is gone")]],
+    &[&[T("„"), N("name"), T("“ ist nicht mehr da")]],
+    &[&[T("«"), N("name"), T("» ya no existe")]],
+    &[&[T("« "), N("name"), T(" » n’existe plus")]],
+    &[&[T("„"), N("name"), T("” już nie istnieje")]],
+]);
+
+/// `chat.noticeNews.blocker.held`
+pub const CHAT_NOTICE_NEWS_BLOCKER_HELD: Word = Word([
+    &[&[T("“"), N("name"), T("” has work held on its branch")]],
+    &[&[T("„"), N("name"), T("“ hat Arbeit, die auf seinem Branch wartet")]],
+    &[&[T("«"), N("name"), T("» tiene trabajo retenido en su rama")]],
+    &[&[T("« "), N("name"), T(" » a du travail retenu sur sa branche")]],
+    &[&[T("„"), N("name"), T("” ma pracę wstrzymaną na swojej gałęzi")]],
+]);
+
 /// `chat.errands.resolvingLandConflict`
 pub const CHAT_ERRANDS_RESOLVING_LAND_CONFLICT: Word = Word([
     &[&[T("Resolving the land conflict")]],
@@ -1847,6 +1892,15 @@ pub const CHAT_ERRANDS_SENT_BY_SANDBOX_CI: Word = Word([
     &[&[T("Enviado por el sandbox, a partir de una ejecución de CI fallida")]],
     &[&[T("Envoyé par le sandbox, d'après une exécution CI en échec")]],
     &[&[T("Wysłane przez sandbox — z nieudanego uruchomienia CI")]],
+]);
+
+/// `chat.errands.fromSandbox`
+pub const CHAT_ERRANDS_FROM_SANDBOX: Word = Word([
+    &[&[T("From the sandbox")]],
+    &[&[T("Von der Sandbox")]],
+    &[&[T("Del sandbox")]],
+    &[&[T("De la part du sandbox")]],
+    &[&[T("Od sandboxa")]],
 ]);
 
 /// `chat.chatTurnDeliverables.page`

@@ -56,6 +56,21 @@ it(`gives every errand an opening no other errand's prompt starts with`, () => {
     }
 });
 
+// 2026-12-15: a subagent's news the chat had no reader for drew as the owner's bubble, three times over. Whatever the
+// sandbox says that nothing has words for is still the sandbox's: one line of its opening sentence, the words behind it.
+it(`reads any other words the sandbox spoke as the sandbox's, never the owner's`, () => {
+    const said = {
+        ...user(`Your subagent \`sub-x7\` ("HTTP/1.1: batching") has news nobody taught the chat yet. Do something about it.\n\nMore.`),
+        speaker: { kind: `sandbox`, source: `subagents` },
+    } as const;
+    const found = errandOf(said);
+    expect(found?.label).toBe(`From the sandbox`);
+    expect(errandLine(found!, said)).toEqual({ label: `From the sandbox`, detail: `Your subagent sub-x7 ("HTTP/1.1: batching") has news nobody taught the chat yet.` });
+    // A person's words, the same words or not, and a resume note standing alone are not.
+    expect(errandOf({ ...said, speaker: { kind: `person`, email: `a@b.c` } })).toBeUndefined();
+    expect(errandOf({ ...user(withResumeNote(``, Object.values(RESUME_NOTES)[0]!)), speaker: { kind: `sandbox` } })).toBeUndefined();
+});
+
 // Rows name their errand now, so what the sandbox composed without an opening (a push or CI fix, its nudge, a held failure's
 // note) no longer reads as the owner's words, and a row's own name wins over whatever its text happens to open with.
 it(`reads the errand a row names before its text`, () => {

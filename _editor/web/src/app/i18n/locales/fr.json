@@ -4792,7 +4792,8 @@
             "fixingFailedCi": "Répare une exécution CI en échec",
             "sentBySandboxCi": "Envoyé par le sandbox, d'après une exécution CI en échec",
             "ciFailedAgain": "La CI de main a de nouveau échoué",
-            "jobsAndMore": "{jobs} et {count} autres"
+            "jobsAndMore": "{jobs} et {count} autres",
+            "fromSandbox": "De la part du sandbox"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5777,7 +5778,14 @@
                 "question": "attend une réponse",
                 "landed": "intégré",
                 "landConflict": "l'intégration a rencontré un conflit de fusion",
-                "drift": "le checkout a bougé sous son travail"
+                "drift": "le checkout a bougé sous son travail",
+                "waiting": "bloqué"
+            },
+            "blocker": {
+                "failed": "« {name} » a échoué",
+                "cancelled": "« {name} » a été annulé",
+                "gone": "« {name} » n’existe plus",
+                "held": "« {name} » a du travail retenu sur sa branche"
             }
         },
         "noticeReceipt": {

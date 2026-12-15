@@ -4792,7 +4792,8 @@
             "fixingFailedCi": "Behebt einen fehlgeschlagenen CI-Lauf",
             "sentBySandboxCi": "Von der Sandbox gesendet, aus einem fehlgeschlagenen CI-Lauf",
             "ciFailedAgain": "Mains CI ist erneut fehlgeschlagen",
-            "jobsAndMore": "{jobs} und {count} weitere"
+            "jobsAndMore": "{jobs} und {count} weitere",
+            "fromSandbox": "Von der Sandbox"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5777,7 +5778,14 @@
                 "question": "wartet auf eine Antwort",
                 "landed": "gelandet",
                 "landConflict": "Landen traf auf einen Merge-Konflikt",
-                "drift": "Checkout hat sich unter seiner Arbeit bewegt"
+                "drift": "Checkout hat sich unter seiner Arbeit bewegt",
+                "waiting": "blockiert"
+            },
+            "blocker": {
+                "failed": "„{name}“ ist fehlgeschlagen",
+                "cancelled": "„{name}“ wurde abgebrochen",
+                "gone": "„{name}“ ist nicht mehr da",
+                "held": "„{name}“ hat Arbeit, die auf seinem Branch wartet"
             }
         },
         "noticeReceipt": {

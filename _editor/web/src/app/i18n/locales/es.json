@@ -4792,7 +4792,8 @@
             "fixingFailedCi": "Arreglando una ejecución de CI fallida",
             "sentBySandboxCi": "Enviado por el sandbox, a partir de una ejecución de CI fallida",
             "ciFailedAgain": "El CI de main volvió a fallar",
-            "jobsAndMore": "{jobs} y {count} más"
+            "jobsAndMore": "{jobs} y {count} más",
+            "fromSandbox": "Del sandbox"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5777,7 +5778,14 @@
                 "question": "esperando una respuesta",
                 "landed": "integrado",
                 "landConflict": "la integración dio un conflicto de merge",
-                "drift": "el checkout cambió bajo su trabajo"
+                "drift": "el checkout cambió bajo su trabajo",
+                "waiting": "bloqueado"
+            },
+            "blocker": {
+                "failed": "«{name}» falló",
+                "cancelled": "«{name}» se canceló",
+                "gone": "«{name}» ya no existe",
+                "held": "«{name}» tiene trabajo retenido en su rama"
             }
         },
         "noticeReceipt": {

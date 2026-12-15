@@ -4792,7 +4792,8 @@
             "fixingFailedCi": "Naprawia nieudane uruchomienie CI",
             "sentBySandboxCi": "Wysłane przez sandbox — z nieudanego uruchomienia CI",
             "ciFailedAgain": "CI na main znów nie przeszło",
-            "jobsAndMore": "{jobs} i jeszcze {count}"
+            "jobsAndMore": "{jobs} i jeszcze {count}",
+            "fromSandbox": "Od sandboxa"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5777,7 +5778,14 @@
                 "question": "czeka na odpowiedź",
                 "landed": "wylądował",
                 "landConflict": "lądowanie trafiło na konflikt scalania",
-                "drift": "checkout przesunął się pod jego pracą"
+                "drift": "checkout przesunął się pod jego pracą",
+                "waiting": "zablokowany"
+            },
+            "blocker": {
+                "failed": "„{name}” zakończył się błędem",
+                "cancelled": "„{name}” został anulowany",
+                "gone": "„{name}” już nie istnieje",
+                "held": "„{name}” ma pracę wstrzymaną na swojej gałęzi"
             }
         },
         "noticeReceipt": {

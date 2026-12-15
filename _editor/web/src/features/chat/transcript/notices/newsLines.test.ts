@@ -1,4 +1,4 @@
-import { movedHereWords, childNewsOf, stoppedWords, restartedWords } from "@intentic/sandbox-contract/events/child-news";
+import { movedHereWords, childNewsOf, stoppedWords, restartedWords, waitingWords } from "@intentic/sandbox-contract/events/child-news";
 import { firstSentence, newsBlock, newsSentence } from "./newsLines";
 
 const FAILURE =
@@ -6,6 +6,23 @@ const FAILURE =
 const moved = (child: string, title: string, failure = FAILURE) => childNewsOf(movedHereWords({ child, title }, `omen`, failure))!;
 
 describe(`newsBlock`, () => {
+    // 2026-12-15: six lines of the sandbox's instructions to the agent, in the owner's own bubble, said again per restart.
+    // A waiting subagent is its name over one sentence naming what blocks it, by that sibling's title.
+    it(`says what keeps a waiting subagent from starting, by its siblings' names`, () => {
+        const news = childNewsOf(
+            waitingWords({ child: `sub-pony`, title: `One WebSocket for live streams` }, [`sub-canoe`, `sub-reef`], [
+                { child: `sub-canoe`, stands: `failed` },
+                { child: `sub-reef`, stands: `held` },
+            ]),
+        )!;
+        const titles = new Map([[`sub-canoe`, `Faster re-probe`]]);
+        const one = newsBlock([news], (id) => titles.get(id) ?? id);
+        expect(one.sentence).toBe(`Blocked: “Faster re-probe” failed; “sub-reef” has work held on its branch`);
+        expect(one.tone).toBe(`warning`);
+        expect(one.icon).toBe(`pause`);
+        expect(one.fix).toBeUndefined();
+    });
+
     // 2026-11-26: four subagents one cause moved here read as four screens of the owner's own words.
     it(`heads news back to back with how many, and says what became of them and why once`, () => {
         const block = newsBlock([moved(`sub-a`, `#8 Lighter pnpm dev`), moved(`sub-b`, `#2 Targeted reclaim`), moved(`sub-c`, `#1 WSL card`)]);

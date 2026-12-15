@@ -3,7 +3,7 @@ use crate::conversation::layout;
 use crate::render::words::in_locale;
 use crate::render::{
     ACT_STEPS, SPAN_DIFF, SPAN_END, SPAN_ICON, SPAN_LINK, SPAN_OUTPUT, SPAN_TONE, TONE_DANGER,
-    TONE_SUCCESS,
+    TONE_SUCCESS, TONE_WARNING,
 };
 
 fn row(json: serde_json::Value) -> TranscriptRow {
@@ -425,6 +425,46 @@ fn draws_news_of_a_subagent_and_a_watch_that_fired() {
         texts_of(&drawn(&rows, 0, 1 << PART_ARRIVAL).1, SPAN_OUTPUT),
         ["Checked: passing"]
     );
+}
+
+// 2026-12-15: a subagent waiting after a failed sibling drew as six lines of the owner's own bubble, once per restart.
+#[test]
+fn draws_a_waiting_subagent_by_what_blocks_it() {
+    let news = row(serde_json::json!({
+        "role": "notice", "text": "", "openedAt": 1_760_870_700_000_i64,
+        "childNews": {"kind": "waiting", "from": "sub-pony", "title": "One WebSocket",
+            "blockers": [{"child": "sub-canoe", "stands": "failed"}], "sent": "Your subagent `sub-pony` waits after `sub-canoe`."},
+    }));
+    let (kind, rendered) = alone(news);
+    assert_eq!(kind, KIND_BOX);
+    assert_eq!(
+        shown(&rendered),
+        "◇ One WebSocket ◇\t10:45\nBlocked: “sub-canoe” failed"
+    );
+    // Its mark: the pause glyph, in the warning tone.
+    assert_eq!(
+        spans_of(&rendered, SPAN_ICON).first().unwrap().1,
+        glyph::PAUSE | (TONE_WARNING << 8)
+    );
+}
+
+// Words of the sandbox no errand names are one quiet line of their opening, never the owner's bubble.
+#[test]
+fn draws_other_words_of_the_sandbox_as_one_line() {
+    let said = row(
+        serde_json::json!({"role": "user", "speaker": {"kind": "sandbox", "source": "capacity"},
+        "text": "Capacity is back on claude: the account Work can serve again (it was spent). Your child `sub-kite` is paused."}),
+    );
+    let (kind, rendered) = alone(said);
+    assert_eq!(kind, KIND_NOTICE);
+    assert_eq!(
+        shown(&rendered),
+        "◇ ↳ From the sandbox · Capacity is back on claude: the account Work can serve again (it was spent). ◇"
+    );
+    let person = row(
+        serde_json::json!({"role": "user", "speaker": {"kind": "person", "email": "a@b.c"}, "text": "Capacity is back."}),
+    );
+    assert_eq!(alone(person).0, KIND_USER);
 }
 
 #[test]

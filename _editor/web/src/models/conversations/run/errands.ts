@@ -112,7 +112,25 @@ const errandTable = () =>
                 return { label: named.again ? t(`chat.errands.ciFailedAgain`) : t(`chat.errands.fixingFailedCi`), detail: jobsLine(named.jobs) };
             },
         },
+        // Whatever else the sandbox put to the agent as a prompt (`speaker.kind` "sandbox"), that no entry above and no
+        // notice has words for: matched by errandOf as the last resort, never by a prompt's words. 2026-12-15: a subagent's
+        // news the chat had not been taught to read drew as the owner's own bubble, three times over. Its line says the
+        // prompt's opening sentence; the words are one press away, like any errand's.
+        sandboxWords: {
+            icon: `server`,
+            label: t(`chat.errands.fromSandbox`),
+            detail: ``,
+            kinds: [],
+            lineOf: (prompt) => ({ label: t(`chat.errands.fromSandbox`), detail: openingOf(prompt) }),
+        },
     }) as const satisfies Record<string, Errand>;
+
+// A prompt's opening sentence as one line of plain words: code marks dropped, cut where its first sentence or line ends.
+const OPENING = /^[\s\S]*?[.!?](?=\s|$)/u;
+const openingOf = (prompt: string): string => {
+    const line = prompt.trim().split(`\n`, 1)[0] ?? ``;
+    return (OPENING.exec(line)?.[0] ?? line).replaceAll(`\``, ``);
+};
 
 // Built once per language, not per question: every user row asks which errand it is (errandOf) on every render, and
 // `turnsOf` asks for every prompt on every frame a reply streams, so rebuilding the table and its fourteen translations
@@ -137,17 +155,18 @@ export const errandLine = (errand: Errand, message: ChatMessage): { readonly lab
     errand.lineOf?.(withoutResumeNote(message.text.trim())) ?? { label: errand.label, detail: errand.detail };
 
 // Which errand a message is, if any: the one its row names, else, for a row recorded before rows named it, the one its
-// prompt opens with. Reads through withoutResumeNote, since a daemon-restarted turn carries the same errand's prompt
-// behind an explanatory note.
+// prompt opens with, else any other words the sandbox spoke. Reads through withoutResumeNote, since a daemon-restarted
+// turn carries the same errand's prompt behind an explanatory note; a note standing alone is a plain continuation.
 export const errandOf = (message: ChatMessage): Errand | undefined => {
     if (message.role !== `user`) {
         return undefined;
     }
-    const { all } = current();
+    const { all, table } = current();
     const named = message.errand;
     if (named !== undefined) {
         return all.find((errand) => errand.kinds.includes(named));
     }
     const text = withoutResumeNote(message.text.trim());
-    return all.find((errand) => errand.matches?.(text) ?? (errand.opening !== undefined && text.startsWith(errand.opening)));
+    const opened = all.find((errand) => errand.matches?.(text) ?? (errand.opening !== undefined && text.startsWith(errand.opening)));
+    return opened ?? (message.speaker?.kind === `sandbox` && text !== `` ? table.sandboxWords : undefined);
 };

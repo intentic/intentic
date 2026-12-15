@@ -72,7 +72,8 @@ const SpawnedChildSchema = z.object({
     // once its last turn ended: what the next boot looks for, since a running one's turn may or may not come back.
     state: z.enum(["running", "paused", "settled", "held"]),
     // A start accepted before it could run, with its original place in the waiting order; `after`, the siblings a start
-    // of that kind waits for (child-after.ts).
+    // of that kind waits for (child-after.ts), and `told`, those its parent was already told keep it waiting and how, so a
+    // restart does not tell the parent again.
     startHold: z
         .object({
             kind: z.enum(["seat", "lane", "start", "after"]),
@@ -80,6 +81,7 @@ const SpawnedChildSchema = z.object({
             reason: z.string().optional(),
             requestId: z.string().optional(),
             after: z.array(z.string()).optional(),
+            told: z.record(z.string(), z.enum(["held", "ended"])).optional(),
         })
         .optional(),
     ending: ChildEndingSchema.optional(),

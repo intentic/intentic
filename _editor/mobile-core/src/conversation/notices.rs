@@ -18,7 +18,7 @@ use crate::render::{
     TONE_SUCCESS, TONE_WARNING, press,
 };
 use crate::wire::transcript::{
-    AgentWords, ChildNews, ToolContent, ToolKind, ToolStatus, TranscriptRow,
+    AgentWords, ChildBlocker, ChildNews, Speaker, ToolContent, ToolKind, ToolStatus, TranscriptRow,
 };
 use serde_json::{Map, Value};
 
@@ -26,6 +26,8 @@ use serde_json::{Map, Value};
 const HANG: i32 = 22;
 const GIST_CHARS: usize = 72;
 const NAME_CHARS: usize = 48;
+// How much of the sandbox's own words a line says before its words are opened.
+const OPENING_CHARS: usize = 120;
 
 type Params = Map<String, Value>;
 
@@ -1069,7 +1071,7 @@ const RANK: [i32; 5] = [
 
 fn news_tone(news: &ChildNews) -> i32 {
     match news.kind.as_str() {
-        "movedHere" | "otherModel" | "fellBack" | "question" | "drift" => TONE_WARNING,
+        "movedHere" | "otherModel" | "fellBack" | "question" | "drift" | "waiting" => TONE_WARNING,
         "stopped" | "notStarted" | "messageLost" | "answerLost" | "landConflict" => TONE_DANGER,
         "landed" => TONE_SUCCESS,
         _ => TONE_SUBTLE,
@@ -1089,6 +1091,7 @@ fn news_icon(news: &ChildNews) -> i32 {
         "messageLost" | "answerLost" => glyph::LINK_BROKEN,
         "question" => glyph::QUESTION_CIRCLE,
         "landConflict" | "drift" => glyph::GIT_BRANCH,
+        "waiting" => glyph::PAUSE,
         _ => glyph::INFO_CIRCLE,
     }
 }
@@ -1134,6 +1137,7 @@ fn label(builder: &mut Builder, news: &ChildNews) {
         "landed" => &w::CHAT_NOTICE_NEWS_KIND_LANDED,
         "landConflict" => &w::CHAT_NOTICE_NEWS_KIND_LAND_CONFLICT,
         "drift" => &w::CHAT_NOTICE_NEWS_KIND_DRIFT,
+        "waiting" => &w::CHAT_NOTICE_NEWS_KIND_WAITING,
         _ => {
             builder.push(&news.kind);
             return;
@@ -1177,6 +1181,12 @@ fn sentence(news: &ChildNews) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default();
+    if news.kind == "waiting"
+        && let Some(blockers) = &news.blockers
+    {
+        let said: Vec<String> = blockers.iter().map(blocker).collect();
+        return format!("{capital}: {}", said.join("; "));
+    }
     let Some(cause) = news.cause.as_deref() else {
         return capital;
     };
@@ -1192,6 +1202,17 @@ fn sentence(news: &ChildNews) -> String {
         return format!("{capital}: {}", first_sentence(failure));
     }
     format!("{capital}: {}", first_sentence(cause))
+}
+
+/// A sibling that keeps a waiting subagent from starting, and how it stands (newsLines.ts `blockerLine`).
+fn blocker(blocker: &ChildBlocker) -> String {
+    let word = match blocker.stands.as_str() {
+        "held" => &w::CHAT_NOTICE_NEWS_BLOCKER_HELD,
+        "cancelled" => &w::CHAT_NOTICE_NEWS_BLOCKER_CANCELLED,
+        "gone" => &w::CHAT_NOTICE_NEWS_BLOCKER_GONE,
+        _ => &w::CHAT_NOTICE_NEWS_BLOCKER_FAILED,
+    };
+    crate::render::words::said(word, None, &[("name", Arg::S(&blocker.child))])
 }
 
 /// What the agent was told, under the name that opened it.
@@ -1237,46 +1258,55 @@ pub fn need_wake(builder: &mut Builder, row: &TranscriptRow) {
 }
 
 /// A prompt the sandbox or the app composed (errands.ts): one quiet line naming what it is for and who sent it, the
-/// prompt itself a press away. `false` for an errand this build does not know, drawn as the prompt it is.
+/// prompt itself a press away. Any other words the sandbox spoke say its opening sentence instead (errands.ts
+/// `sandboxWords`), never the owner's bubble. `false` for an errand this build does not know, drawn as the prompt it is.
 pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> bool {
-    let (icon, label, detail) = match row.errand.as_deref().unwrap_or("") {
-        "land-conflict" => (
-            glyph::REFRESH,
-            &w::CHAT_ERRANDS_RESOLVING_LAND_CONFLICT,
-            &w::CHAT_ERRANDS_SENT_BY_APP_LANDING,
-        ),
-        "verify-nudge" => (
-            glyph::CHECK_CIRCLE,
-            &w::CHAT_ERRANDS_CHECKING_WORK_JUST_DID,
-            &w::CHAT_ERRANDS_SENT_BY_SANDBOX_TURN,
-        ),
-        "land-breakage" => (
-            glyph::WRENCH,
-            &w::CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE,
-            &w::CHAT_ERRANDS_SENT_BY_SANDBOX_LAND,
-        ),
-        "land-fix" | "land-fix-nudge" => (
-            glyph::WRENCH,
-            &w::CHAT_ERRANDS_FIXING_FAILING_MAIN_LINE,
-            &w::CHAT_ERRANDS_STARTED_BY_SANDBOX_FAILING_MAIN,
-        ),
-        "land-held" => (
-            glyph::WRENCH,
-            &w::CHAT_ERRANDS_MAIN_FAILED_ON_ITS_WORK,
-            &w::CHAT_ERRANDS_SENT_BY_SANDBOX_HELD,
-        ),
-        "push-fix" | "push-fix-nudge" => (
-            glyph::WRENCH,
-            &w::CHAT_ERRANDS_FIXING_PUSH_FINDINGS,
-            &w::CHAT_ERRANDS_SENT_BY_SANDBOX_PUSH,
-        ),
-        "ci-fix" | "ci-fix-nudge" => (
-            glyph::WRENCH,
-            &w::CHAT_ERRANDS_FIXING_FAILED_CI,
-            &w::CHAT_ERRANDS_SENT_BY_SANDBOX_CI,
-        ),
-        _ => return false,
-    };
+    let sandbox = matches!(row.speaker, Some(Speaker::Sandbox { .. }));
+    let (icon, label, detail): (i32, &Word, Option<&Word>) =
+        match row.errand.as_deref().unwrap_or("") {
+            "land-conflict" => (
+                glyph::REFRESH,
+                &w::CHAT_ERRANDS_RESOLVING_LAND_CONFLICT,
+                Some(&w::CHAT_ERRANDS_SENT_BY_APP_LANDING),
+            ),
+            "verify-nudge" => (
+                glyph::CHECK_CIRCLE,
+                &w::CHAT_ERRANDS_CHECKING_WORK_JUST_DID,
+                Some(&w::CHAT_ERRANDS_SENT_BY_SANDBOX_TURN),
+            ),
+            "land-breakage" => (
+                glyph::WRENCH,
+                &w::CHAT_ERRANDS_FIXING_WHAT_LAND_BROKE,
+                Some(&w::CHAT_ERRANDS_SENT_BY_SANDBOX_LAND),
+            ),
+            "land-fix" | "land-fix-nudge" => (
+                glyph::WRENCH,
+                &w::CHAT_ERRANDS_FIXING_FAILING_MAIN_LINE,
+                Some(&w::CHAT_ERRANDS_STARTED_BY_SANDBOX_FAILING_MAIN),
+            ),
+            "land-held" => (
+                glyph::WRENCH,
+                &w::CHAT_ERRANDS_MAIN_FAILED_ON_ITS_WORK,
+                Some(&w::CHAT_ERRANDS_SENT_BY_SANDBOX_HELD),
+            ),
+            "push-fix" | "push-fix-nudge" => (
+                glyph::WRENCH,
+                &w::CHAT_ERRANDS_FIXING_PUSH_FINDINGS,
+                Some(&w::CHAT_ERRANDS_SENT_BY_SANDBOX_PUSH),
+            ),
+            "ci-fix" | "ci-fix-nudge" => (
+                glyph::WRENCH,
+                &w::CHAT_ERRANDS_FIXING_FAILED_CI,
+                Some(&w::CHAT_ERRANDS_SENT_BY_SANDBOX_CI),
+            ),
+            _ if sandbox => (glyph::SERVER, &w::CHAT_ERRANDS_FROM_SANDBOX, None),
+            _ => return false,
+        };
+    // Said by its opening sentence where no errand names it, code marks dropped.
+    let opening = first_sentence(row.text.trim().lines().next().unwrap_or("")).replace('`', "");
+    if detail.is_none() && opening.is_empty() {
+        return false;
+    }
     let open = context.is_open(PART_PROMPT);
     let start = builder.utf16();
     builder.icon(icon, TONE_SUBTLE);
@@ -1284,7 +1314,10 @@ pub fn errand(builder: &mut Builder, row: &TranscriptRow, context: &Context) -> 
     builder.push("↳ ");
     builder.say(label, &[]);
     builder.push(" · ");
-    builder.say(detail, &[]);
+    match detail {
+        Some(word) => builder.say(word, &[]),
+        None => builder.push(&cut(&opening, OPENING_CHARS)),
+    }
     builder.push(" ");
     builder.icon(
         if open {

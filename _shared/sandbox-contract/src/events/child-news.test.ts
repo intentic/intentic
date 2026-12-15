@@ -16,6 +16,7 @@ import {
     questionWords,
     restartedWords,
     stoppedWords,
+    waitingWords,
     workingWords,
 } from "./child-news.js";
 
@@ -44,6 +45,7 @@ describe("news about a subagent", () => {
         ["landed", landedWords(who, ["intentic"]), {}],
         ["landConflict", landConflictWords(who, ["a.ts", "b.ts"]), {}],
         ["drift", driftWords(who, "`intentic` moved 3 commits."), { cause: "`intentic` moved 3 commits." }],
+        ["notStarted", notStartedWords(who, "its seat was refused."), { cause: "its seat was refused." }],
     ] as const)("reads %s back with its subagent and what it carries", (kind, prompt, carried) => {
         expect(childNewsOf(prompt)).toEqual({ kind, from: who.child, title: who.title, ...carried, sent: prompt });
     });
@@ -56,6 +58,38 @@ describe("news about a subagent", () => {
         ["question", linkedQuestionWords("sub-x7", "acme", [{ question: "Ship it?", options: [] }]), { cause: "Ship it?" }],
     ] as const)("reads %s, which names no title, back with its subagent", (kind, prompt, carried) => {
         expect(childNewsOf(prompt)).toEqual({ kind, from: "sub-x7", ...carried, sent: prompt });
+    });
+
+    it("reads waiting back with its subagent and each sibling that keeps it, however it stands", () => {
+        const blockers = [
+            { child: "sub-a", stands: "failed" },
+            { child: "sub-b", stands: "held" },
+            { child: "sub-c", stands: "cancelled" },
+            { child: "sub-d", stands: "gone" },
+        ] as const;
+        const prompt = waitingWords(who, ["sub-a", "sub-b", "sub-c", "sub-d", "sub-e"], blockers);
+        expect(childNewsOf(prompt)).toEqual({ kind: "waiting", from: who.child, title: who.title, blockers: [...blockers], sent: prompt });
+    });
+
+    // 2026-12-15: a waiting subagent's news, composed in child-after.ts before it was composed here, drew as the owner's
+    // bubble three times over (once per restart); records keep it word for word.
+    it("reads a waiting subagent's news as the owner's chat held it", () => {
+        const stored =
+            "Your subagent `sub-pony-5nrn` (\"HTTP/1.1: one WebSocket for live streams + request batching\") waits after `sub-canoe-zdsm`, and `sub-canoe-zdsm` failed, so it does not start by itself: it starts once `sub-canoe-zdsm` finishes with its work in (send `sub-canoe-zdsm` what to do), or when you send it a message. To start it now anyway, send it a message: it opens on its task, then your words. To drop it, cancel it.";
+        const pony = { child: "sub-pony-5nrn", title: "HTTP/1.1: one WebSocket for live streams + request batching" };
+        expect(waitingWords(pony, ["sub-canoe-zdsm"], [{ child: "sub-canoe-zdsm", stands: "failed" }])).toBe(stored);
+        expect(asChildNews({ role: "user", text: stored, sentAt: 1000, speaker: { kind: "sandbox", source: "subagents" } })).toEqual({
+            role: "notice",
+            text: `Subagent "${pony.title}" (sub-pony-5nrn) waits after sub-canoe-zdsm (failed).`,
+            openedAt: 1000,
+            childNews: { kind: "waiting", from: "sub-pony-5nrn", title: pony.title, blockers: [{ child: "sub-canoe-zdsm", stands: "failed" }], sent: stored },
+        });
+    });
+
+    // Said after a stop rather than a colon, its task's line as a title, before child-room.ts composed it here.
+    it("reads a start refused its seat as it was said before", () => {
+        const stored = 'Your subagent `sub-x7` ("Port the parser") did not start. No seat came free in an hour.';
+        expect(childNewsOf(stored)).toEqual({ kind: "notStarted", from: "sub-x7", title: "Port the parser", cause: "No seat came free in an hour.", sent: stored });
     });
 
     it("ends a title where the fixed words after it begin, whatever quotes or brackets it holds", () => {

@@ -57,6 +57,8 @@ object Glyphs {
     const val GIT_BRANCH = 49
     const val FILE_PDF = 50
     const val COPY = 51
+    const val PAUSE = 52
+    const val SERVER = 53
 
     /** Glyph [id]'s drawable, or 0 for a number this build does not know. */
     fun drawable(id: Int): Int =
@@ -112,6 +114,8 @@ object Glyphs {
             49 -> R.drawable.glyph_git_branch
             50 -> R.drawable.glyph_file_pdf
             51 -> R.drawable.glyph_copy
+            52 -> R.drawable.glyph_pause
+            53 -> R.drawable.glyph_server
             else -> 0
         }
 }

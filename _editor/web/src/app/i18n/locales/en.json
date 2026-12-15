@@ -4792,7 +4792,8 @@
             "fixingFailedCi": "Fixing a failed CI run",
             "sentBySandboxCi": "Sent by the sandbox, from a failed CI run",
             "ciFailedAgain": "Main's CI failed again",
-            "jobsAndMore": "{jobs} and {count} more"
+            "jobsAndMore": "{jobs} and {count} more",
+            "fromSandbox": "From the sandbox"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5777,7 +5778,14 @@
                 "question": "waiting on an answer",
                 "landed": "landed",
                 "landConflict": "Land hit a merge conflict",
-                "drift": "checkout moved under its work"
+                "drift": "checkout moved under its work",
+                "waiting": "blocked"
+            },
+            "blocker": {
+                "failed": "“{name}” failed",
+                "cancelled": "“{name}” was cancelled",
+                "gone": "“{name}” is gone",
+                "held": "“{name}” has work held on its branch"
             }
         },
         "noticeReceipt": {
