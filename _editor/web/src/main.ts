@@ -57,7 +57,7 @@ import { useHubSearchSources } from "./shell/hubSearchSources";
 import { openInPage, router } from "./router";
 import { whileAppOpens } from "./models/home/thisComputerAway";
 import { installStartHooks } from "./router/startHooks";
-import { routePatternOf } from "./router/routePattern";
+import { productRouteWords, routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
 import { installOfflineCopy } from "./workbench/offline/appWorker";
 import "./styles.css";
@@ -141,9 +141,11 @@ installModEnterSubmit();
 // Also the app's alone: a loaded workspace is taken to a sandbox picked in a local window without a reload.
 installDesktopOpener((path) => whileAppOpens(() => openInPage(path)));
 
-// Loads the SDK only after consent and the page's first idle moment (analytics.ts).
+// Loads the SDK only after consent and the page's first idle moment (analytics.ts). An address is reported as its route,
+// keeping only the product's own words in it (router/routePattern.ts).
+const routeWords = productRouteWords();
 void initAnalytics(
-    (path) => routePatternOf(router, path),
+    (path) => routePatternOf(router, path, routeWords),
     useAuth().user,
     sandboxAnalyticsGate(computed(() => String(router.currentRoute.value.name ?? ``))),
 );

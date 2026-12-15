@@ -830,7 +830,10 @@ flowchart LR
   terminals, images and embedded pages are blocked, and canvas, console output, request bodies, network timing and web
   vitals attribution are switched off by name, since the PostHog project's own settings would otherwise decide. In an
   event every address becomes the router's route pattern (`routePatternOf` in `router/routePattern.ts`, for example
-  `/workspace/:path*`), the text and attributes of a clicked element pass the same rules, and an exception's message is
+  `/workspace/:path*`), keeping only a param whose value is one of the product's own words (`productRouteWords` there: a
+  first-party extension's view id, a built-in settings section), so `/ext/approvals` is told from `/ext/pipelines` while an
+  owner's own extension stays `/ext/:ext/:key?` (2026-12-15; from 2026-09-29 every extension page and settings section
+  was one pattern, and which of them anyone used could not be read). The text and attributes of a clicked element pass the same rules, and an exception's message is
   masked while its stack stays. Decided 2026-09-29 as default-deny because workspace names show all over the app (rail,
   tabs, board, search), not only in the editor and chat, so a list of content views would miss the next one. Widened
   2026-10-04 to sentences around values, numbers and setup diagnostics: replays of a failed onboarding showed a

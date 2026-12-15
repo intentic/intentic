@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
-import { routePatternOf } from "./routePattern";
+import { productRouteWords, routePatternOf } from "./routePattern";
 
 // The shapes the app's own table uses (`router/index.ts`): a shell with children, params with a regex, an optional param,
 // a path-spanning param, and a catch-all.
@@ -38,6 +38,20 @@ describe(`routePatternOf`, () => {
         expect(routePatternOf(router, `/`)).toBe(`/`);
     });
 
+    it(`keeps a param's value only where the product's own words name it`, () => {
+        const router = routerAt();
+        const words = { ext: (value: string) => value === `approvals`, tab: (value: string) => value === `guardrails`, id: () => true };
+        expect(routePatternOf(router, `/ext/approvals`, words)).toBe(`/ext/approvals/:key?`);
+        expect(routePatternOf(router, `/ext/approvals/acme-shop`, words)).toBe(`/ext/approvals/:key?`);
+        expect(routePatternOf(router, `/ext/client-portal`, words)).toBe(`/ext/:ext/:key?`);
+        expect(routePatternOf(router, `/settings/guardrails`, words)).toBe(`/settings/guardrails`);
+        expect(routePatternOf(router, `/settings/acme`, words)).toBe(`/settings/:tab?`);
+        expect(routePatternOf(router, `/settings`, words)).toBe(`/settings/:tab?`);
+        // A repeated param is never one word, whatever the words say.
+        expect(routePatternOf(router, `/workspace/approvals`, { path: () => true })).toBe(`/workspace/:path*`);
+        expect(routePatternOf(router, `/agents/cnv_1`, words)).toBe(`/agents/cnv_1`);
+    });
+
     // The catch-all matches whatever else is asked, so an unknown path is reported as the catch-all's own name.
     it(`answers the catch-all for a path no route names`, () => {
         expect(routePatternOf(routerAt(), `/nowhere/at/all`)).toBe(`/:pathMatch*`);
@@ -48,5 +62,34 @@ describe(`routePatternOf`, () => {
         expect(routePatternOf(router, `/demo/workspace/web/src/a.ts`)).toBe(`/workspace/:path*`);
         expect(routePatternOf(router, `/demo`)).toBe(`/`);
         expect(routePatternOf(router, `/demonstration/agents/x`)).toBe(`/:pathMatch*`);
+    });
+});
+
+// The words analytics may keep are the product's own and nothing an owner named: a first-party view, a built-in section.
+describe(`productRouteWords`, () => {
+    const words = productRouteWords();
+    const ext = (value: string) => words[`ext`]?.(value);
+    const tab = (value: string) => words[`tab`]?.(value);
+
+    it(`knows the views compiled in, the core's, and the first-party ones that ship from their own repositories`, () => {
+        expect(ext(`approvals`)).toBe(true);
+        expect(ext(`pipelines`)).toBe(true);
+        expect(ext(`run`)).toBe(true);
+        expect(ext(`maintenance`)).toBe(true);
+    });
+
+    it(`keeps any other view a pattern`, () => {
+        expect(ext(`saldeo`)).toBe(false);
+        expect(ext(`acme-client-portal`)).toBe(false);
+    });
+
+    it(`knows the sandbox's settings sections and the account's, and nothing else`, () => {
+        expect(tab(`guardrails`)).toBe(true);
+        expect(tab(`profile`)).toBe(true);
+        expect(tab(`acme`)).toBe(false);
+    });
+
+    it(`names only the params it has words for`, () => {
+        expect(Object.keys(words).toSorted()).toEqual([`ext`, `tab`]);
     });
 });
