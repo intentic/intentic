@@ -2459,16 +2459,17 @@
           "what": "what a search that found nothing would have found with one switch changed."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "agent-tools",
       "dir": "_agent-tools/text-search",
       "files": 13,
       "hasTests": true,
-      "loc": 1260,
+      "loc": 1263,
       "name": "@intentic/text-search",
       "oneLiner": "The searches behind the editor's search box: text in files and file names, each one a ripgrep walk of the tree as it is on disk, with no index to build or keep.",
       "readmeRev": "451d2f19614fe5baf5de3a478e8a01b596db3fac",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797247781000
     },
     {
@@ -3431,25 +3432,36 @@
           "what": "markdown and code to one string plus span quads."
         },
         {
+          "path": "_editor/mobile-core/src/conversation/row.rs",
+          "what": "one transcript row to its text and spans; steps.rs,"
+        },
+        {
           "path": "_editor/mobile-core/src/client/mod.rs",
           "what": "what the app drives: session, sandboxes, the open sandbox's link."
         },
         {
           "path": "_editor/mobile-core/src/conversation/mod.rs",
           "what": "an open conversation's rows and how a run's patches change them."
+        },
+        {
+          "path": "_editor/mobile-core/src/client/chrome.rs",
+          "what": "the header, session sheet, dock and message menu's reads and changes."
+        },
+        {
+          "path": "_editor/mobile-core/src/client/asks.rs",
+          "what": ", counts.rs,"
         }
       ],
-      "behind": 7,
+      "behind": 0,
       "component": "editor",
       "dir": "_editor/mobile-core",
-      "files": 47,
+      "files": 83,
       "hasTests": true,
-      "loc": 9736,
+      "loc": 28517,
       "oneLiner": "The native mobile client's Rust core: everything the app does that is not drawing or the platform's own APIs, so the Kotlin above it (and a Swift app later) stays a thin layer of views.",
-      "readmeRev": "5230cca04e0f6ee23f16e065f0d0f95068d4b47d",
-      "reason": "7 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1794251838000
+      "readmeRev": "af8a61bebd290dc7d20429016936ba1e4b9d0e00",
+      "stale": false,
+      "updatedAt": 1797328998000
     },
     {
       "anchors": [
@@ -3576,16 +3588,16 @@
           "what": "the <Button> tiers and how each maps onto PrimeVue."
         }
       ],
-      "behind": 17,
+      "behind": 19,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 256,
       "hasTests": false,
-      "loc": 32911,
+      "loc": 32917,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "1ae7af52470950eaa66e164a5b57eafe0d3ff2ec",
-      "reason": "17 commits have touched this package since its README was written",
+      "reason": "19 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796648277000
     },
@@ -3616,18 +3628,18 @@
           "what": "the persistent shell, split by form factor."
         }
       ],
-      "behind": 3,
+      "behind": 1,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4187,
+      "files": 4204,
       "hasTests": true,
-      "loc": 572362,
+      "loc": 574181,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
-      "readmeRev": "d144964dfae0abbf1b59ad5e143b6c762f75b94d",
-      "reason": "3 commits have touched this package since its README was written",
+      "readmeRev": "59c6b070de2559d569ec0777d602ddc2addee8e3",
+      "reason": "1 commit has touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797264223000
+      "updatedAt": 1797340370000
     },
     {
       "anchors": [
@@ -4673,15 +4685,15 @@
           "what": "ic image prefetch and the cache connect loads; src/fetch.rs"
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "hosts",
       "dir": "_hosts/ic",
       "files": 178,
       "hasTests": true,
-      "loc": 116872,
+      "loc": 116894,
       "oneLiner": "The host-side CLI that starts, updates, diagnoses and removes intentic sandbox containers on the machine that runs them, gets Docker there first, and takes Intentic off it again.",
       "readmeRev": "8b98501581742b97dee71b005cd7dd6cccad4744",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797191152000
     },
@@ -4922,9 +4934,9 @@
       "loc": 54670,
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted Fly machines, the hosted plan, the agent wallet and the encrypted copies behind shared links.",
-      "readmeRev": "207d6e0906efd7323377fcf59249981a97c2513b",
+      "readmeRev": "475f9d21b1b7053881d9288234ec539f7cbf2e97",
       "stale": false,
-      "updatedAt": 1797267860000
+      "updatedAt": 1797268191000
     },
     {
       "anchors": [
@@ -4992,9 +5004,9 @@
       "loc": 2332,
       "name": "@intentic/prisma",
       "oneLiner": "The platform's Postgres schema, its append-only migration history and the Prisma client generated from them, shared as @intentic/prisma.",
-      "readmeRev": "207d6e0906efd7323377fcf59249981a97c2513b",
+      "readmeRev": "475f9d21b1b7053881d9288234ec539f7cbf2e97",
       "stale": false,
-      "updatedAt": 1797267860000
+      "updatedAt": 1797268191000
     },
     {
       "anchors": [
@@ -5698,16 +5710,16 @@
           "what": "replays fixtures or real transcripts through cleaner configs."
         }
       ],
-      "behind": 1,
+      "behind": 4,
       "component": "sandbox",
       "dir": "_sandbox/output-cleaners",
       "files": 37,
       "hasTests": true,
-      "loc": 8874,
+      "loc": 8919,
       "name": "@intentic/output-cleaners",
       "oneLiner": "Trims a coding agent's Bash output before the model reads it, keeps the raw text retrievable, and ledgers what each cleaner saved.",
       "readmeRev": "f2041fefe819927016c862e1dc8cace778ddbe84",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796661889000
     },
@@ -5785,16 +5797,16 @@
           "what": "provider and harness adapter selection."
         }
       ],
-      "behind": 1,
+      "behind": 17,
       "component": "sandbox",
       "dir": "_sandbox/sandbox",
-      "files": 4609,
+      "files": 4645,
       "hasTests": true,
-      "loc": 755346,
+      "loc": 761644,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
       "readmeRev": "6b8dccacd0bc507a5e15237b44f284112c9cf211",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "17 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797264181000
     },
@@ -6127,16 +6139,16 @@
           "what": "sandboxPoll and sandboxLedger for work done off screen."
         }
       ],
-      "behind": 3,
+      "behind": 5,
       "component": "shared",
       "dir": "_shared/extension-api",
       "files": 32,
       "hasTests": true,
-      "loc": 5756,
+      "loc": 5760,
       "name": "@intentic/extension-api",
       "oneLiner": "The versioned public API an intentic extension compiles against: IntenticApi for its browser half, ExtensionServerApi for its backend half, and the helpers both halves share.",
       "readmeRev": "5b7d11d86730a6b52b5e3032d163cf9453d244d1",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797251106000
     },
@@ -6454,16 +6466,16 @@
           "what": "a narrow entry point, one of several that keep small bundles off the barrel."
         }
       ],
-      "behind": 5,
+      "behind": 11,
       "component": "shared",
       "dir": "_shared/sandbox-contract",
-      "files": 676,
+      "files": 680,
       "hasTests": true,
-      "loc": 99122,
+      "loc": 99778,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its schemas and its access policy, as one oRPC contract both ends compile against.",
       "readmeRev": "5b7d11d86730a6b52b5e3032d163cf9453d244d1",
-      "reason": "5 commits have touched this package since its README was written",
+      "reason": "11 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797251106000
     },
@@ -6668,17 +6680,18 @@
           "what": "the account's sandboxes as live state, written by the platform and the machines alike."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "site",
       "dir": "_site/demo",
       "files": 332,
       "hasTests": false,
-      "loc": 40756,
+      "loc": 40776,
       "name": "@intentic/demo",
       "oneLiner": "The interactive demo at intentic.dev/demo/: the real editor built from @intentic/web source, with its network replaced by an in-browser world of the platform, the sandbox daemons and the services…",
-      "readmeRev": "c8e14ce5a24f345bb78af76040f10dabcfc667e8",
-      "stale": false,
-      "updatedAt": 1797267860000
+      "readmeRev": "475f9d21b1b7053881d9288234ec539f7cbf2e97",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797268191000
     },
     {
       "anchors": [
@@ -6711,16 +6724,16 @@
           "what": "the schema, limits and link allowlist for the live document."
         }
       ],
-      "behind": 2,
+      "behind": 5,
       "component": "site",
       "dir": "_site/site",
       "files": 83,
       "hasTests": true,
-      "loc": 12054,
+      "loc": 12119,
       "name": "@intentic/site",
       "oneLiner": "The Astro site behind intentic.dev, prerendered to static pages and served by a Cloudflare Worker that adds redirects, versionless downloads and a live notice.",
       "readmeRev": "9620671b4c9f34cbaa080c3f71fc40f1a696142b",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797193379000
     },
@@ -7351,12 +7364,12 @@
       "dir": "_tools/testing",
       "files": 29,
       "hasTests": true,
-      "loc": 3510,
+      "loc": 3508,
       "name": "@intentic/testing",
       "oneLiner": "The test support every package's suites share: the suites runner behind each test script, fakes for Fly and Stripe, and helpers bun test lacks.",
-      "readmeRev": "a7797bceb8a8fea6cea57a40a347532735ffb9b5",
+      "readmeRev": "c9e43f5d5819e162d1c1256118d52b0b652b58f2",
       "stale": false,
-      "updatedAt": 1796886910000
+      "updatedAt": 1797339476000
     },
     {
       "anchors": [
@@ -7386,7 +7399,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1797267896801,
+  "generatedAt": 1797341537955,
   "orphans": [],
   "repo": "intentic",
   "undocumented": []

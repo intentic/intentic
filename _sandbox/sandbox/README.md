@@ -2088,7 +2088,8 @@ environment, and any change recreates the container. `environment nix add|remove
 (`bin/environment-nix.mjs`) keeps CLIs and toolchains from nixpkgs out of the image altogether:
 
 - **The store** is `/nix`, which must be a real mount (Nix refuses a symlinked store). ic mounts a volume of the sandbox's
-  own there (`intentic-nix-<slug>`, `_hosts/ic` `nix_store.rs`) from its next recreate. Before that, a container that may
+  own there (`intentic-nix-<slug>`, `_hosts/ic` `nix_store.rs`) from its next recreate, and from the start on a runner
+  `ic runner up` makes. Before that, a container that may
   mount (privileged, or a hosted VM) binds `/history/nix` onto `/nix`, on first use and again at every boot
   (`environment nix boot` in `docker-entrypoint.sh`, skipped without node in a sandbox that never used Nix). An
   unprivileged container without the volume says Nix is unavailable and points at the overlay. Never one store shared
@@ -2126,9 +2127,12 @@ environment, and any change recreates the container. `environment nix add|remove
   (`nix-env --rollback`) puts it back in the config folder too and the next switch builds what runs. The generation links
   are the GC roots. Mutations run one at a time under `flock`.
 - **The store is a cache of the declaration**: a start that finds packages declared and either no profile for them (a
-  new volume, a store left behind by a move) or a store whose Nix is another processor's (read off its ELF header) runs
-  `environment nix restore` in the background, logged to `/history/logs/environment-nix-restore.log`: it empties a
-  foreign store, then switches. A volume that arrives empty is still the store and is rebuilt into; a remembered volume
+  new volume, a store left behind by a move), a profile lacking some of them, or a store whose Nix is another
+  processor's (read off its ELF header) runs `environment nix restore` in the background, logged to
+  `/history/logs/environment-nix-restore.log`: it empties a foreign store, then switches. A runner does the same after a
+  turn's sync from its parent brings a declaration its profile is behind (`src/environment/nix/nix-catch-up.ts`): one
+  restore at a time, tried once per declaration, so a turn that follows an `environment nix add` on the parent finds
+  the tool there once the rebuild ends, and a build that fails is not retried on every turn. A volume that arrives empty is still the store and is rebuilt into; a remembered volume
   that is not mounted at all is not (a detached store, above). A move to a computer whose engine reports another
   architecture leaves the `intentic-nix-<slug>` volume out of the stream and makes it empty there (`_hosts/ic`
   `device_move/mod.rs`); a move between computers of one architecture carries it, so the tools are there on arrival.

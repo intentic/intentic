@@ -62,6 +62,9 @@ cannot see.
   mid-run. Keep waiting: the command goes on there, and once the runner reconnects (usually within seconds) its
   output, files and exit code come back as if nothing happened. It fails only if the runner restarted or stayed away
   for ten minutes, and its last line then says which. A drop is no reason to run commands here.
+- Stopping an offloaded command (Ctrl-C, a `timeout`, your turn being stopped) stops it on that machine and gives its
+  build tree back as soon as it ends there. One stopped before it started there (`every offload tree … is busy`, or while
+  the snapshot is fetched) ends with exit 143 and is not run here either.
 
 The table of what counts as heavy is the owner's to tune in `/work/.intentic/config/heavy-commands.json` (only what
 differs from the shipped rules; `ruleEdits` change a rule by its id, a declared class's included, or add one with a

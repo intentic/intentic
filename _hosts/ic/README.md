@@ -232,7 +232,8 @@ flowchart LR
   run line that would put the sandbox on other storage than it has (`storage.rs`: a renamed or dropped volume would
   otherwise boot a healthy-looking sandbox on empty volumes).
 - **Every sandbox gets a Nix store of its own** (`nix_store.rs`, prototype, 2026-12): a volume `intentic-nix-<slug>`
-  (labelled `volume-nix`) mounted at `/nix` on every container ic sets up or recreates, through the run contract's extra
+  (labelled `volume-nix`) mounted at `/nix` on every container ic sets up or recreates, a runner `ic runner up` makes
+  included, through the run contract's extra
   mounts, which every image's run command takes. It is empty until `environment nix` in the sandbox uses it (the sandbox
   README's "The Nix profile"), and then holds CLIs and toolchains that an image update leaves in place. One per sandbox,
   never shared: root in one sandbox could otherwise rewrite store paths another runs. It goes with the sandbox on

@@ -62,8 +62,9 @@ const split = [
     <h2>One turn across the link</h2>
     <ol>
         <li>
-            <strong>Prepare.</strong> The parent creates the isolated conversation and asks the runner to fetch that conversation's branch for
-            every repo. A remote conversation is always isolated.
+            <strong>Prepare.</strong> The parent creates the isolated conversation and asks the runner to bring every repo to the parent's
+            main line and that conversation's branch, saying which commit each is at, so the runner fetches only what its copy lacks. A
+            remote conversation is always isolated.
         </li>
         <li>
             <strong>Run.</strong> The runner starts the selected provider and harness, materialises any attachments, and streams the same typed
@@ -152,8 +153,9 @@ const split = [
     <ul>
         <li><strong>Runner offline before a turn:</strong> the conversation says which runner is unavailable and does not silently execute elsewhere.</li>
         <li><strong>Link lost during a turn:</strong> the runner keeps running the turn; when it dials back, the parent picks the turn up from the last message it saw. A runner that stays away ends the turn with a sentence saying so, and completed pushes remain at the parent.</li>
-        <li><strong>Runner restarts during a turn:</strong> what the turn committed comes back to the parent, and the turn continues on the runner in the same session, told that the runner restarted. This happens at most twice per turn and follows the <strong>Resume turns after a restart</strong> setting.</li>
-        <li><strong>Runner being updated:</strong> no new work goes to it from the moment its update is requested until it is back; a turn sent to it waits for it.</li>
+        <li><strong>Runner restarts during a turn:</strong> what the turn committed comes back to the parent, and the turn continues on the runner in the same session, told that the runner restarted. This happens at most twice per turn and follows the <strong>Resume turns after a restart</strong> setting. The tokens the cut turn used up to the restart are recorded, without a price, since only a turn's final result carries one; nothing is counted twice if the turn's result arrives later, even after the parent restarted.</li>
+        <li><strong>Runner refuses a turn:</strong> when the runner answers that it will not take the turn, rather than its link dropping, the turn ends with the runner's own reason and is not sent again.</li>
+        <li><strong>Runner being updated:</strong> no new work goes to it from the moment its update is requested until it is back, at most five minutes after the update ends; a turn sent to it waits for it. An update that finds nothing newer frees it at once.</li>
         <li><strong>Runner removed:</strong> the parent still has the conversation, transcript and last delivered branch, so work can continue in a new conversation here or on another runner.</li>
         <li><strong>Parent restarts:</strong> the runner reconnects with its durable enrollment; the single-use pairing is not replayed.</li>
     </ul>
