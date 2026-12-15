@@ -17,7 +17,12 @@ import { CLAUDE_CODE_RUNTIME, type GuidanceFacts, guidanceBlock, otherRuntime } 
    model with the plain profile's mounts, its block in full and under the on-demand arm: measured that day at 9,582 and
    6,945 characters, against 12,937 and 9,865 for the same turn's full block (stable blocks: 8,686 and 6,049 against
    11,888 and 8,816). The same day batching and context-reuse went back in, said as what a round trip costs (the arm
-   that lost in 2026-09 had dropped exactly those two; guidance.ts): 9,928 and 7,291, the budgets below. */
+   that lost in 2026-09 had dropped exactly those two; guidance.ts): 9,928 and 7,291, the budgets below.
+
+   2026-12-15: every budget rose by what the `finish` entry and the go-ahead's sentence on offers added, so each profile
+   keeps the margin it had: 613 characters in a full block (525 in the stable one, where the go-ahead is not said), 364
+   in a lean one. What they buy (guidance/guidance-finish.ts): 65 of 750 conversations in two weeks closed on a "Still
+   open" list of work they could have done, and the owner spent at least five turns asking for it to be finished. */
 
 const BROWSER_DIR = `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser`;
 
@@ -74,14 +79,14 @@ const CLAUDE_LEAN: GuidanceFacts = { ...CLAUDE_PLAIN, unattended: true, lean: tr
 const OTHER_LOOP: GuidanceFacts = { ...CLAUDE_EVERYTHING, runtime: otherRuntime("shell"), terminal: false, uiAsk: true, watch: true, subagents: true };
 
 const PROFILES: readonly { readonly name: string; readonly facts: GuidanceFacts; readonly stable: boolean; readonly budget: number }[] = [
-    { name: "Claude Code, plain, capabilities in full", facts: CLAUDE_PLAIN, stable: false, budget: 13_060 },
-    { name: "Claude Code, plain, on-demand arm", facts: { ...CLAUDE_PLAIN, onDemand: true }, stable: false, budget: 9_840 },
-    { name: "Claude Code, everything lent, in full", facts: CLAUDE_EVERYTHING, stable: false, budget: 20_450 },
-    { name: "Claude Code, everything lent, on-demand arm", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: false, budget: 11_760 },
-    { name: "Claude Code, everything lent, on-demand arm, stable block", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: true, budget: 10_030 },
-    { name: "another loop, everything lent", facts: OTHER_LOOP, stable: false, budget: 18_590 },
-    { name: "Claude Code, unattended on a frontier model, lean form, capabilities in full", facts: CLAUDE_LEAN, stable: false, budget: 10_420 },
-    { name: "Claude Code, unattended on a frontier model, lean form, on-demand arm", facts: { ...CLAUDE_LEAN, onDemand: true }, stable: false, budget: 7_660 },
+    { name: "Claude Code, plain, capabilities in full", facts: CLAUDE_PLAIN, stable: false, budget: 13_680 },
+    { name: "Claude Code, plain, on-demand arm", facts: { ...CLAUDE_PLAIN, onDemand: true }, stable: false, budget: 10_460 },
+    { name: "Claude Code, everything lent, in full", facts: CLAUDE_EVERYTHING, stable: false, budget: 21_070 },
+    { name: "Claude Code, everything lent, on-demand arm", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: false, budget: 12_380 },
+    { name: "Claude Code, everything lent, on-demand arm, stable block", facts: { ...CLAUDE_EVERYTHING, onDemand: true }, stable: true, budget: 10_560 },
+    { name: "another loop, everything lent", facts: OTHER_LOOP, stable: false, budget: 19_210 },
+    { name: "Claude Code, unattended on a frontier model, lean form, capabilities in full", facts: CLAUDE_LEAN, stable: false, budget: 10_790 },
+    { name: "Claude Code, unattended on a frontier model, lean form, on-demand arm", facts: { ...CLAUDE_LEAN, onDemand: true }, stable: false, budget: 8_030 },
 ];
 
 test.each(PROFILES.map((profile) => [profile.name, profile] as const))("the guidance block stays inside its budget: %s", (_name, { facts, stable, budget }) => {

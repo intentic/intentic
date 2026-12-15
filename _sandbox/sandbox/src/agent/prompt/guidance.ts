@@ -10,6 +10,7 @@ import { hostAudioGuidance, hostAudioPointer } from "./guidance/host-audio.js";
 import { hostCameraGuidance, hostCameraPointer } from "./guidance/host-camera.js";
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
 import { type GuidanceFacts, PRODUCT_GUIDE_DIR, toolName } from "./guidance/guidance-facts.js";
+import { FINISH, FINISH_LEAN } from "./guidance/guidance-finish.js";
 import { nightText, postureText, proceedText } from "./guidance/guidance-owner.js";
 import {
     appAttachFull,
@@ -117,8 +118,10 @@ const HANDS_OFF_LANDING =
 // landed Codex conversations added reports nobody asked for (a sandbox-performance report in docs/ beside a 2,097-line
 // .json, dependency audits, onboarding evidence with screenshots) against 6 of 650 Claude ones, several of those asked
 // for. Said for every runtime, since the rule is this product's: a worktree's delta is what lands in the owner's tree.
+// 2026-12-15: it opened "Only what the task asks for goes into a repository", a rule about stray files that read as one
+// about scope; the `finish` entry says what the task holds (guidance/guidance-finish.ts).
 const DELIVERABLES =
-    "Only what the task asks for goes into a repository: everything left in your worktree lands in the owner's tree. A " +
+    "Only the work itself goes into a repository: everything left in your worktree lands in the owner's tree. A " +
     "report, audit, analysis, plan or review is your reply, not a file, so create no new docs, notes or result files " +
     "unless asked; updating documentation your change makes wrong is part of the change. Evidence you make while " +
     "working (screenshots, logs, probe scripts) goes in `/tmp`, or in " +
@@ -398,6 +401,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
     },
     { id: "landing", text: ({ handsOff }) => (handsOff === true ? HANDS_OFF_LANDING : LANDING) },
     { id: "deliverables", text: DELIVERABLES },
+    { id: "finish", text: FINISH, lean: FINISH_LEAN },
     { id: "underfoot", text: UNDERFOOT },
     {
         id: "search",

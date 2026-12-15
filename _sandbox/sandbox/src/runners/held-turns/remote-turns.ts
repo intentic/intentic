@@ -13,17 +13,19 @@ import { HeldFrames } from "./held-frames.js";
 // at once. A day covers a laptop shut overnight.
 const HELD_TURN_RETAINED_MS = 24 * 60 * 60 * 1000;
 
-// Past this, a turn's oldest frames are let go: a replay from before them opens with a notice saying so. Far above any
-// real turn (a half-hour turn with hundreds of tool calls is a few MiB), it only bounds a runaway one.
+// Past this, a turn's oldest frames are let go: a replay from before them opens with a notice carrying their count.
+// Far above any real turn (a half-hour turn with hundreds of tool calls is a few MiB), it only bounds a runaway one.
 const HELD_TURN_BUDGET_BYTES = 64 * 1024 * 1024;
 
 // How long a push waits for a turn that already said `done` to finish unwinding, so the branch it delivers is final.
 const SETTLE_MS = 10_000;
 
+// The parent counts this as `count` frames, so its next ack or re-attach starts after the whole gap (runner-relay.ts).
 const droppedNotice = (count: number): AgentEvent => ({
     kind: "agent_notice",
     level: "warning",
     text: `${count} of this turn's earlier frames were too many to keep on the runner, so what is shown here starts after them.`,
+    skipped: count,
 });
 
 // One held turn: its frames in order (held-frames.ts), and the facts a parent asks about it.

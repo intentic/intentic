@@ -346,9 +346,10 @@ export type CursorCredential = Extract<TurnCredential, { readonly kind: "cursor-
 export type MuseCredential = Extract<TurnCredential, { readonly kind: "muse" }>;
 
 // What the daemon answers while the turn runs: attendance and restored grants, the per-edit reviewers, the repositories'
-// `turn` checks, the safety judge and its log, and the child-agent and background-job seams. Two things are said at the
-// Stop, each once and neither holding the turn: the harness's own checklist note (run/checklist-close.ts) and what those
-// `turn` checks found (run/turn-checks.ts).
+// `turn` checks, the safety judge and its log, and the child-agent and background-job seams. Three things are said at the
+// Stop, each once and none holding the turn: the harness's own checklist note (run/stop-notes/checklist-close.ts), its
+// note on a closing message that lists work as still open (run/stop-notes/left-open.ts), and what those `turn` checks
+// found (run/turn-checks.ts).
 export interface TurnHooks {
     // Where the turn parks a card a person answers (a question, a plan, a permission), so a reply finds it.
     readonly cards: ParkedCards;

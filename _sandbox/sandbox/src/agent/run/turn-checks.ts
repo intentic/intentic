@@ -133,7 +133,8 @@ export const turnChecksNotice = (reports: readonly TurnCheckReport[], sent = tur
 // What the SDK allows a Stop's first step (main-catch-up.ts): a rebase onto the main line, the land's own pre-sync.
 const FIRST_STEP_SECONDS = 120;
 
-/** The repositories' `turn` checks as a Stop matcher (agent.ts mergeHooks), beside the checklist note (checklist-close.ts).
+/** The repositories' `turn` checks as a Stop matcher (agent.ts mergeHooks), beside the checklist note
+ *  (stop-notes/checklist-close.ts).
  *  Wires no checks for a turn in the shared tree, whose working tree carries everyone's uncommitted work, or for one no
  *  adopted repository declares a `turn` check for. `say` puts the notice row in the turn's transcript. `first` runs
  *  before the checks in the same callback, since the SDK runs a Stop's hooks side by side and it may rebase the tree the

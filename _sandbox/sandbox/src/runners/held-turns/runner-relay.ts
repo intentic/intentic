@@ -115,7 +115,8 @@ class RelayCursor {
     ) {}
 
     saw(event: AgentEvent, client: RunnerClient): void {
-        this.received += 1;
+        // A gap marker represents every frame the runner let go, so the next re-attach cannot replay retained frames.
+        this.received += event.kind === "agent_notice" ? (event.skipped ?? 1) : 1;
         if (event.kind === "done") {
             this.sawDone = true;
         }

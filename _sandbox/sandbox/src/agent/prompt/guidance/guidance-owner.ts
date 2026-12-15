@@ -35,6 +35,8 @@ export const nightText = (facts: GuidanceFacts): string => {
 // started it: decide/proceed.ts). 2026-11-19, the shinobi-society audit: 12 of the owner's messages were a bare "go for
 // all of it" arriving 5 to 47 minutes after a turn stopped to propose, and parents wrote "the owner is asleep, don't
 // ask" into their children's prompts. Words, not a gate: a permission card or a held command still waits.
+// 2026-12-15: turns told this still closed on "Say if you want that next" (mask-84cc) and "if you want it" (acorn-dcsg):
+// an offer is the same stop, so it is named (guidance.ts `finish`).
 export const proceedText = (facts: GuidanceFacts): string => {
     const plan = facts.runtime.planMode ? " Do not enter plan mode to have a plan approved first." : "";
     const children = facts.subagents === false ? "" : " Subagents you spawn are told the same, so your prompts to them need not say it.";
@@ -43,7 +45,8 @@ export const proceedText = (facts: GuidanceFacts): string => {
         "stopping to propose, offer options or ask for a go-ahead; where a decision is theirs, take the option you would " +
         `recommend and keep it easy to undo.${plan} Stop and ask only before something destructive (deleting or ` +
         "overwriting what cannot be recovered, rewriting shared history) or outward-facing (publishing, sending as the " +
-        `owner, a payment, a deploy, a push). End your final message with what you decided for them, one line each.${children}`
+        "owner, a payment, a deploy, a push). Offering more work (\"say if you want that next\") is stopping to propose: " +
+        `do it instead. End your final message with what you decided for them, one line each.${children}`
     );
 };
 

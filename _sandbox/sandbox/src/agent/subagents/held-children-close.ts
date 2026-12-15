@@ -33,8 +33,9 @@ export interface HeldChildrenHooks {
     readonly Stop?: HookCallbackMatcher[];
 }
 
-// A Stop matcher (run/agent.ts sessionHooks), beside the open checklist's (checklist-close.ts). `held` is the turn's own
-// supervisor's reading (children.ts ChildSupervisor.held); a turn that may not supervise children wires nothing.
+// A Stop matcher (run/agent.ts sessionHooks), beside the open checklist's (run/stop-notes/checklist-close.ts). `held`
+// is the turn's own supervisor's reading (children.ts ChildSupervisor.held); a turn that may not supervise children
+// wires nothing.
 export const heldChildrenHooks = (held: (() => readonly HeldChild[]) | undefined): HeldChildrenHooks => {
     if (held === undefined) {
         return {};

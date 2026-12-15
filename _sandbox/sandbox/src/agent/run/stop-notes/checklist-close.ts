@@ -1,5 +1,5 @@
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
-import { readTaskStore, type StoredTask, taskStoreDir } from "./task-store.js";
+import { readTaskStore, type StoredTask, taskStoreDir } from "../task-store.js";
 
 /* THE LIST A TURN IS ABOUT TO LEAVE OPEN, said back to it once at Stop. */
 

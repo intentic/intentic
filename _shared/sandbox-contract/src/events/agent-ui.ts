@@ -50,4 +50,7 @@ export const agentNoticeEvent = {
     kind: z.literal("agent_notice"),
     text: z.string().describe("The words, as plain text."),
     ...TranscriptAgentNoticeSchema.shape,
+    // A held turn's gap marker stands for this many frames the runner let go. The parent counts all of them when
+    // acknowledging or reattaching; transcript rows only carry the notice's display fields above.
+    skipped: z.number().int().positive().optional(),
 } as const;

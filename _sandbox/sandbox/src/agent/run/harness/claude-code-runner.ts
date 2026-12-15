@@ -68,7 +68,8 @@ import { opt } from "../../../opt.js";
 import { routedEndpointOf } from "../../providers/routed-refusal.js";
 import { defaultQuery, type QueryFn, type streamSdk, type TurnPosture } from "./claude-code-stream.js";
 import { CONTEXT_SERVER, contextPruneOf, turnStream, withPruneHooks } from "./prune/context-prune.js";
-import { checklistCloseHooks } from "../checklist-close.js";
+import { checklistCloseHooks } from "../stop-notes/checklist-close.js";
+import { leftOpenHooks } from "../stop-notes/left-open.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
 import { bashMaxTimeoutMs, PINNED_ENV, pinnedRouting, refusalEnv, unwatchedEnv } from "./pinned-env.js";
@@ -386,10 +387,12 @@ const firstHooks = (request: HarnessRequest, approval: PlanApprovalContext): Ret
     request.credential.gateway === undefined ? {} : namedHooks("privacy-coined", coinedTokenHooks()),
 ];
 
-// The harness's own asks of the session: a checklist left open and subagents' work left held, each said back once at Stop,
-// and a slash command's notes, cut from in front of its words, said through the prompt hook (command-turn.ts).
+// The harness's own asks of the session: a checklist left open, a closing message that lists work as still open and
+// subagents' work left held, each said back once at Stop (run/stop-notes/), and a slash command's notes, cut from in
+// front of its words, said through the prompt hook (command-turn.ts).
 const sessionHooks = (spec: HarnessRequest["spec"], children: HarnessRequest["hooks"]["children"]) => [
     namedHooks("checklist-close", checklistCloseHooks({ sessionStore: spec.sessionStore })),
+    namedHooks("left-open", leftOpenHooks()),
     namedHooks("held-children", heldChildrenHooks(children?.held)),
     namedHooks("command-notes", commandNotesHooks(commandWire(spec).notes)),
 ];

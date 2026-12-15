@@ -3,7 +3,7 @@
    ever appended, counting from zero, so a parent that saw N of them reads on from the next one on any socket. Past the
    budget the oldest are let go; a reader starting before them gets the frame `dropped` makes for the gap first, which
    stands for all `count` of them: a reader counting what it has, to read on from after a drop, counts it as `count`,
-   so the frame has to carry it (held-commands.ts `skipped`). Counted as one, the next read starts too early and
+   so the frame has to carry it (`skipped` in remote-turns.ts and held-commands.ts). Counted as one, the next read starts too early and
    replays frames the reader already has. */
 
 const sizeOf = <T>(frame: T): number => {
