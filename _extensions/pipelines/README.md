@@ -118,7 +118,11 @@ flowchart LR
   agent is working, one waiting on its allowance, one a run is measuring, and main's fix agent between its turns
   (retrying, its push waiting for its run, standing by) need nobody: it rides the tile's running mark ("1 being fixed") beside the runs
   in flight. A failing main line is read through the backend's failure and its banner's story, so the tile and the banner
-  agree; any other branch through its head commit's failed runs and their fix agents. It counts only the open project's
+  agree; any other branch through its head commit's failed runs and their fix agents. A branch with no fix agent and no
+  run of any kind for a week has gone quiet (`src/ciStreaks.ts`, `QUIET_BRANCH_MS`) and no longer counts, nor ranks its
+  repository as failing on the board, though its failed run stays listed: a pull request merged or closed on a failing check
+  leaves its branch failing forever, and nothing in a run says the request is over (since 2026-12-15, after two merged
+  registry listings held the tile at 2 for a week). It counts only the open project's
   repositories, as the board shows them, and never clears on viewing. `startCiAttention` polls the runs, and the fleet's
   roster when anything failed, from activation, so the badge is live while the board is closed. Until 2026-11-12 it
   counted every branch whose last commit failed, tags included, so a failed release whose fix had landed kept it at

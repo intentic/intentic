@@ -95,6 +95,22 @@ export const failureStreaks = (runs: readonly PipelineRun[]): FailureStreak[] =>
     return streaks.toSorted((a, b) => b.since - a.since);
 };
 
+// A BRANCH GONE QUIET: nothing has run on it for a week. A streak is read off the newest commit that ran, and a branch that
+// never gets another one keeps its failure forever: a pull request squash-merged or closed while its last check failed
+// leaves its branch failing on the board with nobody to fix it, and nothing the data carries says the PR is over
+// (2026-12-15: registry's listing/intentic.e-urzad and listing/intentic.windows-apps, merged as #45 and #53 on Dec 3 and
+// Dec 8, held the rail tile at "2 CI failures need you" for days). Such a failure stays on the board, but it is not news.
+const QUIET_BRANCH_MS = 7 * 24 * 60 * 60_000;
+
+// Whether a branch's newest run of any kind started more than QUIET_BRANCH_MS before `now`.
+export const branchGoneQuiet = (runs: readonly PipelineRun[], now: number): ((repo: string, branch: string) => boolean) => {
+    const latest = new Map<string, number>();
+    for (const run of runs) {
+        latest.set(branchKey(run), Math.max(latest.get(branchKey(run)) ?? 0, run.createdAt));
+    }
+    return (repo, branch) => (latest.get(`${repo}\n${branch}`) ?? 0) < now - QUIET_BRANCH_MS;
+};
+
 // Only the head commit's failures are open: a breakage three commits deep is one demand, not three. Two workflows on
 // the same commit are still two: a fix button acts on one run.
 export const openFailures = (runs: readonly PipelineRun[]): ReadonlySet<PipelineRun> => {

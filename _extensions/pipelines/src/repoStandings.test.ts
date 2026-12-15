@@ -30,6 +30,16 @@ const run = (at: string, status: PipelineRun["status"], createdAt: number, branc
     createdAt,
 });
 
+test("a branch gone quiet for a week no longer ranks its repository as failing", () => {
+    const day = 24 * 60 * 60_000;
+    const now = 30 * day;
+    const runs = [run("registry", "success", now - day), run("registry", "failed", now - 8 * day, "listing/old-pr")];
+    expect(repoStandings([repo("registry")], runs, now)[0]).toMatchObject({ failing: 0 });
+    expect(repoStandings([repo("registry")], runs, now - 2 * day)[0]).toMatchObject({ failing: 1 });
+    // No clock, no ageing: the reading the board had before.
+    expect(repoStandings([repo("registry")], runs)[0]).toMatchObject({ failing: 1 });
+});
+
 test("a repository with a broken branch leads, whatever the discovery order was", () => {
     const standings = repoStandings(
         [repo("a-quiet"), repo("b-passing"), repo("c-broken")],

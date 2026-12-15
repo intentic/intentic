@@ -58,7 +58,8 @@ const projectHidden = computed(() => allRepos.value.length - repos.value.length)
 
 // Repository scope lives in the URL query, not a mirrored ref, so it's linkable and Back/Forward work. A repo the
 // workspace no longer maps resolves against current standings and falls back to the whole board.
-const standings = computed(() => repoStandings(repos.value, runs.value));
+// Recomputed with each poll of the runs, so a branch that goes quiet (ciStreaks.ts) drops out at the next one.
+const standings = computed(() => repoStandings(repos.value, runs.value, Date.now()));
 const scope = computed(() => standings.value.find((standing) => standing.repo.repo === api.route.query()[`repo`]));
 // <RepoPicker memory> remembers the pick across visits: the rail tile opens this view at its bare address, which would
 // otherwise throw the pick away on every return.

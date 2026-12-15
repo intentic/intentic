@@ -71,10 +71,14 @@ const owedLine = (item: Owed): string => {
 // handed back, a fix to review, answer, push, or a step outside the repository. It clears when that move is made or CI
 // passes, never by opening the view. What needs nobody (a fix agent working, a run measuring) is the running mark, with
 // CI's own runs in flight beside it.
-export const attentionBadge = (feedNow: AttentionFeed, inProject: (repo: string) => boolean = () => true): ViewBadge | undefined => {
+export const attentionBadge = (
+    feedNow: AttentionFeed,
+    inProject: (repo: string) => boolean = () => true,
+    now?: number,
+): ViewBadge | undefined => {
     const runs = feedNow.ci.runs.filter((run) => inProject(run.repo));
     const failures = feedNow.ci.failures?.filter((failure) => inProject(failure.repo));
-    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps);
+    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps, now);
     const moving = [inFlightNote(runs), handled === 0 ? undefined : t(`attention.beingFixed`, { count: handled })].filter((part) => part !== undefined);
     const running = moving.length === 0 ? undefined : moving.join(`, `);
     const [only] = owed;
@@ -88,5 +92,7 @@ export const attentionBadge = (feedNow: AttentionFeed, inProject: (repo: string)
 };
 
 // Touching the poll's state here is what repaints the tile. Scoped to the open project, as the board is: a tile counting
-// a repository the board hides would send the reader to a board with nothing on it.
-export const ciBadge = (): ViewBadge | undefined => attentionBadge(feed.value, (repo) => host().workspace.inProject(repo));
+// a repository the board hides would send the reader to a board with nothing on it. Read at the clock, so a branch gone
+// quiet (ciStreaks.ts) stops counting by the next poll.
+export const ciBadge = (): ViewBadge | undefined =>
+    attentionBadge(feed.value, (repo) => host().workspace.inProject(repo), Date.now());

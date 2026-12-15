@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import { failureStreaks, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
+import { branchGoneQuiet, failureStreaks, openFailures, releaseFailures, supersededBy } from "./ciStreaks";
 import { branchFixes, branchKey, fixesByRun, ownerStepOf } from "./fixes/ciFixes";
 import { coveredRuns, type MainFailureStory, mainFailuresOf, storyOf } from "./fixes/mainFailures";
 
@@ -109,6 +109,8 @@ export const ciAttention = (
     failures: readonly CiMainFailure[] | undefined,
     agents: readonly AgentSummary[],
     steps: readonly CiOwnerStep[] | undefined,
+    // The clock, for a branch gone quiet (ciStreaks.ts); absent, no branch ages out.
+    now?: number,
 ): CiAttention => {
     const owed: Owed[] = [];
     let handled = 0;
@@ -133,6 +135,7 @@ export const ciAttention = (
     const fixes = fixesByRun(runs, agents);
     const byBranch = branchFixes(fixes);
     const open = [...openFailures(runs)];
+    const quiet = now === undefined ? () => false : branchGoneQuiet(runs, now);
     for (const streak of failureStreaks(runs)) {
         const key = `${streak.repo}\n${streak.branch}`;
         if (mains.has(key)) {
@@ -140,6 +143,11 @@ export const ciAttention = (
         }
         const failed = open.filter((run) => branchKey(run) === key);
         const agent = agentFor(failed, fixes, byBranch.get(key)?.agent);
+        // A branch a week quiet with nobody on it is left behind (a merged or closed pull request), not the reader's
+        // move. One a fix agent was put on still speaks through its agent: a review or a push waits however long it waits.
+        if (agent === undefined && quiet(streak.repo, streak.branch)) {
+            continue;
+        }
         tally(streak.repo, streak.branch, agentOwes(agent, steps), false, ownerStepOf(agent, steps));
     }
 

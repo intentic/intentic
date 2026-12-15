@@ -155,6 +155,41 @@ describe(`attentionBadge`, () => {
         });
     });
 
+    // 2026-12-15: two registry pull requests, squash-merged while their last admission check failed, left their branches
+    // failing with nobody on them, and the tile said "2 CI failures need you" for a week over nothing to do.
+    describe(`on a branch gone quiet`, () => {
+        const day = 24 * 60 * 60_000;
+        const now = 30 * day;
+        const onBranch = (runId: number, status: PipelineRun["status"], createdAt: number, branch = "listing/intentic.e-urzad"): PipelineRun => ({
+            ...run(runId, status),
+            branch,
+            trigger: "pull_request_target",
+            createdAt,
+        });
+
+        it(`stops counting a failure nobody is on once the branch has not run for a week`, () => {
+            const merged = [onBranch(1, "failed", now - 12 * day), onBranch(2, "failed", now - 8 * day, "listing/intentic.windows-apps")];
+            expect(attentionBadge(feed(merged), undefined, now)).toBeUndefined();
+        });
+
+        it(`still counts one that failed within the week`, () => {
+            expect(attentionBadge(feed([onBranch(1, "failed", now - 6 * day)]), undefined, now)?.count).toBe(1);
+        });
+
+        it(`measures quiet by the branch's newest run of any kind, not its failure`, () => {
+            const rerunning = [onBranch(1, "failed", now - 10 * day), { ...onBranch(2, "canceled", now - day), sha: "sha1" }];
+            expect(attentionBadge(feed(rerunning), undefined, now)?.count).toBe(1);
+        });
+
+        it(`keeps a quiet branch a fix agent was put on: its fix still waits on the reader`, () => {
+            const failed = onBranch(1, "failed", now - 10 * day);
+            const landed = agentCard(ciFixConversationId(failed.repo, failed.runId), { status: "landed" });
+            expect(attentionBadge(feed([failed], [landed]), undefined, now)?.tooltip).toBe(
+                "intentic listing/intentic.e-urzad · fix landed: commit and push it",
+            );
+        });
+    });
+
     it(`says how many when several are owed`, () => {
         const other = { ...run(3, "failed"), branch: "feature" };
         expect(attentionBadge(feed([run(1, "failed"), other]))?.tooltip).toBe("2 CI failures need you");
