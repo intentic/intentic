@@ -25,6 +25,12 @@ test("a zero tail keeps no tail instead of duplicating the whole output", () => 
     expect(cleanToolText("a\nb\nc", options)).toBe("a\n… 2 lines elided …");
 });
 
+test("a small line budget reconciles the default head and tail instead of exceeding it", () => {
+    const out = cleanToolText("a\nb\nc\nd\ne", { lines: 2, enabled: new Set(["cap"]) });
+    expect(out).toBe("… 4 lines elided …\ne");
+    expect(out.split("\n")).toHaveLength(2);
+});
+
 test("the generic stages honor the cleaner selection", () => {
     const raw = Array.from({ length: 300 }, () => "repeated text").join("\n");
     expect(cleanToolText(raw, { enabled: new Set() })).toBe(raw);

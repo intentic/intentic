@@ -63,9 +63,14 @@ const plainCapOutput = (lines, command, limits) => {
     const { isRead, maxLines, maxBytes, head: headLines, tail: tailLines } = budgetsOf(command, limits);
     // Lines first: it is the cheaper test and the one whose elision marker reads best.
     if (lines.length > maxLines) {
-        return isRead
-            ? [...lines.slice(0, maxLines), `… ${lines.length - maxLines} more lines elided: narrow the range or use the Read tool …`]
-            : [...lines.slice(0, headLines), `… ${lines.length - headLines - tailLines} lines elided …`, ...lines.slice(Math.max(0, lines.length - tailLines))];
+        if (isRead) {
+            return [...lines.slice(0, maxLines), `… ${lines.length - maxLines} more lines elided: narrow the range or use the Read tool …`];
+        }
+        // One line belongs to the marker. If custom limits oversubscribe the rest, the tail keeps its documented priority.
+        const available = Math.max(0, maxLines - 1);
+        const tail = Math.min(tailLines, available);
+        const head = Math.min(headLines, available - tail);
+        return [...lines.slice(0, head), `… ${lines.length - head - tail} lines elided …`, ...lines.slice(Math.max(0, lines.length - tail))];
     }
     if (bodyBytes(lines) <= maxBytes) {
         return lines;
