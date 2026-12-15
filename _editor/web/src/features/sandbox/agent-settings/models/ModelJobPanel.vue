@@ -5,6 +5,9 @@ import { Button, SectionHeader } from "@intentic/ui";
 import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
+import { providerReady } from "../../../../models/providers/access";
+import { modelsHref } from "../../../../lib/routes/modelsPath";
+import { IMAGE_ROLE, imageChoiceDetail, imageDrawer, imageWarning } from "./imageJob";
 import { JOB_STATE } from "./jobState";
 import JobWeekSpend from "./JobWeekSpend.vue";
 import { pinKnobSummary } from "./modelPinList";
@@ -47,6 +50,14 @@ const modelsOf = (pins: readonly ModelPin[]): string => {
     return pins.length > 1 ? t(`sandbox.agentModels.thenMore`, { first: named, count: pins.length - 1 }, pins.length - 1) : named;
 };
 
+// The Images job is served only by the models that draw, so each choice says what would draw there rather than its first
+// model (imageJob.ts), and a job placed where nothing draws says so above the choices.
+const isImage = computed(() => role === IMAGE_ROLE);
+const drawerOn = (pins: readonly ModelPin[]) => imageDrawer(pins, providerReady);
+const onSetup = computed(() => !view.unassigned.includes(role));
+const ownDrawer = computed(() => (isImage.value ? drawerOn(view.setups.find((setup) => setup.roles.includes(role))?.pins ?? []) : undefined));
+const drawWarning = computed(() => (ownDrawer.value === undefined ? undefined : imageWarning(ownDrawer.value, onSetup.value)));
+
 interface Choice {
     readonly key: string;
     readonly label: string;
@@ -60,14 +71,18 @@ const choices = computed<readonly Choice[]>(() => [
         key: setup.id,
         // The preset suggested for this job says so, which is what a reader placing it for the first time looks for.
         label: setup.id === spec.value?.setup ? t(`sandbox.agentModels.suggestedFor`, { name: setupName(setup) }) : setupName(setup),
-        detail: modelsOf(setup.pins),
+        detail: isImage.value ? imageChoiceDetail(drawerOn(setup.pins), true) : modelsOf(setup.pins),
         target: { kind: `setup`, id: setup.id },
         on: setup.roles.includes(role),
     })),
     {
         key: `unassigned`,
         label: t(`sandbox.agentModels.notAssigned`),
-        detail: kind.value === `helper` ? t(`sandbox.agentModels.doesntRun`) : t(`sandbox.agentModels.chatModel`),
+        detail: isImage.value
+            ? imageChoiceDetail(drawerOn([]), false)
+            : kind.value === `helper`
+              ? t(`sandbox.agentModels.doesntRun`)
+              : t(`sandbox.agentModels.chatModel`),
         target: { kind: `unassigned` },
         on: view.unassigned.includes(role),
     },
@@ -99,6 +114,15 @@ const choices = computed<readonly Choice[]>(() => [
             {{ t(`sandbox.agentModels.inGuardrails`) }}
         </p>
         <p v-else-if="role === `safety-judge`" class="text-2xs text-subtle">{{ t(`sandbox.words.worthBetterModelThan`) }}</p>
+
+        <p v-if="drawWarning !== undefined" class="flex items-start gap-1.5 text-2xs text-warning">
+            <Icon name="exclamation-triangle" class="shrink-0" aria-hidden="true" />
+            <span
+                >{{ drawWarning }}
+                <!-- Nothing connected draws: the way out is connecting one; a setup that only lacks one is fixed right here. -->
+                <RouterLink v-if="ownDrawer?.kind === `none`" :to="modelsHref()" class="text-link hover:underline">{{ t(`sandbox.agentModels.modelsLink`) }}</RouterLink></span
+            >
+        </p>
 
         <!-- The router is the one job with a second setting: what it should weigh, in the owner's words. -->
         <div v-if="role === `model-router`" class="flex items-center gap-2">

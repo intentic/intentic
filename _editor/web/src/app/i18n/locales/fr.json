@@ -7603,7 +7603,17 @@
                 "helpersOff": "Les tâches ponctuelles restent désactivées.",
                 "sessionsOnChat": "Les sessions s'ouvrent sur le modèle de votre chat."
             },
-            "modelsLink": "Modèles"
+            "modelsLink": "Modèles",
+            "image": {
+                "by": "par {model}",
+                "noneHere": "aucun modèle ici ne dessine",
+                "nothing": "rien de connecté ne dessine",
+                "drawnBy": "Dessiné par {model}",
+                "fallback": "Aucun ne dessine · modèle par défaut de {provider} à la place",
+                "default": "Dessiné par le modèle par défaut de {provider}",
+                "fallbackLine": "Aucun de ces modèles ne crée d’images, donc le modèle par défaut de {provider} dessine à la place.",
+                "nothingLine": "Rien de connecté ne crée d’images, donc les agents ne peuvent pas en dessiner."
+            }
         },
         "agentRunJobs": {
             "jobOn": "{job} · sur {setup}",

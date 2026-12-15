@@ -6880,7 +6880,17 @@
                 "helpersOff": "Jednorazowe zadania są wyłączone.",
                 "sessionsOnChat": "Sesje otwierają się na modelu z czatu."
             },
-            "modelsLink": "Modele"
+            "modelsLink": "Modele",
+            "image": {
+                "by": "przez {model}",
+                "noneHere": "żaden model tu nie rysuje",
+                "nothing": "nic podłączonego nie rysuje",
+                "drawnBy": "Rysuje {model}",
+                "fallback": "Żaden nie rysuje · zamiast tego domyślny model {provider}",
+                "default": "Rysuje domyślny model {provider}",
+                "fallbackLine": "Żaden z tych modeli nie tworzy obrazów, więc zamiast nich rysuje domyślny model {provider}.",
+                "nothingLine": "Nic podłączonego nie tworzy obrazów, więc agenci nie mogą żadnego narysować."
+            }
         },
         "agentRunJobs": {
             "jobOn": "{job} · na {setup}",

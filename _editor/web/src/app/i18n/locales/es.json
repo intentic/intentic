@@ -7603,7 +7603,17 @@
                 "helpersOff": "Las tareas puntuales quedan desactivadas.",
                 "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat."
             },
-            "modelsLink": "Modelos"
+            "modelsLink": "Modelos",
+            "image": {
+                "by": "con {model}",
+                "noneHere": "ningún modelo aquí dibuja",
+                "nothing": "nada conectado dibuja",
+                "drawnBy": "Lo dibuja {model}",
+                "fallback": "Ninguno dibuja · en su lugar, el predeterminado de {provider}",
+                "default": "Lo dibuja el modelo predeterminado de {provider}",
+                "fallbackLine": "Ninguno de estos modelos crea imágenes, así que dibuja el modelo predeterminado de {provider}.",
+                "nothingLine": "Nada conectado crea imágenes, así que los agentes no pueden dibujar ninguna."
+            }
         },
         "agentRunJobs": {
             "jobOn": "{job} · en {setup}",

@@ -4,11 +4,13 @@ import type { InjectionKey, Ref } from "vue";
 
 // What the page knows about a job, provided once by the page rather than threaded through every setup card: what it is
 // (the served list), and what its chip says beside its name: the judge switched off under Safety, the router carrying
-// guidance.
+// guidance, which model draws the Images job's pictures or that nothing on its setup can (imageJob.ts).
 export interface JobNote {
     readonly text: string;
     /** Drawn faded: the job is not in use, though it can still be moved. */
     readonly dim: boolean;
+    /** Drawn as a warning: the job cannot do its work as placed. */
+    readonly warn?: boolean;
 }
 
 export interface JobState {

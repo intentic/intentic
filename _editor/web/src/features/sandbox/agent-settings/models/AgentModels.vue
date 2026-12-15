@@ -34,6 +34,8 @@ import { coreRoles, shownRoles } from "../../../../models/jobs/modelRoles";
 import { useModelRoles } from "../../../../models/jobs/useModelRoles";
 import ModelPinPicker from "./ModelPinPicker.vue";
 import SetupCard from "./SetupCard.vue";
+import { IMAGE_ROLE, imageChipNote, imageDrawer } from "./imageJob";
+import { providerReady } from "../../../../models/providers/access";
 import { roleLabel, setupName } from "./roleWords";
 import { type DropTarget, useJobDrag } from "./useJobDrag";
 import { useT } from "@intentic/ui/i18n";
@@ -100,6 +102,9 @@ provide(JOB_STATE, {
         }
         if (role === `model-router` && guidanceSet.value) {
             return { text: t(`sandbox.agentModels.guided`), dim: false };
+        }
+        if (role === IMAGE_ROLE && loaded.value) {
+            return imageChipNote(imageDrawer(pinsOf(role), providerReady), !view.value.unassigned.includes(role));
         }
         return undefined;
     },

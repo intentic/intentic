@@ -7603,7 +7603,17 @@
                 "helpersOff": "One-shot jobs stay off.",
                 "sessionsOnChat": "Sessions open on your chat's model."
             },
-            "modelsLink": "Models"
+            "modelsLink": "Models",
+            "image": {
+                "by": "by {model}",
+                "noneHere": "no model here draws",
+                "nothing": "nothing connected draws",
+                "drawnBy": "Drawn by {model}",
+                "fallback": "None draw · {provider} default instead",
+                "default": "Drawn by the {provider} default model",
+                "fallbackLine": "None of these models make images, so the {provider} default model draws instead.",
+                "nothingLine": "Nothing connected makes images, so agents can’t draw one."
+            }
         },
         "agentRunJobs": {
             "jobOn": "{job} · on {setup}",

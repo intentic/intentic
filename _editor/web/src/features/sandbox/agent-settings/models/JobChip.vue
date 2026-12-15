@@ -40,6 +40,9 @@ const label = computed(() => {
     >
         <Icon :name="icon" class="text-2xs" aria-hidden="true" />
         <span>{{ label }}</span>
-        <span v-if="note !== undefined" class="text-subtle">· {{ note.text }}</span>
+        <span v-if="note?.warn === true" class="flex items-center gap-1 text-warning">
+            <Icon name="exclamation-triangle" class="text-2xs" aria-hidden="true" />{{ note.text }}
+        </span>
+        <span v-else-if="note !== undefined" class="text-subtle">· {{ note.text }}</span>
     </button>
 </template>

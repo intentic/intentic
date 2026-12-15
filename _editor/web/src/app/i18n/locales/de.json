@@ -7603,7 +7603,17 @@
                 "helpersOff": "Einmalige Aufgaben bleiben aus.",
                 "sessionsOnChat": "Sessions öffnen auf dem Modell Ihres Chats."
             },
-            "modelsLink": "Modelle"
+            "modelsLink": "Modelle",
+            "image": {
+                "by": "von {model}",
+                "noneHere": "kein Modell hier zeichnet",
+                "nothing": "nichts Verbundenes zeichnet",
+                "drawnBy": "Gezeichnet von {model}",
+                "fallback": "Keines zeichnet · stattdessen {provider}-Standard",
+                "default": "Gezeichnet vom {provider}-Standardmodell",
+                "fallbackLine": "Keines dieser Modelle erstellt Bilder, daher zeichnet stattdessen das {provider}-Standardmodell.",
+                "nothingLine": "Nichts Verbundenes erstellt Bilder, daher können Agenten keine zeichnen."
+            }
         },
         "agentRunJobs": {
             "jobOn": "{job} · auf {setup}",
