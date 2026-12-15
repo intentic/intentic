@@ -16,6 +16,10 @@ export const OBJECT_GLYPHS = {
     code: { outline: `m7 6-5 6 5 6 M17 6l5 6-5 6 M14 3l-4 18` },
     // A git branch: two commits on the trunk and one forked off it, for a session's branch name.
     "git-branch": { outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 8a6 6 0 0 1-6 6H6` },
+    // An issue, as the forges draw one: a ring with its point, so a board of issues and pull requests tells them apart.
+    issue: { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z`, solid: `M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z` },
+    // A pull request: the branch's two commits on the left, and the change arriving at the one on the right.
+    "pull-request": { outline: `M6 8v8 M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M20 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M18 16V9a3 3 0 0 0-3-3h-4 M13 3l-3 3 3 3` },
     cog: { outline: `M12 2l3 4h4v4l3 2-3 2v4h-4l-3 4-3-4H5v-4l-3-2 3-2V6h4Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z` },
     cpu: { outline: `M6 6h12v12H6Z M10 10h4v4h-4Z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4` },
     // Memory as a RAM stick, its contacts along the foot, beside `cpu` and `database` (disk) in the board's resource meters.

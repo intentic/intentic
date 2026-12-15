@@ -193,10 +193,10 @@ test("ensureHook is idempotent by delivery url; removeHook deletes exactly the m
     await forgeClientFor("github", scriptedFetch({ "GET /hooks": [], "POST /hooks": {} }, creating)).ensureHook(githubProject, spec);
     const created = creating.find((call) => call.method === "POST");
     expect(created?.body).toContain(spec.url);
-    expect(JSON.parse(created?.body ?? "{}").events).toEqual(["workflow_run", "workflow_job"]);
+    expect(JSON.parse(created?.body ?? "{}").events).toEqual(["workflow_run", "workflow_job", "issues", "issue_comment", "pull_request", "pull_request_review"]);
 
     const existing: { method: string; url: string }[] = [];
-    const wired = [{ id: 9, events: ["workflow_run", "workflow_job"], config: { url: spec.url } }];
+    const wired = [{ id: 9, events: ["workflow_run", "workflow_job", "issues", "issue_comment", "pull_request", "pull_request_review"], config: { url: spec.url } }];
     await forgeClientFor("github", scriptedFetch({ "GET /hooks": wired }, existing)).ensureHook(githubProject, spec);
     expect(existing.map((call) => call.method)).toEqual(["GET"]);
 
@@ -282,8 +282,8 @@ test("gitlab listRuns still lists when both enrichments are refused", async () =
 });
 
 // A hook registered before each job was heard on its own delivers finished runs only; it learns the job events in place,
-// keeping its id, rather than being duplicated.
-test("a hook that delivers only finished runs learns the job events, on both forges", async () => {
+// keeping its id, rather than being duplicated. (2026-12-15) So does one registered before issues and pull requests were.
+test("a hook that delivers only finished runs learns the job, issue and pull request events, on both forges", async () => {
     const github: { method: string; url: string; body?: string }[] = [];
     const githubSpec = { url: "https://sandbox.example.com/ci/webhook/github", secret: "S" };
     await forgeClientFor(
@@ -291,7 +291,7 @@ test("a hook that delivers only finished runs learns the job events, on both for
         scriptedFetch({ "GET /hooks": [{ id: 9, events: ["workflow_run"], config: { url: githubSpec.url } }], "PATCH /hooks/9": {} }, github),
     ).ensureHook(githubProject, githubSpec);
     expect(github.map((call) => call.method)).toEqual(["GET", "PATCH"]);
-    expect(JSON.parse(github[1]?.body ?? "{}")).toEqual({ add_events: ["workflow_job"] });
+    expect(JSON.parse(github[1]?.body ?? "{}")).toEqual({ add_events: ["workflow_job", "issues", "issue_comment", "pull_request", "pull_request_review"] });
 
     const gitlab: { method: string; url: string; body?: string }[] = [];
     const gitlabSpec = { url: "https://sandbox.example.com/ci/webhook/gitlab", secret: "S" };
@@ -300,7 +300,26 @@ test("a hook that delivers only finished runs learns the job events, on both for
         scriptedFetch({ "GET /hooks": [{ id: 4, url: gitlabSpec.url, job_events: false }], "PUT /hooks/4": {} }, gitlab),
     ).ensureHook(gitlabProject, gitlabSpec);
     expect(gitlab.map((call) => call.method)).toEqual(["GET", "PUT"]);
-    expect(JSON.parse(gitlab[1]?.body ?? "{}")).toMatchObject({ url: gitlabSpec.url, token: "S", pipeline_events: true, job_events: true });
+    expect(JSON.parse(gitlab[1]?.body ?? "{}")).toMatchObject({
+        url: gitlabSpec.url,
+        token: "S",
+        pipeline_events: true,
+        job_events: true,
+        issues_events: true,
+        confidential_issues_events: true,
+        merge_requests_events: true,
+        note_events: true,
+        confidential_note_events: true,
+        push_events: false,
+    });
+
+    // One that already hears jobs but not merge requests learns them too.
+    const older: { method: string; url: string; body?: string }[] = [];
+    await forgeClientFor(
+        "gitlab",
+        scriptedFetch({ "GET /hooks": [{ id: 4, url: gitlabSpec.url, pipeline_events: true, job_events: true }], "PUT /hooks/4": {} }, older),
+    ).ensureHook(gitlabProject, gitlabSpec);
+    expect(older.map((call) => call.method)).toEqual(["GET", "PUT"]);
 });
 
 test("a failed job names its id, the step that failed it, and gitlab's own reason; a gitlab job allowed to fail is none", async () => {

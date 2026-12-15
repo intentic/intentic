@@ -52,7 +52,7 @@ export type AppManager = z.infer<typeof AppManagerSchema>;
 export const EnvironmentNeedSchema = z.object({
     kind: z.literal("environment"),
     tool: z.string().min(1).describe("What the steps install, the name the proposal is filed under."),
-    steps: z.string().min(1).describe("The Dockerfile steps proposed for the image's custom section: RUN and ENV lines only."),
+    steps: z.string().min(1).describe("The Dockerfile steps proposed for the image's custom section: RUN, ENV and ARG NAME=value lines only."),
     approvedHash: z.string().optional().describe("The overlay these steps were approved into; met once the running container was built from it."),
     app: AppManagerSchema.optional().describe(
         "An app installed by name (`environment install`): already installed in the running container, with steps the daemon wrote for this package manager.",

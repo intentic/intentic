@@ -51,6 +51,17 @@
                 "default": "./dist/lifecycle.js"
             }
         },
+        "./evidence-fence": {
+            "types": "./dist/text/evidence-fence.d.ts",
+            "import": {
+                "@intentic/src": "./src/text/evidence-fence.ts",
+                "default": "./dist/text/evidence-fence.js"
+            },
+            "require": {
+                "@intentic/src": "./src/text/evidence-fence.ts",
+                "default": "./dist/text/evidence-fence.js"
+            }
+        },
         "./outside-text": {
             "types": "./dist/text/outside-text.d.ts",
             "import": {

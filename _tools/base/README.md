@@ -24,6 +24,8 @@ flowchart LR
   workspace copies, need the source files named by the export map.
 - `when.ts` is a closed grammar with no arithmetic, calls or property access, because its strings arrive from
   installed extensions.
+- `evidence-fence.ts` fences somebody else's words inside an agent's brief (a user's exception message, a stranger's
+  issue) between two marks carrying a fresh nonce, the fence Product health and Issues & PRs both write.
 - `outside-text.ts` wraps chat, pages and tool results in `<untrusted-content>` tags whose close carries a fresh id,
   so content cannot forge its own end. It marks taint and does not defend against a hostile model.
 - `lifecycle.ts` is teardown as a store: whatever needs undoing registers when it is created, a member that throws
@@ -166,6 +168,7 @@ flowchart LR
 - [src/when.ts](src/when.ts) — `parseWhen` and `evaluateWhen`, the condition language manifests carry.
 - [src/async.ts](src/async.ts) — `Delayer`, `Coalescer`, `SingleFlight`, `keyedLock`, `startPeriodic`, `within`, `pollFor`, `retry`, `createBackoff`.
 - [src/lifecycle.ts](src/lifecycle.ts) — `IDisposable`, `DisposableStore` and `MutableDisposable`.
+- [src/text/evidence-fence.ts](src/text/evidence-fence.ts) — `fenceEvidence`, the nonce-marked fence inside a brief.
 - [src/text/outside-text.ts](src/text/outside-text.ts) — `wrapOutsideContent`, the envelope for outside text.
 - [src/held.ts](src/held.ts) — `freshness`, `held` and `cachedAsync`: a change feed and a time bound for anything kept, and `BoundedMap`.
 - [src/fuzzy.ts](src/fuzzy.ts) — `fuzzyScore`, `rankByFuzzy` and the per-keystroke `fuzzyRanker` both quick-open ends share.

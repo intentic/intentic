@@ -31,11 +31,12 @@ TREES="
 # The extensions whose dist the image needs: onlyoffice's backend bundle (dist/server.js, the manifest's `server`) and
 # the browser engine's editor page it serves (dist/editor/editor.js), connectors' backend bundle (dist/server.js, the
 # npm and GitHub release watch checks), chatgpt's (dist/server.js, the ChatGPT kit's tools), pipelines' (dist/server.js,
-# main's fix agent and the Pipelines board's backend, 2026-11-26) and product-health's (dist/server.js, the PostHog
-# poll), which the daemon's extension host runs in every sandbox. The feature backends (deployments, knowledge, and
+# main's fix agent and the Pipelines board's backend, 2026-11-26), product-health's (dist/server.js, the PostHog
+# poll) and (2026-12-15) forge-inbox's (dist/server.js, the Issues & PRs board's rounds), which the daemon's extension
+# host runs in every sandbox. The feature backends (deployments, knowledge, and
 # since 2026-12-14 network, repo-apps and visitor-chat) are not here: they install from the registry, as e-urzad and
 # prawo do. The copy loop below carries each entry.
-BUNDLES="onlyoffice connectors chatgpt pipelines product-health"
+BUNDLES="onlyoffice connectors chatgpt pipelines product-health forge-inbox"
 
 filters=()
 for entry in $TREES; do filters+=(--filter="${entry%%:*}"); done

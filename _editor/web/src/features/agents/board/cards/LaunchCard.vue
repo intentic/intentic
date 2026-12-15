@@ -41,7 +41,9 @@ const inClearView = (el: HTMLElement, box: DOMRect): boolean => {
 };
 const bringIntoView = (deadline: number, last: number | undefined = undefined, held = 0): void => {
     const el = root.value;
-    if (el === undefined) {
+    // Vue sets a template ref to null, not undefined, once the card unmounts, which a launch does as soon as its real
+    // card arrives: the frame scheduled before that must find nothing to measure.
+    if (el?.isConnected !== true) {
         return;
     }
     const box = el.getBoundingClientRect();

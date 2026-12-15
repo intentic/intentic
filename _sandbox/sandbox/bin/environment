@@ -11,11 +11,11 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { install, list, remove } from "./environment-apps.mjs";
 import { nixCommand } from "./environment-nix.mjs";
 import { retireCommand } from "./environment-retire.mjs";
-import { die, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
+import { die, EXIT_OPEN, parseArgs, raise, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "environment";
 
@@ -49,9 +49,11 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           system service, a GPU driver, a library a Debian program loads, a vendor .deb). Otherwise:
                           file the RUN/ENV steps for <tool> and ask the owner, on a card in this chat, to approve
                           them (under the owner's Comfort guardrails, \`guardrails\`, approved at once, without a
-                          card, and rebuilt in once no agent is mid-turn where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile by default, another file with --file, or
-                          stdin with --file -. Only RUN and ENV lines; mount the build caches (the environment skill
-                          has the shapes).
+                          card, and rebuilt in once no agent is mid-turn where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile
+                          under the CURRENT directory by default (run it from your checkout's root), another file with
+                          --file, or stdin with --file -. Once filed, the draft lives on the main tree and the copy in
+                          your checkout is removed; nothing filed, it stays. Only RUN, ENV and ARG NAME=value lines;
+                          mount the build caches (the environment skill has the shapes).
   environment propose <pack> --pack [--why "…"] [--wait <seconds>]
                           the same, with the steps of the image's own feature pack of that name: an opt-in one no
                           capability brings (office: LibreOffice and poppler, for \`fileq render\`). Answers at once
@@ -107,7 +109,10 @@ const stepsFrom = (tool, file) => {
     }
     const path = file ?? draftPath(tool);
     if (!existsSync(path)) {
-        return die(COMMAND, `no steps at ${path}: write them there, or pass --file`);
+        // A draft filed earlier was moved to the main tree (the checkout's copy goes once it is filed), so say where it is.
+        const filed = file === undefined && existsSync(MAIN_TREE) ? join(MAIN_TREE, relative(process.cwd(), path)) : undefined;
+        const already = filed !== undefined && existsSync(filed) ? ` A draft for ${tool} is already filed at ${filed}: \`needs\` shows its card.` : "";
+        return die(COMMAND, `no steps at ${path} (the default is read under the current directory): write them there, or pass --file <path>.${already}`);
     }
     return readFileSync(path, "utf8");
 };
@@ -189,9 +194,11 @@ const main = async () => {
     }
     const local = flags.file === undefined && flags.pack !== true ? draftPath(tool) : undefined;
     // Removed before the call returns: `raise` exits the process with the answer. Filed on the main tree by the daemon
-    // before it answers, so a worktree's copy is a duplicate by then; on the main tree it IS the filed draft.
+    // before it answers, so a worktree's copy is a duplicate by then; on the main tree it IS the filed draft. Only once
+    // filed (met, or waiting on the owner): a refusal (1) or a call that never reached a verdict (2) filed nothing, and
+    // removing the copy then left the agent nothing to fix and retry (#73).
     process.on("exit", (code) => {
-        if (code !== 1 && local !== undefined && existsSync(MAIN_TREE) && existsSync(local)) {
+        if ((code === 0 || code === EXIT_OPEN) && local !== undefined && existsSync(MAIN_TREE) && existsSync(local)) {
             rmSync(local);
         }
     });

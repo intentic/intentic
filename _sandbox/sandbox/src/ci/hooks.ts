@@ -31,8 +31,8 @@ const manualRecipe = (project: CiProject, url: string, secret: string): string =
             : `${project.account.apiBase.replace(/\/api\/v4$/, "")}/${project.project}/-/hooks`;
     const events =
         project.account.provider === "github"
-            ? `content type application/json, the "Workflow runs" and "Workflow jobs" events`
-            : `the "Pipeline events" and "Job events" triggers`;
+            ? `content type application/json, the "Workflow runs", "Workflow jobs", "Issues", "Issue comments", "Pull requests" and "Pull request reviews" events`
+            : `the "Pipeline events", "Job events", "Issues events", "Confidential issues events", "Merge request events", "Comments" and "Confidential comments" triggers`;
     return `Add it manually at ${settings}: payload URL ${url}, secret ${secret}, ${events}.`;
 };
 

@@ -1,0 +1,142 @@
+{
+    "title": "Issues & PRs",
+    "badge": {
+        "owed": "{count} vous attend | {count} vous attendent",
+        "handled": "{count} avec un agent dessus"
+    },
+    "view": {
+        "refresh": "Lire les forges maintenant",
+        "readAt": "lu {when}",
+        "neverRead": "pas encore lu",
+        "reading": "Lecture des issues et des pull requests…",
+        "noRepos": "Connectez GitHub ou GitLab sur la page Capacités, et les issues et pull requests ouvertes des dépôts de l'espace de travail s'affichent ici.",
+        "connect": "Connecter GitHub",
+        "allClear": "Aucune issue ni pull request n'a besoin de vous pour l'instant.",
+        "nothingOpen": "Rien n'est ouvert.",
+        "couldNotRead": "Impossible de lire Issues & PRs.",
+        "problem": "{repo} n'a pas pu être lu : {message}",
+        "truncated": "{repo} compte plus d'éléments ouverts qu'une lecture n'en liste : les moins récemment mis à jour sont omis.",
+        "pressFailed": "Cela n'a pas abouti."
+    },
+    "rail": {
+        "all": "Tous les dépôts",
+        "repos": "Dépôts",
+        "show": "Afficher",
+        "owed": "Vous attend",
+        "open": "Ouvert"
+    },
+    "section": {
+        "fix": "À corriger",
+        "waiting": "Vous attend",
+        "review": "Votre revue",
+        "merge": "Prêt à fusionner",
+        "working": "Un agent s'en occupe",
+        "others": "En attente d'autres personnes",
+        "closed": "Fermé d'ici"
+    },
+    "kind": {
+        "issue": "Issue",
+        "pull": "Pull request"
+    },
+    "checks": {
+        "success": "Les vérifications passent",
+        "failure": "Les vérifications échouent",
+        "pending": "Vérifications en cours",
+        "onPipelines": "Les vérifications échouent : Pipelines affiche l'exécution et sa correction"
+    },
+    "describe": {
+        "closedHere": "fermé d'ici",
+        "fixedPushed": "corrigé dans {sha}, poussé",
+        "fixedLocal": "corrigé dans {sha}, pas encore poussé",
+        "assigned": "assigné à {who}",
+        "draft": "brouillon",
+        "onPipelines": "exécution en échec sur Pipelines",
+        "changesRequested": "modifications demandées",
+        "conflicts": "en conflit avec sa base",
+        "checksRunning": "vérifications en cours",
+        "reviewOf": "revue demandée à {who}",
+        "reviewRequired": "revue nécessaire",
+        "into": "vers {base}",
+        "you": "vous"
+    },
+    "row": {
+        "fix": "Corriger avec un agent",
+        "review": "Relire avec un agent",
+        "merge": "Fusionner",
+        "comment": "Commenter",
+        "close": "Fermer",
+        "closeFixed": "Fermer avec un commentaire",
+        "reopen": "Rouvrir",
+        "open": "Ouvrir sur {host}",
+        "pipelinesAgent": "Pipelines : {stance}"
+    },
+    "launch": {
+        "fix": "Corriger {ref} : {title}",
+        "review": "Relire {ref} : {title}",
+        "fixing": "Un agent s'y met",
+        "reviewing": "Lecture de la modification"
+    },
+    "press": {
+        "placeholder": "Écrire un commentaire",
+        "merge": {
+            "header": "Fusionner {ref} ?",
+            "description": "La fusionne dans {base} sur {host}, en tant que compte connecté.",
+            "confirm": "Fusionner",
+            "done": "{ref} fusionnée."
+        },
+        "close": {
+            "header": "Fermer {ref} ?",
+            "description": "La ferme sur {host}, en tant que compte connecté. Un commentaire est publié d'abord ; laissez-le vide pour fermer sans.",
+            "confirm": "Fermer sans commentaire",
+            "withComment": "Commenter et fermer",
+            "fixedIn": "Corrigé dans {sha}.",
+            "done": "{ref} fermée."
+        },
+        "comment": {
+            "header": "Commenter {ref}",
+            "description": "Publié sur {host} en tant que compte connecté, visible par tous ceux qui peuvent lire le projet.",
+            "confirm": "Publier le commentaire",
+            "done": "Commentaire publié sur {ref}."
+        },
+        "reopen": {
+            "header": "Rouvrir {ref} ?",
+            "description": "La rouvre sur {host}, en tant que compte connecté.",
+            "confirm": "Rouvrir",
+            "done": "{ref} rouverte."
+        }
+    },
+    "evidence": {
+        "branch": "Branche",
+        "branchInto": "{head} vers {base}",
+        "checks": "Vérifications",
+        "checksState": {
+            "success": "réussies",
+            "failure": "en échec",
+            "pending": "en cours",
+            "none": "aucune"
+        },
+        "review": "Revue",
+        "reviewState": {
+            "approved": "approuvée",
+            "changes-requested": "modifications demandées",
+            "required": "requise"
+        },
+        "reviewers": "Revue demandée à",
+        "mergeable": "Fusionnable",
+        "mergeableState": {
+            "mergeable": "oui",
+            "conflicting": "en conflit avec sa base",
+            "unknown": "pas encore connu"
+        },
+        "fixedPushed": "dit corriger ceci, et est poussé : {subject}",
+        "fixedLocal": "dit corriger ceci, et n'est pas encore poussé : {subject}",
+        "reading": "Lecture depuis {host}…",
+        "couldNotRead": "Impossible de la lire depuis {host} : {message}",
+        "changes": "{count} fichier modifié | {count} fichiers modifiés",
+        "moreFiles": "et {count} de plus",
+        "description": "Description",
+        "noDescription": "Aucune description.",
+        "comments": "{count} commentaire | {count} commentaires",
+        "deleted": "un compte supprimé"
+    }
+}

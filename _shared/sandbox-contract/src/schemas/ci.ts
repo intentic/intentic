@@ -2,10 +2,12 @@
 import { isInfraStep } from "@intentic/constants/ci-infra-steps";
 import { z } from "zod";
 import { AgentRunPickSchema } from "./agent.js";
+import { CiItemFrameSchema, CiJobFailureSchema } from "./ci-feed-frames.js";
 
 // Split out to keep this module one reading (2026-11-26), served from this subpath as before.
 export * from "./ci-deployments.js";
 export * from "./command-run.js";
+export { type CiJobFailure, CiJobFailureSchema } from "./ci-feed-frames.js";
 // The daemon maps each workspace repo to its CI project via a connected github/gitlab capability, registers a webhook
 // to fire `ci` listener automations instantly, and serves the Pipelines rail from a webhook-freshened, poll-backfilled
 // cache. `host` names which provider API serves a repo; the listener provider is always `ci`, since a trigger narrows
@@ -432,21 +434,6 @@ export type CiFixResponse = z.infer<typeof CiFixResponseSchema>;
 // was away reads `/ci/runs` to catch up on runs (jobs it missed are gone, so a trigger should also accept the run).
 // Reached by an extension that declares `GET /ci/feed` in its `permissions.daemon`; listener automations are not fed
 // job frames, which are many.
-// (2026-11-26) What the forge said of one failed job (`failed` on its `job` frame), for main's fix agent in the pipelines
-// extension: the forge's id for it, which its log is read by (POST /ci/jobs/log), the step it failed in first and every
-// step it failed in where the forge names steps, the forge's reason (GitLab's `failure_reason`; on GitHub, why a job it
-// reports as cancelled failed after all: `timed_out` or `runner_unavailable`), what set its run off where the core knows,
-// its check run annotations where they were read, and the runner that ran it.
-export const CiJobFailureSchema = z.object({
-    jobId: z.number(),
-    step: z.string().optional(),
-    steps: z.array(z.string()).optional(),
-    reason: z.string().optional(),
-    trigger: z.string().optional(),
-    annotations: z.array(z.string()).optional(),
-    runner: z.string().optional(),
-});
-export type CiJobFailure = z.infer<typeof CiJobFailureSchema>;
 export const CiFeedEventSchema = z.discriminatedUnion("kind", [
     z.object({
         kind: z.literal("run"),
@@ -467,6 +454,7 @@ export const CiFeedEventSchema = z.discriminatedUnion("kind", [
         // (2026-11-26) Present on a job that failed, a job allowed to fail excepted: what the forge said of it.
         failed: CiJobFailureSchema.optional(),
     }),
+    CiItemFrameSchema,
 ]);
 export type CiFeedEvent = z.infer<typeof CiFeedEventSchema>;
 

@@ -192,6 +192,9 @@ const gitlabJobLog = async (fetchFn: FetchFn, project: ForgeProject, jobId: numb
     return (response.ok ? plainText(await response.text()) : `(log unavailable: ${response.status})`).slice(-maxBytes);
 };
 
+// What a sandbox's hook on a GitLab project delivers, each by the flag GitLab's hooks API names it with.
+const GITLAB_HOOK_FLAGS = ["pipeline_events", "job_events", "issues_events", "confidential_issues_events", "merge_requests_events", "note_events", "confidential_note_events"] as const;
+
 export const gitlabClient = (fetchFn: FetchFn): ForgeClient => {
     // Enrichment never fails the listing; every catch here is a deliberate swallow, not a rethrow.
     const metaFromJobs = async (project: ForgeProject): Promise<Map<number, GitlabRunMeta>> => {
@@ -323,17 +326,17 @@ export const gitlabClient = (fetchFn: FetchFn): ForgeClient => {
         annotations: async () => [],
         cancel: (project, runId) => post(project, `/pipelines/${runId}/cancel`, "gitlab cancel"),
         ensureHook: async (project, spec) => {
-            const hooks = await json<{ id: number; url: string; job_events?: boolean }[]>(
+            const hooks = await json<({ id: number; url: string } & Partial<Record<(typeof GITLAB_HOOK_FLAGS)[number], boolean>>)[]>(
                 await fetchFn(gitlabApi(project, "/hooks"), { headers: gitlabHeaders(project.account.token) }),
                 "gitlab hooks list",
             );
             const mine = hooks.find((hook) => hook.url === spec.url);
-            // Pipelines and jobs both: a failed job is heard the moment it fails, not when its pipeline does.
+            // Pipelines and jobs both: a failed job is heard the moment it fails, not when its pipeline does; and
+            // (2026-12-15) issues, merge requests and the notes on them, for the Issues & PRs board.
             const settings = {
                 url: spec.url,
                 token: spec.secret,
-                pipeline_events: true,
-                job_events: true,
+                ...Object.fromEntries(GITLAB_HOOK_FLAGS.map((flag) => [flag, true])),
                 push_events: false,
                 enable_ssl_verification: true,
             };
@@ -341,9 +344,9 @@ export const gitlabClient = (fetchFn: FetchFn): ForgeClient => {
                 await post(project, "/hooks", "gitlab hook create", settings);
                 return;
             }
-            // A hook registered before jobs were heard one by one learns them; the edit names the url and token again,
-            // which GitLab's edit takes whole.
-            if (mine.job_events !== true) {
+            // A hook registered before jobs, issues and merge requests were heard learns them; the edit names the url and
+            // token again, which GitLab's edit takes whole.
+            if (GITLAB_HOOK_FLAGS.some((flag) => mine[flag] !== true)) {
                 await throwOn(
                     await fetchFn(gitlabApi(project, `/hooks/${mine.id}`), {
                         method: "PUT",

@@ -271,6 +271,12 @@ const settledEnding = (before: Ending, flush: SettleFlush): Ending =>
 // parent's `merge` of two children a spent quota had stopped filed both as Landed, though neither had finished and
 // their work had reached only the parent's checkout (2026-11-07, sub-calm-vale-caq9 and sub-kind-meadow-iqwe). The
 // settle dropped any re-run a spent allowance had booked, so a limit no longer waits on one, as a restart reads it.
+// The running count of turns filed with no price; absent while none was, so a row that never had one keeps its shape.
+const unpricedTurnsOf = (before: number | undefined, unpriced: boolean): number | undefined => {
+    const count = (before ?? 0) + (unpriced ? 1 : 0);
+    return count > 0 ? count : undefined;
+};
+
 const keptEnding = (before: Ending): Ending => (before.kind === "limited" ? { ...before, held: false } : before);
 
 // How the turn ended goes on the entry (settledEnding), unless the settle keeps the ending it had. The open work is
@@ -301,6 +307,8 @@ const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): Pe
             turns: entry.totals.turns + (flush.ranTurn ? 1 : 0),
             toolUses: entry.totals.toolUses + flush.usage.toolUses,
             subagents: entry.totals.subagents + flush.usage.subagents,
+            // Turns whose spend was counted with no price: the cost above is a lower bound while any are (#74).
+            ...opt("unpricedTurns", unpricedTurnsOf(entry.totals.unpricedTurns, flush.usage.unpriced === true)),
         },
         updatedAt: now,
     };

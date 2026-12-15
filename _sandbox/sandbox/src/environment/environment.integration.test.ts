@@ -729,14 +729,15 @@ test("a dropped tool's draft goes, and with no drafts left there is no proposal 
     expect(await services.files.read(proposalPath(services))).toBeUndefined();
 });
 
-test("a draft is RUN and ENV lines only, and approving a tool with no draft says so", async () => {
+test("a draft is RUN, ENV and valued ARG lines only, and approving a tool with no draft says so", async () => {
     const services = stubServices();
     expect(await proposeDraft(services, "evil", "FROM alpine\nRUN true")).toEqual({
         problem: "the steps may not contain FROM (the sandbox owns the base image) or an intentic:runtime line",
     });
     expect(await proposeDraft(services, "copy", "COPY . /app")).toEqual({
-        problem: 'only RUN and ENV lines may be proposed, and "COPY . /app" is neither',
+        problem: 'only RUN, ENV and ARG NAME=value lines may be proposed, and "COPY . /app" is none of them',
     });
+    expect(await proposeDraft(services, "pinned", "ARG TOOL_VERSION=1.2.3\nRUN echo $TOOL_VERSION")).toEqual({ file: "pinned.Dockerfile" });
     expect(await proposeDraft(services, "!!!", "RUN true")).toEqual({ problem: '"!!!" cannot name a draft: use letters, digits and dashes' });
     expect(await approveDraft(services, "ghost")).toEqual({ problem: "no draft is waiting for ghost" });
 });

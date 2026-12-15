@@ -94,6 +94,7 @@ export const CACHE_MARKER: string;
 
 // The session a pane log belongs to: its name minus the trailing `-<pane>.log`.
 export const sessionKeyFromLog: (logPath: string | undefined) => string | undefined;
+export const cacheKeyOf: (sessionKey: string | undefined, agentId: string | undefined) => string | undefined;
 
 export interface CacheStore {
     readonly lookup: (key: string) => string | undefined;

@@ -26,7 +26,9 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 import { readBoundedText } from "../http/bounded-body.js";
 
 // Public webhook receiver, gated by the per-sandbox secret (github HMACs the body, gitlab echoes it as a token); one
-// route for both vendors. An unmapped project's delivery is acknowledged and dropped, not an error. Verifies the sender
+// route for both vendors. (2026-12-15) It hears issues and pull requests moving too, which go on the CI feed as an
+// `item` frame naming which one moved and nothing it says: the forge-inbox extension reads the forge for that. An
+// unmapped project's delivery is acknowledged and dropped, not an error. Verifies the sender
 // and normalizes into a PipelineRun, or a job that ended; what a finished run means is ci/events.ts, shared with the
 // poller, and a job that ended goes on the CI feed, a failed one with what the forge said of its failure, which main's
 // fix agent hears there (the pipelines extension, since 2026-11-26). Either is answered as soon as it is understood, and
@@ -38,7 +40,21 @@ interface GithubDelivery {
     readonly workflow_run?: GithubRun & { readonly actor?: { readonly login?: string } };
     readonly workflow_job?: GithubJob;
     readonly repository?: GithubRepository;
+    // (2026-12-15) An issue's or pull request's own events: only which one moved is read, never what it says.
+    readonly issue?: { readonly number?: number; readonly pull_request?: object };
+    readonly pull_request?: { readonly number?: number };
 }
+
+// (2026-12-15) A GitLab issue, merge request or note delivery, narrowed to which item moved.
+interface GitlabItemHook {
+    readonly object_attributes?: { readonly iid?: number; readonly action?: string; readonly noteable_type?: string };
+    readonly issue?: { readonly iid?: number };
+    readonly merge_request?: { readonly iid?: number };
+    readonly project?: { readonly id?: number; readonly path_with_namespace: string; readonly default_branch?: string | null };
+}
+
+// Which issue or pull request a delivery says moved, for the CI feed's `item` frame (the forge-inbox extension's nudge).
+type MovedItem = Omit<Extract<CiFeedEvent, { kind: "item" }>, "kind" | "repo" | "host" | "project">;
 
 // Every delivery's repository: its stable id, its name now, and its default branch.
 interface GithubRepository {
@@ -197,12 +213,48 @@ interface Understood {
     readonly failure?: CiJobFailure | undefined;
     // A job that ended, for the CI feed; its URL is the forge's, or built from the project's page once that is known.
     readonly completedJob?: ((webBase: string) => CompletedJob | undefined) | undefined;
+    // (2026-12-15) An issue or pull request that moved: a nudge on the CI feed, its words never carried.
+    readonly item?: MovedItem | undefined;
 }
+
+// GitHub's issue and pull request events, the ones a hook registered by hooks.ts delivers (forge/github.ts).
+const GITHUB_ITEM_EVENTS: ReadonlySet<string> = new Set(["issues", "issue_comment", "pull_request", "pull_request_review"]);
+
+const githubItemOf = (event: string, delivery: GithubDelivery): MovedItem => {
+    const pull = event === "pull_request" || event === "pull_request_review" || delivery.issue?.pull_request !== undefined;
+    const number = delivery.pull_request?.number ?? delivery.issue?.number;
+    return { item: pull ? "pull" : "issue", ...opt("number", number), ...opt("action", delivery.action) };
+};
+
+// GitLab's: an issue (confidential too), a merge request, and a note on either.
+const GITLAB_ITEM_EVENTS: ReadonlySet<string> = new Set([
+    "Issue Hook",
+    "Confidential Issue Hook",
+    "Merge Request Hook",
+    "Note Hook",
+    "Confidential Note Hook",
+]);
+
+export const gitlabItemOf = (event: string, hook: GitlabItemHook): MovedItem | undefined => {
+    const attributes = hook.object_attributes;
+    if (event === "Note Hook" || event === "Confidential Note Hook") {
+        const on = attributes?.noteable_type;
+        if (on === "Issue") {
+            return { item: "issue", ...opt("number", hook.issue?.iid), action: "note" };
+        }
+        // A note on a commit or a snippet moves no item on the board.
+        return on === "MergeRequest" ? { item: "pull", ...opt("number", hook.merge_request?.iid), action: "note" } : undefined;
+    }
+    return { item: event === "Merge Request Hook" ? "pull" : "issue", ...opt("number", attributes?.iid), ...opt("action", attributes?.action) };
+};
 
 const githubDeliveryOf = (event: string | undefined, delivery: GithubDelivery): Understood | undefined => {
     const sender = githubSender(delivery.repository);
     if (sender === undefined) {
         return undefined;
+    }
+    if (event !== undefined && GITHUB_ITEM_EVENTS.has(event)) {
+        return { sender, author: { id: "github", name: "github" }, jobMoved: false, item: githubItemOf(event, delivery) };
     }
     if (event === "workflow_job" && delivery.workflow_job !== undefined) {
         const job = delivery.workflow_job;
@@ -227,7 +279,18 @@ const githubDeliveryOf = (event: string | undefined, delivery: GithubDelivery): 
     return undefined;
 };
 
-const gitlabDeliveryOf = (event: string | undefined, payload: Partial<GitlabJobHook> | Partial<GitlabPipelineHook>): Understood | undefined => {
+const gitlabDeliveryOf = (
+    event: string | undefined,
+    payload: Partial<GitlabJobHook> | Partial<GitlabPipelineHook> | GitlabItemHook,
+): Understood | undefined => {
+    if (event !== undefined && GITLAB_ITEM_EVENTS.has(event)) {
+        // SAFETY: the delivery's event header names an item hook, whose fields are each checked for presence below.
+        const hook = payload as GitlabItemHook;
+        const item = hook.project === undefined ? undefined : gitlabItemOf(event, hook);
+        return hook.project === undefined || item === undefined
+            ? undefined
+            : { sender: gitlabSender(hook.project), author: { id: "gitlab", name: "gitlab" }, jobMoved: false, item };
+    }
     if (event === "Job Hook") {
         const delivery = payload as Partial<GitlabJobHook>;
         if (delivery.project === undefined || typeof delivery.build_id !== "number" || typeof delivery.pipeline_id !== "number") {
@@ -281,6 +344,26 @@ const handedOffJob = (services: Services, project: CiProject, understood: Unders
 // daemon allocate before the HMAC or token check.
 export const CI_WEBHOOK_PAYLOAD_MAX = 1024 * 1024;
 
+type Header = (name: string) => string | undefined;
+
+// Why a delivery is not the forge's own, or undefined when it is: GitHub signs the body with the shared secret, GitLab
+// sends the secret itself as a token.
+const unsigned = (host: "github" | "gitlab", header: Header, raw: string, secret: string): string | undefined => {
+    if (host === "github") {
+        const expected = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
+        return tokenEquals(header("x-hub-signature-256") ?? "", expected) ? undefined : "bad signature";
+    }
+    return tokenEquals(header("x-gitlab-token") ?? "", secret) ? undefined : "bad token";
+};
+
+// What a verified delivery says, read by its vendor's event header.
+const understand = (host: "github" | "gitlab", header: Header, payload: unknown): Understood | undefined =>
+    // SAFETY: the body is the forge's signed or token-gated delivery; every field the readers use is checked for
+    // presence before use, so a partial shape is all the cast claims.
+    host === "github"
+        ? githubDeliveryOf(header("x-github-event"), payload as GithubDelivery)
+        : gitlabDeliveryOf(header("x-gitlab-event"), payload as Partial<GitlabJobHook> | Partial<GitlabPipelineHook> | GitlabItemHook);
+
 export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetch) => {
     // One repository's runs are announced in the order their deliveries arrived, each after the last has finished:
     // whether a run broke or fixed its branch is read against the conclusion the run before it recorded.
@@ -300,14 +383,9 @@ export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetc
             return c.json({ error: "invalid payload" }, 400);
         }
         const raw = body.value;
-        const secret = await services.ciStore.secret();
-        if (host === "github") {
-            const expected = `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
-            if (!tokenEquals(c.req.header("x-hub-signature-256") ?? "", expected)) {
-                return c.json({ error: "bad signature" }, 401);
-            }
-        } else if (!tokenEquals(c.req.header("x-gitlab-token") ?? "", secret)) {
-            return c.json({ error: "bad token" }, 401);
+        const refused = unsigned(host, (name) => c.req.header(name), raw, await services.ciStore.secret());
+        if (refused !== undefined) {
+            return c.json({ error: refused }, 401);
         }
         let payload: unknown;
         try {
@@ -316,12 +394,7 @@ export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetc
             return c.json({ error: "invalid payload" }, 400);
         }
 
-        // SAFETY: the body is the forge's signed or token-gated delivery; every field the readers use is checked for
-        // presence before use, so a partial shape is all the cast claims.
-        const understood =
-            host === "github"
-                ? githubDeliveryOf(c.req.header("x-github-event"), payload as GithubDelivery)
-                : gitlabDeliveryOf(c.req.header("x-gitlab-event"), payload as Partial<GitlabJobHook> | Partial<GitlabPipelineHook>);
+        const understood = understand(host, (name) => c.req.header(name), payload);
         if (understood === undefined) {
             return c.json({ ok: true, ignored: true });
         }
@@ -334,9 +407,18 @@ export const createCiWebhookRoute = (services: Services, fetchFn: FetchFn = fetc
         // Every delivery says it again, so a default branch changed on the forge reaches main's fix agent with the next
         // one; written only when it says something new.
         try {
-            await services.ciStore.learnForge(project.repo, project.project, { id: sender.id, path: sender.path, defaultBranch: sender.defaultBranch });
+            await services.ciStore.learnForge(project.repo, project.project, {
+                id: sender.id,
+                path: sender.path,
+                defaultBranch: sender.defaultBranch,
+            });
         } catch (error) {
             services.logger.warn({ err: error, repo: project.repo }, "ci: what the delivery said of its repository was not kept");
+        }
+        if (understood.item !== undefined) {
+            // An issue or pull request moved: the forge-inbox extension reads the forge itself for what it says now.
+            publishCiFeed({ kind: "item", repo: project.repo, host, project: project.project, ...understood.item });
+            return c.json({ ok: true });
         }
         if (jobMoved) {
             // A job's phase is not in the runs cache, but an open run's job graph and a watch on it read it fresh.

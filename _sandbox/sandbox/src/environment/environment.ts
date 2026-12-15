@@ -9,8 +9,10 @@ import type {
     InstallOwner,
     RuntimeInstall,
 } from "@intentic/sandbox-contract/schemas/environment";
+import { isOverlayStep } from "@intentic/sandbox-contract/policy/overlay-lint";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
+import { listPacks } from "../image/packs.js";
 import { cacheProblem } from "./apt-cache-rule.js";
 import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, named, stepFor } from "./auto-drafts.js";
 import { containerBornAtMs, installLive, SAME_BIRTH_MS } from "./drift.js";
@@ -257,19 +259,32 @@ export const approveEnvironment = async (services: Services, hash: string): Prom
     return undefined;
 };
 
-// Instructions a draft may carry: the image is built from the daemon's own FROM, and nothing else has a build context.
-const DRAFT_LINE = /^\s*(RUN|ENV)\s/i;
+// Instructions a draft may carry: the image is built from the daemon's own FROM, and nothing else has a build context, so
+// RUN, ENV and an ARG with its value (how the image's own packs pin a version), the grammar every overlay is held to.
 const CONTINUATION = /^\s/;
 
-// Why these steps cannot be a draft, or undefined when they can: RUN and ENV lines (with their continuations and comments)
-// only, no FROM, no runtime directive.
+// Why these steps cannot be a draft, or undefined when they can: RUN, ENV and valued ARG lines (with their continuations
+// and comments) only, no FROM, no runtime directive.
 export const draftProblem = (steps: string): string | undefined => {
     if (invalidProposal(steps)) {
         return "the steps may not contain FROM (the sandbox owns the base image) or an intentic:runtime line";
     }
     const lines = steps.split("\n");
-    const stray = lines.find((line) => line.trim() !== "" && !line.trim().startsWith("#") && !DRAFT_LINE.test(line) && !CONTINUATION.test(line));
-    return stray === undefined ? undefined : `only RUN and ENV lines may be proposed, and "${stray.trim().slice(0, 60)}" is neither`;
+    const stray = lines.find((line) => line.trim() !== "" && !line.trim().startsWith("#") && !isOverlayStep(line.trim()) && !CONTINUATION.test(line));
+    return stray === undefined
+        ? undefined
+        : `only RUN, ENV and ARG NAME=value lines may be proposed, and "${stray.trim().slice(0, 60)}" is none of them`;
+};
+
+/** Why these steps cannot be proposed, or undefined when they can: the checks `environment propose` is held to. */
+export const proposalProblem = async (steps: string): Promise<string | undefined> => {
+    const trimmed = steps.trim();
+    // `environment propose <pack> --pack` sends the image's own pack; one that copies from the image build cannot ride a rebuild.
+    const pack = (await listPacks()).find((each) => each.content === trimmed);
+    if (pack !== undefined && !pack.overlayable) {
+        return `the ${pack.name} pack copies files from the image's own build, which a rebuild cannot do, so it comes only with an image that bakes it (image-packs/profiles.json)`;
+    }
+    return draftProblem(steps) ?? cacheProblem(steps);
 };
 
 // Files one tool's steps as a draft on the main tree, where the Environment card and the needs card both read it: an
@@ -279,7 +294,7 @@ export const proposeDraft = async (services: Services, tool: string, steps: stri
     if (file === undefined) {
         return { problem: `"${tool}" cannot name a draft: use letters, digits and dashes` };
     }
-    const problem = draftProblem(steps) ?? cacheProblem(steps);
+    const problem = await proposalProblem(steps);
     if (problem !== undefined) {
         return { problem };
     }

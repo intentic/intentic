@@ -1,0 +1,253 @@
+import type { ForgeChecks, ForgeComment, ForgeIssue, ForgeMergeable, ForgeMergeResponse, ForgePull, ForgeReview } from "@intentic/sandbox-contract/schemas/forge";
+import { z } from "zod";
+import { opt } from "../../opt.js";
+import { type FetchFn, gitlabHeaders, json, posted } from "../http.js";
+import type { ForgeProject } from "../projects.js";
+import { throwOn } from "../refusals.js";
+import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
+
+// GITLAB'S ISSUES AND MERGE REQUESTS through REST: the open lists, then each open merge request once more for its head
+// pipeline, which the list leaves out. GitLab numbers issues and merge requests apart (`#iid`, `!iid`), so every call
+// names which one it means. A system note (assigned, labelled, mentioned in a commit) is the forge's own word, not a
+// comment, and is left out.
+
+const ms = (iso: string): number => Date.parse(iso);
+
+const UserSchema = z.object({ username: z.string() }).nullable().optional();
+
+const itemFields = {
+    iid: z.number(),
+    title: z.string(),
+    web_url: z.string(),
+    description: z.string().nullable().optional(),
+    created_at: z.string(),
+    updated_at: z.string(),
+    author: UserSchema,
+    labels: z.array(z.string()).optional(),
+    assignees: z.array(z.object({ username: z.string() })).nullable().optional(),
+    user_notes_count: z.number().optional(),
+};
+const IssueSchema = z.object(itemFields);
+const MergeRequestSchema = z.object({
+    ...itemFields,
+    draft: z.boolean().optional(),
+    work_in_progress: z.boolean().optional(),
+    source_branch: z.string(),
+    target_branch: z.string(),
+    sha: z.string().nullable().optional(),
+    has_conflicts: z.boolean().optional(),
+    merge_status: z.string().optional(),
+    detailed_merge_status: z.string().optional(),
+    reviewers: z.array(z.object({ username: z.string() })).nullable().optional(),
+});
+const MergeRequestDetailSchema = z.object({
+    head_pipeline: z.object({ status: z.string() }).nullable().optional(),
+    state: z.string().optional(),
+    description: z.string().nullable().optional(),
+});
+const NoteSchema = z.object({ body: z.string(), author: UserSchema, created_at: z.string(), system: z.boolean().optional(), id: z.number().optional() });
+const DiffSchema = z.object({ new_path: z.string(), diff: z.string().optional(), new_file: z.boolean().optional(), deleted_file: z.boolean().optional(), renamed_file: z.boolean().optional() });
+const ProjectSchema = z.object({ squash_option: z.string().optional() });
+const MergedSchema = z.object({ state: z.string().optional(), merge_commit_sha: z.string().nullable().optional(), squash_commit_sha: z.string().nullable().optional() });
+// GitLab says a refusal as one sentence, a list of them, or a field's list; only the first two are words to show.
+const RefusalSchema = z.object({
+    message: z
+        .union([z.string(), z.array(z.string()).transform((words) => words.join("; ")), z.record(z.string(), z.unknown()).transform(() => undefined)])
+        .optional(),
+});
+
+// A pipeline's status as one word for the checks: still going holds it, a manual or skipped one says nothing.
+export const gitlabChecks = (status: string | undefined): ForgeChecks => {
+    switch (status) {
+        case "success":
+            return "success";
+        case "failed":
+            return "failure";
+        case "created":
+        case "waiting_for_resource":
+        case "preparing":
+        case "pending":
+        case "running":
+        case "scheduled":
+            return "pending";
+        default:
+            return "none";
+    }
+};
+
+// GitLab's detailed merge status, read for what stands in the way: its own checks still running say nothing yet.
+const STILL_CHECKING: ReadonlySet<string> = new Set(["checking", "unchecked", "preparing", "approvals_syncing"]);
+export const gitlabMergeable = (request: Pick<z.infer<typeof MergeRequestSchema>, "has_conflicts" | "detailed_merge_status" | "merge_status">): ForgeMergeable => {
+    if (request.has_conflicts === true || request.detailed_merge_status === "conflict" || request.merge_status === "cannot_be_merged") {
+        return "conflicting";
+    }
+    const status = request.detailed_merge_status ?? request.merge_status ?? "";
+    return STILL_CHECKING.has(status) ? "unknown" : "mergeable";
+};
+export const gitlabReview = (detailed: string | undefined): ForgeReview =>
+    detailed === "not_approved" ? "required" : detailed === "requested_changes" ? "changes-requested" : "none";
+
+const issueOf = (item: z.infer<typeof IssueSchema>): ForgeIssue => ({
+    number: item.iid,
+    title: item.title,
+    url: item.web_url,
+    ...opt("author", item.author?.username),
+    labels: item.labels ?? [],
+    assignees: (item.assignees ?? []).map((assignee) => assignee.username),
+    createdAt: ms(item.created_at),
+    updatedAt: ms(item.updated_at),
+    comments: item.user_notes_count ?? 0,
+    body: item.description ?? "",
+});
+
+const pullOf = (request: z.infer<typeof MergeRequestSchema>, pipeline: string | undefined): ForgePull => ({
+    ...issueOf(request),
+    draft: request.draft === true || request.work_in_progress === true,
+    head: request.source_branch,
+    base: request.target_branch,
+    headSha: request.sha ?? "",
+    mergeable: gitlabMergeable(request),
+    ...opt("mergeState", request.detailed_merge_status),
+    review: gitlabReview(request.detailed_merge_status),
+    reviewers: (request.reviewers ?? []).map((reviewer) => reviewer.username),
+    checks: gitlabChecks(pipeline),
+});
+
+const noteOf = (note: z.infer<typeof NoteSchema>, page: string): ForgeComment => ({
+    ...opt("author", note.author?.username),
+    body: note.body,
+    createdAt: ms(note.created_at),
+    ...opt("url", note.id === undefined ? undefined : `${page}#note_${note.id}`),
+});
+
+interface LineCounts {
+    readonly additions: number;
+    readonly deletions: number;
+}
+
+// A unified diff's own count of lines added and removed, its headers left out.
+export const diffCounts = (diff: string): LineCounts => {
+    let additions = 0;
+    let deletions = 0;
+    for (const line of diff.split("\n")) {
+        if (line.startsWith("+") && !line.startsWith("+++")) {
+            additions += 1;
+        } else if (line.startsWith("-") && !line.startsWith("---")) {
+            deletions += 1;
+        }
+    }
+    return { additions, deletions };
+};
+
+const fileStatus = (file: z.infer<typeof DiffSchema>): string => (file.new_file === true ? "added" : file.deleted_file === true ? "removed" : file.renamed_file === true ? "renamed" : "modified");
+
+// The words of a refusal, whichever shape GitLab gave them, or its status where it gave none.
+const refusalWords = (refusal: z.infer<typeof RefusalSchema> | undefined, status: number): string => refusal?.message ?? `GitLab would not merge it (${status}).`;
+
+// GitLab's word on a merge it refused: 405 not mergeable now, 406 a branch that cannot be merged, 409 the head moved,
+// 422 a request it cannot do.
+const MERGE_REFUSALS: ReadonlySet<number> = new Set([401, 405, 406, 409, 422]);
+
+// The open merge requests read once more each for their head pipeline, most recently moved first, at most this many.
+const PIPELINES_READ = 30;
+
+export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
+    const api = (project: ForgeProject, path: string): string => `${project.account.apiBase}/projects/${encodeURIComponent(project.project)}${path}`;
+    const fetched = (project: ForgeProject, path: string): Promise<Response> => fetchFn(api(project, path), { headers: gitlabHeaders(project.account.token) });
+    const get = async <T extends z.ZodType>(project: ForgeProject, path: string, schema: T, what: string): Promise<z.infer<T>> => schema.parse(await json<unknown>(await fetched(project, path), what));
+    // A list and whether the forge holds more than this page of it.
+    const page = async <T extends z.ZodType>(project: ForgeProject, path: string, schema: T, what: string): Promise<{ readonly items: z.infer<T>[]; readonly more: boolean }> => {
+        const response = await throwOn(await fetched(project, path), what);
+        const next = response.headers.get("x-next-page") ?? "";
+        return { items: z.array(schema).parse(await response.json()), more: next !== "" };
+    };
+    const send = async (project: ForgeProject, method: "POST" | "PUT", path: string, body: Record<string, string | boolean>, what: string): Promise<void> => {
+        await throwOn(await fetchFn(api(project, path), { ...posted(gitlabHeaders(project.account.token), body), method }), what);
+    };
+    const kindPath = (kind: "issue" | "pull", number: number): string => `/${kind === "issue" ? "issues" : "merge_requests"}/${number}`;
+    const notes = async (project: ForgeProject, kind: "issue" | "pull", number: number, web: string): Promise<ForgeComment[]> =>
+        (await get(project, `${kindPath(kind, number)}/notes?sort=asc&order_by=created_at&per_page=${ITEMS_READ}`, z.array(NoteSchema), "GitLab's notes"))
+            .filter((note) => note.system !== true)
+            .map((note) => noteOf(note, web));
+    const squashes = new Map<string, Promise<boolean>>();
+    const squashByDefault = (project: ForgeProject): Promise<boolean> => {
+        const key = `${project.account.apiBase}\n${project.project}`;
+        const known =
+            squashes.get(key) ??
+            get(project, "", ProjectSchema, "GitLab's project settings").then(
+                (settings) => settings.squash_option === "always" || settings.squash_option === "default_on",
+                (error: Error) => {
+                    squashes.delete(key);
+                    throw error;
+                },
+            );
+        squashes.set(key, known);
+        return known;
+    };
+
+    return {
+        login: async (account) => {
+            const answer = await json<unknown>(await fetchFn(`${account.apiBase}/user`, { headers: gitlabHeaders(account.token) }), "GitLab's own account");
+            return z.object({ username: z.string() }).parse(answer).username;
+        },
+        list: async (project) => {
+            const query = `state=opened&order_by=updated_at&sort=desc&per_page=${ITEMS_READ}`;
+            const issues = await page(project, `/issues?${query}`, IssueSchema, "GitLab's open issues");
+            const requests = await page(project, `/merge_requests?${query}`, MergeRequestSchema, "GitLab's open merge requests");
+            const pipelines = await Promise.all(
+                requests.items.map(async (request, index) =>
+                    index >= PIPELINES_READ
+                        ? undefined
+                        : (await get(project, `/merge_requests/${request.iid}`, MergeRequestDetailSchema, "GitLab's merge request")).head_pipeline?.status,
+                ),
+            );
+            return {
+                issues: issues.items.map(issueOf),
+                pulls: requests.items.map((request, index) => pullOf(request, pipelines[index])),
+                truncated: issues.more || requests.more,
+            };
+        },
+        read: async (project, kind, number) => {
+            if (kind === "issue") {
+                const issue = await get(project, kindPath(kind, number), IssueSchema.extend({ state: z.string() }), "GitLab's issue");
+                return { state: issue.state === "opened" ? "open" : "closed", body: issue.description ?? "", comments: await notes(project, kind, number, issue.web_url) };
+            }
+            const request = await get(project, kindPath(kind, number), MergeRequestSchema.extend({ state: z.string() }), "GitLab's merge request");
+            const files = await get(project, `${kindPath(kind, number)}/diffs?per_page=${ITEMS_READ}`, z.array(DiffSchema), "GitLab's changed files");
+            const changed = files.map((file) => ({ path: file.new_path, ...diffCounts(file.diff ?? ""), status: fileStatus(file) }));
+            return {
+                state: request.state === "merged" ? "merged" : request.state === "opened" ? "open" : "closed",
+                body: request.description ?? "",
+                comments: await notes(project, kind, number, request.web_url),
+                diff: {
+                    files: changed.length,
+                    additions: changed.reduce((sum, file) => sum + file.additions, 0),
+                    deletions: changed.reduce((sum, file) => sum + file.deletions, 0),
+                    changed,
+                },
+            };
+        },
+        comment: (project, kind, number, body) => send(project, "POST", `${kindPath(kind, number)}/notes`, { body }, "GitLab refused the comment"),
+        close: async (project, kind, number, comment) => {
+            if (comment !== undefined) {
+                await send(project, "POST", `${kindPath(kind, number)}/notes`, { body: comment }, "GitLab refused the comment");
+            }
+            await send(project, "PUT", kindPath(kind, number), { state_event: "close" }, "GitLab refused to close it");
+        },
+        reopen: (project, kind, number) => send(project, "PUT", kindPath(kind, number), { state_event: "reopen" }, "GitLab refused to reopen it"),
+        merge: async (project, number, ask: MergeAsk): Promise<ForgeMergeResponse> => {
+            const squash = ask.method === undefined ? await squashByDefault(project) : ask.method === "squash";
+            const response = await fetchFn(api(project, `/merge_requests/${number}/merge`), {
+                ...posted(gitlabHeaders(project.account.token), { squash, ...opt("sha", ask.sha) }),
+                method: "PUT",
+            });
+            if (MERGE_REFUSALS.has(response.status)) {
+                // allow(silent-catch): a refusal whose body cannot be read is still a refusal, said by its status.
+                const said = RefusalSchema.safeParse(await response.json().catch(() => ({})));
+                return { merged: false, message: refusalWords(said.success ? said.data : undefined, response.status) };
+            }
+            const merged = MergedSchema.parse(await json<unknown>(response, "GitLab refused the merge"));
+            return { merged: merged.state === "merged", ...opt("sha", merged.merge_commit_sha ?? merged.squash_commit_sha ?? undefined) };
+        },
+    };
+};

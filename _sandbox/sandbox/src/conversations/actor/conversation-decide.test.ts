@@ -391,6 +391,21 @@ const rows: readonly Row[] = [
         effects: PROGRESS,
     },
     {
+        // #74: tokens counted with no price leave the turn's cost a floor, which its settle counts on the conversation.
+        name: "usage that counted tokens and named no price marks the turn's books unpriced, and stays marked",
+        from: running({}, { usage: { ...NO_USAGE, costUsd: 0.5, inputTokens: 10, unpriced: true } }),
+        event: frame({ kind: "usage", costUsd: 0.25, inputTokens: 5 }),
+        to: running({}, { lastAt: NOW, answeredAt: NOW, usage: { ...NO_USAGE, costUsd: 0.75, inputTokens: 15, unpriced: true } }),
+        effects: PROGRESS,
+    },
+    {
+        name: "an owed frame with tokens and no price marks the turn unpriced",
+        from: running({}, { usage: NO_USAGE }),
+        event: frame({ kind: "usage", inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0 }),
+        to: running({}, { lastAt: NOW, answeredAt: NOW, usage: { ...NO_USAGE, inputTokens: 5, outputTokens: 2, unpriced: true } }),
+        effects: PROGRESS,
+    },
+    {
         name: "half a cache pair names no deadline, so the last one stands",
         from: running({}, { promptCache: { at: 1, ttlMs: 300_000 } }),
         event: frame({ kind: "context_usage", tokens: 9_000, contextWindow: 200_000, cachedAt: 7 }),

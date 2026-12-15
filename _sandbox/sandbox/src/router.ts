@@ -22,6 +22,7 @@ import { createRolesRoutes } from "./roles/roles.routes.js";
 import { createBrowserToolsRoutes } from "./browser/window-tools.routes.js";
 import { createOrgRoutes } from "./org/org.routes.js";
 import { createCiRoutes } from "./ci/ci.routes.js";
+import { createForgeRoutes } from "./forge/items/items.routes.js";
 import { createComplianceRoutes } from "./compliance/compliance.routes.js";
 import { createDiffRoutes } from "./git/changes/diff-derived.js";
 import type { Services } from "./composition.js";
@@ -214,6 +215,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     diff: createDiffRoutes(services),
     approvals: createApprovalsRoutes(services),
     extensions: createExtensionsRoutes(services),
+    forge: createForgeRoutes(services),
     roles: createRolesRoutes(services),
     // A person's live view of the runner a conversation runs on (runners/live/).
     runners: createRunnerViewsRoutes(services),

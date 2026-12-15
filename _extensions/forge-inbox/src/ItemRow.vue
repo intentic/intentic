@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import {
+    type ActionItem,
+    AgentRunButton,
+    type AgentRunBooking,
+    type AgentRunChoice,
+    appLink,
+    Button,
+    DisclosureRow,
+    fixStanceLook,
+    Icon,
+    useAgentRunPick,
+} from "@intentic/extension-ui";
+import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
+import { computed } from "vue";
+import { host } from "./host";
+import { t } from "./i18n.js";
+import ItemEvidence from "./ItemEvidence.vue";
+import { owedOf } from "./owed";
+import { descriptionOf, type SectionId } from "./sections";
+import { type Item, type ItemAction, refOf } from "./wire";
+
+// One issue or pull request: its kind by glyph, its title as its author wrote it (text, never markup), the one line of
+// who, when and what stands in its way, the agent on it and the one press its state asks for. Everything else (comment,
+// close, the other agent, the forge's own page) opens under the row with what was written on it, in words: drawn as
+// glyphs on every row, four of them cut a wide pane's titles to "Checkout total shows NaN …".
+
+const {
+    item,
+    section,
+    now,
+    labels,
+    canWrite,
+    busy,
+    open = false,
+} = defineProps<{
+    item: Item;
+    section: SectionId;
+    now: number;
+    // Its labels worth drawing (sections.ts `telling`).
+    labels: readonly string[];
+    // A maintainer or the owner: may write on the forge from here.
+    canWrite: boolean;
+    // The item a press is under way on, if any: one at a time.
+    busy: string | undefined;
+    open?: boolean;
+}>();
+const emit = defineEmits<{
+    fix: [item: Item, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined];
+    write: [item: Item, verb: Exclude<ItemAction, `fix`>];
+    "update:open": [open: boolean];
+}>();
+
+const api = host();
+const forge = computed(() => (item.host === `gitlab` ? `GitLab` : `GitHub`));
+
+// The attempt already on this item rides into the picker, so its bar ends in Continue / Start over.
+const picker = useAgentRunPick(
+    () => api.models,
+    `forge-fix`,
+    () => (item.agent === undefined ? undefined : { summary: item.agent.label, continuable: item.agent.stance === `ended` }),
+);
+
+const agentLink = (id: string) => appLink(api.href(api.links.agent(id)), () => api.chat.openAgent(id));
+
+// The agent's chip: its own, or, on a failing run the Pipelines board owns, that board's fix agent.
+const agentChip = computed(() => {
+    const own = item.agent;
+    const theirs = item.pipelines?.agent;
+    const agent = own ?? theirs;
+    if (agent === undefined) {
+        return undefined;
+    }
+    return { ...fixStanceLook(agent.stance), link: agentLink(agent.conversationId), label: own === undefined ? t(`row.pipelinesAgent`, { stance: agent.label }) : agent.label, hint: agent.hint };
+});
+
+// The checks of a pull request, as a glyph: a failing run the Pipelines board shows links there, where its fix is.
+const pipelinesLink = computed(() => {
+    const page = api.links.extension(`pipelines`, `pipelines`);
+    return appLink(api.href(page), () => api.navigate(page));
+});
+const checks = computed(() => {
+    const state = item.pull?.checks;
+    if (state === undefined || state === `none` || item.lane === `closed`) {
+        return undefined;
+    }
+    if (item.lane === `pipelines`) {
+        return { icon: `exclamation-circle` as const, ink: `text-danger`, tip: t(`checks.onPipelines`) };
+    }
+    return {
+        success: { icon: `check-circle` as const, ink: `text-success`, tip: t(`checks.success`) },
+        failure: { icon: `exclamation-circle` as const, ink: `text-danger`, tip: t(`checks.failure`) },
+        pending: { icon: `clock` as const, ink: `text-warning`, tip: t(`checks.pending`) },
+    }[state];
+});
+
+// An agent is in play while it works, waits, asks or holds a fix: no second press until it is done.
+const agentFree = computed(() => item.agent === undefined || item.agent.stance === `ended` || item.agent.stance === `landed`);
+const agentLabel = computed(() => (item.kind === `issue` ? t(`row.fix`) : t(`row.review`)));
+
+// The one press the row's state asks for: an agent on an issue to fix or a pull request to read, a merge, closing an
+// issue its pushed fix names, reopening one closed from here. Anything else is in the opened row.
+type Press = `agent` | `merge` | `close` | `reopen` | undefined;
+const press = computed<Press>(() => {
+    const owes = owedOf(item);
+    if (item.lane === `closed`) {
+        return canWrite ? `reopen` : undefined;
+    }
+    if (owes === `close`) {
+        return canWrite ? `close` : undefined;
+    }
+    if (owes === `merge`) {
+        return canWrite ? `merge` : undefined;
+    }
+    const agentLane = item.kind === `issue` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;
+    return agentLane && agentFree.value ? `agent` : undefined;
+});
+
+// The accent goes to trouble only (checks failing with nobody on them, an agent that gave an issue back): the press
+// repeats down the list, so it is quiet otherwise.
+const loud = computed(() => {
+    const owes = owedOf(item);
+    return owes === `checks` || owes === `handed-back`;
+});
+
+const tone = computed(() => (item.lane === `checks` || item.lane === `pipelines` ? `danger` : item.lane === `closed` ? `default` : undefined));
+
+const startAgent = (): void => {
+    emit(`fix`, item, picker.overridden.value ? picker.model.value : undefined, picker.resume.value, picker.booking.value);
+    picker.clear();
+};
+
+const presses = computed<ActionItem[]>(() => {
+    const items: ActionItem[] = [];
+    if (press.value !== `agent` && item.actions.includes(`fix`) && agentFree.value && item.lane !== `closed`) {
+        items.push({ id: `agent`, label: agentLabel.value, icon: `robot`, disabled: busy !== undefined, run: () => emit(`fix`, item, undefined, undefined, undefined) });
+    }
+    if (canWrite && press.value !== `merge` && item.actions.includes(`merge`)) {
+        items.push({ id: `merge`, label: t(`row.merge`), icon: `pull-request`, disabled: busy !== undefined, run: () => emit(`write`, item, `merge`) });
+    }
+    if (canWrite && item.actions.includes(`comment`)) {
+        items.push({ id: `comment`, label: t(`row.comment`), icon: `comments`, disabled: busy !== undefined, run: () => emit(`write`, item, `comment`) });
+    }
+    if (canWrite && press.value !== `close` && item.actions.includes(`close`)) {
+        items.push({ id: `close`, label: t(`row.close`), icon: `times`, disabled: busy !== undefined, run: () => emit(`write`, item, `close`) });
+    }
+    items.push({ id: `open`, label: t(`row.open`, { host: forge.value }), icon: `external-link`, run: () => window.open(item.url, `_blank`, `noopener`) });
+    return items;
+});
+
+const description = computed(() => descriptionOf(item, now, labels));
+</script>
+
+<template>
+    <DisclosureRow
+        :icon="item.kind === `issue` ? `issue` : `pull-request`"
+        :tone="tone"
+        :title="item.title"
+        :description="description"
+        :toggle-label="`${item.kind === `issue` ? t(`kind.issue`) : t(`kind.pull`)} ${refOf(item)}`"
+        :open="open"
+        @update:open="(next: boolean) => emit(`update:open`, next)"
+    >
+        <template #control>
+            <a v-if="checks && item.lane === `pipelines`" v-bind="pipelinesLink" v-tooltip.bottom="checks.tip" class="shrink-0" :aria-label="checks.tip">
+                <Icon :name="checks.icon" :class="checks.ink" />
+            </a>
+            <Icon v-else-if="checks" v-tooltip.bottom="checks.tip" :name="checks.icon" :class="['shrink-0', checks.ink]" :aria-label="checks.tip" />
+            <a v-if="agentChip" v-bind="agentChip.link" v-tooltip.bottom="agentChip.hint || undefined" class="ui-chip shrink-0 font-medium" :class="[agentChip.ink, agentChip.chip]">
+                <Icon :name="agentChip.icon" :spin="agentChip.spin" class="text-2xs" />
+                {{ agentChip.label }}
+            </a>
+            <AgentRunButton
+                v-if="press === `agent`"
+                :label="agentLabel"
+                :picker="picker"
+                :tier="loud ? `accent` : `quiet`"
+                :loading="busy === item.id"
+                :disabled="busy !== undefined"
+                @run="startAgent"
+            />
+            <Button v-else-if="press === `merge`" :label="t(`row.merge`)" size="small" tier="quiet" :loading="busy === item.id" :disabled="busy !== undefined" @click="emit(`write`, item, `merge`)" />
+            <Button v-else-if="press === `close`" :label="t(`row.closeFixed`)" size="small" tier="quiet" :loading="busy === item.id" :disabled="busy !== undefined" @click="emit(`write`, item, `close`)" />
+            <Button v-else-if="press === `reopen`" :label="t(`row.reopen`)" size="small" tier="quiet" :loading="busy === item.id" :disabled="busy !== undefined" @click="emit(`write`, item, `reopen`)" />
+        </template>
+        <template #below>
+            <div class="flex flex-col gap-2">
+                <div class="flex flex-wrap gap-2 pt-1">
+                    <Button v-for="action in presses" :key="action.id" :label="action.label" size="small" tier="boring" :disabled="action.disabled" @click="action.run($event.currentTarget as HTMLElement)">
+                        <template #icon><Icon :name="action.icon" /></template>
+                    </Button>
+                </div>
+                <ItemEvidence :item="item" :open="open" :now="now" />
+            </div>
+        </template>
+    </DisclosureRow>
+</template>

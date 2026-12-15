@@ -25,6 +25,7 @@ import { diffContract } from "./contracts/diff.contract.js";
 import { endpointsContract } from "./contracts/endpoints.contract.js";
 import { exitContract } from "./contracts/exit.contract.js";
 import { extensionsContract } from "./contracts/extensions.contract.js";
+import { forgeContract } from "./contracts/forge.contract.js";
 import { gitContract } from "./contracts/git.contract.js";
 import { guardrailsContract } from "./contracts/guardrails.contract.js";
 import { historyContract } from "./contracts/history.contract.js";
@@ -92,6 +93,7 @@ export const sandboxContract: {
     endpoints: typeof endpointsContract;
     exit: typeof exitContract;
     extensions: typeof extensionsContract;
+    forge: typeof forgeContract;
     git: typeof gitContract;
     guardrails: typeof guardrailsContract;
     history: typeof historyContract;
@@ -153,6 +155,7 @@ export const sandboxContract: {
     endpoints: endpointsContract,
     exit: exitContract,
     extensions: extensionsContract,
+    forge: forgeContract,
     git: gitContract,
     guardrails: guardrailsContract,
     history: historyContract,

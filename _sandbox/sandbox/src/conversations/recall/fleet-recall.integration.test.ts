@@ -218,6 +218,14 @@ test("spend reads the running turn too, and says when nothing was recorded rathe
     expect(await fleetRecall(depsOver(ROSTER), FAIR, HISTORY_ROOT, { diff: false })).toMatchObject({ usage: "recorded" });
 });
 
+// #74: a turn a provider outage cut before its result was filed at no price, and the conversation read as $4.10 spent
+// when about $17 was; the turns with no price are counted, so what is shown is said to be a floor.
+test("spend says how many turns ended with no price, so a total that leaves them out reads as a floor", async () => {
+    const cut = PersistedAgentSchema.parse({ ...FAIR, totals: { costUsd: 4.1, inputTokens: 900, outputTokens: 80, turns: 2, toolUses: 40, subagents: 8, unpricedTurns: 1 } });
+    expect(await fleetRecall(depsOver([cut]), cut, HISTORY_ROOT, { diff: false })).toMatchObject({ usage: "recorded", costUsd: 4.1, unpricedTurns: 1 });
+    expect(await fleetRecall(depsOver(ROSTER), FAIR, HISTORY_ROOT, { diff: false })).not.toHaveProperty("unpricedTurns");
+});
+
 test("a live conversation answers what holds it now; one at rest has no now at all", async () => {
     expect((await fleetRecall(depsOver(ROSTER), FAIR, HISTORY_ROOT, { diff: false })).now).toBeUndefined();
     const held = withSummary(depsOver(ROSTER), {

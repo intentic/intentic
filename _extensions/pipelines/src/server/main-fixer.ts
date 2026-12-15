@@ -81,7 +81,7 @@ const RETRY_MAX_MS = 60 * 60_000;
 // (preflight and quick on one finding, the jobs one broken install fails). It used to wait for the whole run, up to 45
 // minutes: across 35 red stretches of main (2026-10-23..11-05) that held the agent back a median 14 minutes after the
 // first failure, while the jobs that fail later in a run land minutes apart and are sent into its live turn for free.
-export const HANDOVER_DELAY_MS = 90_000;
+const HANDOVER_DELAY_MS = 90_000;
 
 // What became of one failed job: somebody's (sent, recorded, or not main's), or the fleet's.
 type Verdict = "code" | "fleet" | "skipped";
@@ -810,7 +810,7 @@ export const forgetFailure = (repair: Repair, target: { readonly repo: string; r
     });
 
 /** A run still going: every job that already failed is parked for the run's handover. */
-export const runInFlight = async (repair: Repair, project: CiProject, run: PipelineRun): Promise<void> => {
+const runInFlight = async (repair: Repair, project: CiProject, run: PipelineRun): Promise<void> => {
     if (!isMainLine(project, run.branch)) {
         return;
     }
@@ -827,7 +827,8 @@ export const heardCi = async (repair: Repair, event: CiFeedEvent): Promise<void>
         await runFinished(repair, event.run);
         return;
     }
-    if (event.failed === undefined) {
+    // (2026-12-15) An issue or pull request that moved is the forge-inbox extension's, never main's fix agent's.
+    if (event.kind !== "job" || event.failed === undefined) {
         return;
     }
     const project = await projectOf(repair, event.repo);

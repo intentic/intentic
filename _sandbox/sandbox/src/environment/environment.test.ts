@@ -3,6 +3,8 @@
 // sandbox's update, and offering a rebuild from a checkout it has none of would be a dead button).
 import { DEV_SANDBOX_IMAGE } from "@intentic/sandbox-contract/policy/overlay-lint";
 import { containerFacts } from "./overlay.js";
+import { listPacks } from "../image/packs.js";
+import { draftProblem, proposalProblem } from "./environment.js";
 import { testConfig } from "../env.config.testing.js";
 
 const facts = (sandbox: Partial<(typeof testConfig)["sandbox"]>) => containerFacts({ ...testConfig.sandbox, ...sandbox });
@@ -50,4 +52,32 @@ it("names the credentials file a Compose sandbox's file reads, and none for a co
 
 it("passes the overlay hash and container name through as the card's own anchors", () => {
     expect(facts({ environmentHash: "abc", name: "intentic-sandbox-demo" })).toEqual({ appliedHash: "abc", container: "intentic-sandbox-demo" });
+});
+
+// `environment propose <pack> --pack` sends a pack's own file through the checks every proposal is held to, so every pack
+// the image ships has to pass them: #73 found privacy (and xwayland, docker, llamacpp, browser) refused over the ARG lines
+// that pin their versions. A pack that copies from the image's own build cannot ride a rebuild, and says so by name.
+
+const packs = await listPacks();
+
+it("ships packs to check", () => {
+    expect(packs.map((pack) => pack.name)).toEqual(expect.arrayContaining(["privacy", "xwayland", "docker", "office"]));
+});
+
+it.each(packs.filter((pack) => pack.overlayable).map((pack) => [pack.name, pack.content] as const))("the %s pack can be proposed as it ships", async (_name, content) => {
+    expect(await proposalProblem(`${content}\n`)).toBeUndefined();
+});
+
+it.each(packs.filter((pack) => !pack.overlayable).map((pack) => [pack.name, pack.content] as const))(
+    "the %s pack, which copies from the image build, is refused by name",
+    async (name, content) => {
+        expect(await proposalProblem(content)).toContain(`the ${name} pack copies files from the image's own build`);
+    },
+);
+
+it("holds an agent's own steps to RUN, ENV and a valued ARG", () => {
+    expect(draftProblem(`ARG TOOL_VERSION=1.2.3\nRUN echo "$TOOL_VERSION"\n`)).toBeUndefined();
+    expect(draftProblem(`ARG TOKEN\nRUN echo "$TOKEN"\n`)).toContain(`"ARG TOKEN" is none of them`);
+    expect(draftProblem(`COPY x /x\n`)).toContain(`"COPY x /x" is none of them`);
+    expect(draftProblem(`FROM debian\n`)).toContain("may not contain FROM");
 });

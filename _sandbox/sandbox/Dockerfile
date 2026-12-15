@@ -370,6 +370,11 @@ COPY --from=trees extensions/pipelines/dist /opt/extensions/pipelines/dist
 # as connectors does, since the skill and the fragment resolve against it.
 COPY _extensions/product-health /opt/extensions/product-health
 COPY --from=trees extensions/product-health/dist /opt/extensions/product-health/dist
+# forge-inbox is both too (2026-12-15): its view (Issues & PRs) is compiled into the web bundle, and its dist is the
+# backend (`server.js`: the rounds over each mapped repository's open issues and pull requests, Fix and Review with agent,
+# the board's writes, its `forge` listener and the agent's `items` tools).
+COPY _extensions/forge-inbox/intentic-extension.json /opt/extensions/forge-inbox/
+COPY --from=trees extensions/forge-inbox/dist /opt/extensions/forge-inbox/dist
 # connectors' dist is its backend (`server.js`): the npm and GitHub release watch kinds' checks. Its cards, skills and
 # image fragments come with the COPY of the whole directory above, which .dockerignore leaves the dist out of.
 COPY --from=trees extensions/connectors/dist /opt/extensions/connectors/dist

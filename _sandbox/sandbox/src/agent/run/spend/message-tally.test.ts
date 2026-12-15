@@ -1,10 +1,19 @@
 import { beginPulse, endPulse } from "../turn/turn-pulse.js";
 import { MessageTally } from "./message-tally.js";
 import { resetTokenMeter, turnSpend } from "./token-meter.js";
+import { learnUsdRates, resetUsdRates } from "./usd-rates.js";
 
 const frames = <T>(generator: Generator<T>): T[] => [...generator];
 
-afterEach(() => resetTokenMeter());
+afterEach(() => {
+    resetTokenMeter();
+    resetUsdRates();
+});
+
+// What a result's per-model accounting says, for teaching a rate: $1 per million input-token equivalents.
+const priced = (model: string): Parameters<typeof learnUsdRates>[0] => ({
+    [model]: { inputTokens: 1_000_000, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 1, contextWindow: 200_000, maxOutputTokens: 32_000 },
+});
 
 describe("a stream's messages, counted for what they spent", () => {
     it("counts a message read twice once, adding only what grew between the readings, onto the conversation's meter", () => {
@@ -41,6 +50,39 @@ describe("a stream's messages, counted for what they spent", () => {
         expect(tally.spendFrame()).toEqual({ kind: "spend", stream: tally.stream, inputTokens: 4, outputTokens: 35, cacheReadTokens: 400, cacheCreationTokens: 60 });
         // Each stream under an id of its own.
         expect(new MessageTally(undefined).stream).not.toBe(tally.stream);
+    });
+
+    // #74: a turn a provider outage ended after an hour, eight subagents' work in it, was filed at $0.
+    it("prices what a stream owes at each model's learned rate, the subagents' models included", () => {
+        learnUsdRates({ ...priced("claude-opus-5-5"), ...priced("claude-haiku-5-5") });
+        const tally = new MessageTally(undefined);
+        tally.take("m1", { input_tokens: 100_000, output_tokens: 20_000 }, "claude-opus-5-5");
+        tally.take("m2", { cache_read_input_tokens: 1_000_000 }, "claude-haiku-5-5");
+        // 100k + 5 × 20k = 200k equivalents of Opus, a tenth of 1M of Haiku: $0.30 at $1 per million.
+        const [frame] = frames(tally.owedFrames());
+        expect(frame).toMatchObject({ kind: "usage", inputTokens: 100_000, outputTokens: 20_000, cacheReadTokens: 1_000_000 });
+        expect((frame as { costUsd?: number }).costUsd).toBeCloseTo(0.3, 10);
+    });
+
+    it("leaves what it owes unpriced while any model it spent on has no rate yet", () => {
+        learnUsdRates(priced("claude-opus-5-5"));
+        const tally = new MessageTally(undefined);
+        tally.take("m1", { input_tokens: 10 }, "claude-opus-5-5");
+        tally.take("m2", { input_tokens: 10 }, "claude-sonnet-5-5");
+        expect(frames(tally.owedFrames())[0]).not.toHaveProperty("costUsd");
+        tally.take("m3", { input_tokens: 10 });
+        expect(frames(tally.owedFrames())[0]).not.toHaveProperty("costUsd");
+    });
+
+    it("reads a crash's zeroed result over messages that spent as accounting for nothing: what they spent is owed", () => {
+        learnUsdRates(priced("claude-opus-5-5"));
+        const tally = new MessageTally(undefined, 4);
+        tally.take("m1", { input_tokens: 1_000_000 }, "claude-opus-5-5");
+        const [frame] = frames(tally.resultFrames({ usage: { input_tokens: 0, output_tokens: 0 }, total_cost_usd: 0 }));
+        expect(frame).toMatchObject({ kind: "usage", costUsd: 1, inputTokens: 1_000_000 });
+        // Once owed, it is said once; a later real result still frames its own spend off the carried total.
+        expect(frames(tally.owedFrames())).toEqual([]);
+        expect(frames(tally.resultFrames({ total_cost_usd: 6 }))).toEqual([{ kind: "usage", costUsd: 2, stream: tally.stream }]);
     });
 
     it("counts a message with no id as it comes, and nothing for one with no usage", () => {

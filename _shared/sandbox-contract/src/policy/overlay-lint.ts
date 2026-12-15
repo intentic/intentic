@@ -1,6 +1,6 @@
 // What an environment overlay (a Dockerfile extending the sandbox image, plus the owner's approved custom section) may
 // say, read by three checkers that each re-verify rather than trust the one before:
-// - an extension's fragment may only be RUN/ENV
+// - an extension's fragment may only be RUN/ENV, or an ARG with its value
 // - the composed file's first instruction must pin the official image
 // - a hosted sandbox's overlay is re-checked before any machine exists
 // Pure text in, verdict out, no filesystem; ic's Rust twin reads the same shape.
@@ -39,15 +39,23 @@ const overlayLines = (content: string): OverlayLine[] => {
 
 const FROM = /^from\s+(\S+)/i;
 const RUN_OR_ENV = /^(run|env)\s/i;
+// A build-time variable with its value written beside it, the way the image's own packs pin a version
+// (`ARG DOCKER_VERSION=29.10.1`, which the bump scripts rewrite in place). No builder passes an overlay build arguments,
+// and requiring the value keeps a bare `ARG NAME` from ever reading one that a builder might pass later.
+const ARG_WITH_VALUE = /^arg\s+[A-Za-z_][A-Za-z0-9_]*=\S/i;
 
-// An extension fragment may only install and set variables (RUN/ENV): FROM is refused since the daemon owns the base
-// pin, and the runtime directive is refused anywhere, even in a comment, since an out-of-band executor greps for it.
+/** Whether one instruction line (trimmed, its keyword first) is a step an overlay may carry: RUN, ENV, or ARG with a value. */
+export const isOverlayStep = (line: string): boolean => RUN_OR_ENV.test(line) || ARG_WITH_VALUE.test(line);
+
+// An extension fragment may only install and set variables (RUN/ENV/ARG with a value): FROM is refused since the daemon
+// owns the base pin, and the runtime directive is refused anywhere, even in a comment, since an out-of-band executor
+// greps for it.
 export const invalidExtensionFragment = (content: string): string | undefined => {
     for (const { raw, kind } of overlayLines(content)) {
         if (raw.includes(RUNTIME_DIRECTIVE)) {
             return raw;
         }
-        if (kind === "instruction" && !RUN_OR_ENV.test(raw.trim())) {
+        if (kind === "instruction" && !isOverlayStep(raw.trim())) {
             return raw;
         }
     }
@@ -66,8 +74,8 @@ export const hasOfficialBase = (content: string): boolean => {
     return base !== undefined && isOfficialSandboxImage(base);
 };
 
-// A whole composed overlay: one leading FROM on the official image, then RUN and ENV only. Comments pass (the runtime
-// directive included, since it's meant to be read from here); no instruction at all is refused.
+// A whole composed overlay: one leading FROM on the official image, then RUN, ENV and valued ARG only. Comments pass (the
+// runtime directive included, since it's meant to be read from here); no instruction at all is refused.
 export const lintOverlay = (content: string): string | undefined => {
     let first = true;
     for (const { raw, kind } of overlayLines(content)) {
@@ -83,7 +91,7 @@ export const lintOverlay = (content: string): string | undefined => {
             }
             continue;
         }
-        if (!RUN_OR_ENV.test(line)) {
+        if (!isOverlayStep(line)) {
             return raw;
         }
     }

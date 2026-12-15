@@ -1,0 +1,142 @@
+{
+    "title": "Issues & PRs",
+    "badge": {
+        "owed": "{count} te espera | {count} te esperan",
+        "handled": "{count} con un agente encima"
+    },
+    "view": {
+        "refresh": "Leer las forjas ahora",
+        "readAt": "leído {when}",
+        "neverRead": "aún sin leer",
+        "reading": "Leyendo issues y pull requests…",
+        "noRepos": "Conecta GitHub o GitLab en la página Capacidades, y aquí aparecen las issues y pull requests abiertas de los repositorios del espacio de trabajo.",
+        "connect": "Conectar GitHub",
+        "allClear": "Ninguna issue ni pull request te necesita ahora mismo.",
+        "nothingOpen": "No hay nada abierto.",
+        "couldNotRead": "No se pudo leer Issues & PRs.",
+        "problem": "No se pudo leer {repo}: {message}",
+        "truncated": "{repo} tiene más abiertas de las que lista una lectura: faltan las actualizadas hace más tiempo.",
+        "pressFailed": "No se pudo hacer."
+    },
+    "rail": {
+        "all": "Todos los repositorios",
+        "repos": "Repositorios",
+        "show": "Mostrar",
+        "owed": "Te espera",
+        "open": "Abiertas"
+    },
+    "section": {
+        "fix": "Necesita un arreglo",
+        "waiting": "Te espera",
+        "review": "Tu revisión",
+        "merge": "Lista para fusionar",
+        "working": "Un agente está en ello",
+        "others": "Esperando a otros",
+        "closed": "Cerrada desde aquí"
+    },
+    "kind": {
+        "issue": "Issue",
+        "pull": "Pull request"
+    },
+    "checks": {
+        "success": "Las comprobaciones pasan",
+        "failure": "Las comprobaciones fallan",
+        "pending": "Comprobaciones en curso",
+        "onPipelines": "Las comprobaciones fallan: Pipelines muestra la ejecución y su arreglo"
+    },
+    "describe": {
+        "closedHere": "cerrada desde aquí",
+        "fixedPushed": "arreglada en {sha}, subida",
+        "fixedLocal": "arreglada en {sha}, aún sin subir",
+        "assigned": "asignada a {who}",
+        "draft": "borrador",
+        "onPipelines": "ejecución fallida en Pipelines",
+        "changesRequested": "cambios solicitados",
+        "conflicts": "en conflicto con su base",
+        "checksRunning": "comprobaciones en curso",
+        "reviewOf": "revisión pedida a {who}",
+        "reviewRequired": "necesita una revisión",
+        "into": "hacia {base}",
+        "you": "tú"
+    },
+    "row": {
+        "fix": "Arreglar con agente",
+        "review": "Revisar con agente",
+        "merge": "Fusionar",
+        "comment": "Comentar",
+        "close": "Cerrar",
+        "closeFixed": "Cerrar con comentario",
+        "reopen": "Reabrir",
+        "open": "Abrir en {host}",
+        "pipelinesAgent": "Pipelines: {stance}"
+    },
+    "launch": {
+        "fix": "Arreglar {ref}: {title}",
+        "review": "Revisar {ref}: {title}",
+        "fixing": "Poniendo un agente en ello",
+        "reviewing": "Leyendo el cambio"
+    },
+    "press": {
+        "placeholder": "Escribe un comentario",
+        "merge": {
+            "header": "¿Fusionar {ref}?",
+            "description": "La fusiona en {base} en {host}, como la cuenta conectada.",
+            "confirm": "Fusionar",
+            "done": "{ref} fusionada."
+        },
+        "close": {
+            "header": "¿Cerrar {ref}?",
+            "description": "La cierra en {host}, como la cuenta conectada. Primero se publica un comentario; déjalo vacío para cerrar sin él.",
+            "confirm": "Cerrar sin comentario",
+            "withComment": "Comentar y cerrar",
+            "fixedIn": "Arreglado en {sha}.",
+            "done": "{ref} cerrada."
+        },
+        "comment": {
+            "header": "Comentar en {ref}",
+            "description": "Se publica en {host} como la cuenta conectada, a la vista de todos los que pueden leer el proyecto.",
+            "confirm": "Publicar comentario",
+            "done": "Comentario publicado en {ref}."
+        },
+        "reopen": {
+            "header": "¿Reabrir {ref}?",
+            "description": "La reabre en {host}, como la cuenta conectada.",
+            "confirm": "Reabrir",
+            "done": "{ref} reabierta."
+        }
+    },
+    "evidence": {
+        "branch": "Rama",
+        "branchInto": "{head} hacia {base}",
+        "checks": "Comprobaciones",
+        "checksState": {
+            "success": "pasan",
+            "failure": "fallan",
+            "pending": "en curso",
+            "none": "ninguna"
+        },
+        "review": "Revisión",
+        "reviewState": {
+            "approved": "aprobada",
+            "changes-requested": "cambios solicitados",
+            "required": "requerida"
+        },
+        "reviewers": "Revisión pedida a",
+        "mergeable": "Fusionable",
+        "mergeableState": {
+            "mergeable": "sí",
+            "conflicting": "en conflicto con su base",
+            "unknown": "aún no se sabe"
+        },
+        "fixedPushed": "dice que arregla esto, y está subido: {subject}",
+        "fixedLocal": "dice que arregla esto, y aún no está subido: {subject}",
+        "reading": "Leyendo desde {host}…",
+        "couldNotRead": "No se pudo leer desde {host}: {message}",
+        "changes": "{count} archivo cambiado | {count} archivos cambiados",
+        "moreFiles": "y {count} más",
+        "description": "Descripción",
+        "noDescription": "Sin descripción.",
+        "comments": "{count} comentario | {count} comentarios",
+        "deleted": "una cuenta eliminada"
+    }
+}

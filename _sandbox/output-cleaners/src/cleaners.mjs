@@ -523,6 +523,24 @@ export const sessionKeyFromLog = (logPath) => {
     return match !== null && match[1] !== "" ? match[1] : undefined;
 };
 
+// The cache's key for one agent: its session's, narrowed to the in-process subagent that ran the command when one did.
+// Subagents started with the Agent tool share their parent's session id, so keyed by session alone, a sibling's first run
+// collapsed every later sibling's identical run to a pointer at output it never saw (#72: 17 pointers across 7 of 8
+// subagents running one setup command). The id is the hook's `agent_id`; anything outside its charset keys nothing.
+export const cacheKeyOf = (sessionKey, agentId) => {
+    if (sessionKey === undefined) {
+        return undefined;
+    }
+    if (agentId === undefined || agentId === "") {
+        return sessionKey;
+    }
+    return /^[A-Za-z0-9_-]{1,128}$/.test(agentId) ? `${sessionKey}~${agentId}` : undefined;
+};
+
+// A command that reads output a pointer named (`retrieve-output <path>`, or the kept file itself under raw-output/) is
+// asked for exactly that content: collapsing it again sent the reader round a second pointer (#72).
+const READS_KEPT_OUTPUT = /\bretrieve-output\b|\/raw-output\//;
+
 // File-backed store of commandHash → bodyHash under <logsDir>/output-cache/<sessionKey>.json, read once and rewritten
 // on each miss. Fail-open on I/O error.
 export const openCacheStore = (logsDir, sessionKey) => {
@@ -552,7 +570,7 @@ export const openCacheStore = (logsDir, sessionKey) => {
 export const collapseCached = (body, command, store, retain = () => undefined) => {
     // Below the floor, nothing is worth collapsing or remembering: recording a short body risks naming it as the
     // "earlier command" for an unrelated one.
-    if (body.length < CACHE_MIN_BYTES) {
+    if (body.length < CACHE_MIN_BYTES || READS_KEPT_OUTPUT.test(command)) {
         return { body, cached: false };
     }
     const commandHash = `c:${hashText(command)}`;

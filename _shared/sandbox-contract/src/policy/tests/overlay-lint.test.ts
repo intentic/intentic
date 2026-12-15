@@ -19,6 +19,15 @@ test("rejects a non-RUN/ENV instruction in a fragment", () => {
     expect(invalidExtensionFragment(`USER root`)).toBe(`USER root`);
 });
 
+// The image's own packs pin versions this way (image-packs/privacy.Dockerfile, docker.Dockerfile); #73 found them refused.
+test("accepts an ARG that carries its value, and refuses a bare one a builder's argument could fill", () => {
+    expect(invalidExtensionFragment(`ARG DOCKER_VERSION=29.10.1\nRUN echo "$DOCKER_VERSION"\n`)).toBeUndefined();
+    expect(invalidExtensionFragment(`ARG TOKEN\nRUN echo "$TOKEN"\n`)).toBe(`ARG TOKEN`);
+    expect(invalidExtensionFragment(`ARG =x\n`)).toBe(`ARG =x`);
+    expect(lintOverlay(`FROM ghcr.io/intentic/sandbox:stable\nARG PRIVACY_NER_REVISION=26cc98018d73\nRUN true\n`)).toBeUndefined();
+    expect(lintOverlay(`FROM ghcr.io/intentic/sandbox:stable\nARG SECRET\n`)).toBe(`ARG SECRET`);
+});
+
 test("rejects a privileged runtime directive, even hidden in a comment or a continued body", () => {
     expect(invalidExtensionFragment(`# intentic:runtime --privileged`)).toBe(`# intentic:runtime --privileged`);
     expect(invalidExtensionFragment(`RUN true \\\n    # intentic:runtime --cap-add=NET_ADMIN`)).toBe(`    # intentic:runtime --cap-add=NET_ADMIN`);

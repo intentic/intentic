@@ -37,9 +37,11 @@ import {
 } from "./conversation-queue.js";
 import {
     type ConversationState,
+    counted,
     freshRuntime,
     type HeldRecord,
     NO_USAGE,
+    pricedBy,
     type RunningPhase,
     runningPhase,
     type StopEnding,
@@ -371,19 +373,6 @@ const onSession = (state: ConversationState, turn: TurnRuntime, event: Extract<A
     };
 };
 
-type Spent = { readonly [K in keyof TurnUsage]?: number | undefined };
-
-const counted = (turn: TurnRuntime, spent: Spent): TurnRuntime => ({
-    ...turn,
-    usage: {
-        costUsd: turn.usage.costUsd + (spent.costUsd ?? 0),
-        inputTokens: turn.usage.inputTokens + (spent.inputTokens ?? 0),
-        outputTokens: turn.usage.outputTokens + (spent.outputTokens ?? 0),
-        toolUses: turn.usage.toolUses + (spent.toolUses ?? 0),
-        subagents: turn.usage.subagents + (spent.subagents ?? 0),
-    },
-});
-
 const onToolCall = (state: ConversationState, turn: TurnRuntime, frame: Extract<AgentEvent, { kind: "tool_call" }>): Decision<undefined> =>
     shown(state, {
         ...counted(turn, { toolUses: 1 }),
@@ -430,7 +419,7 @@ const FRAMES: { readonly [K in AgentEvent["kind"]]?: FrameHandler<K> } = {
     ...PARKS,
     session: onSession,
     resolved: (state, turn, frame) => onResolved(state, turn, frame.requestId),
-    usage: (state, turn, frame) => shown(state, counted(turn, frame)),
+    usage: (state, turn, frame) => shown(state, pricedBy(counted(turn, frame), frame)),
     context_usage: (state, turn, frame) =>
         shown(state, {
             ...turn,

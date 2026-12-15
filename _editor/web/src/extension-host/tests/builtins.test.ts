@@ -14,6 +14,7 @@ import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
 import * as activity from "@intentic/ext-activity";
 import * as productHealth from "@intentic/ext-product-health";
+import * as forgeInbox from "@intentic/ext-forge-inbox";
 
 // Exercises each compiled-in extension package the way loadBuiltins does: activate() against a minimal fake
 // IntenticApi, without the app singletons createExtensionApi pulls in. Proves the packages register a working view
@@ -84,12 +85,14 @@ const activateAndCapture = (module: { activate: (api: IntenticApi, ctx: Extensio
 const noRepos: readonly RepoFacts[] = [];
 const discordCap: CapabilityFacts = { id: `bot`, kind: `cli`, config: { provider: `discord` } };
 const postHogCap: CapabilityFacts = { id: `analytics`, kind: `cli`, config: { provider: `posthog` } };
+const gitHubCap: CapabilityFacts = { id: `repos`, kind: `cli`, config: { provider: `github` } };
+const gitLabCap: CapabilityFacts = { id: `gitlab`, kind: `cli`, config: { provider: `gitlab` } };
 // One connected capability per provider any rail view gates on. A single discord capability was not enough: a detect()
 // gated on a provider the fixture never supplies returns nothing, so its icons are never collected and checks pass it
 // by silently. Add a capability here whenever a rail view starts gating on a new provider.
 const richCapabilities: readonly CapabilityFacts[] = [
     discordCap,
-    { id: `repos`, kind: `cli`, config: { provider: `github` } },
+    gitHubCap,
     { id: `production`, kind: `cli`, config: { provider: `komodo` } },
     postHogCap,
 ];
@@ -211,6 +214,27 @@ describe(`ext-product-health`, () => {
         const view = activateAndCapture(productHealth);
         expect(view.detect(noRepos, [])).toEqual([]);
         expect(view.detect(noRepos, [postHogCap])).toEqual([{ key: `product-health`, title: `Product health`, icon: `usage` }]);
+    });
+});
+
+describe(`ext-forge-inbox`, () => {
+    it.each([undefined, false])(`registers no view or poll when backend availability is %s`, (available) => {
+        const { api, views } = capture({ available });
+        const context: ExtensionContext = { extensionId: `intentic.forge-inbox`, subscriptions: [] };
+        forgeInbox.activate(api, context);
+        for (const subscription of context.subscriptions) {
+            subscription.dispose();
+        }
+        expect(views).toEqual([]);
+        expect(context.subscriptions).toEqual([]);
+    });
+
+    it.each([gitHubCap, gitLabCap])(`offers one tile with the backend and a $config.provider connection`, (cap) => {
+        const view = activateAndCapture(forgeInbox);
+        expect(view.detect(noRepos, [])).toEqual([]);
+        expect(view.detect(noRepos, [postHogCap])).toEqual([]);
+        expect(view.detect(noRepos, [cap])).toEqual([{ key: `forge-inbox`, title: `Issues & PRs`, icon: `pull-request` }]);
+        expect(view.detect(noRepos, [gitHubCap, gitLabCap])).toHaveLength(1);
     });
 });
 

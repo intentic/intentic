@@ -38,7 +38,7 @@ const hookOf = (hooks: ReturnType<typeof bashTmuxHooks>) => {
     return hook;
 };
 
-const preToolUse = (toolInput: unknown, hooks = bashTmuxHooks()) =>
+const preToolUse = (toolInput: unknown, hooks = bashTmuxHooks(), agentId?: string) =>
     hookOf(hooks)(
         {
             hook_event_name: "PreToolUse",
@@ -48,13 +48,14 @@ const preToolUse = (toolInput: unknown, hooks = bashTmuxHooks()) =>
             session_id: "3f2a9b1c-0000-0000-0000-000000000000",
             transcript_path: "/tmp/t",
             cwd: WORKSPACE_ROOT,
+            ...(agentId === undefined ? {} : { agent_id: agentId }),
         },
         "tu-1",
         { signal: new AbortController().signal },
     );
 
-const rewritten = async (toolInput: unknown, hooks?: ReturnType<typeof bashTmuxHooks>): Promise<string | undefined> => {
-    const specific = syncHookOutput(await preToolUse(toolInput, hooks)).hookSpecificOutput;
+const rewritten = async (toolInput: unknown, hooks?: ReturnType<typeof bashTmuxHooks>, agentId?: string): Promise<string | undefined> => {
+    const specific = syncHookOutput(await preToolUse(toolInput, hooks, agentId)).hookSpecificOutput;
     const updated = specific?.hookEventName === "PreToolUse" ? specific.updatedInput : undefined;
     return updated?.["command"] as string | undefined;
 };
@@ -93,6 +94,21 @@ test("wraps the command in tmux-run under the session's agent-* tmux session, de
         name: "say-hi",
     });
     expect(files.dir).toStartWith(join(tmpdir(), "intentic-run-"));
+});
+
+// #72: an in-process subagent shares its parent's session id, so the output filter's repeat cache is told which agent ran
+// the command; the main thread's call names none.
+test("names the in-process subagent that made the call beside the line, and none for the main thread", async () => {
+    const callerOf = async (agentId?: string): Promise<string | undefined> => {
+        const command = (await rewritten({ command: "echo hi" }, undefined, agentId)) ?? "";
+        const dir = dirname((/ -f (\S+) /u.exec(command)?.[1] ?? "").replaceAll("'", ""));
+        const caller = join(dir, "caller");
+        const said = existsSync(caller) ? readFileSync(caller, "utf8") : undefined;
+        rmSync(dir, { recursive: true, force: true });
+        return said;
+    };
+    expect(await callerOf("a8afce09da420285a")).toBe("a8afce09da420285a");
+    expect(await callerOf()).toBeUndefined();
 });
 
 test("single-quotes in the command survive the handover, which quotes nothing", async () => {

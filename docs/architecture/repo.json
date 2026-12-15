@@ -79,6 +79,7 @@
                 "_extensions/connectors",
                 "_extensions/devices",
                 "_extensions/discord",
+                "_extensions/forge-inbox",
                 "_extensions/git-history",
                 "_extensions/google-workspace",
                 "_extensions/imap",

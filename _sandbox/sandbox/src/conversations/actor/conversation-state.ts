@@ -1,4 +1,5 @@
 import type { AgentJob, AgentScriptRun, AgentSummary, AgentWatch, ReviewTally, TurnProof, TurnReach } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentNeed } from "@intentic/sandbox-contract/schemas/needs";
 import type { KeepWarm } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
@@ -7,6 +8,7 @@ import { localZone, nextDayStartIn, type Zone } from "@intentic/sandbox-contract
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
+import { opt } from "../../opt.js";
 import type { FailedEnding, PriorEnding } from "../registry/agents-store.js";
 import { holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
 import { type HeldReading, heldReopen, sendableAt } from "./limit-booking.js";
@@ -47,6 +49,8 @@ export interface TurnUsage {
     readonly toolUses: number;
     // Children started, counted at birth; the live count comes from the subagent registry.
     readonly subagents: number;
+    // Some usage frame counted tokens and named no price, so `costUsd` is less than the turn spent (#74).
+    readonly unpriced?: boolean;
 }
 
 export interface TurnActivity {
@@ -197,6 +201,27 @@ export interface RestoredGrant {
 const NO_RESUME: ResumeRecords = { held: undefined, authFiring: false, stopTries: 0 };
 
 export const NO_USAGE: TurnUsage = { costUsd: 0, inputTokens: 0, outputTokens: 0, toolUses: 0, subagents: 0 };
+
+type Spent = { readonly [K in Exclude<keyof TurnUsage, "unpriced">]?: number | undefined };
+
+// What a frame spent, added to the turn's running usage (conversation-decide.ts's usage, tool_call and subagent frames).
+export const counted = (turn: TurnRuntime, spent: Spent): TurnRuntime => ({
+    ...turn,
+    usage: {
+        costUsd: turn.usage.costUsd + (spent.costUsd ?? 0),
+        inputTokens: turn.usage.inputTokens + (spent.inputTokens ?? 0),
+        outputTokens: turn.usage.outputTokens + (spent.outputTokens ?? 0),
+        toolUses: turn.usage.toolUses + (spent.toolUses ?? 0),
+        subagents: turn.usage.subagents + (spent.subagents ?? 0),
+        ...opt("unpriced", turn.usage.unpriced),
+    },
+});
+
+// A usage frame that counted tokens and named no price leaves the turn's cost a lower bound, which its settle files.
+export const pricedBy = (turn: TurnRuntime, frame: Extract<AgentEvent, { kind: "usage" }>): TurnRuntime =>
+    frame.costUsd === undefined && ((frame.inputTokens ?? 0) > 0 || (frame.outputTokens ?? 0) > 0 || (frame.cacheReadTokens ?? 0) > 0 || (frame.cacheCreationTokens ?? 0) > 0)
+        ? { ...turn, usage: { ...turn.usage, unpriced: true } }
+        : turn;
 
 export const freshRuntime = (): TurnRuntime => ({
     lastAt: undefined,

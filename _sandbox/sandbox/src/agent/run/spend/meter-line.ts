@@ -2,6 +2,7 @@ import type { HookCallback, ModelUsage, SDKMessage } from "@anthropic-ai/claude-
 import type { TurnHookList } from "../hook-timing.js";
 import { weightedTokens } from "./burn-weight.js";
 import { MessageTally } from "./message-tally.js";
+import { apiModel, learnUsdRates, resetUsdRates, usdOf } from "./usd-rates.js";
 
 /* THE HARNESS'S METER LINE (decide/experiments.ts meterLine): one short line after a tool result saying what the turn has
    spent so far: how full the context is against the model's window, what the turn cost, and how long it has run.
@@ -18,16 +19,10 @@ import { MessageTally } from "./message-tally.js";
 
 const PREFIX = "[harness]";
 
-// What results taught this daemon about each model: its window, keyed by the turn's model as asked (an `[1m]` suffix
-// keeps a long-window session apart from a standard one on the same API model), and what one input-token equivalent costs
-// in dollars, keyed by the API's model id (burn-weight.ts weighs the four kinds in the providers' own price ratios, so a
-// model's dollars are its weighted tokens times one rate). In memory: until a model's first result on this daemon its
-// window goes unsaid and its spend is said in input-token equivalents.
+// What results taught this daemon about each model's window, keyed by the turn's model as asked (an `[1m]` suffix keeps a
+// long-window session apart from a standard one on the same API model); its dollar rate is usd-rates.ts's. In memory:
+// until a model's first result on this daemon its window goes unsaid and its spend is said in input-token equivalents.
 const windows = new Map<string, number>();
-const usdPerWeighted = new Map<string, number>();
-
-// A model id without its context-window suffix (`claude-opus-5-5[1m]` to `claude-opus-5-5`), the form a message names.
-const apiModel = (model: string): string => model.replace(/\[[^\]]*\]$/u, "");
 
 /** What one line says; each absent part is left out rather than guessed. */
 export interface MeterReading {
@@ -105,22 +100,18 @@ export class MeterLine {
         if (window !== undefined && window > 0 && key !== undefined) {
             windows.set(key, window);
         }
-        for (const [model, row] of Object.entries(usage)) {
-            const weighted = weightedTokens({ input: row.inputTokens, output: row.outputTokens, cacheRead: row.cacheReadInputTokens, cacheWrite: row.cacheCreationInputTokens });
-            if (row.costUSD > 0 && weighted > 0) {
-                usdPerWeighted.set(apiModel(model), row.costUSD / weighted);
-            }
-        }
+        learnUsdRates(usage);
     }
 
     private usd(): number | undefined {
         let total = 0;
         for (const [model, weighted] of this.spent) {
-            const rate = usdPerWeighted.get(model);
-            if (rate === undefined) {
+            // Already weighed, so priced as that many uncached input tokens.
+            const usd = usdOf(model, { input: weighted });
+            if (usd === undefined) {
                 return undefined;
             }
-            total += weighted * rate;
+            total += usd;
         }
         return total;
     }
@@ -163,5 +154,5 @@ export class MeterLine {
 /** Every model fact the meter learned dropped: a suite's clean slate. */
 export const resetMeterFacts = (): void => {
     windows.clear();
-    usdPerWeighted.clear();
+    resetUsdRates();
 };

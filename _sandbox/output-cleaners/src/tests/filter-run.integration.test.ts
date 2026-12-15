@@ -71,6 +71,37 @@ test("the same output twice in one session collapses to a pointer at the first",
     expect(readdirSync(join(logsDir, "output-cache"))).toEqual(["s2.json"]);
 });
 
+// #72: in-process subagents share their parent's session id, so the pane log names the same session for all of them.
+// Each agent's first run of a command is its own to see; a repeat collapses only for the agent that already saw it.
+test("two subagents of one session each see a shared command's output in full the first time", () => {
+    const logsDir = tempDir();
+    const terminals = join(logsDir, "terminals");
+    const filter = fileURLToPath(new URL("../agent-output-filter.mjs", import.meta.url));
+    const body = `${Array.from({ length: 60 }, (_, index) => `rule ${index} of the setup every subagent was told to read`).join("\n")}\n`;
+    const run = (pane: string, agent: string): string =>
+        spawnSync("node", [filter, "cat rules.md", "0", "0", join(terminals, `agent-s3-${pane}.log`), "", agent], {
+            input: body,
+            encoding: "utf8",
+            env: { PATH: process.env["PATH"] ?? "", INTENTIC_TERMINAL_LOGS_DIR: terminals },
+        }).stdout;
+    expect(run("%1", "a1")).toBe(body);
+    expect(run("%2", "a2")).toBe(body);
+    // The parent, with no agent id, has not seen it either.
+    expect(run("%3", "")).toBe(body);
+    // Each agent's own repeat still collapses.
+    expect(run("%4", "a1")).toContain(CACHE_MARKER);
+    expect(readdirSync(join(logsDir, "output-cache")).toSorted()).toEqual(["agent-s3.json", "agent-s3~a1.json", "agent-s3~a2.json"]);
+});
+
+test("reading a pointer's kept output is never collapsed, however often it is read", () => {
+    const logsDir = tempDir();
+    const body = `${Array.from({ length: 60 }, (_, index) => `kept line ${index} that a pointer named`).join("\n")}\n`;
+    const kept = join(logsDir, "raw-output", "s4-a.log");
+    for (const command of [`retrieve-output ${kept}`, `retrieve-output ${kept}`, `cat ${kept}`, `cat ${kept}`]) {
+        expect(filterRun(body, { command, logsDir, runName: "s4-b.log", sessionKey: "s4" }).out).not.toContain(CACHE_MARKER);
+    }
+});
+
 test("without a logs directory nothing is kept and the trim still happens", () => {
     const { out } = filterRun(LONG, { command: "./build.sh" });
     expect(out).toContain("--- [exit 0, 0s] 300 lines filtered to 81\n");

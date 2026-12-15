@@ -341,6 +341,8 @@ export interface FleetRecall extends FleetRow {
     readonly inputTokens: number;
     readonly outputTokens: number;
     readonly usage: FleetUsage;
+    // Turns whose spend was counted with no price, so `costUsd` is a lower bound (#74); absent when none.
+    readonly unpricedTurns?: number;
     readonly toolUses?: number;
     readonly subagents?: number;
     readonly createdAt: number;
@@ -385,7 +387,7 @@ const failureOf = (ending: Ending): Pick<FleetRecall, "failure" | "failureCode" 
 const spendOf = (
     deps: FleetRecallDeps,
     entry: PersistedAgent,
-): Pick<FleetRecall, "costUsd" | "inputTokens" | "outputTokens" | "toolUses" | "usage"> => {
+): Pick<FleetRecall, "costUsd" | "inputTokens" | "outputTokens" | "toolUses" | "usage" | "unpricedTurns"> => {
     const live = deps.agents.get(entry.id);
     const { totals } = entry;
     const costUsd = Math.max(totals.costUsd, live?.costUsd ?? 0);
@@ -395,7 +397,7 @@ const spendOf = (
     const counted = inputTokens + outputTokens > 0;
     const ran = totals.turns > 0 || toolUses > 0;
     const usage: FleetUsage = costUsd > 0 ? "recorded" : counted ? "unpriced" : ran ? "unrecorded" : "recorded";
-    return { costUsd, inputTokens, outputTokens, toolUses, usage };
+    return { costUsd, inputTokens, outputTokens, toolUses, usage, ...present({ unpricedTurns: totals.unpricedTurns }) };
 };
 
 // A spawned child whose next turn waits to start (for memory, a seat, the owner): its parent's roster row says what for.

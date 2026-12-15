@@ -23,6 +23,7 @@ import { opt } from "../../../opt.js";
 import { type CacheCreationBuckets, ttlFromCacheCreation } from "../turn/prompt-cache.js";
 import { noteRetryCause } from "../turn/turn-pulse.js";
 import { MessageTally } from "../spend/message-tally.js";
+import { learnUsdRates } from "../spend/usd-rates.js";
 import { promptFingerprint } from "../prompt-fingerprint.js";
 import { noteSubagentSpawn, noteSubagentTask, type SubagentTaskMessage, type SubagentTurn } from "../../subagents/subagents.js";
 import { noteJobNotice, noteJobShell, noteModelRequest } from "../../tools/jobs/background-jobs.js";
@@ -605,7 +606,7 @@ class TurnFold {
     // Tool calls surface here (text and thinking streamed as deltas); a subagent's failure is its Agent call's result, not the turn's.
     // Returns true when the message ends the whole stream (a refused credential, onFailure).
     private async *onAssistant(message: SDKAssistantMessage, sessionId: unknown, parent: string | undefined): AsyncGenerator<AgentEvent, boolean> {
-        if (this.tally.take(message.message.id, message.message.usage) !== undefined) {
+        if (this.tally.take(message.message.id, message.message.usage, message.message.model) !== undefined) {
             yield this.tally.spendFrame();
         }
         if (message.error !== undefined) {
@@ -982,6 +983,8 @@ class TurnFold {
     }
 
     private async *onResult(message: SdkOf<"result">): AsyncGenerator<AgentEvent> {
+        // Every result teaches each model's dollar rate, which prices a later stream that ends owing (usd-rates.ts).
+        learnUsdRates(message.modelUsage);
         yield* this.tally.resultFrames(message, { opening: this.opening, fingerprint: this.fingerprint?.hash });
         // Context-window fill: pairs the latest message_start size with the model's window, keyed by the turn's model.
         if (this.contextTokens !== undefined) {

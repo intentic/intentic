@@ -1,0 +1,99 @@
+import type { Item } from "./wire";
+
+/* WHAT AN ITEM OWES THE READER, the one rule the badge, the view's sections and the agent's tool all count by, the rule
+   Pipelines and Product health count by: a tile that stays red over work an agent is already doing teaches the reader to
+   stop looking. So an item counts only when its next move is the reader's: an issue nobody is on, or whose agent gave it
+   back; its agent waiting on an answer or a review; its fix landed and still to ship, or shipped and the issue still
+   open; a pull request whose checks fail with nobody on it, whose review is asked of the connected account, or that is
+   green and ready to merge. An agent at work, a draft, a pull request waiting on its author or on other people, an issue
+   assigned to somebody else, and a failing run the Pipelines board already owes are shown, never counted. */
+
+export type Owed =
+    // An issue nobody is on.
+    | `unowned`
+    // Its agent ended without a fix.
+    | `handed-back`
+    // A pull request's checks fail and nobody is on it (only when the Pipelines board does not already show that run).
+    | `checks`
+    // Its agent waits on the reader: a question, a plan, a permission.
+    | `answer`
+    // A fix is held on its agent's branch, waiting to be reviewed and landed.
+    | `held`
+    // The fix is in the workspace or committed: commit and push it.
+    | `ship`
+    // The fix is pushed and the issue still open: close it, naming the commit.
+    | `close`
+    // A review asked of the connected account.
+    | `review`
+    // Green, mergeable, not a draft.
+    | `merge`;
+
+export const owedOf = (item: Item): Owed | undefined => {
+    if (item.lane === `closed`) {
+        return undefined;
+    }
+    const stance = item.agent?.stance;
+    if (stance === `working` || stance === `waiting`) {
+        return undefined;
+    }
+    if (stance === `needs-you`) {
+        return `answer`;
+    }
+    if (stance === `ready`) {
+        return `held`;
+    }
+    if (item.kind === `issue`) {
+        if (item.fixedBy !== undefined) {
+            return item.fixedBy.pushed ? `close` : `ship`;
+        }
+        if (stance === `landed`) {
+            return `ship`;
+        }
+        if (item.lane !== `fix`) {
+            return undefined;
+        }
+        return stance === `ended` ? `handed-back` : `unowned`;
+    }
+    // A pull request's review agent that ended or landed leaves the pull request where its own state puts it.
+    switch (item.lane) {
+        case `checks`:
+            return `checks`;
+        case `review`:
+            return `review`;
+        case `merge`:
+            return `merge`;
+        default:
+            return undefined;
+    }
+};
+
+// The owed kinds that are trouble rather than routine: what tints the badge a warning.
+const TROUBLE: ReadonlySet<Owed> = new Set([`checks`, `answer`, `handed-back`]);
+
+export interface Attention {
+    readonly owed: number;
+    // Agents at work on the rest: shown beside the count, never in it.
+    readonly handled: number;
+    readonly tone: `warning` | `info`;
+}
+
+/** The badge's reading: how many items owe the reader, how many agents are on the rest, and how loud to be. A warning
+ *  for a failing check nobody is on, an agent waiting on an answer or one that gave an issue back; the resting tone for
+ *  the routine (an issue to start on, a review, a merge). Never danger: Pipelines speaks for a broken main. */
+export const attentionOf = (items: readonly Item[]): Attention => {
+    let owed = 0;
+    let handled = 0;
+    let tone: Attention[`tone`] = `info`;
+    for (const item of items) {
+        const owes = owedOf(item);
+        if (owes === undefined) {
+            handled += item.agent?.stance === `working` || item.agent?.stance === `waiting` ? 1 : 0;
+            continue;
+        }
+        owed += 1;
+        if (TROUBLE.has(owes)) {
+            tone = `warning`;
+        }
+    }
+    return { owed, handled, tone };
+};

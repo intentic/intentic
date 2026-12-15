@@ -1,0 +1,98 @@
+# forge-inbox
+
+The Issues & PRs rail view: the open issues and pull requests (merge requests on GitLab) of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the press that puts an agent on it.
+
+```mermaid
+flowchart LR
+    forge["GitHub · GitLab"] -->|"webhook: issues, comments,<br/>pull requests, MRs, notes"| door["daemon webhook door<br/>CI feed item frame"]
+    door -->|"api.events ci<br/>a nudge, no words"| backend["backend<br/>rounds · lanes · fixed-by"]
+    backend -->|"/forge/items, /forge/items/read<br/>a round every 5 min"| daemon["daemon forge routes<br/>forge/items/"]
+    daemon --> forge
+    backend -->|"GET /snapshot"| view(["Issues & PRs<br/>rail tile + badge"])
+    view -->|"Fix · Review with agent"| backend
+    backend -->|"POST /agent as the presser,<br/>isolated worktree"| agent["forge-&lt;digest&gt;<br/>conversation"]
+    view -->|"Comment · Close · Reopen · Merge"| backend
+    backend -->|"/listeners/forge/dispatch"| autos["Automations<br/>held to the strangers floor"]
+    tools["agent tools<br/>items · item_brief"] --> backend
+```
+
+- Built in, like Pipelines and Product health: the view compiles into the web bundle and the backend (`dist/server.js`)
+  is baked into the image. One tile however many repositories, shown when the sandbox advertises the backend and has
+  a GitHub or GitLab connection.
+- Reading and writing the forge stay in the daemon (`_sandbox/sandbox/src/forge/items/`, typed routes under `/forge`),
+  beside the CI forge clients that already hold each account's token. This package never sees a token: it asks the
+  daemon, which maps a repository to its forge project the way the Pipelines board does.
+- Not the issues extension (`extensions/issues`), which holds the owner's own bug reports, and not Pipelines, which
+  owns a failed CI job. A pull request whose failing run the Pipelines board already shows lands in the `pipelines`
+  lane here: its glyph links to that board and its row shows that board's fix agent, so a breakage has one fix
+  control.
+
+## What a round reads, and what it becomes
+
+Every five minutes, and within a minute of a nudge, the backend lists each mapped repository's open issues and pull
+requests once (`/forge/items`: one GraphQL query on GitHub, two lists and up to 30 merge request details on GitLab;
+at most 100 of each, and the repository says so when more are open). It joins the failing runs the CI cache knows, and
+reads the local git log for commits whose message says `Fixes #N` (`src/server/fixed-by.ts`), noting whether the
+remote has them yet. `src/server/lanes.ts` turns each item into a **lane**, the decision that matters most:
+
+| Item | Lane |
+| --- | --- |
+| An open issue, nobody else assigned | `fix` |
+| An issue assigned to somebody else | `others` |
+| A pull request whose checks fail | `checks`, or `pipelines` when the Pipelines board shows that failing run |
+| A review asked of the connected account | `review` |
+| Green, mergeable, not a draft | `merge` |
+| A draft, changes asked for, or conflicts | `author` |
+| Checks still running, a review asked of other people | `others` |
+| Closed from here | `closed`, kept a day so Reopen is one press away |
+
+A webhook delivery never carries words this far. The daemon's door checks the signature, keeps nothing of the body
+but which repository and item moved, and publishes a CI feed `item` frame; the backend reads that as "read this
+repository again soon".
+
+## Things worth knowing before you edit this
+
+- **The badge counts what is owed, not what is open** (`src/owed.ts`, the rule Pipelines and Product health count
+  by). An item counts when its next move is the reader's: an issue nobody is on or whose agent gave it back, an agent
+  waiting on an answer or a review, a fix to ship, a pushed fix with the issue still open, failing checks nobody is on,
+  a review asked of you, a pull request ready to merge. An agent at work, a draft, an item waiting on its author or on
+  other people, and a failing run Pipelines already owes are shown, never counted. Viewing never clears it.
+- **The agent is found by its id, never a store.** Every attempt at an item derives from `fixBase` (`forge-` and two
+  FNV digests of `<repo>:<kind>:<number>`), and attempt 2 onward is `<base>_<n>`, so a press is planned by the
+  contract's `planFixAttempt` and the stance on a row is `fixStance`. A second press continues an ended attempt and is
+  refused while one is in play. An automation's wake is joined by the conversation its dispatch opened instead.
+- **Fix and Review are different turns.** Both start as the person who pressed (`api.caller`), in an isolated
+  worktree, under the `forge-fix` model role. Fix on an issue is told where the repository is in the workspace and to
+  end its final message with `Fixes #N`, so the owner's commit closes the issue when it is pushed. Review on a pull
+  request reads the diff and reports to the owner; it never posts on the forge.
+- **Everything somebody else wrote is fenced.** The title, the description, comments and even branch names may carry
+  a stranger's words. The brief (`src/server/brief.ts`) keeps the connected account's own words outside and puts the
+  rest between marks carrying a fresh random nonce (`@intentic/base/evidence-fence`, shared with Product health), and
+  every turn is marked `outsideWake`. The `forge` listener declares `strangers: "report"`, so an automation's wakes on
+  a new issue, a new pull request or checks starting to fail are held to the owner's floor. The view shows all of it
+  as plain text.
+- **Every forge write is a person's press.** Comment, Close (with an optional comment), Reopen and Merge are
+  confirmed in a dialog and checked against the presser's tier (maintainer or owner) on the backend; the daemon's
+  write routes are never offered to a control token. A merge is held to the head commit the person saw, and the forge's
+  refusal comes back in its own words. When a pushed commit says it fixes an open issue, the row offers Close with
+  the comment prefilled with that commit. Nothing writes to a forge by itself.
+- **An item closed from here may still be listed open for a moment.** The forge's lists lag; a round ignores it for
+  a minute after the press, and after that reads it as reopened.
+
+## Key files
+
+- [src/server/server.ts](src/server/server.ts): the backend's activation: routes, tools, the CI events.
+- [src/server/service.ts](src/server/service.ts): the rounds' timing, the nudges and every press.
+- [src/server/round.ts](src/server/round.ts): one round over the mapped repositories, and what it keeps when a read fails.
+- [src/server/lanes.ts](src/server/lanes.ts): what an item asks of somebody, read off the forge.
+- [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around other people's words.
+- [src/server/wake.ts](src/server/wake.ts): waking automations through the `forge` listener.
+- [src/owed.ts](src/owed.ts): what an item owes the reader, the badge's rule.
+- [src/InboxView.vue](src/InboxView.vue): the board, a group per repository and sections in the order they owe a decision.
+
+## Commands
+
+```sh
+pnpm --filter @intentic/ext-forge-inbox test
+pnpm --filter @intentic/ext-forge-inbox build    # dist/server.js, the backend bundle the image carries
+```

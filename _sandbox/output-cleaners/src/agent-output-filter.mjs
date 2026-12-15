@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agent-output-filter <command> <exit-code> <duration-s> [pane-log-path] [pipeline-statuses]: filters an agent's Bash
+// agent-output-filter <command> <exit-code> <duration-s> [pane-log-path] [pipeline-statuses] [agent-id]: filters an agent's Bash
 // output before the model sees it, running ./cleaners.mjs on success, passing through non-ANSI content on failure.
 // Fails open; copied into the image as /usr/local/bin/agent-output-filter with ./cleaners.mjs alongside it.
 // `filterRun` is the whole pass with its inputs resolved; this file's `main` is the sandbox's adapter onto it (argv and
@@ -12,6 +12,7 @@ import {
     ANSI,
     bodyBytes,
     CACHE_MARKER,
+    cacheKeyOf,
     CLEANERS,
     cleanLines,
     collapseCached,
@@ -534,7 +535,7 @@ const testOutcomesOf = (terminalsDir) => {
 };
 
 const main = async () => {
-    const [command = "", exitCode = "0", durationS = "0", logPath = "", pipeline = ""] = process.argv.slice(2);
+    const [command = "", exitCode = "0", durationS = "0", logPath = "", pipeline = "", agentId = ""] = process.argv.slice(2);
     const chunks = [];
     for await (const chunk of process.stdin) {
         chunks.push(chunk);
@@ -559,8 +560,9 @@ const main = async () => {
         logsDir: terminalsDir !== undefined && terminalsDir !== "" ? join(terminalsDir, "..") : undefined,
         // Named after the pane log, which is unique per command: one window, one pane id.
         runName: logPath === "" ? undefined : basename(logPath),
-        // Every command of a session runs in a new pane, so the session is the pane log's name minus the pane.
-        sessionKey: sessionKeyFromLog(logPath),
+        // Every command of a session runs in a new pane, so the session is the pane log's name minus the pane; an
+        // in-process subagent shares its parent's session, so its own id narrows the key to the agent that saw the output.
+        sessionKey: cacheKeyOf(sessionKeyFromLog(logPath), agentId),
         // The conversation running this command: the holdout arm and the harm metric's grouping depend on it.
         conversationId: process.env["INTENTIC_TURN_OWNER"],
         values,

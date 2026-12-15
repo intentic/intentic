@@ -277,6 +277,9 @@ const TotalsSchema = z.object({
     turns: z.number(),
     toolUses: z.number(),
     subagents: z.number(),
+    // Turns that counted tokens and named no price (a stream cut before its result, a runtime that prices nothing), so
+    // `costUsd` is a lower bound while this is above zero. Added 2026-12-15 (#74), optional: before it, nobody counted.
+    unpricedTurns: z.number().optional(),
 });
 export type Totals = z.infer<typeof TotalsSchema>;
 

@@ -4,6 +4,7 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import * as activity from "@intentic/ext-activity";
 import * as approvals from "@intentic/ext-approvals";
 import * as automations from "@intentic/ext-automations";
+import * as forgeInbox from "@intentic/ext-forge-inbox";
 import * as gitHistory from "@intentic/ext-git-history";
 import * as onlyoffice from "@intentic/ext-onlyoffice";
 import * as pipelines from "@intentic/ext-pipelines";
@@ -24,6 +25,6 @@ import * as viewers from "@intentic/ext-viewers";
 // it under. Typed on the array below so a package that stops exporting one fails here.
 export type BuiltinModule = ExtensionModule & { readonly manifest: ExtensionManifest };
 
-const modules: readonly BuiltinModule[] = [automations, approvals, activity, pipelines, gitHistory, onlyoffice, preview, productHealth, viewers];
+const modules: readonly BuiltinModule[] = [automations, approvals, activity, pipelines, forgeInbox, gitHistory, onlyoffice, preview, productHealth, viewers];
 
 export const builtinModules: ReadonlyMap<string, BuiltinModule> = new Map(modules.map((module) => [extensionIdOf(module.manifest), module]));

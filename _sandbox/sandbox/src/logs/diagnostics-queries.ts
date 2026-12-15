@@ -108,6 +108,8 @@ const turnRow = (row: UsageTurn): string =>
         ...roomOf(row),
         ...ranOn(row),
         costUsd: row.costUsd,
+        // Its zero (or what a result priced) is a floor: tokens were counted with no price (#74).
+        ...opt("costKnown", row.costKnown === false ? false : undefined),
         durationMs: row.durationMs,
         // Where its wall time went, in one line: the model, commands, memory waits, children, a person, the sandbox.
         ...opt("time", row.time === undefined ? undefined : turnTimeSentence(row.time)),

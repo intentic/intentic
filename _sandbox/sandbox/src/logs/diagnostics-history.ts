@@ -204,10 +204,14 @@ const activityText = (event: ActivityEvent): string => {
     );
 };
 
+// A turn's cost as the ledger knows it: a row filed with no price says so rather than reading as free (#74).
+const costText = (row: UsageTurn): string =>
+    row.costKnown !== false ? `$${row.costUsd.toFixed(2)}` : row.costUsd > 0 ? `$${row.costUsd.toFixed(2)} or more (not all of it priced)` : "cost not reported";
+
 const turnText = (row: UsageTurn): string => {
     const error = [row.errorCode, row.errorMessage].filter((part) => part !== undefined).join(": ");
     return oneLine(
-        `turn ended ${row.outcome ?? "unrecorded"}${row.turnId === undefined ? "" : ` turn ${row.turnId.slice(0, 8)}`} on ${row.provider}${row.model === undefined ? "" : `/${row.model}`} after ${Math.round(row.durationMs / 1000)} s, $${row.costUsd.toFixed(2)}${row.verification === undefined ? "" : `, ${row.verification}`}${error === "" ? "" : `: ${error}`}`,
+        `turn ended ${row.outcome ?? "unrecorded"}${row.turnId === undefined ? "" : ` turn ${row.turnId.slice(0, 8)}`} on ${row.provider}${row.model === undefined ? "" : `/${row.model}`} after ${Math.round(row.durationMs / 1000)} s, ${costText(row)}${row.verification === undefined ? "" : `, ${row.verification}`}${error === "" ? "" : `: ${error}`}`,
         TEXT_CHARS,
     );
 };

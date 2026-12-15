@@ -46,6 +46,7 @@ envnames=()
 agentcmd=""
 jobdir=""
 cmdfile=""
+callerid=""
 while getopts e:b:f: opt; do
     case "$opt" in
         # Regex first: [[ ]] short-circuits, so an invalid name never reaches the (fatal under bash) indirect
@@ -69,6 +70,7 @@ if [ -n "$cmdfile" ]; then
     agentcmd="$(cat "$cmddir/said" 2>/dev/null)"
     callsoft="$(cat "$cmddir/soft" 2>/dev/null)"
     callwall="$(cat "$cmddir/wall" 2>/dev/null)"
+    callerid="$(cat "$cmddir/caller" 2>/dev/null)"
 else
     cmd="$2"
     name="${3:-run}"
@@ -275,7 +277,9 @@ emit() {
     if [ "${INTENTIC_RUN_FILTER:-1}" != "0" ] && command -v "$filter" >/dev/null 2>&1; then
         # Without the image's NODE_OPTIONS preload (the heavy-command hook): the filter starts no process for it to
         # hold, and loading it was 4 of the filter's 35 ms (measured 2026-10-04).
-        NODE_OPTIONS="" "$filter" "$agentcmd" "$1" "$SECONDS" "$logfile" "$(cat "$d/pipestatus" 2>/dev/null)" < "$d/out" 2>/dev/null && return
+        # The last argument names the in-process subagent that ran it (the hook's `caller` file), so the filter's repeat
+        # cache is that agent's alone, never its parent's or a sibling's (#72).
+        NODE_OPTIONS="" "$filter" "$agentcmd" "$1" "$SECONDS" "$logfile" "$(cat "$d/pipestatus" 2>/dev/null)" "$callerid" < "$d/out" 2>/dev/null && return
     fi
     if [ -n "${INTENTIC_RUN_OUTPUT_BYTES:-}" ]; then
         tail -c "$INTENTIC_RUN_OUTPUT_BYTES" "$d/out" 2>/dev/null

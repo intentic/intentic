@@ -4,6 +4,7 @@ import { opt } from "../../../opt.js";
 import { turnPulseOf } from "../turn/turn-pulse.js";
 import type { TokenCounts } from "./burn-weight.js";
 import { meterTokens } from "./token-meter.js";
+import { usdOf } from "./usd-rates.js";
 
 /* WHAT A CLAUDE CODE STREAM SPENT, as its messages and its results say it (agent/run/harness/claude-code-stream.ts's accounting).
 
@@ -20,7 +21,12 @@ import { meterTokens } from "./token-meter.js";
    neither, and its parent filed 2244 s of work at no tokens (2026-12-14). So what it counts also goes out as it counts
    it: a `spend` frame after each message that added something, the stream's running total under an id of its own,
    which the result and owed frames name as the stream they account for. The parent books what these counted that no
-   usage frame accounted for (settle/runner-spend.ts). */
+   usage frame accounted for (settle/runner-spend.ts).
+
+   AN OWED FRAME IS PRICED where it can be: what was counted since the last result is kept per model too, and priced at
+   the rate results taught this daemon for each (usd-rates.ts). A turn a provider outage ended after an hour, with eight
+   subagents' work in it, was filed at $0 while it had spent about $13 (2026-12-15, #74). Where any model it spent on has
+   no rate yet, the frame stays tokens only and its row reads as unpriced. */
 
 /** One message's usage, as the Messages API names it. */
 export interface MessageUsage {
@@ -69,8 +75,10 @@ export class MessageTally {
     readonly stream = randomUUID();
     // The most each message reached so far, by id.
     private readonly seen = new Map<string, Counted>();
-    // What was counted since the last result reported its own accounting.
+    // What was counted since the last result reported its own accounting, and the same split by the model that spent it
+    // (a message naming none under "", which no rate prices).
     private since: Counted = zero();
+    private sinceByModel = new Map<string, Counted>();
     // Everything counted, never reset: what each `spend` frame says.
     private total: Counted = zero();
     // The query's running total as of the last result, in USD: the SDK reports that total, a frame only its growth.
@@ -85,8 +93,9 @@ export class MessageTally {
         this.spentUsd = carriedCostUsd;
     }
 
-    /** A message's usage as it stands now; answers what it adds to what was already counted, or undefined for nothing new. */
-    take(id: string | undefined, usage: MessageUsage | undefined): TokenCounts | undefined {
+    /** A message's usage as it stands now; answers what it adds to what was already counted, or undefined for nothing new.
+     *  `model` is the model the message names, which prices it if the stream ends owing it. */
+    take(id: string | undefined, usage: MessageUsage | undefined, model?: string): TokenCounts | undefined {
         if (usage === undefined) {
             return undefined;
         }
@@ -101,6 +110,8 @@ export class MessageTally {
             return undefined;
         }
         this.since = combined(this.since, added, (sum, more) => sum + more);
+        const key = model ?? "";
+        this.sinceByModel.set(key, combined(this.sinceByModel.get(key) ?? zero(), added, (sum, more) => sum + more));
         this.total = combined(this.total, added, (sum, more) => sum + more);
         if (this.conversationId !== undefined) {
             meterTokens(turnPulseOf(this.conversationId), added);
@@ -120,7 +131,14 @@ export class MessageTally {
         if (message.usage === undefined && message.total_cost_usd === undefined) {
             return;
         }
+        // A crash's result may carry zeroed values (the SDK says so): one reporting no spend over messages that spent
+        // accounts for nothing, so what they spent goes on as owed, priced where it can be, rather than filed at $0.
+        if (message.total_cost_usd === 0 && !isEmpty(this.since)) {
+            yield* this.owedFrames();
+            return;
+        }
         this.since = zero();
+        this.sinceByModel = new Map();
         yield {
             kind: "usage",
             ...opt("costUsd", this.spentSince(message.total_cost_usd)),
@@ -140,18 +158,37 @@ export class MessageTally {
     /** What was counted since the last result, once, as a usage frame: the spend a stream that ended without one still owes. */
     *owedFrames(): Generator<AgentEvent> {
         const owed = this.since;
+        const costUsd = this.owedUsd();
         this.since = zero();
+        this.sinceByModel = new Map();
         if (isEmpty(owed)) {
             return;
         }
         yield {
             kind: "usage",
+            ...opt("costUsd", costUsd),
             inputTokens: owed.input,
             outputTokens: owed.output,
             cacheReadTokens: owed.cacheRead,
             cacheCreationTokens: owed.cacheWrite,
             ...this.named(),
         };
+    }
+
+    // What the owed tokens cost at each model's learned rate; undefined where any of them has none.
+    private owedUsd(): number | undefined {
+        let total = 0;
+        for (const [model, counts] of this.sinceByModel) {
+            if (isEmpty(counts)) {
+                continue;
+            }
+            const usd = model === "" ? undefined : usdOf(model, { input: counts.input, output: counts.output, cacheRead: counts.cacheRead, cacheWrite: counts.cacheWrite });
+            if (usd === undefined) {
+                return undefined;
+            }
+            total += usd;
+        }
+        return total;
     }
 
     // The stream a usage frame accounts for, named once it sent a `spend` frame there is to account for.

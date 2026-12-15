@@ -1,0 +1,142 @@
+{
+    "title": "Issues & PRs",
+    "badge": {
+        "owed": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
+        "handled": "{count} z agentem przy pracy"
+    },
+    "view": {
+        "refresh": "Odczytaj forge teraz",
+        "readAt": "odczytano {when}",
+        "neverRead": "jeszcze nie odczytano",
+        "reading": "Odczytywanie issues i pull requestów…",
+        "noRepos": "Połącz GitHub lub GitLab na stronie Możliwości, a tutaj pojawią się otwarte issues i pull requesty repozytoriów z przestrzeni roboczej.",
+        "connect": "Połącz GitHub",
+        "allClear": "Żadne issue ani pull request nie potrzebuje teraz ciebie.",
+        "nothingOpen": "Nic nie jest otwarte.",
+        "couldNotRead": "Nie udało się odczytać Issues & PRs.",
+        "problem": "Nie udało się odczytać {repo}: {message}",
+        "truncated": "{repo} ma więcej otwartych, niż mieści jeden odczyt: pominięto te najdawniej aktualizowane.",
+        "pressFailed": "Nie udało się."
+    },
+    "rail": {
+        "all": "Wszystkie repozytoria",
+        "repos": "Repozytoria",
+        "show": "Pokaż",
+        "owed": "Czeka na ciebie",
+        "open": "Otwarte"
+    },
+    "section": {
+        "fix": "Do naprawy",
+        "waiting": "Czeka na ciebie",
+        "review": "Twoja recenzja",
+        "merge": "Gotowe do scalenia",
+        "working": "Agent przy pracy",
+        "others": "Czeka na innych",
+        "closed": "Zamknięte stąd"
+    },
+    "kind": {
+        "issue": "Issue",
+        "pull": "Pull request"
+    },
+    "checks": {
+        "success": "Testy przechodzą",
+        "failure": "Testy nie przechodzą",
+        "pending": "Testy w toku",
+        "onPipelines": "Testy nie przechodzą: Pipelines pokazuje przebieg i jego poprawkę"
+    },
+    "describe": {
+        "closedHere": "zamknięte stąd",
+        "fixedPushed": "naprawione w {sha}, wypchnięte",
+        "fixedLocal": "naprawione w {sha}, jeszcze nie wypchnięte",
+        "assigned": "przypisane do {who}",
+        "draft": "szkic",
+        "onPipelines": "nieudany przebieg w Pipelines",
+        "changesRequested": "zażądano zmian",
+        "conflicts": "konflikt z gałęzią bazową",
+        "checksRunning": "testy w toku",
+        "reviewOf": "recenzja poproszona od {who}",
+        "reviewRequired": "wymaga recenzji",
+        "into": "do {base}",
+        "you": "ty"
+    },
+    "row": {
+        "fix": "Napraw z agentem",
+        "review": "Zrecenzuj z agentem",
+        "merge": "Scal",
+        "comment": "Skomentuj",
+        "close": "Zamknij",
+        "closeFixed": "Zamknij z komentarzem",
+        "reopen": "Otwórz ponownie",
+        "open": "Otwórz w {host}",
+        "pipelinesAgent": "Pipelines: {stance}"
+    },
+    "launch": {
+        "fix": "Napraw {ref}: {title}",
+        "review": "Zrecenzuj {ref}: {title}",
+        "fixing": "Agent bierze się do pracy",
+        "reviewing": "Czytanie zmiany"
+    },
+    "press": {
+        "placeholder": "Napisz komentarz",
+        "merge": {
+            "header": "Scalić {ref}?",
+            "description": "Scala do {base} w {host}, jako połączone konto.",
+            "confirm": "Scal",
+            "done": "Scalono {ref}."
+        },
+        "close": {
+            "header": "Zamknąć {ref}?",
+            "description": "Zamyka w {host}, jako połączone konto. Najpierw publikowany jest komentarz; zostaw go pustym, aby zamknąć bez niego.",
+            "confirm": "Zamknij bez komentarza",
+            "withComment": "Skomentuj i zamknij",
+            "fixedIn": "Naprawione w {sha}.",
+            "done": "Zamknięto {ref}."
+        },
+        "comment": {
+            "header": "Skomentuj {ref}",
+            "description": "Publikowany w {host} jako połączone konto, widoczny dla każdego, kto może czytać projekt.",
+            "confirm": "Opublikuj komentarz",
+            "done": "Skomentowano {ref}."
+        },
+        "reopen": {
+            "header": "Otworzyć ponownie {ref}?",
+            "description": "Otwiera ponownie w {host}, jako połączone konto.",
+            "confirm": "Otwórz ponownie",
+            "done": "Otwarto ponownie {ref}."
+        }
+    },
+    "evidence": {
+        "branch": "Gałąź",
+        "branchInto": "{head} do {base}",
+        "checks": "Testy",
+        "checksState": {
+            "success": "przechodzą",
+            "failure": "nie przechodzą",
+            "pending": "w toku",
+            "none": "brak"
+        },
+        "review": "Recenzja",
+        "reviewState": {
+            "approved": "zatwierdzona",
+            "changes-requested": "zażądano zmian",
+            "required": "wymagana"
+        },
+        "reviewers": "Poproszeni o recenzję",
+        "mergeable": "Do scalenia",
+        "mergeableState": {
+            "mergeable": "tak",
+            "conflicting": "konflikt z gałęzią bazową",
+            "unknown": "jeszcze nie wiadomo"
+        },
+        "fixedPushed": "mówi, że to naprawia, i jest wypchnięty: {subject}",
+        "fixedLocal": "mówi, że to naprawia, i nie jest jeszcze wypchnięty: {subject}",
+        "reading": "Odczytywanie z {host}…",
+        "couldNotRead": "Nie udało się odczytać z {host}: {message}",
+        "changes": "{count} zmieniony plik | {count} zmienione pliki | {count} zmienionych plików",
+        "moreFiles": "i {count} więcej",
+        "description": "Opis",
+        "noDescription": "Brak opisu.",
+        "comments": "{count} komentarz | {count} komentarze | {count} komentarzy",
+        "deleted": "usunięte konto"
+    }
+}

@@ -179,8 +179,9 @@ const annotationsAsked = (fetchFn: FetchFn, project: ForgeProject, jobId: number
 const githubJobLists = jobLists<GithubJob>((jobs) => jobs.length > 0 && jobs.every((job) => job.status === "completed"));
 
 // What a sandbox's hook on a GitHub repository delivers: each finished run, and each finished job, so a failure is heard
-// the moment its job fails rather than when the whole run does.
-const GITHUB_HOOK_EVENTS = ["workflow_run", "workflow_job"];
+// the moment its job fails rather than when the whole run does; and (2026-12-15) each issue and pull request that moves,
+// so the Issues & PRs board (the forge-inbox extension) reads it within a minute instead of on its next round.
+const GITHUB_HOOK_EVENTS = ["workflow_run", "workflow_job", "issues", "issue_comment", "pull_request", "pull_request_review"];
 
 // Called workflow files read for one run's graph, at most.
 const CALLED_FILES_READ = 40;
@@ -333,7 +334,7 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
                 });
                 return;
             }
-            // A hook registered before jobs were heard one by one delivers finished runs only: it learns the rest.
+            // A hook registered before jobs, issues and pull requests were heard delivers less: it learns the rest.
             const missing = GITHUB_HOOK_EVENTS.filter((event) => !(mine.events ?? []).includes(event));
             if (missing.length > 0) {
                 await throwOn(

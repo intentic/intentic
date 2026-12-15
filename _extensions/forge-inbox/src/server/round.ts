@@ -1,0 +1,152 @@
+import { errorMessage } from "@intentic/base/errors";
+import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { Item, RepoState } from "../wire.js";
+import type { ForgeDaemon, ForgeRepo } from "./daemon.js";
+import { fixedByOf, type Git, readCommits } from "./fixed-by.js";
+import { itemsOf } from "./lanes.js";
+import { pruned, type State, type StateDocument } from "./state.js";
+import { type Transition, transitionsOf } from "./wake.js";
+
+/* ONE ROUND: every mapped repository's open issues and pull requests read through the daemon (one read a repository),
+   joined with the runs the Pipelines board shows and with the commits in the workspace that say they fix an issue, then
+   kept. What appeared or started failing since the last round is handed back for the listener; an issue closed on the
+   forge is simply no longer listed, so it leaves the board. A repository the forge would not answer keeps what it showed
+   last, with the reason beside it. */
+
+// Most wakes one round hands on: a repository whose issues arrive by the dozen does not open a dozen conversations at once.
+const WAKES_PER_ROUND = 10;
+
+// How long a listing that still shows an item a person just closed from here is read as the forge being behind.
+const CLOSE_SETTLES_MS = 60_000;
+
+export interface RoundDeps {
+    readonly daemon: Pick<ForgeDaemon, `repos` | `items` | `ciRuns`>;
+    readonly state: StateDocument;
+    readonly git: Git;
+    // Where a repository's checkout is.
+    readonly dirOf: (repo: string) => string;
+    readonly now: () => number;
+    readonly log: (message: string) => void;
+}
+
+export interface RoundOutcome {
+    readonly repos: number;
+    readonly failing: readonly string[];
+    readonly transitions: readonly (readonly [Item, Transition])[];
+}
+
+const commitUrlOf =
+    (repo: ForgeRepo) =>
+    (sha: string): string =>
+        repo.host === `gitlab` ? `${repo.url}/-/commit/${sha}` : `${repo.url}/commit/${sha}`;
+
+const repoStateOf = (repo: ForgeRepo, polledAt: number | undefined, truncated: boolean, problem: string | undefined): RepoState => {
+    const state: RepoState = { repo: repo.repo, host: repo.host, project: repo.project, url: repo.url, truncated };
+    if (repo.login !== undefined) {
+        state.login = repo.login;
+    }
+    if (polledAt !== undefined) {
+        state.polledAt = polledAt;
+    }
+    if (problem !== undefined) {
+        state.problem = problem;
+    }
+    return state;
+};
+
+type Read = { readonly ok: true; readonly items: Item[]; readonly truncated: boolean } | { readonly ok: false; readonly problem: string };
+
+const readRepo = async (deps: RoundDeps, repo: ForgeRepo, runs: readonly PipelineRun[]): Promise<Read> => {
+    try {
+        const { issues, pulls, truncated } = await deps.daemon.items(repo.repo);
+        const { pushed, local } = await readCommits(deps.git, deps.dirOf(repo.repo));
+        const fixedBy = fixedByOf(new Set(issues.map((issue) => issue.number)), pushed, local, commitUrlOf(repo));
+        return { ok: true, items: itemsOf({ repo: repoStateOf(repo, undefined, truncated, undefined), issues, pulls, runs, fixedBy }), truncated };
+    } catch (error) {
+        return { ok: false, problem: errorMessage(error) };
+    }
+};
+
+// An item a person closed from here a moment ago that the forge still lists open is the forge being behind; one listed
+// open later than that was reopened there, and stops being kept as closed.
+interface Settled {
+    readonly items: Item[];
+    readonly reopened: string[];
+}
+const settled = (state: State, items: readonly Item[], now: number): Settled => {
+    const behind = (item: Item): boolean => {
+        const closed = state.closed[item.id];
+        return closed !== undefined && now - (closed.closedAt ?? 0) < CLOSE_SETTLES_MS;
+    };
+    return { items: items.filter((item) => !behind(item)), reopened: items.filter((item) => state.closed[item.id] !== undefined && !behind(item)).map((item) => item.id) };
+};
+
+export interface Kept {
+    readonly state: State;
+    readonly transitions: [Item, Transition][];
+}
+
+/** What one repository's read makes of the state, and what it turned up for the listener. */
+export const keptRead = (state: State, repo: ForgeRepo, read: Read, now: number): Kept => {
+    const before = state.repos[repo.repo];
+    if (!read.ok) {
+        return { state: { ...state, repos: { ...state.repos, [repo.repo]: repoStateOf(repo, before?.polledAt, before?.truncated ?? false, read.problem) } }, transitions: [] };
+    }
+    const { items, reopened } = settled(state, read.items, now);
+    const transitions = transitionsOf(items, state.seen, state.failing, before?.polledAt === undefined);
+    const seen = { ...state.seen };
+    const failing = { ...state.failing };
+    for (const item of items) {
+        seen[item.id] ??= now;
+        if (item.pull?.checks === `failure`) {
+            failing[item.id] = item.pull.headSha;
+        } else {
+            delete failing[item.id];
+        }
+    }
+    const closed = { ...state.closed };
+    for (const id of reopened) {
+        delete closed[id];
+    }
+    return {
+        state: { ...state, repos: { ...state.repos, [repo.repo]: repoStateOf(repo, now, read.truncated, undefined) }, items: { ...state.items, [repo.repo]: items }, seen, failing, closed },
+        transitions,
+    };
+};
+
+// A repository no longer mapped to a forge leaves the board with its items.
+const forgetGone = (state: State, live: ReadonlySet<string>): State => ({
+    ...state,
+    repos: Object.fromEntries(Object.entries(state.repos).filter(([repo]) => live.has(repo))),
+    items: Object.fromEntries(Object.entries(state.items).filter(([repo]) => live.has(repo))),
+});
+
+/** Reads the repositories named (every mapped one by default) and keeps what they hold now. */
+export const runRound = async (deps: RoundDeps, only?: string): Promise<RoundOutcome> => {
+    const repos = await deps.daemon.repos();
+    const live = new Set(repos.map((repo) => repo.repo));
+    const reading = only === undefined ? repos : repos.filter((repo) => repo.repo === only);
+    const runs = await deps.daemon.ciRuns().catch((error: Error) => {
+        deps.log(`could not read the Pipelines board's runs, so no failing check is joined to it this round: ${errorMessage(error)}`);
+        return [];
+    });
+    const failing: string[] = [];
+    const transitions: [Item, Transition][] = [];
+    for (const repo of reading) {
+        const read = await readRepo(deps, repo, runs);
+        if (!read.ok) {
+            failing.push(repo.repo);
+            deps.log(`could not read ${repo.project} on ${repo.host}: ${read.problem}`);
+        }
+        await deps.state.update((state) => {
+            const kept = keptRead(state, repo, read, deps.now());
+            transitions.push(...kept.transitions);
+            return kept.state;
+        });
+    }
+    await deps.state.update((state) => pruned(only === undefined ? forgetGone(state, live) : state, deps.now()));
+    if (transitions.length > WAKES_PER_ROUND) {
+        deps.log(`${transitions.length} issues and pull requests appeared or started failing at once; the first ${WAKES_PER_ROUND} are handed to the listener, the rest only shown`);
+    }
+    return { repos: reading.length, failing, transitions: transitions.slice(0, WAKES_PER_ROUND) };
+};

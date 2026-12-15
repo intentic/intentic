@@ -662,7 +662,13 @@ const spendOf = (agent) => {
         return "usage not recorded";
     }
     const tokens = `${compact(agent.inputTokens)} uncached in / ${compact(agent.outputTokens)} out`;
-    return agent.usage === "unpriced" ? `${tokens} · cost not reported by its provider` : `${tokens} · $${(agent.costUsd ?? 0).toFixed(2)}`;
+    if (agent.usage === "unpriced") {
+        return `${tokens} · cost not reported by its provider`;
+    }
+    // A turn cut before its result, on a model no result has priced yet, counted tokens with no price: the sum is a floor.
+    const unpriced = agent.unpricedTurns ?? 0;
+    const floor = unpriced === 0 ? "" : ` or more (${unpriced} turn${unpriced === 1 ? "" : "s"} ended with no price for what ${unpriced === 1 ? "it" : "they"} spent)`;
+    return `${tokens} · $${(agent.costUsd ?? 0).toFixed(2)}${floor}`;
 };
 
 const at = (ms) => `${stamp(ms).slice(11)} (${ago(ms)} ago)`;

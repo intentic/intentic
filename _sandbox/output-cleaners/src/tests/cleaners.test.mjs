@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { filterOutput } from "../agent-output-filter.mjs";
-import { CACHE_MARKER, CLEANERS, cleanLines, collapseCached, matchedCleaners, parseCleaners, sessionKeyFromLog, surfaceForms } from "../cleaners.mjs";
+import { CACHE_MARKER, cacheKeyOf, CLEANERS, cleanLines, collapseCached, matchedCleaners, parseCleaners, sessionKeyFromLog, surfaceForms } from "../cleaners.mjs";
 
 // The cap's byte budgets are only reachable with blobs intact: `wide` cuts a 2 KB run down to ~340 bytes, so a fixture
 // built to trip the cap never gets there with it on. Cap tests disable wide and search fairness to probe the cap alone.
@@ -594,6 +594,14 @@ test("sessionKeyFromLog: recovers the agent session name from a per-command pane
     expect(sessionKeyFromLog(undefined)).toBeUndefined();
 });
 
+test("cacheKeyOf: the session's key, narrowed to the subagent that ran the command, and none for an id it cannot trust", () => {
+    expect(cacheKeyOf("agent-abcd1234", undefined)).toBe("agent-abcd1234");
+    expect(cacheKeyOf("agent-abcd1234", "")).toBe("agent-abcd1234");
+    expect(cacheKeyOf("agent-abcd1234", "a8afce09da420285a")).toBe("agent-abcd1234~a8afce09da420285a");
+    expect(cacheKeyOf("agent-abcd1234", "../../etc")).toBeUndefined();
+    expect(cacheKeyOf(undefined, "a1")).toBeUndefined();
+});
+
 // Bodies must clear CACHE_MIN_BYTES: the marker itself is ~130 bytes, so a smaller fixture proves nothing.
 const body = (label) => `${label}: ${"x".repeat(600)}`;
 
@@ -605,6 +613,14 @@ test("collapseCached: first run records and passes through, an identical repeat 
     expect(second.cached).toBe(true);
     expect(second.body).toContain(CACHE_MARKER);
     expect(second.body).toContain("retrieve-output /logs/x.log");
+});
+
+test("collapseCached: reading kept output back is never collapsed, by retrieve-output or by its path", () => {
+    const store = memoryStore();
+    for (const command of ["retrieve-output /history/logs/raw-output/agent-x-%6.log", "cat /history/logs/raw-output/agent-x-%6.log"]) {
+        expect(collapseCached(body("kept"), command, store, () => "/logs/y.log").cached).toBe(false);
+        expect(collapseCached(body("kept"), command, store, () => "/logs/y.log").cached).toBe(false);
+    }
 });
 
 test("collapseCached: different output for the same command is not a hit", () => {

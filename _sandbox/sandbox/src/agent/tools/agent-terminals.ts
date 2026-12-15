@@ -468,6 +468,14 @@ const heavyPrefixes = async (line: HeavyLine, from: HeavySources): Promise<strin
     return `${judged.env}${await learnedQueuePrefix({ peaks: from.learned, signature, heavy: judged.table, queueRun: queueRunOf(), background: line.background })}`;
 };
 
+// The in-process subagent making the call (absent on the main thread), filed as the run's `caller`: tmux-run hands it to
+// the output filter as its own key for the repeat cache, which its parent and siblings share a session id with (#72).
+const fileCaller = (dir: string, agentId: string | undefined): void => {
+    if (agentId !== undefined && agentId !== "") {
+        writeRunFile(dir, "caller", agentId);
+    }
+};
+
 export const bashTmuxHooks = (
     envKeys: readonly string[] = [],
     // An isolated turn's Bash must land in the same tree as its Edit/Write:
@@ -561,6 +569,7 @@ export const bashTmuxHooks = (
                         writeRunFile(dir, "line", `${inner}\n`);
                         writeRunFile(dir, "said", command);
                         writeRunFile(dir, "name", windowSlug(tool.description));
+                        fileCaller(dir, input.agent_id);
                         const { description, timeout } = CallFieldsSchema.parse(tool);
                         const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground, jobs?.news !== undefined, maxTimeoutMs) : undefined;
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;

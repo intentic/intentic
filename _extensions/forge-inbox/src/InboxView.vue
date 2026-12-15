@@ -1,0 +1,221 @@
+<script setup lang="ts">
+import {
+    type AgentRunBooking,
+    type AgentRunChoice,
+    appLink,
+    Button,
+    Icon,
+    messageOr,
+    Notice,
+    type NoticeModel,
+    NoticeStack,
+    RowGroup,
+    SkeletonRows,
+    SplitView,
+    timeAgo,
+    ui,
+    useAsyncAction,
+    useNow,
+} from "@intentic/extension-ui";
+import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
+import { computed, ref } from "vue";
+import { host } from "./host";
+import { t } from "./i18n.js";
+import InboxRail, { type RepoScope } from "./InboxRail.vue";
+import ItemRow from "./ItemRow.vue";
+import { owedOf } from "./owed";
+import PressDialog, { type PendingWrite } from "./PressDialog.vue";
+import { repoGroupsOf, sectionOf, sectionsOf, telling } from "./sections";
+import { fixRequestOf, useInbox } from "./useInbox";
+import { type Item, type ItemAction, refOf, type RepoState } from "./wire";
+
+// The workspace repositories' open issues and pull requests, in the order they owe a decision: what nobody is on, what
+// an agent waits on the reader for, reviews asked of them, what is ready to merge, then what needs nobody (agents at
+// work, pull requests waiting on their authors or on others). Rows come from the backend's last round of reading the
+// forges; this page only presses. Several repositories get a rail; every repository at once is one group each.
+
+const { snapshot, error, isPending, refresh, fix, write } = useInbox();
+const api = host();
+const now = useNow();
+const { notice: pressNotice, run } = useAsyncAction();
+
+// Writing on the forge is the maintainer floor, as the backend holds it; below it the page reads and starts agents.
+const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`);
+
+const repos = computed<readonly RepoState[]>(() => snapshot.value?.repos ?? []);
+const items = computed<readonly Item[]>(() => snapshot.value?.items ?? []);
+
+// ---- the rail ---------------------------------------------------------------------------------------------------------
+
+const scopeOf = (key: string, label: string, icon: RepoScope[`icon`], held: readonly Item[], unread: boolean): RepoScope => ({
+    key,
+    label,
+    icon,
+    owed: held.filter((item) => owedOf(item) !== undefined).length,
+    open: held.filter((item) => item.lane !== `closed`).length,
+    trouble: unread || held.some((item) => owedOf(item) === `checks`),
+});
+const scopes = computed<RepoScope[]>(() =>
+    repos.value.map((repo) =>
+        scopeOf(
+            repo.repo,
+            repo.repo,
+            repo.host,
+            items.value.filter((item) => item.repo === repo.repo),
+            repo.problem !== undefined,
+        ),
+    ),
+);
+const allScope = computed(() => scopeOf(``, t(`rail.all`), `folder`, items.value, repos.value.some((repo) => repo.problem !== undefined)));
+
+// Replaced not pushed (Back leaves the page); falls back to every repository when the linked one is gone.
+const scope = computed<string>({
+    get: () => api.route.query()[`repo`] ?? ``,
+    set: (value) => api.route.setQuery({ repo: value === `` ? undefined : value }),
+});
+const railScope = computed<string>({
+    get: () => (scopes.value.some((entry) => entry.key === scope.value) ? scope.value : ``),
+    set: (value) => (scope.value = value),
+});
+const many = computed(() => repos.value.length > 1);
+
+// ---- the list ---------------------------------------------------------------------------------------------------------
+
+const inView = computed(() => (railScope.value === `` ? items.value : items.value.filter((item) => item.repo === railScope.value)));
+// Every repository at once, and more than one: a group each, the one owing most first. Otherwise the sections.
+const byRepo = computed(() => many.value && railScope.value === ``);
+const groups = computed(() =>
+    byRepo.value
+        ? repoGroupsOf(
+              inView.value,
+              repos.value.map((repo) => repo.repo),
+          ).map((group) => ({ key: group.repo, label: group.repo, items: group.items }))
+        : sectionsOf(inView.value).map((section) => ({ key: section.id, label: t(`section.${section.id}`), items: section.items })),
+);
+const allClear = computed(() => inView.value.every((item) => owedOf(item) === undefined));
+
+// One row open at a time, an accordion rather than a stack of open evidence.
+const opened = ref<string | undefined>(undefined);
+
+// When the forges were last read: the oldest repository's round, since that is how stale the page could be.
+const readWords = computed(() => {
+    const times = repos.value.map((repo) => repo.polledAt);
+    if (times.length === 0) {
+        return undefined;
+    }
+    const oldest = times.some((time) => time === undefined) ? undefined : Math.min(...times.filter((time) => time !== undefined));
+    return oldest === undefined ? t(`view.neverRead`) : t(`view.readAt`, { when: timeAgo(oldest, { now: now.value }) });
+});
+
+const listNotice = computed<NoticeModel | undefined>(() => (error.value === undefined ? undefined : { tone: `danger`, title: t(`view.couldNotRead`), detail: error.value }));
+
+// What a repository could not read on its last round, and where more are open than one read lists.
+const problems = computed(() =>
+    repos.value.flatMap((repo) => [
+        ...(repo.problem === undefined ? [] : [{ key: `${repo.repo}:problem`, tone: `warning` as const, text: t(`view.problem`, { repo: repo.repo, message: repo.problem }) }]),
+        ...(repo.truncated ? [{ key: `${repo.repo}:truncated`, tone: `info` as const, text: t(`view.truncated`, { repo: repo.repo }) }] : []),
+    ]),
+);
+
+// ---- presses ----------------------------------------------------------------------------------------------------------
+
+const busy = ref<string | undefined>(undefined);
+
+// The press opens the agents board at once (`chat.launchAgent`): a card stands in for the agent while the backend
+// writes the brief and the sandbox starts the turn, and a refusal is said on that card.
+const startAgent = async (item: Item, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined): Promise<void> => {
+    busy.value = item.id;
+    try {
+        const request = fixRequestOf(pick, api.models.agentRun(`forge-fix`), resume, booking);
+        const words = { ref: refOf(item), title: item.title };
+        const card = item.kind === `issue` ? { title: t(`launch.fix`, words), note: t(`launch.fixing`) } : { title: t(`launch.review`, words), note: t(`launch.reviewing`) };
+        await api.chat.launchAgent(card, () => fix.mutateAsync({ item, request }));
+    } catch (failure) {
+        pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };
+    } finally {
+        busy.value = undefined;
+    }
+};
+
+// A write waits on its confirmation; a close an issue's pushed fix asks for opens with the commit named.
+const pending = ref<PendingWrite | undefined>(undefined);
+const ask = (item: Item, verb: Exclude<ItemAction, `fix`>): void => {
+    const fixed = item.fixedBy;
+    pending.value = verb === `close` && fixed?.pushed === true ? { item, verb, prefill: t(`press.close.fixedIn`, { sha: fixed.sha.slice(0, 12) }) } : { item, verb };
+};
+const confirm = (body: string): void => {
+    const asked = pending.value;
+    if (asked === undefined) {
+        return;
+    }
+    const { item, verb } = asked;
+    busy.value = item.id;
+    void run(async () => {
+        try {
+            const words = body.trim();
+            await write.mutateAsync({ item, verb, request: verb === `merge` && item.pull !== undefined ? { sha: item.pull.headSha } : words === `` ? {} : { body: words } });
+            pending.value = undefined;
+            pressNotice.value = { tone: `success`, title: t(`press.${verb}.done`, { ref: refOf(item) }) };
+        } finally {
+            busy.value = undefined;
+        }
+    }, t(`view.pressFailed`));
+};
+
+const connectPage = api.links.capabilities(`github`);
+const connectLink = computed(() => appLink(api.href(connectPage), () => api.navigate(connectPage)));
+</script>
+
+<template>
+    <SplitView :title="t(`title`)" scroll="page" :scroll-key="railScope">
+        <template #actions>
+            <span v-if="readWords" class="text-xs text-muted tabular-nums">{{ readWords }}</span>
+            <Button v-if="repos.length > 0" :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value" @click="refresh.mutate()">
+                <template #icon><Icon name="refresh" class="text-2xs" /></template>
+            </Button>
+        </template>
+
+        <template #strips>
+            <NoticeStack :of="[pressNotice, listNotice]" />
+            <Notice v-for="problem in problems" :key="problem.key" :tone="problem.tone">{{ problem.text }}</Notice>
+        </template>
+
+        <template v-if="many" #rail>
+            <InboxRail v-model="railScope" :all="allScope" :scopes="scopes" />
+        </template>
+
+        <template #detail>
+            <RowGroup v-if="isPending" role="status" aria-busy="true">
+                <span class="sr-only">{{ t(`view.reading`) }}</span>
+                <SkeletonRows :rows="3" description control />
+            </RowGroup>
+
+            <div v-else-if="repos.length === 0" :class="ui.emptyState(`flex flex-col items-center gap-3 py-8`)">
+                <p>{{ t(`view.noRepos`) }}</p>
+                <Button as="a" v-bind="connectLink" size="small" tier="accent">{{ t(`view.connect`) }}</Button>
+            </div>
+
+            <div v-else class="flex flex-col gap-4">
+                <p v-if="allClear" :class="ui.emptyState(`py-6`)">{{ inView.length === 0 ? t(`view.nothingOpen`) : t(`view.allClear`) }}</p>
+                <RowGroup v-for="group in groups" :key="group.key" :label="group.label">
+                    <ItemRow
+                        v-for="item in group.items"
+                        :key="item.id"
+                        :item="item"
+                        :section="sectionOf(item)"
+                        :now="now"
+                        :labels="telling(item, inView)"
+                        :can-write="canWrite"
+                        :busy="busy"
+                        :open="opened === item.id"
+                        @update:open="(open: boolean) => (opened = open ? item.id : undefined)"
+                        @fix="startAgent"
+                        @write="ask"
+                    />
+                </RowGroup>
+            </div>
+
+            <PressDialog :pending="pending" :loading="pending !== undefined && busy === pending.item.id" @cancel="pending = undefined" @confirm="confirm" />
+        </template>
+    </SplitView>
+</template>

@@ -1,0 +1,142 @@
+{
+    "title": "Issues & PRs",
+    "badge": {
+        "owed": "{count} waiting on you | {count} waiting on you",
+        "handled": "{count} with an agent on it"
+    },
+    "view": {
+        "refresh": "Read the forges now",
+        "readAt": "read {when}",
+        "neverRead": "not read yet",
+        "reading": "Reading issues and pull requests…",
+        "noRepos": "Connect GitHub or GitLab on the Capabilities page, and the open issues and pull requests of the workspace's repositories show here.",
+        "connect": "Connect GitHub",
+        "allClear": "No issue or pull request needs you right now.",
+        "nothingOpen": "Nothing is open.",
+        "couldNotRead": "Couldn't read Issues & PRs.",
+        "problem": "{repo} could not be read: {message}",
+        "truncated": "{repo} has more open than one read lists: the least recently updated are left out.",
+        "pressFailed": "That didn't go through."
+    },
+    "rail": {
+        "all": "All repositories",
+        "repos": "Repositories",
+        "show": "Show",
+        "owed": "Waiting on you",
+        "open": "Open"
+    },
+    "section": {
+        "fix": "Needs a fix",
+        "waiting": "Waiting on you",
+        "review": "Your review",
+        "merge": "Ready to merge",
+        "working": "Agent on it",
+        "others": "Waiting on others",
+        "closed": "Closed from here"
+    },
+    "kind": {
+        "issue": "Issue",
+        "pull": "Pull request"
+    },
+    "checks": {
+        "success": "Checks pass",
+        "failure": "Checks fail",
+        "pending": "Checks running",
+        "onPipelines": "Checks fail: Pipelines shows the run and its fix"
+    },
+    "describe": {
+        "closedHere": "closed from here",
+        "fixedPushed": "fixed in {sha}, pushed",
+        "fixedLocal": "fixed in {sha}, not pushed yet",
+        "assigned": "assigned to {who}",
+        "draft": "draft",
+        "onPipelines": "failing run on Pipelines",
+        "changesRequested": "changes requested",
+        "conflicts": "conflicts with its base",
+        "checksRunning": "checks running",
+        "reviewOf": "review asked of {who}",
+        "reviewRequired": "needs a review",
+        "into": "into {base}",
+        "you": "you"
+    },
+    "row": {
+        "fix": "Fix with agent",
+        "review": "Review with agent",
+        "merge": "Merge",
+        "comment": "Comment",
+        "close": "Close",
+        "closeFixed": "Close with comment",
+        "reopen": "Reopen",
+        "open": "Open on {host}",
+        "pipelinesAgent": "Pipelines: {stance}"
+    },
+    "launch": {
+        "fix": "Fix {ref}: {title}",
+        "review": "Review {ref}: {title}",
+        "fixing": "Putting an agent on it",
+        "reviewing": "Reading the change"
+    },
+    "press": {
+        "placeholder": "Write a comment",
+        "merge": {
+            "header": "Merge {ref}?",
+            "description": "Merges it into {base} on {host}, as the connected account.",
+            "confirm": "Merge",
+            "done": "Merged {ref}."
+        },
+        "close": {
+            "header": "Close {ref}?",
+            "description": "Closes it on {host}, as the connected account. A comment is posted first; leave it empty to close without one.",
+            "confirm": "Close without comment",
+            "withComment": "Comment and close",
+            "fixedIn": "Fixed in {sha}.",
+            "done": "Closed {ref}."
+        },
+        "comment": {
+            "header": "Comment on {ref}",
+            "description": "Posted on {host} as the connected account, where everyone who can read the project sees it.",
+            "confirm": "Post comment",
+            "done": "Commented on {ref}."
+        },
+        "reopen": {
+            "header": "Reopen {ref}?",
+            "description": "Reopens it on {host}, as the connected account.",
+            "confirm": "Reopen",
+            "done": "Reopened {ref}."
+        }
+    },
+    "evidence": {
+        "branch": "Branch",
+        "branchInto": "{head} into {base}",
+        "checks": "Checks",
+        "checksState": {
+            "success": "passing",
+            "failure": "failing",
+            "pending": "running",
+            "none": "none"
+        },
+        "review": "Review",
+        "reviewState": {
+            "approved": "approved",
+            "changes-requested": "changes requested",
+            "required": "required"
+        },
+        "reviewers": "Asked to review",
+        "mergeable": "Mergeable",
+        "mergeableState": {
+            "mergeable": "yes",
+            "conflicting": "conflicts with its base",
+            "unknown": "not known yet"
+        },
+        "fixedPushed": "says it fixes this, and is pushed: {subject}",
+        "fixedLocal": "says it fixes this, and is not pushed yet: {subject}",
+        "reading": "Reading it from {host}…",
+        "couldNotRead": "Couldn't read it from {host}: {message}",
+        "changes": "{count} file changed | {count} files changed",
+        "moreFiles": "and {count} more",
+        "description": "Description",
+        "noDescription": "No description.",
+        "comments": "{count} comment | {count} comments",
+        "deleted": "a deleted account"
+    }
+}

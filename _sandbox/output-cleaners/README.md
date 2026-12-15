@@ -23,6 +23,11 @@ flowchart LR
   generous tail. Caps give errors, warnings, stack frames and summaries priority, then at most one neighbouring line
   on each side; priority lines still share the line and byte budget. Repeated diagnostics stay verbatim until a cap
   needs the space. Every path redacts, and a filter error answers with the raw text.
+- The repeat cache (`collapseCached`, success only) turns a body this agent already saw into a pointer. It is kept per
+  agent, not per session: in-process subagents share their parent's session id, so tmux-run passes the hook's `agent_id`
+  as the filter's last argument and `cacheKeyOf` narrows the key to it. Before 2026-12-15 siblings running one setup
+  command got pointers to output only the first had seen (#72). A command that reads kept output back
+  (`retrieve-output …`, or a path under `raw-output/`) is never collapsed.
 - `bounded` ([src/bounded-output.mjs](src/bounded-output.mjs)): a command that bounds its own output has already chosen
   how much to read, so it skips the command cleaners, rustc folding, shape folds, the repeat cache and the cap. It gets
   Microsoft FreeHand's single rule instead (`truncate_middle` in its `src/freehand/runtime/agent.py`): past 40,000

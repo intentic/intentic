@@ -252,4 +252,7 @@
 // conversation in `@intentic/sandbox-contract/schemas/share` names the turns it holds, and `ShareTurnSchema`,
 // `ShareTurnListSchema`, `ShareTurnsSchema` and `ShareTurnsInputSchema` are the Share dialog's list to pick them from.
 // Additive: a share that names none carries the whole conversation, as before.
-export const extensionApiVersion = "2.74.0";
+// 2.75.0 (2026-12-15) records the CI feed's `item` frame in `@intentic/sandbox-contract/schemas/ci`: an issue or pull
+// request that moved on a workspace forge, heard by a backend declaring `ci` (`api.events.onCi`). Additive: a backend
+// built before it skips the frame it cannot read.
+export const extensionApiVersion = "2.75.0";

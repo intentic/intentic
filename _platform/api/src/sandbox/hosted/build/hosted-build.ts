@@ -118,7 +118,7 @@ type BuildRow = HostedBuild & {
 };
 
 // Checks before anything is spent, cheapest first: content still hashes to what was reviewed, the base is pinned to the
-// platform's image, and the grammar is RUN/ENV under one official FROM.
+// platform's image, and the grammar is RUN, ENV and valued ARG under one official FROM.
 const verifiedContent = (config: Config, hash: string, content: string): void => {
     if (sha256Hex(content) !== hash) {
         throw new HostedBuildRefused(`mismatch`, `the overlay changed since it was reviewed: re-read and approve it on the Environment card`);
@@ -129,7 +129,7 @@ const verifiedContent = (config: Config, hash: string, content: string): void =>
     }
     const offending = lintOverlay(rewriteOverlayBase(content, config.hosted.image));
     if (offending !== undefined) {
-        throw new HostedBuildRefused(`invalid`, `the overlay may only carry RUN and ENV steps; refused at: ${offending.trim() || `(empty)`}`);
+        throw new HostedBuildRefused(`invalid`, `the overlay may only carry RUN, ENV and ARG NAME=value steps; refused at: ${offending.trim() || `(empty)`}`);
     }
 };
 
