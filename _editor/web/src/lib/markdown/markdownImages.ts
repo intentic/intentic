@@ -1,3 +1,5 @@
+import type { ViewScope } from "../../app/workspaceScope";
+import { toWorkspacePath } from "../files/fileRefs";
 import { resolveIn } from "./markdownFileLinks";
 import { measurePictures, pictureSizeOf, sizedPlaceholder } from "./pictureSizes";
 
@@ -65,6 +67,9 @@ const CANDIDATE = /^(\S+)(\s+.*)?$/su;
  */
 export type DrawPicture = (path: string) => string | null | undefined;
 
+/** DrawPicture asked in a given copy of the workspace, for a surface whose scope is only known at render time. */
+export type ScopedPicture = (scope: ViewScope, path: string) => string | null | undefined;
+
 // What a picture on its way draws in the meantime: one transparent pixel, which asks nothing of anyone and, unlike an
 // empty `src`, is not a broken image the browser would put its glyph on. The stylesheet sizes and paints the placeholder.
 export const PENDING_PICTURE = `data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7`;
@@ -87,14 +92,10 @@ const resolveSrcset = (srcset: string, dir: string, draw: DrawPicture): string =
         })
         .join(`, `);
 
-// One `<img>`: pointed at what `draw` answers for its workspace path, or at a placeholder while that is on its way. A
-// picture this sandbox has drawn before waits in a placeholder of the size it came out at (pictureSizes.ts).
-const resolveImage = (image: HTMLImageElement, dir: string, draw: DrawPicture): void => {
-    const src = image.getAttribute(`src`);
-    if (src === null || src === `` || ADDRESSED.test(src)) {
-        return;
-    }
-    const path = picturePathIn(dir, src);
+// One `<img>`: pointed at what `draw` answers for its workspace path, or at a placeholder while that is on its way; no
+// path draws nothing. A picture this sandbox has drawn before waits in a placeholder of the size it came out at
+// (pictureSizes.ts).
+const pointImage = (image: HTMLImageElement, path: string | undefined, draw: DrawPicture): void => {
     const drawn = path === undefined ? null : draw(path);
     const known = drawn === undefined && path !== undefined ? pictureSizeOf(path) : undefined;
     image.setAttribute(`src`, drawn === undefined ? (known === undefined ? PENDING_PICTURE : sizedPlaceholder(known)) : (drawn ?? ``));
@@ -106,6 +107,14 @@ const resolveImage = (image: HTMLImageElement, dir: string, draw: DrawPicture): 
     }
     image.setAttribute(`data-md-picture`, path);
     measurePictures();
+};
+
+const resolveImage = (image: HTMLImageElement, dir: string, draw: DrawPicture): void => {
+    const src = image.getAttribute(`src`);
+    if (src === null || src === `` || ADDRESSED.test(src)) {
+        return;
+    }
+    pointImage(image, picturePathIn(dir, src), draw);
 };
 
 // `<source media="(prefers-color-scheme: dark)">`, the way a README offers a dark picture.
@@ -139,6 +148,40 @@ export const resolvePictures = (
         const wants = SCHEME_QUERY.exec(source.getAttribute(`media`) ?? ``)?.[1]?.toLowerCase();
         if (scheme !== undefined && wants !== undefined) {
             source.setAttribute(`media`, wants === scheme ? `all` : `not all`);
+        }
+    }
+};
+
+// An address prose's picture keeps as written: a scheme, protocol-relative or a fragment. Unlike a document's, a
+// `/`-rooted one is not the app's own route but a file in the container, since that is how an agent names one.
+const PROSE_ADDRESSED = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
+
+/**
+ * The workspace path a picture in agent prose names: its absolute path in the container (`/work/shots/a.png`, the
+ * form a tool hands back) or its path from the workspace's root (`shots/a.png`), as `scope`'s copy has it. Undefined
+ * for an addressed `src`, for a file outside the workspace, and for an absolute one until the workspace's tree is known.
+ */
+export const prosePicturePath = (src: string, scope: ViewScope): string | undefined => {
+    if (src === `` || PROSE_ADDRESSED.test(src)) {
+        return undefined;
+    }
+    const file = fileNamed(src);
+    if (file === undefined) {
+        return undefined;
+    }
+    return file.startsWith(`/`) ? toWorkspacePath(file, scope) : picturePathIn(``, file);
+};
+
+/**
+ * Points every picture agent prose names by a file (prosePicturePath) at what `draw` answers for it, in place, as
+ * resolvePictures does a document's. Prose has no folder, so a path reads from the workspace's root. Left as written,
+ * `![shot](/work/shots/a.png)` asked the app's own server for `/work/...` and drew a broken picture in the chat.
+ */
+export const resolveProsePictures = (fragment: DocumentFragment, scope: ViewScope, draw: DrawPicture): void => {
+    for (const image of fragment.querySelectorAll(`img`)) {
+        const src = image.getAttribute(`src`);
+        if (src !== null && src !== `` && !PROSE_ADDRESSED.test(src)) {
+            pointImage(image, prosePicturePath(src, scope), draw);
         }
     }
 };

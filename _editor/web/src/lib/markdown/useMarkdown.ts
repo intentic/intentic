@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from "vue";
 import { fileRefTree } from "../files/fileRefs";
 import { agentScope } from "../../app/workspaceScope";
+import type { ScopedPicture } from "./markdownImages";
 import { createStreamingMarkdown, type ParsedMarkdown, parseMarkdownParts, type RenderedMarkdown, renderParsedMarkdown } from "./renderMarkdown";
 
 // Single markdown entry point for chat surfaces, returning a list of parts (rendered prose, figure data). Streaming
@@ -14,22 +15,39 @@ import { createStreamingMarkdown, type ParsedMarkdown, parseMarkdownParts, type 
 // only while the workspace tree its file links resolved against still stands: a tree that loads or changes re-links
 // the next render, as a remount always did. The parse is immutable (code blocks stay placeholders until render), so
 // every surface showing the same words can share one.
+//
+// A picture the words name by file (`![shot](/work/shots/a.png)`) is drawn from the picture cache `picture` reads, so a
+// parse made while one was still on its way holds its placeholder: it is kept only until one of those lands. Asking
+// again on each hit is what wakes the surface's computed when one does.
 const CACHED_PARSES = 400;
-const parses = new Map<string, { readonly tree: unknown; readonly parsed: ParsedMarkdown }>();
+const parses = new Map<string, { readonly tree: unknown; readonly waiting: readonly string[]; readonly parsed: ParsedMarkdown }>();
 
-export const cachedParse = (source: string, agent: string | undefined): ParsedMarkdown => {
-    const key = `${agent ?? ``}\u0000${source}`;
+export const cachedParse = (source: string, agent: string | undefined, picture?: ScopedPicture): ParsedMarkdown => {
+    const key = `${agent ?? ``}\u0000${picture === undefined ? `` : `p`}\u0000${source}`;
+    const scope = agentScope(agent);
     // The tree of the copy these words are about, which is the one their file links resolved against.
-    const tree = fileRefTree(agentScope(agent));
+    const tree = fileRefTree(scope);
     const hit = parses.get(key);
-    if (hit !== undefined && hit.tree === tree) {
+    const landed = (path: string): boolean => picture?.(scope, path) !== undefined;
+    if (hit !== undefined && hit.tree === tree && !hit.waiting.some(landed)) {
         // Least recently used goes first: a hit moves to the back.
         parses.delete(key);
         parses.set(key, hit);
         return hit.parsed;
     }
-    const parsed = parseMarkdownParts(source, agent);
-    parses.set(key, { tree, parsed });
+    const waiting: string[] = [];
+    const draw =
+        picture === undefined
+            ? undefined
+            : (path: string): string | null | undefined => {
+                  const drawn = picture(scope, path);
+                  if (drawn === undefined) {
+                      waiting.push(path);
+                  }
+                  return drawn;
+              };
+    const parsed = parseMarkdownParts(source, agent, draw);
+    parses.set(key, { tree, waiting, parsed });
     if (parses.size > CACHED_PARSES) {
         const oldest = parses.keys().next().value;
         if (oldest !== undefined) {
@@ -39,15 +57,18 @@ export const cachedParse = (source: string, agent: string | undefined): ParsedMa
     return parsed;
 };
 
+// `picture` draws the pictures the words name by file (markdownImages.ts' prosePicturePath); without it they are left as
+// written. It lives above this layer (the workspace's picture cache), so the surface hands it in.
 export const useMarkdown = (
     source: MaybeRefOrGetter<string>,
     streaming: MaybeRefOrGetter<boolean>,
     agent?: MaybeRefOrGetter<string | undefined>,
+    picture?: ScopedPicture,
 ): ComputedRef<RenderedMarkdown> => {
     // Held for the caller's lifetime so a message keeps its boundary; unused cost when the text never streams.
-    const stream = createStreamingMarkdown(() => toValue(agent));
+    const stream = createStreamingMarkdown(() => toValue(agent), picture);
     // Finished text parses once per source; a highlight landing or a copy press anywhere re-runs only the render.
-    const parsed = computed(() => (toValue(streaming) ? undefined : cachedParse(toValue(source), toValue(agent))));
+    const parsed = computed(() => (toValue(streaming) ? undefined : cachedParse(toValue(source), toValue(agent), picture)));
     return computed(() => {
         const whole = parsed.value;
         return whole === undefined ? stream.render(toValue(source)) : renderParsedMarkdown(whole);

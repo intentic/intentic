@@ -2,6 +2,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { PICTURE_EDGES, type PictureEdge, type WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { ref } from "vue";
 import { lazyByPath } from "../../../client/sandbox/lazyByPath";
+import type { ScopedPicture } from "../../../lib/markdown/markdownImages";
 import { sandboxBlob } from "../../../client/sandbox/sandboxClient";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { mediaUrl } from "../files/mediaUrl";
@@ -115,11 +116,15 @@ export const picture = (scope: ViewScope, path: string, size: PictureSize): Pict
 /**
  * A document's picture as markdownImages.ts draws it: its address once its bytes are here, `null` when the file has none
  * to give (gone, or refused), and undefined while they are still on their way, which the document draws as a placeholder.
+ * A chat draws the `view` rendition, at most the reading width, rather than a screenshot's full bytes.
  */
-export const documentPicture = (scope: ViewScope, path: string): string | null | undefined => {
-    const held = picture(scope, path, `original`);
+export const documentPicture = (scope: ViewScope, path: string, size: PictureSize = `original`): string | null | undefined => {
+    const held = picture(scope, path, size);
     return held === undefined ? undefined : (held.url ?? null);
 };
+
+/** A picture agent prose names by file (markdownImages.ts' prosePicturePath), as a chat draws it: at its reading width. */
+export const prosePicture: ScopedPicture = (scope, path) => documentPicture(scope, path, `view`);
 
 // Bytes this window already holds for a file it is uploading, so the original is never asked of the daemon.
 export const rememberOriginal = (path: string, url: string): void => pictures.put(keyOf(SHARED_SCOPE, path, `original`), { url });

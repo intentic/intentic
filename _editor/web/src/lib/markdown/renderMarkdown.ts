@@ -11,7 +11,7 @@ import {
 } from "@intentic/ui/markdown";
 import { agentScope, type ViewScope } from "../../app/workspaceScope";
 import { linkifyFileRefs } from "./markdownFileLinks";
-import { type DrawPicture, resolvePictures } from "./markdownImages";
+import { type DrawPicture, resolvePictures, resolveProsePictures, type ScopedPicture } from "./markdownImages";
 
 // App's markdown entry point: the shared design-system engine plus file-path linking, added here as a decorator so
 // route knowledge stays out of the design system. Every call site imports from here, so no surface can render prose
@@ -24,8 +24,8 @@ export type { MarkdownPart, ParsedMarkdown, RenderedMarkdown, StreamingMarkdown 
 // resolves a relative reference; `agent` scopes links to that conversation's workspace copy, `scope` to any copy (a
 // branch the Workspace shows) and wins over it. A document with a folder
 // can also draw the pictures it names relative to it (markdownImages.ts), from what `picture` answers for a workspace
-// path; agent prose has no folder to resolve them in. `scheme` is the app's look, which a `<picture>` offering a dark and
-// a light version picks by.
+// path; agent prose, which has none, draws the ones it names by container or workspace path (`/work/shots/a.png`).
+// `scheme` is the app's look, which a `<picture>` offering a dark and a light version picks by.
 export const fileLinkDecorator =
     (options?: {
         readonly dir?: string;
@@ -35,8 +35,14 @@ export const fileLinkDecorator =
         readonly scheme?: `light` | `dark`;
     }): MarkdownDecorator =>
     (fragment) => {
-        linkifyFileRefs(fragment, options?.dir, options?.scope ?? agentScope(options?.agent));
-        if (options?.dir !== undefined && options.picture !== undefined) {
+        const scope = options?.scope ?? agentScope(options?.agent);
+        linkifyFileRefs(fragment, options?.dir, scope);
+        if (options?.picture === undefined) {
+            return;
+        }
+        if (options.dir === undefined) {
+            resolveProsePictures(fragment, scope, options.picture);
+        } else {
             resolvePictures(fragment, options.dir, options.picture, options.scheme);
         }
     };
@@ -48,9 +54,15 @@ export const renderMarkdown = (source: string, agent?: string): string => render
 export const renderMarkdownParts = (source: string, agent?: string): RenderedMarkdown => renderEngineParts(source, fileLinkDecorator({ agent }));
 
 // renderMarkdownParts' parse alone, for a surface that holds it between renders (renderParsedMarkdown finishes it).
-export const parseMarkdownParts = (source: string, agent?: string): ParsedMarkdown => parseEngineParts(source, fileLinkDecorator({ agent }));
+// `picture` draws the pictures the prose names by file, as fileLinkDecorator's does.
+export const parseMarkdownParts = (source: string, agent?: string, picture?: DrawPicture): ParsedMarkdown =>
+    parseEngineParts(source, fileLinkDecorator({ agent, picture }));
 
 // One renderer per streaming message, held for its lifetime. `agent` arrives as a getter, not a value, since the
-// renderer outlives any single frame and the conversation's scope can still change before its first turn.
-export const createStreamingMarkdown = (agent: () => string | undefined): StreamingMarkdown =>
-    createEngineStream((fragment) => linkifyFileRefs(fragment, undefined, agentScope(agent())));
+// renderer outlives any single frame and the conversation's scope can still change before its first turn; `picture`
+// is asked in that same scope.
+export const createStreamingMarkdown = (agent: () => string | undefined, picture?: ScopedPicture): StreamingMarkdown =>
+    createEngineStream((fragment) => {
+        const scope = agentScope(agent());
+        fileLinkDecorator({ scope, picture: picture === undefined ? undefined : (path) => picture(scope, path) })(fragment);
+    });

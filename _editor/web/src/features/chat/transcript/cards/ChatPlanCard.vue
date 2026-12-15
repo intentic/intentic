@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import { computed } from "vue";
 import { useMarkdown } from "../../../../lib/markdown/useMarkdown";
+import { prosePicture } from "../../../../models/workspace/home/thumbnails";
 import { NEED_ICONS } from "../../../../models/needs/needStatus";
 import { useNeeds } from "../../../../models/needs/useNeeds";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
@@ -29,6 +30,7 @@ const plan = useMarkdown(
     () => planParts(card.value.text).body,
     false,
     () => conversation.value.scope.value,
+    prosePicture,
 );
 const title = computed(() => planParts(card.value.text).title ?? t(`chat.chatPlanCard.proposedPlan`));
 

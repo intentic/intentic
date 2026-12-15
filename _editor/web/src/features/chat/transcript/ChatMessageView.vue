@@ -13,6 +13,7 @@ import { pinPrompt } from "./promptPins";
 import { watchClamp } from "./clampWatch";
 import { type CardAnswer, requestIdOf } from "../../../models/conversations/session/cardReplies";
 import { useMarkdown } from "../../../lib/markdown/useMarkdown";
+import { prosePicture } from "../../../models/workspace/home/thumbnails";
 import { useShieldedMarks } from "../panel/privacy/useShieldedWords";
 import { openFileRefFromEvent } from "../../../models/workspace/files/openFileRef";
 import { claimInText, openClaimed, openClaimedLinkFromEvent } from "../../../workbench/side/sideLinks";
@@ -134,6 +135,7 @@ const body = useMarkdown(
     words,
     () => props.streaming,
     () => conversation.value.scope.value,
+    prosePicture,
 );
 // A finished reply's values its model only ever read as tokens, marked, with a hover saying so (useShieldedWords.ts).
 const shielded = useShieldedMarks(body, () => props.message.role === `assistant` && !props.streaming);

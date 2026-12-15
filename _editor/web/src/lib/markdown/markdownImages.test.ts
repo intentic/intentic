@@ -1,12 +1,17 @@
 // Needs jsdom: the decorator works on the sanitized DOM, and DOMPurify needs a real document to build it.
 import "@intentic/testing/dom";
 import { computed, shallowRef } from "vue";
-import { treeCacheModule } from "../../testing/treeCache";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { treeCache, treeCacheModule } from "../../testing/treeCache";
 
-// The link half of the decorator reads the workspace tree's query for its container root; nothing is in it here.
+// The link half of the decorator reads the workspace tree's query for its container root, as does a prose picture named
+// by its container path; empty unless a test seeds it.
 jest.mock("../queryPersistence", treeCacheModule);
+const { workspaceTreeKeyFor } = await import("../files/workspaceTreeCache");
 
-const { PENDING_PICTURE, picturePathIn } = await import("./markdownImages");
+const { PENDING_PICTURE, picturePathIn, prosePicturePath } = await import("./markdownImages");
+const { cachedParse } = await import("./useMarkdown");
+const { renderParsedMarkdown } = await import("./renderMarkdown");
 const { sizedPlaceholder } = await import("./pictureSizes");
 const { fileLinkDecorator } = await import("./renderMarkdown");
 const { renderMarkdown: renderEngine } = await import("@intentic/ui/markdown");
@@ -32,6 +37,7 @@ const sources = (html: string): (string | null)[] => {
 beforeEach(() => {
     landed.value = {};
     asked.length = 0;
+    treeCache.clear();
 });
 
 describe(`picturePathIn`, () => {
@@ -105,11 +111,68 @@ describe(`pictures in a previewed document`, () => {
         expect(asked).toEqual([]);
     });
 
-    it(`leaves pictures alone where no folder or no source was given`, () => {
-        // Agent prose: nothing to resolve a relative path against.
-        expect(sources(renderEngine(`![flow](img/flow.png)`, fileLinkDecorator({ picture: draw })))).toEqual([`img/flow.png`]);
+    it(`leaves pictures alone where no source was given`, () => {
         expect(sources(renderEngine(`![flow](img/flow.png)`, fileLinkDecorator({ dir: `docs/` })))).toEqual([`img/flow.png`]);
+        expect(sources(renderEngine(`![flow](img/flow.png)`, fileLinkDecorator({})))).toEqual([`img/flow.png`]);
         expect(asked).toEqual([]);
+    });
+});
+
+describe(`pictures in agent prose`, () => {
+    const seedRoot = (agent?: string): void => {
+        treeCache.setQueryData(workspaceTreeKeyFor({ agent }), { root: WORKSPACE_ROOT, tree: [] });
+    };
+    const renderProse = (source: string, agent?: string): string => renderEngine(source, fileLinkDecorator({ agent, picture: draw }));
+
+    it(`draws a picture named by its container path from the workspace, not from the app's own server`, () => {
+        seedRoot();
+        // What an agent writes for a screenshot it took: left as written, the browser asked the app for `/work/...`.
+        const shot = `${WORKSPACE_ROOT}/.intentic/records/artifacts/browser/before-dark.png`;
+        expect(sources(renderProse(`| Before |\n|---|\n| ![before](${shot}) |`))).toEqual([PENDING_PICTURE]);
+        expect(asked).toEqual([`.intentic/records/artifacts/browser/before-dark.png`]);
+        landed.value = { ".intentic/records/artifacts/browser/before-dark.png": `blob:app/before` };
+        expect(sources(renderProse(`![before](${shot})`))).toEqual([`blob:app/before`]);
+    });
+
+    it(`reads a relative picture from the workspace's root, since prose has no folder`, () => {
+        expect(sources(renderProse(`![flow](./docs/img/flow.png)`))).toEqual([PENDING_PICTURE]);
+        expect(asked).toEqual([`docs/img/flow.png`]);
+    });
+
+    it(`resolves a container path in the conversation's own copy`, () => {
+        seedRoot(`egg-1`);
+        expect(prosePicturePath(`${WORKSPACE_ROOT}/shots/a.png`, { agent: `egg-1` })).toBe(`shots/a.png`);
+    });
+
+    it(`draws nothing, and asks nothing, for a file outside the workspace or before its root is known`, () => {
+        expect(sources(renderProse(`![x](${WORKSPACE_ROOT}/a.png)`))).toEqual([``]);
+        seedRoot();
+        expect(sources(renderProse(`![x](/etc/secret.png) ![y](../secret.png)`))).toEqual([``, ``]);
+        expect(asked).toEqual([]);
+    });
+
+    it(`leaves a picture with an address of its own as written`, () => {
+        expect(sources(renderProse(`![a](https://example.com/a.png) ![b](data:image/png;base64,AAAA) ![c](//cdn.example.com/c.png)`))).toEqual([
+            `https://example.com/a.png`,
+            `data:image/png;base64,AAAA`,
+            `//cdn.example.com/c.png`,
+        ]);
+        expect(asked).toEqual([]);
+    });
+
+    it(`redraws a chat message the parse cache holds once its picture lands`, () => {
+        const scoped = (_scope: unknown, path: string): string | undefined => draw(path);
+        const html = computed(() =>
+            renderParsedMarkdown(cachedParse(`![shot](shots/redraw.png)`, undefined, scoped))
+                .map((part) => (part.kind === `html` ? part.html : ``))
+                .join(``),
+        );
+        expect(sources(html.value)).toEqual([PENDING_PICTURE]);
+        landed.value = { "shots/redraw.png": `blob:app/redraw` };
+        expect(sources(html.value)).toEqual([`blob:app/redraw`]);
+        // Once drawn, the parse is held again rather than redone on every read.
+        const parsed = cachedParse(`![shot](shots/redraw.png)`, undefined, scoped);
+        expect(cachedParse(`![shot](shots/redraw.png)`, undefined, scoped)).toBe(parsed);
     });
 });
 
