@@ -431,7 +431,7 @@ flowchart LR
 - **Backups outside Docker.** `ic sandbox backup` copies `/work` and `/history` into an encrypted, incremental restic
   repository in `~/.intentic/backups/<slug>/`, keyed by `~/.intentic/keys/backup-<slug>.key` (64 hex digits from the
   operating system's random source; `backup.rs`), so a Docker reset or a lost WSL disk does not take the sandbox with it.
-  The machine agent runs it daily (`--auto`); every swap takes a quick one of the state an update converts first.
+  The machine agent runs it daily (`--auto`) for every sandbox, a stopped one included, which `--auto` skips once it has been backed up since it stopped (2026-12-15: the agent took running ones only, so a sandbox asleep at its daily round was never backed up); every swap takes a quick one of the state an update converts first.
   `backups` lists them and names the repository, and `backup-restore` puts one into a folder or back into a sandbox's
   volumes.
   - **Self-contained** (2026-11-11). Every snapshot also holds the sandbox's at-rest key, sealed under a key derived from

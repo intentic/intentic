@@ -839,12 +839,17 @@ fn dir_size(path: &std::path::Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Why a background backup should not run now, if it should not. Pure over what it is given.
+/// Why a background backup should not run now, if it should not. Pure over what it is given. `stopped_at` is when the
+/// sandbox's container last stopped, while it is stopped (None while it runs, or for one never started): a sandbox that
+/// sleeps most of the day is still backed up once after each time it ran, and one that stays stopped is not read again
+/// every day for nothing (2026-12-15: the machine agent used to take running sandboxes only, so one asleep at its daily
+/// round, most of rog's, was never backed up at all).
 pub fn auto_skip(
     last_full: Option<u64>,
     now: u64,
     disk_short: bool,
     swapping: bool,
+    stopped_at: Option<u64>,
 ) -> Option<&'static str> {
     if swapping {
         return Some("a swap is in flight");
@@ -852,10 +857,26 @@ pub fn auto_skip(
     if disk_short {
         return Some("this machine is short of disk; `ic sandbox backup` by hand still takes one");
     }
+    if let (Some(last), Some(stopped)) = (last_full, stopped_at) {
+        if last >= stopped {
+            return Some("it has been stopped since its last backup, so nothing changed");
+        }
+    }
     if last_full.is_some_and(|last| now.saturating_sub(last) < AUTO_EVERY.as_millis() as u64) {
         return Some("a backup ran within the last day");
     }
     None
+}
+
+/// When the sandbox's container stopped, while it is stopped: docker's `State.FinishedAt`. None while it runs, when there
+/// is no container, or when it never ran (docker's zero time), which all leave the daily rule alone.
+fn stopped_at(slug: &str) -> Option<u64> {
+    let state = docker::inspect(&container_of(slug), "{{.State.Running}}|{{.State.FinishedAt}}")?;
+    let (running, finished) = state.trim().split_once('|')?;
+    if running == "true" {
+        return None;
+    }
+    crate::sandbox::fix::clock::rfc3339_ms(finished)
 }
 
 /// What `--repo default` says: back to this machine's own disk.
@@ -967,7 +988,7 @@ pub fn run(slug: Option<String>, repo: Option<String>, auto: bool, as_json: bool
             .ok()
             .and_then(|record| record.swap)
             .is_some_and(|swap| swap.phase == Phase::Cutover);
-        if let Some(reason) = auto_skip(last, now_ms(), disk_short, swapping) {
+        if let Some(reason) = auto_skip(last, now_ms(), disk_short, swapping, stopped_at(&slug)) {
             say("skipped", None, Some(reason));
             return Ok(());
         }
@@ -1617,11 +1638,25 @@ mod tests {
     #[test]
     fn a_background_backup_waits_for_a_day_disk_and_any_swap() {
         let day = 24 * 60 * 60 * 1000;
-        assert_eq!(auto_skip(None, day, false, false), None);
-        assert_eq!(auto_skip(Some(0), day, false, false), None);
-        assert!(auto_skip(Some(day / 2), day, false, false).is_some());
-        assert!(auto_skip(None, day, true, false).is_some());
-        assert!(auto_skip(None, day, false, true).is_some());
+        assert_eq!(auto_skip(None, day, false, false, None), None);
+        assert_eq!(auto_skip(Some(0), day, false, false, None), None);
+        assert!(auto_skip(Some(day / 2), day, false, false, None).is_some());
+        assert!(auto_skip(None, day, true, false, None).is_some());
+        assert!(auto_skip(None, day, false, true, None).is_some());
+    }
+
+    #[test]
+    fn a_stopped_sandbox_is_backed_up_once_after_it_ran_and_then_left_alone() {
+        let day = 24 * 60 * 60 * 1000;
+        let now = 10 * day;
+        // Never backed up: stopped or not, it goes now.
+        assert_eq!(auto_skip(None, now, false, false, Some(now - day)), None);
+        // It ran after its last backup and has stopped since: one more.
+        assert_eq!(auto_skip(Some(now - 2 * day), now, false, false, Some(now - day)), None);
+        // Within the day, the daily rule still holds.
+        assert!(auto_skip(Some(now - 3_600_000), now, false, false, Some(now - 60_000)).is_some());
+        // Backed up after it stopped: nothing changed, however long ago that was.
+        assert!(auto_skip(Some(now - 5 * day), now, false, false, Some(now - 6 * day)).is_some());
     }
 
     #[test]

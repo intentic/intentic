@@ -21,13 +21,15 @@ const FIRST_SPREAD_MS = 20 * 60_000;
 const TICK_MS = 24 * 60 * 60_000;
 const JITTER_MS = 60 * 60_000;
 
-// Running sandboxes only (a stopped one has not changed since its last copy) and never a runner, whose /work is a
-// mirror of its parent's git and comes back from there. A parked one is down mid-swap: ic would skip it anyway.
+// Stopped sandboxes too: one asleep at this round's moment (most of a machine's, most days) was never backed up when
+// this took running ones only (rog, 2026-12-15: seven sandboxes, no backup between them). ic skips a stopped one
+// backed up since it stopped, so one left stopped is not read again every day (backup.rs `auto_skip`). Never a runner,
+// whose /work is a mirror of its parent's git and comes back from there, nor a parked one, down mid-swap.
 // The other side of this computer's sandboxes are backed up by its own agent, into its own repos (ic: sandbox/side.rs);
 // every environment runs this round for its own (resident.ts).
 export const backupTargets = (boxes: readonly DeviceSandbox[]): string[] =>
     boxes
-        .filter((box) => box.running && box.parked !== true && !box.slug.startsWith("runner-") && box.keptElsewhere === undefined)
+        .filter((box) => box.parked !== true && !box.slug.startsWith("runner-") && box.keptElsewhere === undefined)
         .map((box) => box.slug);
 
 // `--auto` is what lets ic say "not now"; `--json` is the one line this reads back.

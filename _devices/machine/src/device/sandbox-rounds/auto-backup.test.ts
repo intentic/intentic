@@ -11,9 +11,11 @@ const box = (slug: string, overrides: Partial<DeviceSandbox> = {}): DeviceSandbo
     ...overrides,
 });
 
-test("only running, person-owned sandboxes are backed up: a stopped one has not changed, a parked one is mid-swap", () => {
+// A stopped one is asked too, ic skipping it when it was backed up since it stopped; a parked one is mid-swap.
+test("person-owned sandboxes are backed up, asleep ones included, never a runner or one mid-swap", () => {
     expect(backupTargets([box("work"), box("asleep", { running: false }), box("runner-abc123"), box("mid", { running: false, parked: true })])).toEqual([
         "work",
+        "asleep",
     ]);
 });
 
