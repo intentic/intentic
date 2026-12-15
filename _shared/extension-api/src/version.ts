@@ -246,4 +246,6 @@
 // It identifies the workspace extension that opened a conversation and the job it named, if any.
 // 2.72.0 (2026-12-14) adds `drawsNatively` to `@intentic/sandbox-contract/models/agent-catalog`.
 // It reports whether a provider and harness can generate images with their own tool.
-export const extensionApiVersion = "2.72.0";
+// 2.73.0 (2026-12-15) records sandbox-to-sandbox file sharing in `@intentic/sandbox-contract/schemas/s2s`.
+// The wire surface adds a `files` grant, file calls, change notifications and mirror status.
+export const extensionApiVersion = "2.73.0";
