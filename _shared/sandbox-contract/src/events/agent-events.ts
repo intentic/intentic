@@ -301,7 +301,12 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         outputRepairs: OutputRepairsSchema.optional(),
         // What the agent cleared from its own context since the last frame (context-prune.ts); a sum of frames adds them.
         contextPrune: ContextPruneSchema.optional(),
+        // The runtime stream whose `spend` frames before this one it accounts for; absent where none are sent.
+        stream: z.string().optional(),
     }),
+    // What one runtime stream's requests spent so far, counted as each answer arrives, ahead of the `usage` frame that
+    // accounts for it: what a turn cut off before that frame still spent. Cumulative, so a frame read twice counts once.
+    z.object({ kind: z.literal("spend"), stream: z.string(), inputTokens: z.number(), outputTokens: z.number(), cacheReadTokens: z.number(), cacheCreationTokens: z.number() }),
     // What the turn's first request found in the prompt cache, sent as soon as it is known.
     PromptCacheOpeningSchema.extend({ kind: z.literal("prompt_cache") }),
     // The conversation's own view of the workspace failed to come up, and the sandbox repaired it before the turn went

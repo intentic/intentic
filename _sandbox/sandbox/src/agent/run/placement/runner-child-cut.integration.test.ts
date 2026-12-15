@@ -171,6 +171,8 @@ const runner = async (identity: RunnerIdentity) => {
         present: os.present.handler(notHere),
         runCommand: os.runCommand.handler(notHere),
         cancelCommand: os.cancelCommand.handler(notHere),
+        attachCommand: os.attachCommand.handler(notHere),
+        ackCommand: os.ackCommand.handler(notHere),
         feed: os.feed.handler(notHere),
         browsers: os.browsers.handler(notHere),
         openBrowser: os.openBrowser.handler(notHere),

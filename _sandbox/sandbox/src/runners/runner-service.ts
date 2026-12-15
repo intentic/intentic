@@ -4,6 +4,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { AgentHarnessSchema, AgentProviderSchema, type AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import {
     type RunnerAttach,
+    type RunnerCommandAttach,
+    type RunnerCommandFrame,
     type RunnerSync,
     type RunnerSyncLine,
     type RunnerSyncWork,
@@ -17,12 +19,13 @@ import type { Services } from "../composition.js";
 import { adoptDefinitionSettings } from "../definition/apply-definition.js";
 import { parseDefinitionToml } from "../definition/definition.js";
 import { gitEnv, pushToParent, type RunnerSyncDeps, type SyncSay, syncFromParent } from "./runner-sync.js";
-import { createRunnerCommands } from "./runner-command.js";
+import { createRunnerCommands, type RunningCommands } from "./runner-command.js";
 import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
 import { machineFacts } from "./machine-facts.js";
 import { holdTurnGrowth, type TurnGrowthDeps } from "./held-turns/turn-growth.js";
+import { forParent } from "./held-turns/parent-frames.js";
 import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
 import type { RemoteTurns } from "./held-turns/remote-turns.js";
 import type { RunnerIdentity } from "./runner-identity.js";
@@ -153,7 +156,7 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
         try {
             // The parent's own `begin` already judged who sent it; this mirror reopens for whatever the parent dispatched.
             await services.agents.clearArchived([input.conversationId]);
-            yield* services.turns.stream(turn, signal);
+            yield* forParent(input, services.turns.stream(turn, signal));
         } finally {
             // Measured after the turn, never holding up its end: a big checkout takes du a while.
             void grown();
@@ -189,6 +192,20 @@ const followHeld = (remoteTurns: RemoteTurns, input: RunnerAttach): AsyncGenerat
         throw new ORPCError("NOT_FOUND", { message: `this runner holds no turn for ${input.conversationId}: it restarted since, or never ran one` });
     }
     return followed;
+};
+
+// A held offloaded run's frames from where the parent was (runner-command.ts).
+const followCommand = (commands: RunningCommands, input: RunnerCommandAttach, signal: AbortSignal | undefined): AsyncGenerator<RunnerCommandFrame> => {
+    const followed = commands.attach(input, signal);
+    if (followed === undefined) {
+        throw new ORPCError("NOT_FOUND", { message: `this runner holds no run ${input.runId}: it restarted since, or let the run go once nobody followed it` });
+    }
+    return followed;
+};
+
+const ackCommand = (commands: RunningCommands, runId: string) => {
+    commands.ack(runId);
+    return { ok: true } as const;
 };
 
 // Applied by the same function a local answer takes, so a question closes identically wherever it runs. A gated
@@ -287,7 +304,10 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
             remoteTurns.interrupt(input.conversationId);
             return { ok: true };
         }),
-        runCommand: os.runCommand.handler(({ input }) => commands.run(input)),
+        // Held here past the stream that asks (offload/held-commands.ts): a dropped link leaves the line running.
+        runCommand: os.runCommand.handler(({ input, signal }) => commands.run(input, signal)),
+        attachCommand: os.attachCommand.handler(({ input, signal }) => followCommand(commands, input, signal)),
+        ackCommand: os.ackCommand.handler(({ input }) => ackCommand(commands, input.runId)),
         cancelCommand: os.cancelCommand.handler(({ input }) => {
             commands.cancel(input.runId);
             return { ok: true };

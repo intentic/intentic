@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { offloadRef, type RunnerCommand, type RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { gunzipSync } from "node:zlib";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { createTreePool, treeSlotPath } from "./offload/offload-trees.js";
 import { createRunnerCommands, offloadTreeOf } from "./runner-command.js";
 
@@ -159,6 +160,24 @@ describe("an offloaded line", () => {
         expect(Date.now() - started).toBeLessThan(20_000);
         expect(exitOf(collected).failure).toStartWith("stopped");
         expect(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper)).toEqual([]);
+    });
+
+    // Its one stream used to give the tree back as it went, with the line still running in it, past its timeout and out of
+    // reach of a cancel (2026-12-13, omen-runner).
+    test("whose only stream goes before its exit, from a parent that cannot pick it back up, stops with everything it started and gives its tree back", async () => {
+        const { root, ref } = parent();
+        const { runner } = commands(root);
+        const sleeper = `sleep ${String(8_000 + Math.floor(Math.random() * 1_000))}`;
+        for await (const frame of runner.run(input(ref, `(${sleeper} &); ${sleeper}`, { runId: "run-0000000e" }))) {
+            if (frame.kind === "status" && frame.text.startsWith("running")) {
+                break;
+            }
+        }
+        const sleeping = (): string[] => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper);
+        await waitFor(() => expect(sleeping()).toEqual([]), SETTLES);
+        // The pool's one tree comes back once what the line left is read: the next line runs in it.
+        const next = await all(runner.run(input(ref, "echo next", { runId: "run-0000000f" })));
+        expect(exitOf(next).code).toBe(0);
     });
 
     test("says why when the snapshot cannot be fetched, and runs nothing", async () => {

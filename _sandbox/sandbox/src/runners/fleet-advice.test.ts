@@ -11,6 +11,7 @@ import {
     fleetState,
     machineLoad,
     measureHereForTest,
+    placeCommand,
     readHere,
     readRunners,
     type RunnerReading,
@@ -20,6 +21,8 @@ import {
     suggestionFor,
 } from "./fleet-advice.js";
 import type { BudgetSnapshot } from "../workload/resource-budget.js";
+import { drainRunner } from "./fleet/runner-drain.js";
+import { parentNixForTest } from "../environment/nix/nix-runner-gap.js";
 
 // Which machine a new session should start on. The verdicts are read by a person deciding where their work goes, so
 // each case is a moment they would recognise: a box filling up, a quiet machine across the room, a suggestion that
@@ -208,7 +211,12 @@ describe("the fleet as one reading", () => {
             // SAFETY: the reading touches only a runner's `id` and `host` in the enrolment list.
             runners: unstubbed<FleetReadDeps["runners"]>("runners", { list: async () => Object.keys(runners).map((id) => ({ id, host: `${id}-pc` })) as never }),
             // SAFETY: the reading touches only `online` and `facts` of a runner's state.
-            runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { refresh: async () => undefined, state: (id: string) => ({ online: true, facts: runners[id] }) as never }),
+            // No runner is connected to be asked again (`client`), so a refreshing read stands on these facts.
+            runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", {
+                refresh: async () => undefined,
+                client: () => undefined,
+                state: (id: string) => ({ online: true, facts: runners[id] }) as never,
+            }),
             // SAFETY: the reading touches only `pinged` of a device's state.
             hostHub: unstubbed<FleetReadDeps["hostHub"]>("hostHub", { state: (door: string) => ({ pinged: beats[door] }) as never }),
             conversations: unstubbed<FleetReadDeps["conversations"]>("conversations", { inFlightByRunner: () => new Map(), activeTurnCount: () => running }),
@@ -224,12 +232,68 @@ describe("the fleet as one reading", () => {
         expect(omen).toMatchObject({ name: "omen-pc", agents: 2, facts: { memoryFreeMb: 28_000 - 2 * 768 } });
     });
 
+    // 2026-12-15: three children were placed here "since no runner had more room", here reading busy on its free memory,
+    // and each waited for memory the five turns already running held, while omen stood idle.
+    test("reads this sandbox full for one more agent turn once the door would hold it, and a runner with room takes it", async () => {
+        measureHereForTest(async () => ({ ...idle({ memoryFreeMb: 5_000 }), agentsFit: 1 }));
+        const fleet = deps({ omen: idle() }, 5);
+        const roomFor = (here: number) => ({ here, runners: new Map<string, number>() });
+        expect(await readHere(fleet, roomFor(0))).toMatchObject({ standing: "busy" });
+        // Room for one: the door admits it, so here reads as its free memory says.
+        expect(await readHere(fleet, roomFor(0), true)).toMatchObject({ standing: "busy" });
+        // A sibling placed a moment ago took that one.
+        const held = await readHere(fleet, roomFor(1), true);
+        expect(held).toMatchObject({ standing: "full", headroom: 0 });
+        expect(held.strain[0]).toBe("memory");
+        const fleetNow = (await readRunners(fleet, { refresh: false })).map((runner) => fleetMachine(runner, FITS));
+        expect(suggestionFor("auto", held, fleetNow)).toEqual({ runner: "omen", name: "omen-pc" });
+        // Where nothing measures the door's room, the reading stands as it was.
+        measureHereForTest(async () => idle({ memoryFreeMb: 5_000 }));
+        expect(await readHere(fleet, roomFor(1), true)).toEqual(await readHere(fleet, roomFor(1)));
+    });
+
+    // 2026-12-14: a turn sent to omen 90 s after its update was asked was cut by the restart.
+    test("reads a runner whose update is under way as away until it is back", async () => {
+        const release = drainRunner("omen");
+        const fleet = deps({ omen: idle() });
+        expect(await readRunners(fleet, { refresh: false })).toMatchObject([{ id: "omen", online: false }]);
+        release();
+        expect(await readRunners(fleet, { refresh: false })).toMatchObject([{ id: "omen", online: true }]);
+    });
+
     // Ten siblings placed in one burst would each read the same free disk; the book spends it as they go.
     test("counts children placed a moment ago against the disk they are about to fill", async () => {
         const pending = { here: 0, runners: new Map([["omen", 3]]) };
         const [omen] = await readRunners(deps({ omen: idle({ freeDiskMb: 30_000 }) }), { refresh: false, pending });
         expect(omen?.facts?.freeDiskMb).toBe(30_000 - 3 * 5 * 1024);
         expect(omen === undefined ? undefined : fleetMachine(omen, FITS).load).toMatchObject({ standing: "busy", strain: ["disk"] });
+    });
+
+    // shinobi-society, 2026-12-14: its runner on omen had no Nix profile after its update while the parent's Rust lived in
+    // one. A heavy line sent there would meet `cargo: command not found` as its subagents did.
+    test("sends no heavy line, and names no roomy machine, where this sandbox's Nix packages are missing", async () => {
+        parentNixForTest(async () => ["intentic.rust"]);
+        try {
+            measureHereForTest(async () => idle({ memoryFreeMb: 500 }));
+            const bare = deps({ omen: idle({ nixPackages: [] }) });
+            expect(await placeCommand(bare, { needs: {}, eager: true })).toEqual({
+                why: "no runner with room fits it right now (omen-pc has no Nix profile, so it lacks this sandbox's Nix package intentic.rust)",
+            });
+            expect(await fleetPressure(bare)).toBeUndefined();
+            const both = deps({ omen: idle({ nixPackages: [] }), rig: idle({ load: 0.5, nixPackages: ["intentic.rust"] }) });
+            expect(await placeCommand(both, { needs: {}, eager: true })).toEqual({ runner: "rig", name: "rig-pc" });
+            expect(await fleetPressure(both)).toEqual({ roomy: ["rig-pc"] });
+            // Nor is a new session pointed there.
+            const advice = unstubbed<FleetAdviceDeps>("advice", {
+                ...both,
+                // SAFETY: the advice reads only the placement mode of the settings.
+                sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "auto" } }) as never }),
+                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => false }),
+            });
+            expect((await fleetState(advice)).suggestion).toEqual({ runner: "rig", name: "rig-pc" });
+        } finally {
+            parentNixForTest(undefined);
+        }
     });
 
     test("names the calm machines only while this sandbox is full", async () => {

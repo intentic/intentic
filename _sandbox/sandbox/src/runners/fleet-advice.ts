@@ -20,6 +20,8 @@ import type { Services } from "../composition.js";
 import { hostRoomFrom } from "../hosts/host-room.js";
 import { opt } from "../opt.js";
 import { refreshRunnerFacts } from "./fleet-facts.js";
+import { runnerDraining } from "./fleet/runner-drain.js";
+import { lackingRunners, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { budgetFigures, type HereFacts, hereFacts, onHost } from "./machine-facts.js";
 import { credentialsTravel, runnerSlots } from "./runner-scheduler.js";
 
@@ -289,11 +291,24 @@ export const measureHereForTest = (fake: ((deps: Pick<Services, "workspace" | "r
     measureHere = fake ?? realHere;
 };
 
-/** How full this sandbox is: every registered turn runs from here, except the ones dispatched to a runner. */
-export const readHere = async (deps: FleetReadDeps, pending: PendingWork = NOTHING_PENDING): Promise<MachineLoad> => {
+/* FULL FOR ONE MORE AGENT TURN WHEN THE DOOR WOULD HOLD IT (2026-12-15). Free memory reads what the running turns use
+   now; the turn door admits a turn nobody waits on by what they may yet grow to (workload/leases/agent-leases.ts, an
+   envelope learned from the last fifty turns, 2 GiB each here). The two disagreed: three children were placed here
+   "since no runner had more room", here reading merely busy on its free memory, and each then waited for memory the
+   five turns already running held, while omen stood idle; on the shinobi-society sandbox local work waited for memory
+   3,526 times in six days beside a runner that ran nothing. So a child the fleet places reads here as the door would. */
+const heldForAgents = (load: MachineLoad, fit: number | undefined, pending: number): MachineLoad =>
+    fit === undefined || fit > pending ? load : { ...load, standing: "full", strain: ["memory", ...load.strain.filter((strain) => strain !== "memory")], headroom: 0 };
+
+/**
+ * How full this sandbox is: every registered turn runs from here, except the ones dispatched to a runner. `forAgent`
+ * reads it for one more agent turn nobody waits on (a child the fleet places), full while the door would hold it.
+ */
+export const readHere = async (deps: FleetReadDeps, pending: PendingWork = NOTHING_PENDING, forAgent = false): Promise<MachineLoad> => {
     const elsewhere = [...deps.conversations.inFlightByRunner().values()].reduce((sum, count) => sum + count, 0);
     const facts = await measureHere(deps);
-    return machineLoad(lessPending(facts, pending.here), Math.max(0, deps.conversations.activeTurnCount() - elsewhere) + pending.here, facts.host);
+    const load = machineLoad(lessPending(facts, pending.here), Math.max(0, deps.conversations.activeTurnCount() - elsewhere) + pending.here, facts.host);
+    return forAgent ? heldForAgents(load, facts.agentsFit, pending.here) : load;
 };
 
 /**
@@ -321,7 +336,8 @@ export const readRunners = async (deps: FleetReadDeps, options: { readonly refre
         return {
             id: runner.id,
             name: runner.host ?? runner.id,
-            online: state.online,
+            // A runner whose update is under way is away for placement: it restarts in a moment (runner-drain.ts).
+            online: state.online && !runnerDraining(runner.id),
             facts: state.facts === undefined ? undefined : lessPending(onHost(state.facts, host), waiting),
             agents: (inFlight.get(runner.id) ?? 0) + waiting,
         };
@@ -375,9 +391,17 @@ const bestOf = (candidates: readonly { readonly machine: FleetMachine; readonly 
             left.machine.name.localeCompare(right.machine.name),
     )[0];
 
-/** Why the runners that refuse disk work refuse it, as a clause to end a sentence with; empty where none does. */
-const refusalsInWords = (runners: readonly RunnerReading[]): string => {
-    const refusing = runners.flatMap((runner) => (runner.online && runner.facts?.diskRefusal !== undefined ? [`${runner.name}: ${runner.facts.diskRefusal.reason}`] : []));
+/**
+ * Why the runners that refuse disk work refuse it, and what the ones without this sandbox's environment lack, as a
+ * clause to end a sentence with; empty where none does.
+ */
+const refusalsInWords = (runners: readonly RunnerReading[], lacking: ReadonlyMap<string, string>): string => {
+    const refusing = runners.flatMap((runner) => {
+        const disk = runner.facts?.diskRefusal;
+        const lack = lacking.get(runner.id);
+        const clauses = [disk === undefined ? undefined : `${runner.name}: ${disk.reason}`, lack === undefined ? undefined : `${runner.name} ${lack}`];
+        return runner.online ? clauses.filter((clause) => clause !== undefined) : [];
+    });
     return refusing.length === 0 ? "" : ` (${refusing.join("; ")})`;
 };
 
@@ -396,8 +420,10 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
         return {};
     }
     const runners = await readRunners(deps, { refresh: true });
+    // A runner without this sandbox's Nix packages would not find the line's tools (environment/nix/nix-runner-gap.ts).
+    const lacking = lackingRunners(await parentNixPackages(), runners);
     const fitting = runners
-        .filter((runner) => runner.online && runner.facts !== undefined && fitsNeeds(runner.facts, ask.needs, "now"))
+        .filter((runner) => runner.online && runner.facts !== undefined && !lacking.has(runner.id) && fitsNeeds(runner.facts, ask.needs, "now"))
         // A heavy command carries no model and no sign-in, so nothing but a machine's room decides whether it may go there.
         .map((runner) => fleetMachine(runner, ANY_SESSION));
     const candidates = fitting.flatMap((machine) => (machine.load === undefined || machine.load.standing === "full" ? [] : [{ machine, load: machine.load }]));
@@ -409,7 +435,7 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
         return { why: `no machine has ${needsInWords(ask.needs)} for it right now` };
     }
     if (ask.eager) {
-        return { why: runners.length === 0 ? "no runner is set up on another machine" : `no runner with room fits it right now${refusalsInWords(runners)}` };
+        return { why: runners.length === 0 ? "no runner is set up on another machine" : `no runner with room fits it right now${refusalsInWords(runners, lacking)}` };
     }
     return {};
 };
@@ -424,8 +450,10 @@ export const fleetPressure = async (deps: FleetReadDeps): Promise<FleetPressure 
     if (here.standing !== "full") {
         return undefined;
     }
-    const roomy = (await readRunners(deps, { refresh: false }))
-        .filter((runner) => runner.online && runner.facts !== undefined && machineLoad(runner.facts, runner.agents).standing === "calm")
+    const runners = await readRunners(deps, { refresh: false });
+    const lacking = lackingRunners(await parentNixPackages(), runners);
+    const roomy = runners
+        .filter((runner) => runner.online && runner.facts !== undefined && !lacking.has(runner.id) && machineLoad(runner.facts, runner.agents).standing === "calm")
         .map((runner) => runner.name);
     return roomy.length === 0 ? undefined : { roomy };
 };
@@ -435,13 +463,20 @@ export const fleetPressure = async (deps: FleetReadDeps): Promise<FleetPressure 
  * one to start on instead of here. The same answer for every draft, so every composer open at once shares one read.
  */
 export const fleetState = async (deps: FleetAdviceDeps): Promise<FleetAdvice> => {
-    const [settings, here, runners] = await Promise.all([deps.sandboxSettings.get(), readHere(deps), readRunners(deps, { refresh: true })]);
+    const [settings, here, runners, parentNix] = await Promise.all([deps.sandboxSettings.get(), readHere(deps), readRunners(deps, { refresh: true }), parentNixPackages()]);
     const mode = settings.offload.sessions;
     const machines = runners.map((runner) => fleetMachine(runner, ANY_SESSION));
+    // Never suggested while it lacks this sandbox's Nix packages: a session started there would not find its tools.
+    const lacking = lackingRunners(parentNix, runners);
     // A press is offered only where the computer under this sandbox says what memory it has, so its answer can say what
     // that computer got back (hosts/reclaim/host-reclaim.ts).
     const reclaim = here.host !== undefined && deps.hostReclaim.available();
-    return { mode, here, machines, ...opt("suggestion", suggestionFor(mode, here, machines)), reclaim };
+    const suggestion = suggestionFor(
+        mode,
+        here,
+        machines.filter((machine) => !lacking.has(machine.runner)),
+    );
+    return { mode, here, machines, ...opt("suggestion", suggestion), reclaim };
 };
 
 /**

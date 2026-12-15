@@ -6,6 +6,7 @@ import {
     type RunnerUpdateVerdict,
     type RunnerUpdateView,
     type RunnerUpdateWatch,
+    RUNNER_BACK_MS,
     runnerUpdateRetryMs,
     runRunnerUpdates,
 } from "./runner-updates.js";
@@ -148,4 +149,91 @@ test("a removed runner is forgotten", async () => {
     const gone: RunnerUpdateDeps = { ...h.deps, runners: async () => [] };
     await runRunnerUpdates(state, gone);
     expect(state.watches.size).toBe(0);
+});
+
+/* THE DRAIN (2026-12-14: omen's update was asked at 16:19:33, a turn was sent there at 16:21:03, and the container
+   restarted under it at 16:23:35). From the ask until the runner is back on a new socket, no new work goes there. */
+
+describe("a runner being updated takes no new work", () => {
+    // The runners kept from new work, as the drain the daemon wires in (runners/fleet/runner-drain.ts) would hold them.
+    const draining = new Set<string>();
+    const drain = (runnerId: string): (() => void) => {
+        draining.add(runnerId);
+        return () => draining.delete(runnerId);
+    };
+    const runnerDraining = (runnerId: string): boolean => draining.has(runnerId);
+    afterEach(() => draining.clear());
+
+    // Two looks, the second asking for the update; `back` is what the runner's restart does while it is drained.
+    const updated = async (h: Harness, back: (timeoutMs: number) => Promise<boolean>): Promise<{ readonly during: boolean[]; readonly bound: number[] }> => {
+        const during: boolean[] = [];
+        const bound: number[] = [];
+        const deps: RunnerUpdateDeps = {
+            ...h.deps,
+            drain,
+            async *update(host, slug) {
+                during.push(runnerDraining("omen-runner"));
+                yield* h.deps.update(host, slug);
+            },
+            watchRestart: () => async (timeoutMs) => {
+                bound.push(timeoutMs);
+                during.push(runnerDraining("omen-runner"));
+                return await back(timeoutMs);
+            },
+        };
+        const state = newRunnerUpdateState();
+        await runRunnerUpdates(state, deps);
+        await runRunnerUpdates(state, deps);
+        return { during, bound };
+    };
+
+    test("from the ask until it is back on a new socket", async () => {
+        const h = harness();
+        const { during, bound } = await updated(h, async () => true);
+        expect(h.asked).toHaveLength(1);
+        expect(during).toEqual([true, true]);
+        expect(bound).toEqual([RUNNER_BACK_MS]);
+        expect(runnerDraining("omen-runner")).toBe(false);
+    });
+
+    test("and no longer than its bound when it does not come back", async () => {
+        const h = harness();
+        await updated(h, async () => false);
+        expect(runnerDraining("omen-runner")).toBe(false);
+    });
+
+    test("not past the machine refusing the update, nor past an answer that nothing newer was there", async () => {
+        for (const answer of [
+            [{ kind: "error", message: "low disk" }],
+            [{ kind: "result", message: "no newer sandbox image is available yet — your sandbox is already on the latest :stable it can pull." }],
+        ] satisfies DeviceFlowLine[][]) {
+            const h = harness();
+            h.answer = answer;
+            const { during, bound } = await updated(h, async () => true);
+            expect(during).toEqual([true]);
+            expect(bound).toEqual([]);
+            expect(runnerDraining("omen-runner")).toBe(false);
+        }
+    });
+
+    test("nor past an update that threw", async () => {
+        const h = harness();
+        const deps: RunnerUpdateDeps = {
+            ...h.deps,
+            drain,
+            // An update that fails before its first line.
+            update: () => ({
+                [Symbol.asyncIterator]: () => ({
+                    next: async (): Promise<IteratorResult<DeviceFlowLine>> => {
+                        throw new Error("the machine dropped");
+                    },
+                }),
+            }),
+        };
+        const state = newRunnerUpdateState();
+        await runRunnerUpdates(state, deps);
+        await runRunnerUpdates(state, deps);
+        expect(h.warned).toHaveLength(1);
+        expect(runnerDraining("omen-runner")).toBe(false);
+    });
 });

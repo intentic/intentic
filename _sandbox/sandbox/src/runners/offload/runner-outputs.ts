@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { type FileHandle, lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { isTmpOutput, type RunnerFileFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
@@ -9,7 +9,8 @@ import { isTmpOutput, type RunnerFileFrame } from "@intentic/sandbox-contract/pr
    needs here, which the patch never carries because git ignores it (`target/debug/integra`, a directory of frames under
    /tmp). Each file goes as `file` frames before the exit: gzip members of one MiB of it each, then its size, mode and
    sha256, so the caller writes it beside its destination, checks it, and moves it in place. A file the caller already
-   holds byte for byte (`have`) is said, not sent: a test binary rebuilt from unchanged sources costs one hash. */
+   holds byte for byte (`have`) is said, not sent: a test binary rebuilt from unchanged sources costs one hash. What goes
+   back is planned before the first frame, so a parent that lost its socket mid-file reads on from the piece it was at. */
 
 // One frame's worth of a file before compression; with base64 and the link's own deflate, well under any frame limit.
 const PIECE_BYTES = 1024 * 1024;
@@ -79,45 +80,124 @@ const sha256Of = async (absolute: string): Promise<string> => {
     return hash.digest("hex");
 };
 
+// One output in the order it goes back, and how: said (`same`), or sent as `pieces` pieces and then its end.
+export type OutputSend = { readonly file: OutputFile; readonly same: true } | { readonly file: OutputFile; readonly same: false; readonly pieces: number };
+
+export interface OutputPlan {
+    readonly sends: readonly OutputSend[];
+    // The outputs left behind for the ceiling.
+    readonly tooBig: readonly string[];
+    // How many frames the sends make in all.
+    readonly frames: number;
+}
+
+export const NO_OUTPUTS: OutputPlan = { sends: [], tooBig: [], frames: 0 };
+
+const framesOf = (send: OutputSend): number => (send.same ? 1 : send.pieces + 1);
+
 /**
- * The frames that hand `files` back, read lazily so a slow link holds the runner's reading rather than its memory.
- * Returns the outputs left behind for the ceiling. A file that cannot be read mid-way ends without `end`, which the
- * caller reads as not delivered.
+ * Which of `files` go back and how, decided before the first frame is sent, so every frame of them has a number: a
+ * parent whose socket dropped mid-file reads on from the piece it was at (offload/held-commands.ts).
  */
-export async function* outputFrames(
+export const planOutputs = async (
     files: readonly OutputFile[],
     have: Readonly<Record<string, string>>,
     signal: AbortSignal,
     ceiling: number = OUTPUTS_CEILING_BYTES,
-): AsyncGenerator<RunnerFileFrame, string[]> {
+): Promise<OutputPlan> => {
+    const sends: OutputSend[] = [];
     const tooBig: string[] = [];
     let sent = 0;
+    let frames = 0;
     for (const file of files) {
         if (signal.aborted) {
             break;
         }
         const known = have[file.path];
-        if (known !== undefined && (await sha256Of(file.absolute)) === known) {
-            yield { kind: "file", path: file.path, same: true };
+        // allow(silent-catch): a file that cannot be hashed is sent, and its reading says whether it can be read at all
+        if (known !== undefined && (await sha256Of(file.absolute).catch(() => undefined)) === known) {
+            sends.push({ file, same: true });
+            frames += 1;
             continue;
         }
         if (sent + file.size > ceiling) {
             tooBig.push(file.path);
             continue;
         }
-        const hash = createHash("sha256");
-        let size = 0;
-        for await (const chunk of createReadStream(file.absolute, { highWaterMark: PIECE_BYTES })) {
+        const pieces = Math.ceil(file.size / PIECE_BYTES);
+        sends.push({ file, same: false, pieces });
+        frames += pieces + 1;
+        sent += file.size;
+    }
+    return { sends, tooBig, frames };
+};
+
+// Piece `index` of an open file: PIECE_BYTES from where it starts, fewer only at the file's end.
+const readPiece = async (handle: FileHandle, index: number): Promise<Buffer> => {
+    const piece = Buffer.allocUnsafe(PIECE_BYTES);
+    let filled = 0;
+    while (filled < PIECE_BYTES) {
+        const { bytesRead } = await handle.read(piece, filled, PIECE_BYTES - filled, index * PIECE_BYTES + filled);
+        if (bytesRead === 0) {
+            break;
+        }
+        filled += bytesRead;
+    }
+    return piece.subarray(0, filled);
+};
+
+// A sent file's frames from its piece `from` on, the pieces before it read for the hash its end carries. A file that
+// cannot be read stands as frames carrying nothing, which the caller reads as not delivered, so every later frame keeps
+// its number.
+async function* sendFrames(send: Extract<OutputSend, { same: false }>, from: number, signal: AbortSignal): AsyncGenerator<RunnerFileFrame> {
+    const { file, pieces } = send;
+    const hash = createHash("sha256");
+    let size = 0;
+    let index = 0;
+    let handle: FileHandle | undefined;
+    try {
+        handle = await open(file.absolute, "r");
+        for (; index < pieces; index += 1) {
             if (signal.aborted) {
-                return tooBig;
+                return;
             }
-            const piece = asBytes(chunk);
+            const piece = await readPiece(handle, index);
             hash.update(piece);
             size += piece.length;
-            yield { kind: "file", path: file.path, data: gzipSync(piece, { level: 1 }).toString("base64") };
+            if (index >= from) {
+                yield { kind: "file", path: file.path, data: gzipSync(piece, { level: 1 }).toString("base64") };
+            }
         }
-        sent += size;
-        yield { kind: "file", path: file.path, end: { size, mode: file.mode, sha256: hash.digest("hex") } };
+    } catch {
+        // allow(silent-catch): an output that cannot be read is reported by the caller as not delivered
+        for (let slot = Math.max(index, from); slot <= pieces; slot += 1) {
+            yield { kind: "file", path: file.path };
+        }
+        return;
+    } finally {
+        await handle?.close();
     }
-    return tooBig;
+    yield { kind: "file", path: file.path, end: { size, mode: file.mode, sha256: hash.digest("hex") } };
+}
+
+/**
+ * The frames that hand the planned outputs back from frame `from` of them on, read as they go, so a slow link holds the
+ * runner's reading rather than its memory.
+ */
+export async function* planFrames(plan: OutputPlan, from: number, signal: AbortSignal): AsyncGenerator<RunnerFileFrame> {
+    let start = 0;
+    for (const send of plan.sends) {
+        const count = framesOf(send);
+        if (from < start + count) {
+            if (signal.aborted) {
+                return;
+            }
+            if (send.same) {
+                yield { kind: "file", path: send.file.path, same: true };
+            } else {
+                yield* sendFrames(send, Math.max(0, from - start), signal);
+            }
+        }
+        start += count;
+    }
 }

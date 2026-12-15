@@ -46,6 +46,7 @@ import { OPERATORS } from "../push/push-audience.js";
 import { worktreeOf } from "../conversations/registry/agents-store.js";
 import { manageDeviceSandbox } from "../hosts/device-reports.js";
 import { runnerUpdatesChore } from "../system/updates/runner-updates.js";
+import { drainRunner } from "../runners/fleet/runner-drain.js";
 import { version } from "../version.js";
 
 // Persist housekeeping cadence in chore-clock.ts across restarts: git maintenance, storage/trash, dockerd and retention sweeps.
@@ -317,6 +318,12 @@ const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
         hostConnected: (host) => services.hostHub.client(host) !== undefined,
         busy: (runnerId) => services.agents.ids().some((id) => worktreeOf(services.agents.entry(id))?.runner === runnerId && services.conversations.running(id)),
         update: (host, slug) => manageDeviceSandbox(services, host, { op: "update", slug }),
+        drain: (runnerId) => drainRunner(runnerId),
+        // The socket it holds as the update is asked; it is back once it holds another (runners/fleet/runner-drain.ts).
+        watchRestart: (runnerId) => {
+            const before = services.runnerHub.client(runnerId);
+            return async (timeoutMs) => (await services.runnerHub.reconnected(runnerId, before, timeoutMs)) !== undefined;
+        },
         logger,
         now: Date.now,
     });

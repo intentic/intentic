@@ -4,8 +4,10 @@ import { z } from "zod";
 import { AgentEventSchema } from "../events/agent-events.js";
 import {
     RunnerAttachSchema,
+    RunnerCommandAttachSchema,
     RunnerCommandFrameSchema,
     RunnerCommandSchema,
+    RunnerCommandStartSchema,
     RunnerDefinitionAppliedSchema,
     RunnerFactsSchema,
     RunnerHeldTurnSchema,
@@ -135,8 +137,16 @@ export const runnerContract = {
     interrupt: oc.input(RunnerTurnSchema.pick({ conversationId: true })).output(OkSchema),
     // One shell line the parent offloaded (settings `offload`), run against a snapshot of the parent's tree; its output
     // streams back as it comes, then its exit with what it changed. An older runner lacks this procedure, which the
-    // parent reads as "can't take it" and runs the line itself.
-    runCommand: oc.input(RunnerCommandSchema).output(streamOf(RunnerCommandFrameSchema)),
+    // parent reads as "can't take it" and runs the line itself. A runId the runner already holds is followed from its
+    // first frame, never run twice.
+    runCommand: oc.input(RunnerCommandStartSchema).output(streamOf(RunnerCommandFrameSchema)),
+    // A run sent with `reattach`, its frames again from `after` on and then live to its exit: how a parent whose socket
+    // dropped mid-run reads on. NOT_FOUND when the runner holds no such run (it restarted, or let the run go once nobody
+    // followed it). Only asked of a runner whose hello names `held-commands`.
+    attachCommand: oc.input(RunnerCommandAttachSchema).output(streamOf(RunnerCommandFrameSchema)),
+    // The parent has a held run's exit: the run is collected, and its tree goes back to the runner's pool. Unasked, the
+    // runner lets the run go once nobody has followed it for a while.
+    ackCommand: oc.input(RunnerCommandSchema.pick({ runId: true })).output(OkSchema),
     // Stops an offloaded line and everything it started; the parent's stop reaching through.
     cancelCommand: oc.input(RunnerCommandSchema.pick({ runId: true })).output(OkSchema),
     // Liveness driven by the parent: keepalive and gone-detection in one.

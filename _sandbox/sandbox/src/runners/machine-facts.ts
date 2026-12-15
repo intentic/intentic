@@ -8,6 +8,7 @@ import { type Pressure, readPressure } from "../system/resources/cgroup.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
 import { diskLedger } from "../system/resources/storage/disk-room/disk-ledger.js";
 import { type DiskFacts, diskFactsOf, readDiskRoom } from "../system/resources/storage/disk-room/disk-room.js";
+import { nixProfilePackages } from "../environment/nix/nix-profile.js";
 import { runCheck } from "../workload/run-check.js";
 import { opt } from "../opt.js";
 import type { BudgetSnapshot, ResourceBudget } from "../workload/resource-budget.js";
@@ -33,6 +34,8 @@ export interface MachineFactsSources {
     readonly os?: () => OsReading;
     readonly disk?: (path: string) => Promise<DiskFacts | undefined>;
     readonly gpus?: () => Promise<GpuFacts>;
+    // The attributes this machine's Nix profile carries, undefined for no profile (nix-profile.ts nixProfilePackages).
+    readonly nix?: () => Promise<readonly string[] | undefined>;
 }
 
 type GpuFacts = NonNullable<RunnerFacts["gpus"]>;
@@ -176,8 +179,10 @@ export const budgetFigures = (snapshot: BudgetSnapshot | undefined): Pick<Runner
 };
 
 // This sandbox's facts with the computer under it beside them (fleet-advice.ts readHere). What a runner answers its parent
-// leaves the host out: the parent reads that computer from its own heartbeat (fleet-advice.ts readRunners).
-export type HereFacts = RunnerFacts & { readonly host?: MachineHost };
+// leaves the host out: the parent reads that computer from its own heartbeat (fleet-advice.ts readRunners). `agentsFit`:
+// how many more agent turns nobody waits on the turn door admits now, beside what the turns running here may yet grow
+// to (workload/leases/agent-leases.ts `fit`), where it measures that.
+export type HereFacts = RunnerFacts & { readonly host?: MachineHost; readonly agentsFit?: number };
 
 // freeDiskMb is read where the workspace lives, which is the disk a turn actually fills.
 const measured = async (
@@ -185,13 +190,17 @@ const measured = async (
     sources: MachineFactsSources,
 ): Promise<{ readonly facts: RunnerFacts; readonly snapshot: BudgetSnapshot | undefined }> => {
     const os = (sources.os ?? realOs)();
-    const [disk, snapshot, pressure, gpus] = await Promise.all([
+    const [disk, snapshot, pressure, gpus, nix] = await Promise.all([
         (sources.disk ?? realDisk)(workspaceRoot),
         // allow(silent-catch): a budget that cannot read its files measures nothing, and the facts say so by omission.
         sources.budget.snapshot().catch(() => undefined),
         // allow(silent-catch): a kernel without PSI reports no pressure, which the schema already reads as absent.
         (sources.pressure ?? readPressure)().catch(() => undefined),
         (sources.gpus ?? cachedGpus)(),
+        // One small file off the profile's current generation. A profile that cannot be read says nothing of it, which
+        // the schema reads as unknown: never as "none", which keeps work away (environment/nix/nix-runner-gap.ts).
+        // allow(silent-catch): unreadable is unknown, said by omission.
+        (sources.nix ?? nixProfilePackages)().then((packages) => [...(packages ?? [])], () => undefined),
     ]);
     const cores = Math.max(1, os.cores);
     const facts: RunnerFacts = {
@@ -204,6 +213,7 @@ const measured = async (
         ...budgetFigures(snapshot),
         ...opt("cpuPressure", pressure?.cpu?.some),
         gpus,
+        ...opt("nixPackages", nix),
     };
     return { facts, snapshot };
 };
@@ -213,5 +223,5 @@ export const machineFacts = async (workspaceRoot: string, sources: MachineFactsS
 
 export const hereFacts = async (workspaceRoot: string, sources: MachineFactsSources): Promise<HereFacts> => {
     const { facts, snapshot } = await measured(workspaceRoot, sources);
-    return { ...facts, ...opt("host", hostOf(snapshot)) };
+    return { ...facts, ...opt("host", hostOf(snapshot)), ...opt("agentsFit", snapshot?.agents?.fit) };
 };

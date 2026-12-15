@@ -17,6 +17,7 @@ import type { DispatchServices } from "../../../runners/runner-dispatch.js";
 import { dispatchToRunner } from "../placement/runner-child-note.js";
 import { recordFrame, settleAnswered, type TurnActivity, turnActivity } from "../frames/frame-effects.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
+import { runnerSpend } from "./runner-spend.js";
 import { performSettlement } from "./settle-turn.js";
 import { type MirrorEdits, mirrorEdits } from "./mirror-edits.js";
 import { SETTLE_MAX_AGE_MS, type SettlementPlan, settleProvenTurn } from "./turn-settlement.js";
@@ -28,7 +29,8 @@ import { SETTLE_MAX_AGE_MS, type SettlementPlan, settleProvenTurn } from "./turn
    went. Now the relayed stream goes through the same folds and recorders a local turn's does (frame-effects.ts,
    turn-settlement.ts, settle-turn.ts), into this sandbox's stores, under the account the runner stamped on its frames,
    which is the one this sandbox lent it (runner-credentials.routes.ts), so it lands on the same books a local turn on
-   that account would.
+   that account would. What its streams counted that no usage frame accounted for, a turn the runner lost before its
+   result, goes on as one owed usage frame of its own (runner-spend.ts).
 
    A code file a command wrote is read off the mirror once the runner delivered its branch (mirror-edits.ts). What only
    the runner could read is left out rather than guessed: the installs and clones it left on the runner's disk, and live writes there, which are the runner's own shared state, not this
@@ -52,6 +54,7 @@ const RUNTIME_FRAMES: ReadonlySet<AgentEvent["kind"]> = new Set<AgentEvent["kind
     "tool_call",
     "tool_call_update",
     "usage",
+    "spend",
     "todos",
     "context_usage",
     "compact",
@@ -101,6 +104,8 @@ async function* settledOnParent(
     let account = input.account;
     let model = input.model === "" ? undefined : input.model;
     let ran = false;
+    // What the runner's streams counted that no usage frame accounted for, which a turn cut short goes on with (runner-spend.ts).
+    const spend = runnerSpend(() => account);
     const attribution = () => ({ ...opt("account", account), ...opt("actor", input.actor) });
     // Stamped per row: the account is known only once the runner's first attributed frame says it.
     const record = (row: TurnActivity): void =>
@@ -126,14 +131,27 @@ async function* settledOnParent(
     };
     try {
         await mirror.open();
-        for await (const event of frames) {
-            // A stopped turn's failure is no failure, as at a local turn's door (frame-decorators.ts abortSuppresses).
-            if (!(event.kind === "error" && aborted())) {
-                noteFrame(event);
+        for await (const relayed of frames) {
+            for (const event of spend.pass(relayed)) {
+                // A stopped turn's failure is no failure, as at a local turn's door (frame-decorators.ts abortSuppresses).
+                if (!(event.kind === "error" && aborted())) {
+                    noteFrame(event);
+                }
+                yield event;
             }
-            yield event;
+        }
+        // A relay that ended without its `done` still owes what its streams counted.
+        const owed = spend.owed();
+        if (owed !== undefined) {
+            noteFrame(owed);
+            yield owed;
         }
     } finally {
+        // Booked even when nothing reads on to say it: the ledger row is the record that has to hold it.
+        const unsaid = spend.owed();
+        if (unsaid !== undefined) {
+            noteFrame(unsaid);
+        }
         if (ran) {
             // The branch was delivered before the stream ended: what its commands wrote is read off the mirror now.
             await mirror.close();

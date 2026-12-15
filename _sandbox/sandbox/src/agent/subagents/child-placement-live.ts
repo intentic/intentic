@@ -2,8 +2,17 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { RunnerSummary } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { loopsOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../composition.js";
-import { type ChildFleet, type ChildPlacementAsk, type ChildPlacementVerdict, type ChildWeight, placeChild, roomContested } from "../../runners/child-placement.js";
+import {
+    type ChildFleet,
+    type ChildPlacementAsk,
+    type ChildPlacementVerdict,
+    type ChildWeight,
+    type LackingRunners,
+    placeChild,
+    roomContested,
+} from "../../runners/child-placement.js";
 import { ANY_SESSION, fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
+import { lackingRunners, parentNixPackages } from "../../environment/nix/nix-runner-gap.js";
 import { freshRunnerSummaries } from "../../runners/runner-peer.js";
 import { credentialsTravel } from "../../runners/runner-scheduler.js";
 import type { ChildSpawnSpec } from "./children.js";
@@ -75,17 +84,22 @@ const childFleet = async (services: Services, ask: ChildPlacementAsk, runners: r
         return undefined;
     }
     const pending = pendingWork(services, Date.now());
-    const [here, readings] = await Promise.all([readHere(services, pending), readRunners(services, { refresh: false, pending })]);
+    // Here as the turn door would find it for this child, not by free memory alone (fleet-advice.ts heldForAgents).
+    const [here, readings] = await Promise.all([readHere(services, pending, true), readRunners(services, { refresh: false, pending })]);
     // The shield and the credential were judged above, for the child as a whole.
     return { here, machines: readings.map((reading) => fleetMachine(reading, ANY_SESSION)) };
 };
+
+// The runners known to lack what this sandbox's environment provides, by their facts just refreshed (environment/nix/nix-runner-gap.ts).
+const lackingOf = async (runners: readonly RunnerSummary[]): Promise<LackingRunners> => lackingRunners(await parentNixPackages(), runners);
 
 /** Why a spawn cannot run where it asked, said before it takes a seat; undefined when it can (always, when unplaced). */
 export const childPlacementRefusal = async (services: Services, spec: ChildSpawnSpec): Promise<string | undefined> => {
     if (spec.on === undefined || spec.on === "here") {
         return undefined;
     }
-    const verdict = placeChild(await askOf(services, spec), await freshRunnerSummaries(services), undefined);
+    const runners = await freshRunnerSummaries(services);
+    const verdict = placeChild(await askOf(services, spec), runners, undefined, await lackingOf(runners));
     return verdict.kind === "refused" ? verdict.message : undefined;
 };
 
@@ -97,19 +111,20 @@ export const placeStartingChild = async (services: Services, spec: ChildSpawnSpe
     const ask = await askOf(services, spec);
     if (ask.on !== undefined) {
         // A machine the parent named is not the fleet's to weigh; it is checked again here, since a runner may have gone.
-        return placeChild(ask, await freshRunnerSummaries(services), undefined);
+        const runners = await freshRunnerSummaries(services);
+        return placeChild(ask, runners, undefined, await lackingOf(runners));
     }
     let weight: ChildWeight | undefined;
     for (;;) {
         const sized = weight;
         const verdict = await oneAtATime(async () => {
             const runners = await freshRunnerSummaries(services);
-            const fleet = await childFleet(services, ask, runners);
+            const [fleet, lacking] = await Promise.all([childFleet(services, ask, runners), lackingOf(runners)]);
             const weighed = { ...ask, weight: sized };
-            if (sized === undefined && roomContested(weighed, fleet)) {
+            if (sized === undefined && roomContested(weighed, fleet, lacking)) {
                 return undefined;
             }
-            const decided = placeChild(weighed, runners, fleet);
+            const decided = placeChild(weighed, runners, fleet, lacking);
             if (decided.kind !== "refused") {
                 placed.set(child.id, { runner: decided.kind === "runner" ? decided.runner : undefined, at: Date.now() });
             }

@@ -58,6 +58,10 @@ cannot see.
   runs on one of the owner's machines and its changed files come back. To run one here instead, behind this
   sandbox's queue: `INTENTIC_OFFLOAD=0 <command>`. Never set `INTENTIC_HEAVY_HELD`: it skips the queue itself, and
   your command then lands on the sandbox beside everything else.
+- `[<machine>] lost the link to <machine>; the command carries on there…` means the link to that machine dropped
+  mid-run. Keep waiting: the command goes on there, and once the runner reconnects (usually within seconds) its
+  output, files and exit code come back as if nothing happened. It fails only if the runner restarted or stayed away
+  for ten minutes, and its last line then says which. A drop is no reason to run commands here.
 
 The table of what counts as heavy is the owner's to tune in `/work/.intentic/config/heavy-commands.json` (only what
 differs from the shipped rules; `ruleEdits` change a rule by its id, a declared class's included, or add one with a

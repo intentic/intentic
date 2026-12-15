@@ -11,7 +11,11 @@ import { suggestionFor } from "./fleet-advice.js";
    A child nobody placed is judged like a new session (fleet-advice.ts): it stays here while this sandbox is calm, which
    costs no sync and keeps every tool it has here, and otherwise goes to the runner strictly better off by standing and by
    headroom. The refusals point back at leaving `on` out, never at pinning `"here"`: on 2026-11-09, 46 of 114 spawns
-   named "here", whole fan-outs at a time, after a refusal had taught their parent that pinning was the way through. */
+   named "here", whole fan-outs at a time, after a refusal had taught their parent that pinning was the way through.
+
+   A runner known to lack what this sandbox's environment provides (`lacking`, environment/nix/nix-runner-gap.ts: its Nix profile
+   without this sandbox's packages) is no machine for either: the fleet passes over it, and a child named onto it is
+   refused with what it lacks, rather than started there to meet `command not found` (shinobi-society, 2026-12-14). */
 
 export interface ChildPlacementAsk {
     // `on` as the parent gave it: a runner's id, "here", or undefined for the fleet's pick.
@@ -49,6 +53,10 @@ const LEAVE_IT_OUT = "leave `on` out and it is placed where it can run";
 // Free slots at or below which the best runner's room is contested: a light child keeps them for a heavy sibling.
 const CONTESTED_SLOTS = 2;
 
+/** The runners known to lack what this sandbox's environment provides, by id, each with what (environment/nix/nix-runner-gap.ts lackingRunners). */
+export type LackingRunners = ReadonlyMap<string, string>;
+const NOTHING_LACKING: LackingRunners = new Map();
+
 const known = (runners: readonly RunnerSummary[]): string =>
     runners.length === 0
         ? "This sandbox has no runners."
@@ -70,7 +78,7 @@ const resolveRunner = (on: string, runners: readonly RunnerSummary[]): RunnerSum
 };
 
 // Why a named machine cannot take this child, or undefined when it can.
-const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerSummary[]): string | undefined => {
+const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerSummary[], lacking: LackingRunners): string | undefined => {
     const summary = resolveRunner(runner, runners);
     if (summary === undefined) {
         return `There is no runner named "${runner}". ${known(runners)} Name one of them, or ${LEAVE_IT_OUT}.`;
@@ -81,6 +89,10 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
     // Its checkout would be refused there: the machine wants its disk back, or has no room for one (storage/disk-room/disk-room.ts).
     if (summary.facts.diskRefusal !== undefined) {
         return `The runner "${runner}" takes no new work that needs its disk: ${summary.facts.diskRefusal.reason} ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that machine has room.`;
+    }
+    const lack = lacking.get(summary.id);
+    if (lack !== undefined) {
+        return `The runner "${runner}" ${lack}: a child there would not find their tools. ${capitalised(LEAVE_IT_OUT)}, or spawn it there again once that runner has them.`;
     }
     if (ask.shieldHolds) {
         return (
@@ -99,9 +111,14 @@ const unmet = (ask: ChildPlacementAsk, runner: string, runners: readonly RunnerS
 
 const capitalised = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-// The runner a child nobody placed would go to, with its verdict, or undefined when it stays here.
-const fleetPick = (fleet: ChildFleet): { readonly machine: FleetMachine; readonly load: MachineLoad } | undefined => {
-    const picked = suggestionFor("auto", fleet.here, fleet.machines);
+// The runner a child nobody placed would go to, with its verdict, or undefined when it stays here. A runner `lacking`
+// names is passed over.
+const fleetPick = (fleet: ChildFleet, lacking: LackingRunners = NOTHING_LACKING): { readonly machine: FleetMachine; readonly load: MachineLoad } | undefined => {
+    const picked = suggestionFor(
+        "auto",
+        fleet.here,
+        fleet.machines.filter((machine) => !lacking.has(machine.runner)),
+    );
     const machine = picked === undefined ? undefined : fleet.machines.find((entry) => entry.runner === picked.runner);
     return machine?.load === undefined ? undefined : { machine, load: machine.load };
 };
@@ -119,43 +136,68 @@ const diskRefusals = (fleet: ChildFleet): string => {
  * Whether the room a child would take is contested: this sandbox is busy but not full, so a light child still runs here,
  * and the runner it would go to has no more than CONTESTED_SLOTS slots left. Only then is its weight worth asking.
  */
-export const roomContested = (ask: ChildPlacementAsk, fleet: ChildFleet | undefined): boolean => {
+export const roomContested = (ask: ChildPlacementAsk, fleet: ChildFleet | undefined, lacking: LackingRunners = NOTHING_LACKING): boolean => {
     if (ask.on !== undefined || ask.shieldHolds || !ask.travels || fleet === undefined || fleet.here.standing !== "busy") {
         return false;
     }
-    const pick = fleetPick(fleet);
+    const pick = fleetPick(fleet, lacking);
     return pick !== undefined && pick.load.slots - pick.load.agents <= CONTESTED_SLOTS;
 };
 
-/** Where a child goes: the machine it was asked onto, the fleet's pick, or a refusal naming the spawn that would work. */
-export const placeChild = (ask: ChildPlacementAsk, runners: readonly RunnerSummary[], fleet: ChildFleet | undefined): ChildPlacementVerdict => {
-    if (ask.on === "here") {
-        return { kind: "here" };
+// Why a child nobody placed stays here when the fleet had no runner for it: the runner it would have gone to but for
+// what that runner lacks, else here's own room or no runner having more. Undefined (no note) without a runner online.
+const stayingNote = (fleet: ChildFleet, lacking: LackingRunners, anyOnline: boolean): string | undefined => {
+    const passed = lacking.size === 0 ? undefined : fleetPick(fleet);
+    const lack = passed === undefined ? undefined : lacking.get(passed.machine.runner);
+    if (passed !== undefined && lack !== undefined) {
+        return `Running here, in this sandbox: ${passed.machine.name} had more room, but it ${lack}.`;
     }
-    if (ask.on !== undefined) {
-        // The resolved id from here on: it is what the dispatch, the book and the turn's placement name.
-        const runner = resolveRunner(ask.on, runners)?.id ?? ask.on;
-        const refusal = unmet(ask, runner, runners);
-        if (refusal !== undefined) {
-            return { kind: "refused", message: refusal };
-        }
-        const named = runner === ask.on ? `the runner "${runner}"` : `the runner "${runner}" on ${ask.on}`;
-        return { kind: "runner", runner, note: `Running on ${named}.` };
-    }
+    const why = fleet.here.standing === "calm" ? "which has room" : `since no runner had more room${diskRefusals(fleet)}`;
+    return anyOnline ? `Running here, in this sandbox, ${why}.` : undefined;
+};
+
+// Where a child nobody placed goes: here while it cannot leave or the fleet has no runner for it, else the fleet's pick.
+const placeUnplaced = (ask: ChildPlacementAsk, runners: readonly RunnerSummary[], fleet: ChildFleet | undefined, lacking: LackingRunners): ChildPlacementVerdict => {
     // Said only where a runner was there to be picked, so a fleetless sandbox's notes stay as they were.
     const anyOnline = runners.some((runner) => runner.online);
     if (ask.shieldHolds || !ask.travels || fleet === undefined) {
         return anyOnline ? { kind: "here", note: "Running here, in this sandbox." } : { kind: "here" };
     }
-    const pick = fleetPick(fleet);
+    const pick = fleetPick(fleet, lacking);
     if (pick === undefined) {
-        const why = fleet.here.standing === "calm" ? "which has room" : `since no runner had more room${diskRefusals(fleet)}`;
-        return anyOnline ? { kind: "here", note: `Running here, in this sandbox, ${why}.` } : { kind: "here" };
+        const note = stayingNote(fleet, lacking, anyOnline);
+        return note === undefined ? { kind: "here" } : { kind: "here", note };
     }
-    if (ask.weight === "light" && roomContested(ask, fleet)) {
+    if (ask.weight === "light" && roomContested(ask, fleet, lacking)) {
         return { kind: "here", note: `Running here, in this sandbox: its task reads as light work, and ${pick.machine.name}'s last free slots are kept for heavier work.` };
     }
     return { kind: "runner", runner: pick.machine.runner, note: `Running on ${runnerWords(pick.machine)}, which had more room than this sandbox.` };
+};
+
+/**
+ * Where a child goes: the machine it was asked onto, the fleet's pick, or a refusal naming the spawn that would work.
+ * `lacking`: the runners known to lack what this sandbox's environment provides, which take no child.
+ */
+export const placeChild = (
+    ask: ChildPlacementAsk,
+    runners: readonly RunnerSummary[],
+    fleet: ChildFleet | undefined,
+    lacking: LackingRunners = NOTHING_LACKING,
+): ChildPlacementVerdict => {
+    if (ask.on === "here") {
+        return { kind: "here" };
+    }
+    if (ask.on === undefined) {
+        return placeUnplaced(ask, runners, fleet, lacking);
+    }
+    // The resolved id from here on: it is what the dispatch, the book and the turn's placement name.
+    const runner = resolveRunner(ask.on, runners)?.id ?? ask.on;
+    const refusal = unmet(ask, runner, runners, lacking);
+    if (refusal !== undefined) {
+        return { kind: "refused", message: refusal };
+    }
+    const named = runner === ask.on ? `the runner "${runner}"` : `the runner "${runner}" on ${ask.on}`;
+    return { kind: "runner", runner, note: `Running on ${named}.` };
 };
 
 /** Where the child's turn is dispatched, as runChildTurn takes it. */

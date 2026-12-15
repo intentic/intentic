@@ -19,6 +19,7 @@ import { createPeerRoutes } from "../peers/peer-routes.js";
 import type { PeerStore } from "../peers/peer-store.js";
 import { parseDefinitionToml, settingsDefinition, settingsDrift } from "../definition/definition.js";
 import { refreshRunnerFacts } from "./fleet-facts.js";
+import { nixDriftLine, parentNixPackages } from "../environment/nix/nix-runner-gap.js";
 import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/enrollment.js";
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
@@ -87,12 +88,16 @@ const announcedBuild = (announced: RunnerAnnounced | undefined): SandboxBuild | 
               ...opt("overlay", announced.overlayHash),
           };
 
-// One line per environment/settings difference, surfaced not enforced. Overlay drift needs a rebuild; settings drift
-// goes through the sync door. A bad claim costs its own line, not the list; undefined means never connected.
+// One line per environment/settings difference. Overlay drift needs a rebuild; settings drift goes through the sync
+// door; both are surfaced, not enforced. A Nix profile that lacks this sandbox's packages, by the runner's last facts,
+// is enforced too: no work nobody placed goes there while it does (environment/nix/nix-runner-gap.ts). A bad claim costs its own
+// line, not the list; undefined means never connected.
 const runnerDriftLines = (
     parentBuild: SandboxBuild,
     parent: Awaited<ReturnType<typeof settingsDefinition>>,
+    parentNix: readonly string[] | undefined,
     announced: RunnerAnnounced | undefined,
+    facts: RunnerFacts | undefined,
 ): NeedsAction[] | undefined => {
     if (announced === undefined) {
         return undefined;
@@ -110,6 +115,10 @@ const runnerDriftLines = (
                       ? "The runner was built with an environment overlay this sandbox no longer runs. Remove and re-add it to rebuild bare."
                       : "The runner was built from a different overlay than this sandbox runs. Remove and re-add it to rebuild from the current one.",
         });
+    }
+    const nix = nixDriftLine(parentNix, facts);
+    if (nix !== undefined) {
+        lines.push(nix);
     }
     if (announced.definitionToml !== undefined) {
         try {
@@ -130,10 +139,10 @@ export const runnerSummaries = async (services: Services): Promise<RunnerSummary
     }
     // Read once for the whole list, so every row's badge and drift lines are measured against the same build.
     const parentBuild = runningBuild(services.config.sandbox);
-    const parent = await settingsDefinition(services);
+    const [parent, parentNix] = await Promise.all([settingsDefinition(services), parentNixPackages()]);
     return runners.map((runner) => {
         const state = services.runnerHub.state(runner.id);
-        const drift = runnerDriftLines(parentBuild, parent, state.announced);
+        const drift = runnerDriftLines(parentBuild, parent, parentNix, state.announced, state.facts);
         return {
             id: runner.id,
             ...opt("label", runner.label),

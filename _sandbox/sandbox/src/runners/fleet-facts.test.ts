@@ -61,6 +61,7 @@ test("a machine is measured by its own budget and pressure, with its load over i
         os: () => ({ cores: 8, totalMemoryBytes: 64 * GIB, loadOne: 4 }),
         disk: async () => ({ freeBytes: 10 * GIB }),
         gpus: async () => [{ name: "NVIDIA GeForce RTX 3080 Laptop GPU", memoryMb: 16_384 }],
+        nix: async () => ["intentic.rust", "fd"],
     });
     expect(facts).toEqual({
         cpus: 8,
@@ -72,6 +73,7 @@ test("a machine is measured by its own budget and pressure, with its load over i
         memoryStall: 3,
         cpuPressure: 42,
         gpus: [{ name: "NVIDIA GeForce RTX 3080 Laptop GPU", memoryMb: 16_384 }],
+        nixPackages: ["intentic.rust", "fd"],
     });
 });
 
@@ -158,6 +160,23 @@ test("what a machine cannot measure is left out, never reported as zero", async 
         os: () => ({ cores: 4, totalMemoryBytes: 8 * GIB, loadOne: 1 }),
         disk: async () => undefined,
         gpus: async () => [],
+        nix: async () => {
+            throw new Error("EACCES");
+        },
     });
     expect(facts).toEqual({ cpus: 4, memoryMb: 8_192, freeDiskMb: 0, load: 0.25, memoryStall: 0, gpus: [] });
+});
+
+// A machine with no Nix profile says so with an empty list: a parent whose turns rely on one must hear "none" from it,
+// apart from the silence of a runner that predates the question (environment/nix/nix-runner-gap.ts).
+test("a machine without a Nix profile reports none, not nothing", async () => {
+    const facts = await machineFacts(WORKSPACE_ROOT, {
+        budget: { snapshot: async () => snapshot(undefined, undefined) },
+        pressure: async () => ({ cpu: undefined, memory: undefined, io: undefined }),
+        os: () => ({ cores: 4, totalMemoryBytes: 8 * GIB, loadOne: 1 }),
+        disk: async () => undefined,
+        gpus: async () => [],
+        nix: async () => undefined,
+    });
+    expect(facts.nixPackages).toEqual([]);
 });

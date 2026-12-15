@@ -200,8 +200,7 @@ test("suppressing a repeated exit still accounts for the last requests", async (
         error: "authentication_failed",
         message: { id: "message", content: [{ type: "text", text: refused }], usage: { input_tokens: 12, output_tokens: 3 } },
     } as SDKMessage;
-    expect(await collect(query([metered], repeated))).toEqual([
-        ...opening,
-        { kind: "usage", inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, cacheCreationTokens: 0 },
-    ]);
+    const counted = { inputTokens: 12, outputTokens: 3, cacheReadTokens: 0, cacheCreationTokens: 0, stream: expect.any(String) };
+    // Said as it is counted, then owed at the end, under the stream's one id.
+    expect(await collect(query([metered], repeated))).toEqual([{ kind: "session", sessionId: "session" }, { kind: "spend", ...counted }, failure, { kind: "usage", ...counted }]);
 });

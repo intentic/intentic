@@ -68,17 +68,27 @@ export interface RunnerLinkLost {
     readonly givesUpAt: number;
 }
 
+/** The runner came back and holds the turn no more: it restarted with the turn on it (`restarted`, the turn ran there),
+ *  or the turn never reached it (`unsent`, nothing ran). Said by whoever relayed the turn, which may instead send it
+ *  there again (runner-dispatch.ts); `why` is what the turn ends on when it does not. */
+export interface RunnerLetGo {
+    readonly kind: "restarted" | "unsent";
+    readonly why: string;
+}
+
 // How a relay ended: the turn said `done` (or the runner holds nothing more of it), Stop was pressed, or the turn is
 // gone (the runner restarted, is too old to pick it back up, or never came back). `client` is the socket it ended on.
+// `letGo` is set, and nothing said yet, when the runner was back and no longer held the turn.
 export interface RelayEnd {
     readonly outcome: "done" | "stopped" | "lost";
     readonly client: RunnerClient | undefined;
+    readonly letGo?: RunnerLetGo;
 }
 
 type PickUp =
     | { readonly kind: "attached"; readonly stream: AsyncIterable<AgentEvent> }
     | { readonly kind: "over" }
-    | { readonly kind: "gone"; readonly why: string }
+    | { readonly kind: "gone"; readonly why: string; readonly letGo?: RunnerLetGo["kind"] }
     | { readonly kind: "unreachable" };
 
 const askOptions = () => ({ signal: AbortSignal.timeout(ASK_MS) });
@@ -87,12 +97,12 @@ const status = (text: string | null): AgentEvent => ({ kind: "agent_status", key
 
 const notice = (text: string, level: "info" | "warning" = "info"): AgentEvent => ({ kind: "agent_notice", level, text });
 
-const lasted = (ms: number): string => {
+export const lasted = (ms: number): string => {
     const seconds = Math.max(1, Math.round(ms / 1000));
     return seconds < 120 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
 };
 
-const utcClock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+export const utcClock = (at: number): string => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 
 // Every frame the parent has of the turn, and the runner told so every few seconds.
 class RelayCursor {
@@ -137,13 +147,13 @@ const pickUp = async (client: RunnerClient, context: RelayContext, received: num
             : { kind: "unreachable" };
     }
     if (held.state === "none") {
-        return {
-            kind: "gone",
-            why:
-                received === 0
-                    ? "The turn never reached the runner: the link dropped as it was sent. Send it again."
-                    : "The runner no longer holds this turn: it restarted while the link was down. What the turn did there after the drop is not shown here; what it committed comes back with this turn's push.",
-        };
+        return received === 0
+            ? { kind: "gone", letGo: "unsent", why: "The turn never reached the runner: the link dropped as it was sent. Send it again." }
+            : {
+                  kind: "gone",
+                  letGo: "restarted",
+                  why: "The runner no longer holds this turn: it restarted while the link was down. What the turn did there after the drop is not shown here; what it committed comes back with this turn's push.",
+              };
     }
     if (held.state === "finished" && held.events <= received) {
         return { kind: "over" };
@@ -160,7 +170,7 @@ const pickUp = async (client: RunnerClient, context: RelayContext, received: num
 // The runner's next socket, or why none came: the hour ran out or Stop was pressed (`undefined`), or the runner stayed
 // away past the line while its machine answered (`down`). Without a machine to ask, one wait to the deadline; with one, to
 // the line and then a minute at a time, so one that wakes with its runner dead is caught too.
-const awaitRunner = async (
+export const awaitRunner = async (
     context: RelayContext,
     tried: RunnerClient | undefined,
     clock: { readonly downAt: number; readonly deadline: number },
@@ -248,6 +258,10 @@ async function* reattach(
             }
             yield status(null);
             if (attempt.kind === "gone") {
+                // A runner back without the turn is the caller's to say, or to send the turn to again.
+                if (attempt.letGo !== undefined) {
+                    return { end: { outcome: "lost", client: candidate, letGo: { kind: attempt.letGo, why: attempt.why } } };
+                }
                 yield { kind: "error", message: attempt.why };
                 return { end: { outcome: "lost", client: candidate } };
             }
@@ -400,6 +414,9 @@ export async function* collectHeld(
         { client, open: (current) => current.attachTurn({ conversationId, after: held.acked }, signal === undefined ? {} : { signal }), received: held.acked },
         withCollected(relayed, collectedFrames(held.state === "live")),
     );
+    if (end.letGo !== undefined) {
+        yield { kind: "error", message: end.letGo.why };
+    }
     return { collected: true, end };
 }
 

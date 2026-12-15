@@ -1,6 +1,7 @@
 import type { RunnerFacts, RunnerSummary } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { type ChildFleet, type ChildPlacementAsk, placeChild, roomContested } from "./child-placement.js";
 import { fleetMachine, machineLoad } from "./fleet-advice.js";
+import { lackingRunners } from "../environment/nix/nix-runner-gap.js";
 
 const omen: RunnerSummary = { id: "omen", online: true, parity: "current", facts: { cpus: 16, memoryMb: 24_000, freeDiskMb: 100_000, load: 0.1 } };
 const asleep: RunnerSummary = { id: "laptop", online: false, parity: "current" };
@@ -157,6 +158,39 @@ describe("a child nobody placed", () => {
         expect(placeChild(ask({ on: undefined, shieldHolds: true }), [omen], roomy)).toEqual({ kind: "here", note: "Running here, in this sandbox." });
         expect(placeChild(ask({ on: undefined, travels: false }), [omen], roomy)).toEqual({ kind: "here", note: "Running here, in this sandbox." });
         expect(placeChild(ask({ on: undefined }), [], undefined)).toEqual({ kind: "here" });
+    });
+});
+
+// shinobi-society, 2026-12-14: after its update the runner on omen had no Nix profile while its parent's Rust lived in
+// one; three subagents placed there met `cargo: command not found`.
+describe("a runner without this sandbox's Nix packages", () => {
+    const bare = quiet({ nixPackages: [] });
+    const lacking = lackingRunners(["intentic.rust", "fd"], [{ id: "omen", facts: bare }]);
+
+    it("refuses a child named onto it, saying what it lacks and the spawn that works", () => {
+        const verdict = placeChild(ask(), [{ ...omen, facts: bare }], undefined, lacking);
+        expect(verdict.kind === "refused" ? verdict.message : "").toBe(
+            `The runner "omen" has no Nix profile, so it lacks this sandbox's Nix packages intentic.rust and fd: a child there would not find their tools. Leave \`on\` out and it is placed where it can run, or spawn it there again once that runner has them.`,
+        );
+    });
+
+    it("is passed over for a child nobody placed, and the note says what it lacks", () => {
+        expect(placeChild(ask({ on: undefined }), [{ ...omen, facts: bare }], fleet(BUSY_HERE, ["omen", bare]), lacking)).toEqual({
+            kind: "here",
+            note: "Running here, in this sandbox: omen had more room, but it has no Nix profile, so it lacks this sandbox's Nix packages intentic.rust and fd.",
+        });
+        // Another runner that has them takes it.
+        const rig = quiet({ nixPackages: ["intentic.rust", "fd"] });
+        expect(placeChild(ask({ on: undefined }), [omen], fleet(BUSY_HERE, ["omen", bare], ["rig", rig, 2]), lacking)).toMatchObject({ kind: "runner", runner: "rig" });
+        // Its contested room is not what keeps a light child here: it is no candidate at all.
+        expect(roomContested(ask({ on: undefined }), fleet(BUSY_HERE, ["omen", bare, 4]), lacking)).toBe(false);
+    });
+
+    it("holds back only what is known: a runner that never said, or has them all, is placed as before", () => {
+        expect(lackingRunners(["intentic.rust"], [{ id: "omen", facts: quiet() }]).size).toBe(0);
+        expect(lackingRunners(["intentic.rust"], [{ id: "omen", facts: quiet({ nixPackages: ["fd", "intentic.rust"] }) }]).size).toBe(0);
+        expect(lackingRunners(undefined, [{ id: "omen", facts: bare }]).size).toBe(0);
+        expect(lackingRunners(["intentic.rust", "fd"], [{ id: "omen", facts: quiet({ nixPackages: ["fd"] }) }]).get("omen")).toBe("lacks this sandbox's Nix package intentic.rust");
     });
 });
 

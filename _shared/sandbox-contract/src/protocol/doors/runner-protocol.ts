@@ -54,8 +54,13 @@ export type RunnerHello = z.infer<typeof RunnerHelloSchema>;
      a spawned child that starts on its parent's work only on a runner that has it: one rebasing the child's branch onto
      a main line its parent's checkout does not stand on yet would hand back the main line's newer commits as the
      child's own work, into the parent's checkout. 2026-12-08: children on omen-runner kept starting on the bare main
-     line, without the work their parent had uncommitted, which a runner without this still gets. */
-export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns"] as const;
+     line, without the work their parent had uncommitted, which a runner without this still gets.
+   - `held-commands`: an offloaded line sent with `reattach` (RunnerCommandStart) outlives the socket it was sent over:
+     the runner runs it to its end, keeps its frames and its tree, and serves them again from any frame (`attachCommand`)
+     until the parent says it has the exit (`ackCommand`). A parent re-attaches after a dropped link only to a runner
+     that has it; on one without it, a drop still ends the run. 2026-12-13: shinobi-society's runs on omen-runner died
+     with every drop of a link that dropped 55 times in 8 days, and its agents took to running them at home instead. */
+export const RUNNER_CAPABILITIES = ["sync-keeps-work", "pinned-turns", "held-commands"] as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITIES)[number];
 // What a parent needs of a runner before it places a turn there.
 export const RUNNER_REQUIRED_CAPABILITIES: readonly RunnerCapability[] = ["sync-keeps-work"];
@@ -265,6 +270,10 @@ export const RunnerFactsSchema = z.object({
     // The GPUs a program there can use (passed through to the container), by name and memory; empty where there is none,
     // absent from a runner that predates the question. What a heavy command that needs one is placed by.
     gpus: z.array(z.object({ name: z.string(), memoryMb: z.number().int().nonnegative() })).optional(),
+    // (2026-12-15) The attributes the Nix profile its turns have on PATH was built from (`environment nix`, as its current
+    // generation carries them); empty where it has none. Absent from a runner that predates the question, whose profile is
+    // then unknown. Its parent places no work there automatically while it lacks one of its own (sandbox src/environment/nix/nix-runner-gap.ts).
+    nixPackages: z.array(z.string()).optional(),
 });
 export type RunnerFacts = z.infer<typeof RunnerFactsSchema>;
 
@@ -409,6 +418,10 @@ export const RunnerTurnSchema = z.object({
     // rebases onto its main line, so the parent sends it only to a runner that names `pinned-turns`. A RepoBase
     // (schemas/agent.ts), spelled out for the same load cycle as `childNote`.
     worktreeBase: z.array(z.object({ repo: z.string(), base: z.string().min(1) })).optional(),
+    // Whether the runner relays the turn's `spend` frames (events/agent-events.ts), which the parent books a turn cut
+    // short by; set by a parent that reads them. A parent older than this field cannot read the frame and is sent none;
+    // a runner older than it ignores it and sends none, as before.
+    relaySpend: z.boolean().optional(),
 });
 export type RunnerTurn = z.infer<typeof RunnerTurnSchema>;
 
@@ -485,6 +498,21 @@ export const RunnerCommandSchema = z.object({
         .optional(),
 });
 export type RunnerCommand = z.infer<typeof RunnerCommandSchema>;
+
+// The line as the parent sends it to run (runnerContract.runCommand). `reattach`: the parent picks the run back up after
+// a dropped link (`attachCommand`) and says once it has the exit (`ackCommand`), so the runner keeps the run's frames
+// and its tree until then; sent only to a runner whose hello names `held-commands`. Without it the run's tree is let go
+// as its exit is sent, and a run whose stream dies before that is stopped, since nobody will read it again.
+export const RunnerCommandStartSchema = RunnerCommandSchema.extend({ reattach: z.boolean().optional() });
+export type RunnerCommandStart = z.infer<typeof RunnerCommandStartSchema>;
+
+// Where a parent reads a held run on from (attachCommand).
+export const RunnerCommandAttachSchema = z.object({
+    runId: OffloadRunIdSchema,
+    // How many of the run's frames the parent already has; the replay starts with the next one.
+    after: z.number().int().nonnegative(),
+});
+export type RunnerCommandAttach = z.infer<typeof RunnerCommandAttachSchema>;
 
 // One output file coming back, in pieces sent in order: each `data` is one gzip member of the next bytes, base64, and
 // the last piece carries `end` with the whole file's size, mode and sha256, which the caller checks before it puts the

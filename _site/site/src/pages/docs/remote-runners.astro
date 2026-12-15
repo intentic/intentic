@@ -106,8 +106,10 @@ const split = [
     <p>
         Full child agents created by the <a href="/docs/parallel-agents/#full-child-agents-the-meta-harness">meta-harness</a> are placed
         automatically. The scheduler prefers the machine with the most free agent slots, breaks ties by current load, and falls back to the
-        parent instead of waiting for an offline or busy laptop. Capacity is bounded by both cores and memory; outdated runners remain usable
-        because drift is reported rather than turned into a surprise refusal.
+        parent instead of waiting for an offline or busy laptop. Capacity is bounded by both cores and memory. When the agents already running in
+        this sandbox have reserved the memory another one would need, the sandbox counts as full, so a child goes to a runner with room
+        instead of waiting here. Outdated runners remain usable because drift is reported rather than turned into a surprise refusal. The
+        exception is a runner known to lack the parent's Nix packages (below).
     </p>
     <p>An agent may override the scheduler when the task genuinely needs one machine:</p>
     <DocsCodeBlock code={placement} lang="bash" title="Inside a sandbox turn" />
@@ -123,6 +125,12 @@ const split = [
         <strong>current</strong>, <strong>outdated</strong> or <strong>unknown</strong>, plus the individual drift lines. Settings can be
         synchronised over the live link. An overlay difference needs the container rebuilt, because adding a compiler is an image change, not
         a settings call.
+    </p>
+    <p>
+        The parent's Nix profile (<code>environment nix</code>) is neither image nor overlay. A runner builds its own from the workspace's
+        declaration in <code>.intentic/config/nix/</code> on main, once it runs with a Nix volume of its own, and reports which packages
+        its profile has. While it lacks one of the parent's, its card shows a <strong>Nix profile</strong> drift line and no child, heavy
+        command or new session is placed there automatically. A child named onto it is refused with what it lacks.
     </p>
 
     <h2>Credentials and capabilities</h2>
@@ -141,7 +149,9 @@ const split = [
     <h2>Failure is bounded by the branch</h2>
     <ul>
         <li><strong>Runner offline before a turn:</strong> the conversation says which runner is unavailable and does not silently execute elsewhere.</li>
-        <li><strong>Link lost during a turn:</strong> the turn is interrupted; completed pushes remain at the parent and the runner keeps its local checkout for the next sync.</li>
+        <li><strong>Link lost during a turn:</strong> the runner keeps running the turn; when it dials back, the parent picks the turn up from the last message it saw. A runner that stays away ends the turn with a sentence saying so, and completed pushes remain at the parent.</li>
+        <li><strong>Runner restarts during a turn:</strong> what the turn committed comes back to the parent, and the turn continues on the runner in the same session, told that the runner restarted. This happens at most twice per turn and follows the <strong>Resume turns after a restart</strong> setting.</li>
+        <li><strong>Runner being updated:</strong> no new work goes to it from the moment its update is requested until it is back; a turn sent to it waits for it.</li>
         <li><strong>Runner removed:</strong> the parent still has the conversation, transcript and last delivered branch, so work can continue in a new conversation here or on another runner.</li>
         <li><strong>Parent restarts:</strong> the runner reconnects with its durable enrollment; the single-use pairing is not replayed.</li>
     </ul>

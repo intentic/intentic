@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { RUNNER_CAPABILITIES, runnerIncomingRef } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
 import type { RunnerTurn,RunnerSyncLine,RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { ConversationWorktree } from "../conversations/worktrees/worktrees.js";
 import type { Services } from "../composition.js";
@@ -15,6 +16,7 @@ import { PAGES_DIR } from "../workspace/files/stored/stored-pages.js";
 import { ARTIFACTS_DIR, sha256Of } from "../workspace/files/stored/stored-artifacts.js";
 import { type DispatchedChild, dispatchRemoteTurn, RUNNER_PREP_FAILED,type DispatchServices } from "./runner-dispatch.js";
 import { opt } from "../opt.js";
+import { drainRunner, resetRunnerDrainsForTest } from "./fleet/runner-drain.js";
 
 /* The dispatch's OFFLINE answer, the one path that needs no runner to exist: a machine asleep is a normal state. */
 
@@ -214,6 +216,8 @@ const runnerAt = async (
         present: os.present.handler(notHere),
         runCommand: os.runCommand.handler(notHere),
         cancelCommand: os.cancelCommand.handler(notHere),
+        attachCommand: os.attachCommand.handler(notHere),
+        ackCommand: os.ackCommand.handler(notHere),
         feed: os.feed.handler(notHere),
         browsers: os.browsers.handler(notHere),
         openBrowser: os.openBrowser.handler(notHere),
@@ -361,18 +365,139 @@ test("a child's opening note and result schema travel with its turn, and a turn 
     ]);
 });
 
-test("a runner that restarted while the link was down says the turn was lost, and its branch still comes back", async () => {
+/* A RUNNER THAT RESTARTED UNDER A TURN (2026-12-09: seven subagents on omen lost three or four turns each, every one
+   sent again by hand). The turn goes on there by itself, in its own session, at most twice; its branch comes home first. */
+
+const session = (sessionId: string): AgentEvent => ({ kind: "session", sessionId });
+const noticesOf = (frames: readonly AgentEvent[]): string[] => frames.flatMap((frame) => (frame.kind === "agent_notice" ? [frame.text] : []));
+const errors = (frames: readonly AgentEvent[]): string[] => frames.flatMap((frame) => (frame.kind === "error" ? [frame.message] : []));
+
+test("a runner that restarted while the link was down gets the turn again, in its session, after its branch came home", async () => {
     const { services, dial, leave } = parent();
-    const second = await runnerAt(createRemoteTurns(), []);
-    const first = await runnerAt(createRemoteTurns(), [delta("a"), delta("b"), done], { dieAfter: 1, redial: () => dial(second.client) });
+    const second = await runnerAt(createRemoteTurns(), [delta("again"), done]);
+    const first = await runnerAt(createRemoteTurns(), [session("s-1"), delta("a"), delta("b"), done], { dieAfter: 2, redial: () => dial(second.client) });
+    dial(first.client);
+    const frames = await dispatched(services, undefined, async () => ({ note: { title: "You are a subagent", text: "brief" } }));
+    leave();
+    expect(work(frames)).toEqual(["a", "again"]);
+    expect(errors(frames)).toEqual([]);
+    expect(noticesOf(frames).some((text) => text.includes('The runner "rog" restarted while this turn ran there') && text.includes("1 of 2"))).toBe(true);
+    expect(frames.filter((frame) => frame.kind === "done")).toHaveLength(1);
+    const [carried] = second.received();
+    expect(carried?.prompt.startsWith(RESUME_NOTES.restart)).toBe(true);
+    expect(carried?.prompt.endsWith("\n\ndo the thing")).toBe(true);
+    expect(carried?.sessionId).toBe("s-1");
+    // The session read its brief already.
+    expect(carried?.childNote).toBeUndefined();
+    // What the cut turn committed came home before the runner's copy was pulled level and the turn sent.
+    const calls = second.calls();
+    expect(calls.indexOf("sync:push")).toBeLessThan(calls.indexOf("sync:pull"));
+    expect(calls.indexOf("sync:pull")).toBeLessThan(calls.indexOf("runTurn"));
+});
+
+test("a runner that keeps restarting under a turn gets it twice more, then the turn ends saying it was lost", async () => {
+    const { services, dial, leave } = parent();
+    const fourth = await runnerAt(createRemoteTurns(), []);
+    const third = await runnerAt(createRemoteTurns(), [delta("c"), delta("never"), done], { dieAfter: 1, redial: () => dial(fourth.client) });
+    const second = await runnerAt(createRemoteTurns(), [delta("b"), delta("never"), done], { dieAfter: 1, redial: () => dial(third.client) });
+    const first = await runnerAt(createRemoteTurns(), [delta("a"), delta("never"), done], { dieAfter: 1, redial: () => dial(second.client) });
     dial(first.client);
     const frames = await dispatched(services);
     leave();
+    expect(work(frames)).toEqual(["a", "b", "c"]);
+    expect(noticesOf(frames).filter((text) => text.includes("restarted while this turn ran there"))).toHaveLength(2);
+    expect(errors(frames)).toEqual([expect.stringMatching(/no longer holds this turn/)]);
+    expect(fourth.received()).toEqual([]);
+    expect(fourth.calls()).toContain("sync:push");
+    expect(frames.at(-1)).toEqual(done);
+});
+
+test("with resuming after a restart turned off, the turn ends saying it was lost, and its branch still comes back", async () => {
+    const { services, dial, leave } = parent();
+    const second = await runnerAt(createRemoteTurns(), [delta("never"), done]);
+    const first = await runnerAt(createRemoteTurns(), [delta("a"), delta("b"), done], { dieAfter: 1, redial: () => dial(second.client) });
+    dial(first.client);
+    const frames = await dispatched({ ...services, sandboxSettings: { get: async () => ({ autoResumeOnRestart: false }) } });
+    leave();
     expect(work(frames)).toEqual(["a"]);
-    const error = frames.find((frame) => frame.kind === "error");
-    expect(error?.kind === "error" ? error.message : "").toMatch(/no longer holds this turn/);
+    expect(errors(frames)).toEqual([expect.stringMatching(/no longer holds this turn/)]);
+    expect(second.received()).toEqual([]);
     expect(frames.at(-1)).toEqual(done);
     expect(second.calls()).toContain("sync:push");
+});
+
+test("a turn the link dropped before it reached the runner is sent again as it was", async () => {
+    const { services, dial, leave } = parent();
+    const second = await runnerAt(createRemoteTurns(), [delta("ran"), done]);
+    const first = await runnerAt(createRemoteTurns(), [delta("never"), done], { dieAfter: 0, redial: () => dial(second.client) });
+    dial(first.client);
+    const frames = await dispatched(services);
+    leave();
+    expect(work(frames)).toEqual(["ran"]);
+    expect(errors(frames)).toEqual([]);
+    expect(noticesOf(frames).some((text) => text.includes("dropped as this turn was sent"))).toBe(true);
+    expect(second.received().map((turn) => turn.prompt)).toEqual(["do the thing"]);
+});
+
+test("a turn stopped while its runner was away is not carried on when the runner comes back without it", async () => {
+    const { services, dial, leave } = parent();
+    const stop = new AbortController();
+    const second = await runnerAt(createRemoteTurns(), [delta("never"), done]);
+    const first = await runnerAt(createRemoteTurns(), [delta("a"), delta("b"), done], {
+        dieAfter: 1,
+        redial: () => {
+            stop.abort();
+            dial(second.client);
+        },
+    });
+    dial(first.client);
+    const frames = await dispatched(services, stop.signal);
+    leave();
+    expect(work(frames)).toEqual(["a"]);
+    expect(second.received()).toEqual([]);
+    expect(noticesOf(frames).some((text) => text.includes("restarted while this turn ran there"))).toBe(false);
+    expect(frames.at(-1)).toEqual(done);
+});
+
+/* A RUNNER BEING UPDATED (2026-12-14: a turn sent to omen 90 s after its update was asked was cut by the restart). */
+
+describe("a turn sent to a runner whose update is under way", () => {
+    afterEach(() => resetRunnerDrainsForTest());
+
+    test("waits for it to come back, saying so, and then runs on the socket it came back on", async () => {
+        const { services, dial, leave } = parent();
+        const old = await runnerAt(createRemoteTurns(), [delta("never"), done]);
+        const back = await runnerAt(createRemoteTurns(), [delta("ran"), done]);
+        dial(old.client);
+        const release = drainRunner("rog");
+        const running = dispatched(services);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(old.calls()).toEqual([]);
+        dial(back.client);
+        release();
+        const frames = await running;
+        leave();
+        expect(work(frames)).toEqual(["ran"]);
+        expect(frames[0]).toMatchObject({ kind: "agent_status", text: expect.stringContaining("come back from its update") });
+        expect(frames.some((frame) => frame.kind === "agent_status" && frame.text === null)).toBe(true);
+        expect(old.calls()).toEqual([]);
+    });
+
+    test("ends at Stop without touching the runner", async () => {
+        const { services, dial, leave } = parent();
+        const runner = await runnerAt(createRemoteTurns(), [delta("never"), done]);
+        dial(runner.client);
+        drainRunner("rog");
+        const stop = new AbortController();
+        const running = dispatched(services, stop.signal);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        stop.abort();
+        const frames = await running;
+        leave();
+        expect(work(frames)).toEqual([]);
+        expect(frames.at(-1)).toEqual(done);
+        expect(runner.calls()).toEqual([]);
+    });
 });
 
 // 2026-11-24: Docker Desktop died on omen with ten turns on its runner while omen's own agent kept answering; each turn

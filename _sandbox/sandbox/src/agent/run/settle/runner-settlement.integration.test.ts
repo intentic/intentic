@@ -13,6 +13,7 @@ import { COMMAND_RUNS_FILE } from "../../../logs/log-files.js";
 import type { CommandRunLine } from "../../../logs/command-runs-log.js";
 import { logsRoot } from "../../../seams/logs-root.js";
 import { streamAgent } from "../stream-agent.js";
+import { resetRunnerSpend } from "./runner-spend.js";
 
 // A runner turn settled on the parent: the parent's own path (streamAgent through the runner placement), with only the
 // runner's end replaced by the frames a runner relays, so every record lands in the parent's stores as a local turn's.
@@ -47,6 +48,7 @@ const deliver = async (mirror: string): Promise<void> => {
 
 const tempDirs: string[] = [];
 afterEach(async () => {
+    resetRunnerSpend();
     relayed = [];
     delivered = new Map();
     for (const dir of tempDirs.splice(0)) {
@@ -192,6 +194,62 @@ test("a runner turn that failed is filed as an error, with the hold left to the 
 
     expect(writes.usage).toMatchObject([{ outcome: "error", errorCode: "provider-outage", account: "lent", conversationId: "runner-failed" }]);
     expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
+});
+
+// A runner turn cut before its result (the runner restarted, its Docker engine died, it never came back) relays no
+// usage frame: what its requests counted, relayed as they counted it, is what it is booked at (runner-spend.ts).
+describe("a runner turn cut before its result", () => {
+    const opened: AgentEvent[] = [
+        { kind: "session", sessionId: "s-cut", account: "lent" },
+        { kind: "init", model: "claude-opus-5-5" },
+        { kind: "delta", text: "working" },
+    ];
+
+    test("books what its requests counted, on its ledger row and its conversation's totals", async () => {
+        const { s, writes } = await parent("runner-cut");
+        relayed = [
+            ...opened,
+            { kind: "spend", stream: "s1", inputTokens: 40, outputTokens: 1_000, cacheReadTokens: 90_000, cacheCreationTokens: 5_000 },
+            { kind: "tool_call", id: "b", name: "Bash", category: "execute", status: "in_progress", target: "pnpm build" },
+            { kind: "tool_call_update", id: "b", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
+            { kind: "spend", stream: "s1", inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 },
+            { kind: "error", message: "The runner no longer holds this turn: it restarted while the link was down." },
+            { kind: "done" },
+        ];
+
+        const frames = await collect(streamAgent(s, { prompt: "build it", conversationId: "runner-cut", placement: { kind: "runner", id: "r-1" } }, undefined));
+
+        // Said ahead of the turn's end, as a local stream's owed frame is.
+        expect(frames.slice(-2)).toStrictEqual([
+            { kind: "usage", account: "lent", inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 },
+            { kind: "done" },
+        ]);
+        // Unpriced, since nothing priced it before the result that never came.
+        expect(writes.usage).toMatchObject([
+            { outcome: "error", account: "lent", turns: 1, inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000, costUsd: 0, costKnown: false },
+        ]);
+        expect(s.agents.entry("runner-cut")?.totals).toMatchObject({ inputTokens: 46, outputTokens: 2_500 });
+    });
+
+    test("books each run of a turn sent there again once: the cut run by what it counted, the next by its result", async () => {
+        const { s, writes } = await parent("runner-carried");
+        relayed = [
+            ...opened,
+            { kind: "spend", stream: "s1", inputTokens: 30, outputTokens: 900, cacheReadTokens: 50_000, cacheCreationTokens: 0 },
+            { kind: "agent_notice", level: "info", text: "The runner restarted while this turn ran there, so it goes on there." },
+            { kind: "session", sessionId: "s-cut", account: "lent" },
+            { kind: "delta", text: "carrying on" },
+            { kind: "spend", stream: "s2", inputTokens: 46, outputTokens: 12_305, cacheReadTokens: 3_455_116, cacheCreationTokens: 0 },
+            { kind: "usage", account: "lent", stream: "s2", costUsd: 1.61, inputTokens: 46, outputTokens: 12_305, cacheReadTokens: 3_455_116, numTurns: 24 },
+            { kind: "done" },
+        ];
+
+        await collect(streamAgent(s, { prompt: "build it", conversationId: "runner-carried", placement: { kind: "runner", id: "r-1" } }, undefined));
+
+        expect(writes.usage).toHaveLength(1);
+        expect(writes.usage[0]).toMatchObject({ outcome: "ok", turns: 24, inputTokens: 76, outputTokens: 13_205, cacheReadTokens: 3_505_116, costUsd: 1.61 });
+        expect(s.agents.entry("runner-carried")?.totals).toMatchObject({ costUsd: 1.61, inputTokens: 76, outputTokens: 13_205 });
+    });
 });
 
 // A turn that edits only by shell: no edit call names the file, and the runner's delivered branch is what says it.

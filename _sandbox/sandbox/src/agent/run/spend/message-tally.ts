@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { opt } from "../../../opt.js";
 import { turnPulseOf } from "../turn/turn-pulse.js";
@@ -13,7 +14,13 @@ import { meterTokens } from "./token-meter.js";
    reports the turn's own accounting, which is the usage frame the ledger is written from; what was counted since the
    last result is the spend no result reported. A stream the CLI ended on a spent allowance has no result at all, and
    ten children that had worked fifty minutes each were filed at no tokens that way (2026-10-20): its spend is said from
-   here instead (`owedFrames`). */
+   here instead (`owedFrames`).
+
+   A STREAM CUT OFF WHOLE SAYS NOTHING AT ALL, owed frames included: a runner restarting under its turn ended it with
+   neither, and its parent filed 2244 s of work at no tokens (2026-12-14). So what it counts also goes out as it counts
+   it: a `spend` frame after each message that added something, the stream's running total under an id of its own,
+   which the result and owed frames name as the stream they account for. The parent books what these counted that no
+   usage frame accounted for (settle/runner-spend.ts). */
 
 /** One message's usage, as the Messages API names it. */
 export interface MessageUsage {
@@ -58,10 +65,14 @@ const combined = (left: Counted, right: Counted, pick: (a: number, b: number) =>
 });
 
 export class MessageTally {
+    // The id its `spend` frames and the usage frames that account for them carry.
+    readonly stream = randomUUID();
     // The most each message reached so far, by id.
     private readonly seen = new Map<string, Counted>();
     // What was counted since the last result reported its own accounting.
     private since: Counted = zero();
+    // Everything counted, never reset: what each `spend` frame says.
+    private total: Counted = zero();
     // The query's running total as of the last result, in USD: the SDK reports that total, a frame only its growth.
     private spentUsd: number;
 
@@ -90,10 +101,17 @@ export class MessageTally {
             return undefined;
         }
         this.since = combined(this.since, added, (sum, more) => sum + more);
+        this.total = combined(this.total, added, (sum, more) => sum + more);
         if (this.conversationId !== undefined) {
             meterTokens(turnPulseOf(this.conversationId), added);
         }
         return added;
+    }
+
+    /** Everything the stream counted so far, as its `spend` frame; sent after each message `take` found something new in. */
+    spendFrame(): Extract<AgentEvent, { kind: "spend" }> {
+        const { input, output, cacheRead, cacheWrite } = this.total;
+        return { kind: "spend", stream: this.stream, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheCreationTokens: cacheWrite };
     }
 
     /** A result's usage frame, where the SDK reported any: what was counted before it is that result's, not owed any more. */
@@ -115,6 +133,7 @@ export class MessageTally {
             ...opt("openingCacheReadTokens", stamps.opening?.read),
             ...opt("openingCacheCreationTokens", stamps.opening?.written),
             ...opt("promptFingerprint", stamps.fingerprint),
+            ...this.named(),
         };
     }
 
@@ -125,7 +144,19 @@ export class MessageTally {
         if (isEmpty(owed)) {
             return;
         }
-        yield { kind: "usage", inputTokens: owed.input, outputTokens: owed.output, cacheReadTokens: owed.cacheRead, cacheCreationTokens: owed.cacheWrite };
+        yield {
+            kind: "usage",
+            inputTokens: owed.input,
+            outputTokens: owed.output,
+            cacheReadTokens: owed.cacheRead,
+            cacheCreationTokens: owed.cacheWrite,
+            ...this.named(),
+        };
+    }
+
+    // The stream a usage frame accounts for, named once it sent a `spend` frame there is to account for.
+    private named(): { readonly stream?: string } {
+        return isEmpty(this.total) ? {} : { stream: this.stream };
     }
 
     // This result's own spend, off the running total the SDK reports: carried in from a resumed transcript, cumulative

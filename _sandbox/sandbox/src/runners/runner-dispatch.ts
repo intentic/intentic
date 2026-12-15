@@ -20,12 +20,14 @@ import type { Services } from "../composition.js";
 import type { RunnerClient, RunnerHub } from "./runner-peer.js";
 import { hostAnswering } from "../hosts/host-room.js";
 import { forgetRemoteRequest, forgetRemoteRequestsOf, noteRemoteRequest } from "./runner-requests.js";
-import { collectHeld, payOwedStop, type RelayContext, type RelayFrame, relayTurn, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
+import { collectHeld, payOwedStop, type RelayContext, type RelayEnd, type RelayFrame, relayTurn, type RunnerLetGo, type RunnerLinkLost, stopRemoteTurn } from "./held-turns/runner-relay.js";
 import { bringPageHome } from "./held-turns/runner-pages.js";
 import { bringPicturesHome } from "./held-turns/runner-pictures.js";
 import { inlineFiles } from "./files/runner-files.js";
 import { sweepArtifactsHome } from "./held-turns/runner-artifacts.js";
 import { workNotice } from "./held-turns/runner-work-notices.js";
+import { drainEnded, runnerDraining } from "./fleet/runner-drain.js";
+import { carriedNotice, carriedPrompt, carriesOn } from "./held-turns/runner-carry.js";
 
 // One turn executed on a runner, the parent's side of the dispatch: mirrors the
 // isolated arm's local shape, station for station.
@@ -63,6 +65,9 @@ export interface DispatchServices {
     readonly config: Pick<Services["config"], "historyRoot">;
     // How long a turn's `done` waits for its branch; DONE_DELIVERY_MS unless a test says.
     readonly doneDeliveryMs?: number;
+    // The owner's autoResumeOnRestart, which decides whether a turn a runner restart cut goes on there by itself
+    // (RESTART_CARRIES); absent reads as its default, on.
+    readonly sandboxSettings?: { readonly get: () => Promise<{ readonly autoResumeOnRestart?: boolean }> };
 }
 
 // How far before the dispatch a sweep of the runner's artifacts reaches back: a file written as the turn opened, and a
@@ -77,6 +82,9 @@ const COLLECTED_SWEEP_MS = 2 * 24 * 60 * 60 * 1000;
 // How long a turn's `done` waits for its branch: the push queues behind the runner's other git work. Past it `done` goes
 // on, and the backstop push in the dispatch's `finally` delivers once the first one is through.
 const DONE_DELIVERY_MS = 120_000;
+
+// The status line a turn waiting out its runner's update shows.
+const UPDATE_STATUS = "runner-update";
 
 // Asks, when a dropped runner has been away long enough to wonder, whether the machine it runs on still answers.
 const hostAnsweringOf = (services: DispatchServices, runnerId: string): RelayContext["hostAnswering"] => {
@@ -329,6 +337,9 @@ const runnerTurnOf = async (
         ...opt("childNote", told?.note),
         ...opt("resultSchema", told?.resultSchema),
         ...opt("worktreeBase", told?.worktreeBase),
+        // The runner's running token totals come as `spend` frames, which book a turn its runner's restart cut short
+        // (agent/run/settle/runner-spend.ts); a runner older than the field sends none, as before.
+        relaySpend: true,
     };
 };
 
@@ -399,6 +410,81 @@ async function* prepareRunner(at: {
     return live;
 }
 
+// The turn as it goes on after the runner let go of it: never reached, the same turn again; cut by a restart, the
+// restart's note and the request again in the session it ran in, without the brief or the files the session already
+// read (a fresh one gets both again). Built anew either way, since a followed child's base may have moved since.
+const carriedTurn = async (
+    services: DispatchServices,
+    at: {
+        readonly input: RoutedAgentTurn & { conversationId: string };
+        readonly branch: string;
+        readonly child: (() => Promise<DispatchedChild>) | undefined;
+        readonly letGo: RunnerLetGo;
+        readonly sessionId: string | undefined;
+    },
+): Promise<RunnerTurn> => {
+    const { input, branch, child, letGo, sessionId } = at;
+    if (letGo.kind === "unsent") {
+        return runnerTurnOf(services, input, branch, child);
+    }
+    const turn = await runnerTurnOf(services, { ...input, prompt: carriedPrompt(input.prompt), ...opt("sessionId", sessionId) }, branch, child);
+    if (sessionId === undefined) {
+        return turn;
+    }
+    const { childNote: _read, attachments: _seen, ...rest } = turn;
+    return rest;
+};
+
+/**
+ * The live turn on the runner, carried on there by itself when the runner comes back without it (RESTART_CARRIES): what
+ * it committed brought home, the runner's copy brought level as for any turn, and the turn sent again. Says `done`
+ * itself for any turn that ends without it.
+ */
+async function* runCarryingOn(
+    at: Parameters<typeof prepareRunner>[0],
+    turnOf: {
+        readonly input: RoutedAgentTurn & { conversationId: string };
+        readonly child: (() => Promise<DispatchedChild>) | undefined;
+        readonly live: RelayFrame;
+        readonly signal: AbortSignal | undefined;
+    },
+): AsyncGenerator<AgentEvent> {
+    const { services, runnerId, context, worktree, applied, sync } = at;
+    const { input, child, signal } = turnOf;
+    // The session the turn last said it runs in, which a turn the runner's restart cut goes on in.
+    let sessionId = input.sessionId;
+    const followed: RelayFrame = (event) => {
+        if (event.kind === "session") {
+            sessionId = event.sessionId;
+        }
+        return turnOf.live(event);
+    };
+    let client: RunnerClient | undefined = at.client;
+    let turn: RunnerTurn | undefined = await runnerTurnOf(services, input, worktree.branch, child);
+    for (let carried = 0; client !== undefined && turn !== undefined; carried += 1) {
+        const sent = turn;
+        const end: RelayEnd = yield* relayTurn(context, { client, open: (current) => current.runTurn(sent, signal === undefined ? {} : { signal }) }, followed);
+        if (end.outcome === "done") {
+            return;
+        }
+        const { letGo } = end;
+        if (letGo === undefined || !(await carriesOn(services, letGo, carried, signal))) {
+            // The relay said why it stopped following, or the runner's letting go is said here; the turn still closes.
+            if (letGo !== undefined) {
+                yield { kind: "error", message: letGo.why };
+            }
+            break;
+        }
+        services.logger.info({ id: input.conversationId, runner: runnerId, letGo: letGo.kind, carry: carried + 1 }, "runner dispatch: the runner let go of the turn, so it goes on there");
+        // What the cut turn committed comes home before anything moves the runner's copy, as a turn sent by hand finds it.
+        yield* workFrames(await deliverBranch(services, runnerId, sync("push"), worktree, applied), runnerId);
+        yield carriedNotice(runnerId, letGo, carried + 1);
+        client = yield* prepareRunner({ ...at, client: end.client ?? client });
+        turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId });
+    }
+    yield { kind: "done" };
+}
+
 export async function* dispatchRemoteTurn(
     services: DispatchServices,
     input: RoutedAgentTurn & { conversationId: string },
@@ -410,6 +496,17 @@ export async function* dispatchRemoteTurn(
     // The parent's checkout such a child follows, where it was cut from one (FollowedLine).
     line?: FollowedLine,
 ): AsyncGenerator<AgentEvent> {
+    // A runner whose update is under way restarts in a moment: the turn waits for it to come back rather than start into
+    // the restart (fleet/runner-drain.ts), then reads the socket it came back on.
+    if (runnerDraining(runnerId)) {
+        yield { kind: "agent_status", key: UPDATE_STATUS, text: `Waiting for the runner "${runnerId}" to come back from its update` };
+        await drainEnded(runnerId, signal);
+        yield { kind: "agent_status", key: UPDATE_STATUS, text: null };
+        if (signal?.aborted === true) {
+            yield { kind: "done" };
+            return;
+        }
+    }
     const client = services.runnerHub.client(runnerId);
     if (client === undefined) {
         yield {
@@ -455,22 +552,13 @@ export async function* dispatchRemoteTurn(
     // Stop during the sync round trip lands on an already-aborted signal a bare listener misses.
     const unwatchAbort = whenAborted(signal, () => stopRemoteTurn(context));
     try {
-        const prepared = yield* prepareRunner({ services, runnerId, client, context, relayed, applied, worktree, home, sync, line });
+        const at = { services, runnerId, client, context, relayed, applied, worktree, home, sync, line };
+        const prepared = yield* prepareRunner(at);
         if (prepared === undefined) {
             yield { kind: "done" };
             return;
         }
-        const live = prepared;
-        const turn = await runnerTurnOf(services, input, worktree.branch, child);
-        const end = yield* relayTurn(
-            context,
-            { client: live, open: (current) => current.runTurn(turn, signal === undefined ? {} : { signal }) },
-            relayedLive,
-        );
-        if (end.outcome !== "done") {
-            // The relay said why it stopped following; the turn still closes here.
-            yield { kind: "done" };
-        }
+        yield* runCarryingOn({ ...at, client: prepared }, { input, child, live: relayedLive, signal });
     } finally {
         unwatchAbort();
         // The turn is over: nothing it raised can still be answered, so a stale id must not outlive it.

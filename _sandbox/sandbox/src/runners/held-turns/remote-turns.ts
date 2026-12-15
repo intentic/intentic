@@ -1,6 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { RunnerHeldTurn } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { HeldFrames } from "./held-frames.js";
 
 /* THE TURNS THIS RUNNER RUNS FOR ITS PARENT, one per conversation, owned here rather than by the socket that dispatched
    them. A turn used to be pulled through the parent's stream: when that socket dropped, nothing read the turn any more,
@@ -19,40 +20,20 @@ const HELD_TURN_BUDGET_BYTES = 64 * 1024 * 1024;
 // How long a push waits for a turn that already said `done` to finish unwinding, so the branch it delivers is final.
 const SETTLE_MS = 10_000;
 
-const sizeOf = (event: AgentEvent): number => {
-    try {
-        return JSON.stringify(event).length;
-    } catch {
-        // allow(silent-catch): an unserializable frame could not cross the socket either; it costs nothing here.
-        return 0;
-    }
-};
-
 const droppedNotice = (count: number): AgentEvent => ({
     kind: "agent_notice",
     level: "warning",
     text: `${count} of this turn's earlier frames were too many to keep on the runner, so what is shown here starts after them.`,
 });
 
-// What reading one position gave: the frame, and the position to read next.
-interface FrameRead {
-    readonly event: AgentEvent;
-    readonly next: number;
-}
-
-// One held turn: its frames in order (the first kept one is frame number `base`, counting from zero), and the facts a
-// parent asks about it.
+// One held turn: its frames in order (held-frames.ts), and the facts a parent asks about it.
 class HeldTurn {
     readonly controller = new AbortController();
-    private readonly frames: AgentEvent[] = [];
-    private readonly sizes: number[] = [];
-    private base = 0;
-    private bytes = 0;
+    private readonly frames: HeldFrames<AgentEvent>;
     // How many frames the parent said it has (`ack`): where a parent that lost its own count (a restart) reads on from.
     acked = 0;
     sawDone = false;
     finishedAt: number | undefined;
-    private wakers: (() => void)[] = [];
     private markFinished: () => void = () => undefined;
     readonly finished = new Promise<void>((resolve) => {
         this.markFinished = resolve;
@@ -60,11 +41,13 @@ class HeldTurn {
 
     constructor(
         readonly startedAt: number,
-        private readonly budgetBytes: number,
-    ) {}
+        budgetBytes: number,
+    ) {
+        this.frames = new HeldFrames(budgetBytes, droppedNotice);
+    }
 
     get count(): number {
-        return this.base + this.frames.length;
+        return this.frames.count;
     }
 
     get live(): boolean {
@@ -72,20 +55,10 @@ class HeldTurn {
     }
 
     append(event: AgentEvent): void {
-        const size = sizeOf(event);
-        this.frames.push(event);
-        this.sizes.push(size);
-        this.bytes += size;
         if (event.kind === "done") {
             this.sawDone = true;
         }
-        // Always keeps the newest frame, whatever its size.
-        while (this.bytes > this.budgetBytes && this.frames.length > 1) {
-            this.frames.shift();
-            this.bytes -= this.sizes.shift() ?? 0;
-            this.base += 1;
-        }
-        this.wake();
+        this.frames.append(event);
     }
 
     finish(at: number): void {
@@ -94,39 +67,12 @@ class HeldTurn {
             this.append({ kind: "done" });
         }
         this.finishedAt = at;
-        this.wake();
+        this.frames.close();
         this.markFinished();
     }
 
-    // Frame number `index`, or a notice standing for the ones let go before it; `next` is where to read on.
-    private at(index: number): FrameRead {
-        const event = index < this.base ? undefined : this.frames[index - this.base];
-        return event === undefined ? { event: droppedNotice(this.base - index), next: this.base } : { event, next: index + 1 };
-    }
-
-    async *follow(after: number): AsyncGenerator<AgentEvent> {
-        let next = after;
-        for (;;) {
-            while (next < this.count) {
-                const { event, next: following } = this.at(next);
-                next = following;
-                yield event;
-            }
-            if (!this.live) {
-                return;
-            }
-            await new Promise<void>((resolve) => {
-                this.wakers.push(resolve);
-            });
-        }
-    }
-
-    private wake(): void {
-        const waiting = this.wakers;
-        this.wakers = [];
-        for (const resolve of waiting) {
-            resolve();
-        }
+    follow(after: number): AsyncGenerator<AgentEvent> {
+        return this.frames.follow(after);
     }
 }
 

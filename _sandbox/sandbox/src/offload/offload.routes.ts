@@ -14,6 +14,7 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { areasOf } from "../auth/principal.js";
 import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionUnfit } from "../runners/fleet-advice.js";
+import { relayCommand, stopRemoteCommand } from "../runners/offload/command-relay.js";
 import { opt } from "../opt.js";
 
 /* THIS SANDBOX'S SIDE OF AN OFFLOADED COMMAND (settings `offload`). The in-sandbox `offload-run` command asks whether the
@@ -24,7 +25,8 @@ import { opt } from "../opt.js";
    sent to "any machine with room" (OFFLOAD_ANY_RUNNER) or asked for with `remote-run`: which runner, if any, at the
    moment the line starts, by what it needs (said, and measured on its earlier runs: command-profiles.ts) and how full
    each machine is (runners/fleet-advice.ts `placeCommand`). Each run's measurements go back into its profile, and the
-   disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. */
+   disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. A
+   link that drops mid-run is read through, on a runner that holds its runs (runners/offload/command-relay.ts). */
 
 export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandProfiles"> & FleetAdviceDeps;
 
@@ -116,11 +118,26 @@ const sized = async (deps: OffloadDeps, command: RunnerCommand): Promise<RunnerC
 // NOT_FOUND. runCommand itself never throws that code, so a NOT_FOUND here is the procedure, never what it ran.
 const isMissingProcedure = (error: unknown): boolean => error instanceof ORPCError && error.code === "NOT_FOUND";
 
+// Which runner each live run is on, for a cancel to reach, and the stop that ends its wait while that runner is away.
+type LiveRuns = Map<string, { readonly runner: string; readonly stop: AbortController }>;
+
+// A caller that goes away (the command stopped, its terminal closed) stops the line on the runner too, now or once the
+// runner is back (runners/offload/command-relay.ts).
+const cancelOf =
+    (deps: OffloadDeps, live: LiveRuns) =>
+    (runId: string): void => {
+        const run = live.get(runId);
+        if (run !== undefined) {
+            run.stop.abort();
+            stopRemoteCommand(deps.runnerHub, run.runner, runId);
+        }
+    };
+
 export const createOffloadRoutes = (deps: OffloadDeps) => {
     const i = implement(offloadContract).$context<OrpcContext>();
     const records: OffloadRecord[] = [];
-    // Which runner each live run is on, for a cancel to reach.
-    const live = new Map<string, string>();
+    const live: LiveRuns = new Map();
+    const cancel = cancelOf(deps, live);
 
     const record = (entry: OffloadRecord): OffloadRecord => {
         records.unshift(entry);
@@ -146,14 +163,14 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
                 command: command.command.length > COMMAND_SHOWN ? `${command.command.slice(0, COMMAND_SHOWN - 1)}…` : command.command,
                 startedAt: Date.now(),
             });
-            live.set(command.runId, runner);
-            // A caller that goes away (the command stopped, its terminal closed) stops the line on the runner too.
-            // allow(silent-catch): best-effort cancel; a runner already disconnected or finished needs no recovery
-            const cancel = (): void => void client.cancelCommand({ runId: command.runId }).catch(() => undefined);
-            signal?.addEventListener("abort", cancel, { once: true });
+            const stop = new AbortController();
+            live.set(command.runId, { runner, stop });
+            const leave = (): void => cancel(command.runId);
+            signal?.addEventListener("abort", leave, { once: true });
             let started = false;
             try {
-                for await (const frame of await client.runCommand(await sized(deps, command))) {
+                const relayed = relayCommand({ hub: deps.runnerHub, logger: deps.logger, runnerId: runner, name: target.name, signal: stop.signal }, client, await sized(deps, command));
+                for await (const frame of relayed) {
                     started = true;
                     if (frame.kind === "exit") {
                         Object.assign(entry, {
@@ -182,15 +199,12 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
                 // Before anything ran there, the line can still run here; after, the output already came from there.
                 yield started ? { kind: "exit", code: 1, failure: why, ran: true, files: {} } : { kind: "refused", why };
             } finally {
-                signal?.removeEventListener("abort", cancel);
+                signal?.removeEventListener("abort", leave);
                 live.delete(command.runId);
             }
         }),
-        cancel: i.cancel.handler(async ({ input }) => {
-            const runner = live.get(input.runId);
-            const client = runner === undefined ? undefined : deps.runnerHub.client(runner);
-            // allow(silent-catch): best-effort cancel; a runner already disconnected or finished needs no recovery
-            await client?.cancelCommand({ runId: input.runId }).catch(() => undefined);
+        cancel: i.cancel.handler(({ input }) => {
+            cancel(input.runId);
             return { ok: true } as const;
         }),
         runs: i.runs.handler(() => ({ runs: records.map((entry) => ({ ...entry })) })),

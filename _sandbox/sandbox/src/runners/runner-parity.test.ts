@@ -2,7 +2,9 @@ import { runnerSlug } from "@intentic/sandbox-contract/protocol/doors/runner-pro
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../composition.js";
 import { adoptDefinitionSettings } from "../definition/apply-definition.js";
+import { opt } from "../opt.js";
 import { emitDefinitionToml, parseDefinitionToml, settingsDefinition } from "../definition/definition.js";
+import { NIX_DRIFT_SUBJECT, parentNixForTest } from "../environment/nix/nix-runner-gap.js";
 import { runnerSummaries } from "./runner-peer.js";
 
 // Must match ic's own spelling (runner.rs SLUG_PREFIX), or the update/rebuild flow addresses a container that doesn't
@@ -21,6 +23,7 @@ const summaryServices = (input: {
     parentDigest?: string;
     runnerToml?: string;
     state?: Record<string, unknown>;
+    facts?: Record<string, unknown>;
 }): Services =>
     ({
         config: {
@@ -35,6 +38,7 @@ const summaryServices = (input: {
                     ? { online: false }
                     : {
                           online: true,
+                          ...opt("facts", input.facts),
                           announced: {
                               version: "0.0.0",
                               ...input.state,
@@ -121,4 +125,39 @@ test("a runner's badge compares its announced base and overlay with the build th
     // A runner from before the hello named its base is measured by its own image; one started by hand names none.
     expect(await parity({ image: stable, overlayHash: "h1" })).toBe("current");
     expect(await parity({ image: "dev", overlayHash: "h1" })).toBe("unknown");
+});
+
+// (2026-12-15) shinobi-society's runner on omen read "current" after its update, its overlay matching, while it had no
+// Nix profile and the parent's Rust lived in one: three subagents there met `cargo: command not found`.
+test("a runner whose Nix profile lacks this sandbox's packages earns a line; one that never said, or has them, does not", async () => {
+    parentNixForTest(async () => ["intentic.rust", "fd"]);
+    try {
+        const drift = async (facts?: Record<string, unknown>) =>
+            (await runnerSummaries(summaryServices({ parentOverlayHash: "h1", state: { image: "img", overlayHash: "h1" }, ...opt("facts", facts) })))[0]?.drift;
+        const idle = { cpus: 8, memoryMb: 16_384, freeDiskMb: 50_000, load: 0 };
+        const none = await drift({ ...idle, nixPackages: [] });
+        expect(none?.map((line) => line.subject)).toEqual([NIX_DRIFT_SUBJECT]);
+        expect(none?.[0]?.detail).toContain("has no Nix profile");
+        expect(none?.[0]?.detail).toContain("intentic.rust and fd");
+        const partial = await drift({ ...idle, nixPackages: ["fd"] });
+        expect(partial?.[0]?.detail).toContain("The runner lacks this sandbox's Nix package intentic.rust, so its turns");
+        expect(await drift({ ...idle, nixPackages: ["fd", "intentic.rust", "ripgrep"] })).toEqual([]);
+        // A runner from before the question, or not measured yet, is not known to lack anything.
+        expect(await drift(idle)).toEqual([]);
+        expect(await drift()).toEqual([]);
+    } finally {
+        parentNixForTest(undefined);
+    }
+});
+
+test("a sandbox with no Nix profile holds no runner's profile against it", async () => {
+    parentNixForTest(async () => undefined);
+    try {
+        const summaries = await runnerSummaries(
+            summaryServices({ parentOverlayHash: "h1", state: { image: "img", overlayHash: "h1" }, facts: { cpus: 8, memoryMb: 16_384, freeDiskMb: 50_000, load: 0, nixPackages: [] } }),
+        );
+        expect(summaries[0]?.drift).toEqual([]);
+    } finally {
+        parentNixForTest(undefined);
+    }
 });

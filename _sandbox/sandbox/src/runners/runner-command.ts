@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { promisify } from "node:util";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
-import type { RunnerCommand, RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import type { RunnerCommand, RunnerCommandAttach, RunnerCommandFrame, RunnerCommandStart } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
 import { createTreePool, measureTree, offloadTreeRoom, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
-import { expandOutputs, type OutputFile, outputFrames } from "./offload/runner-outputs.js";
+import { HeldCommand } from "./offload/held-commands.js";
+import { expandOutputs, NO_OUTPUTS, type OutputFile, planOutputs } from "./offload/runner-outputs.js";
 import { watchSessionPeak } from "./offload/session-memory.js";
 
 /* ONE OFFLOADED LINE, RUN ON THIS RUNNER FOR ITS PARENT (settings `offload`, the parent's offload/ service).
@@ -28,7 +29,10 @@ import { watchSessionPeak } from "./offload/session-memory.js";
    rendered frames: runner-outputs.ts); its end carries the exit, every file it changed as a binary patch against the
    snapshot (formatters, a regenerated lock, a fixer's edit), the files it wrote to the variables the parent asked for
    back, and how much memory and time it took (session-memory.ts) and how big its tree is after it, which the parent plans
-   the next run of it by: a runner without the disk for another tree that size makes none (offload-trees.ts). */
+   the next run of it by: a runner without the disk for another tree that size makes none (offload-trees.ts).
+
+   The run is held here, not by the stream that started it (offload/held-commands.ts): a dropped link leaves it running
+   with its tree and its frames, for the parent to read on from where it was once it is back. */
 
 const execFileAsync = promisify(execFile);
 
@@ -69,6 +73,8 @@ export interface RunnerCommandDeps {
     // The trees lines run in, leased one per run; by default as many as the runner's memory holds builds for, each new one
     // only where the disk holds it. The daemon's own (runners-slice.ts), which its idle reclaim also reads.
     readonly trees?: TreePool;
+    // How long a run nobody follows waits for its parent (held-commands.ts COMMAND_UNFOLLOWED_MS unless a test says).
+    readonly unfollowedMs?: number;
 }
 
 const gitIn = async (deps: RunnerCommandDeps, cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<string> => {
@@ -78,43 +84,6 @@ const gitIn = async (deps: RunnerCommandDeps, cwd: string, args: readonly string
 
 // A repo's first tree, the one a runner used before trees were pooled.
 export const offloadTreeOf = (offloadRoot: string, repo: string): string => treeSlotPath(offloadRoot, repo, 0);
-
-// A frame channel: producers push, the generator drains, `end` closes it once the last frame is in.
-const channel = () => {
-    const frames: RunnerCommandFrame[] = [];
-    let wake: (() => void) | undefined;
-    let closed = false;
-    const nudge = (): void => {
-        const pending = wake;
-        wake = undefined;
-        pending?.();
-    };
-    return {
-        push: (frame: RunnerCommandFrame): void => {
-            frames.push(frame);
-            nudge();
-        },
-        end: (): void => {
-            closed = true;
-            nudge();
-        },
-        async *drain(): AsyncGenerator<RunnerCommandFrame> {
-            for (;;) {
-                const next = frames.shift();
-                if (next !== undefined) {
-                    yield next;
-                    continue;
-                }
-                if (closed) {
-                    return;
-                }
-                await new Promise<void>((resolve) => {
-                    wake = resolve;
-                });
-            }
-        },
-    };
-};
 
 // Ends a line started in a session of its own: the leader too, which endSession spares (it is a job pane's runner
 // there), since `bash -c` execs its last command in place and the leader is often the very process to stop.
@@ -151,6 +120,10 @@ const setupLine = (cwd: string, line: string, say: (text: string) => void, signa
         child.stderr.on("data", read);
         const stop = (): void => void (child.pid === undefined ? undefined : endLine(child.pid));
         signal.addEventListener("abort", stop, { once: true });
+        // A stop that came while the tree was being made ready fires no listener added after it.
+        if (signal.aborted) {
+            stop();
+        }
         child.on("error", reject);
         child.on("close", (code) => {
             signal.removeEventListener("abort", stop);
@@ -216,7 +189,13 @@ const changesOf = async (deps: RunnerCommandDeps, tree: string, scratch: string)
 };
 
 export interface RunningCommands {
-    readonly run: (input: RunnerCommand) => AsyncGenerator<RunnerCommandFrame>;
+    // Starts the line and follows it from its first frame; a runId already held is followed, never started again. `signal`
+    // is the stream's own: its end leaves the run running, for `attach`.
+    readonly run: (input: RunnerCommandStart, signal?: AbortSignal) => AsyncGenerator<RunnerCommandFrame>;
+    // A held run's frames after the first `after`, live until its exit; undefined when none is held by that id.
+    readonly attach: (input: RunnerCommandAttach, signal?: AbortSignal) => AsyncGenerator<RunnerCommandFrame> | undefined;
+    // The parent has the held run's exit.
+    readonly ack: (runId: string) => void;
     readonly cancel: (runId: string) => void;
 }
 
@@ -260,6 +239,10 @@ const runLine = async (line: string, cwd: string, env: NodeJS.ProcessEnv, push: 
     }
     const stop = (): void => void (child.pid === undefined ? undefined : endLine(child.pid));
     signal.addEventListener("abort", stop, { once: true });
+    // A stop that came while the tree was being made ready (a fetch takes no signal) fires no listener added after it.
+    if (signal.aborted) {
+        stop();
+    }
     const exit = await new Promise<{ code: number; signal?: string }>((resolve) => {
         child.on("error", () => resolve({ code: 127 }));
         child.on("close", (code, killed) => resolve(killed === null ? { code: code ?? 1 } : { code: 128 + 15, signal: killed }));
@@ -331,7 +314,7 @@ const finalExit = (done: Ending, tooBig: readonly string[]): ExitFrame => ({
 });
 
 export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands => {
-    const running = new Map<string, AbortController>();
+    const held = new Map<string, HeldCommand>();
     const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor(), offloadTreeRoom(deps.offloadRoot));
 
     // Leases a tree, brings it to the snapshot, runs the line and reads what it left. Never throws: every way it ends is
@@ -359,37 +342,56 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
         }
     };
 
-    const run = (input: RunnerCommand): AsyncGenerator<RunnerCommandFrame> => {
-        const out = channel();
-        const controller = new AbortController();
-        running.set(input.runId, controller);
-        const timer = setTimeout(() => controller.abort(new Error("timed out")), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-        timer.unref();
+    // The line, then what it left and the outputs that go back. Never throws: every way it ends is an exit.
+    const ending = async (input: RunnerCommand, scratch: Promise<string>, holder: LeaseHolder, command: HeldCommand) => {
+        const stop = command.controller.signal;
+        try {
+            const done = await execute(input, await scratch, holder, command.push, stop);
+            const plan = done.files.length === 0 || stop.aborted ? NO_OUTPUTS : await planOutputs(done.files, input.have, stop);
+            return { plan, exit: finalExit(done, plan.tooBig) };
+        } catch (error) {
+            return { plan: NO_OUTPUTS, exit: ended({ kind: "exit", code: 1, failure: errorMessage(error), ran: false, files: {} }).exit };
+        }
+    };
+
+    const run = (input: RunnerCommandStart, signal?: AbortSignal): AsyncGenerator<RunnerCommandFrame> => {
+        const already = held.get(input.runId);
+        if (already !== undefined) {
+            return already.follow(0, signal);
+        }
         const holder: LeaseHolder = {};
         const scratch = mkdtemp(join(tmpdir(), "offload-"));
-        const ending = scratch.then((dir) => execute(input, dir, holder, out.push, controller.signal)).finally(() => out.end());
-
-        // The line's frames as they come, then its outputs read lazily (a slow link holds the reading, not this runner's
-        // memory), then the exit. The tree is released and the scratch removed only after, so the next run cannot check
-        // out over outputs still being read, whichever way this one ends.
-        async function* frames(): AsyncGenerator<RunnerCommandFrame> {
-            try {
-                yield* out.drain();
-                const done = await ending;
-                const tooBig = done.files.length === 0 || controller.signal.aborted ? [] : yield* outputFrames(done.files, input.have, controller.signal);
-                yield finalExit(done, tooBig);
-            } finally {
+        // The tree is released and the scratch removed only once nobody needs what the run left, so the next run cannot
+        // check out over outputs still to be read, whichever way this one ends.
+        const command = new HeldCommand(
+            input.reattach === true,
+            async () => {
                 clearTimeout(timer);
-                running.delete(input.runId);
+                held.delete(input.runId);
                 holder.lease?.release();
-                await rm(await scratch, { recursive: true, force: true });
-            }
-        }
-        return frames();
+                // allow(silent-catch): a scratch folder never made has nothing to remove
+                const dir = await scratch.catch(() => undefined);
+                if (dir !== undefined) {
+                    await rm(dir, { recursive: true, force: true });
+                }
+            },
+            deps.unfollowedMs,
+        );
+        held.set(input.runId, command);
+        const timer = setTimeout(() => command.controller.abort(new Error("timed out")), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+        timer.unref();
+        // The timeout is the line's: what it left goes back however long a dropped link holds the reading.
+        void ending(input, scratch, holder, command).then((end) => {
+            clearTimeout(timer);
+            command.end(end);
+        });
+        return command.follow(0, signal);
     };
 
     return {
         run,
-        cancel: (runId) => running.get(runId)?.abort(new Error("cancelled")),
+        attach: (input, signal) => held.get(input.runId)?.follow(input.after, signal),
+        ack: (runId) => held.get(runId)?.ack(),
+        cancel: (runId) => held.get(runId)?.controller.abort(new Error("cancelled")),
     };
 };

@@ -1578,7 +1578,13 @@ test("a stream a usage limit cuts off still reports what its messages spent, hel
             ),
         );
         expect(events.filter((event) => event.kind === "usage")).toEqual([
-            { kind: "usage", inputTokens: 6, outputTokens: 70, cacheReadTokens: 2_000, cacheCreationTokens: 400 },
+            { kind: "usage", inputTokens: 6, outputTokens: 70, cacheReadTokens: 2_000, cacheCreationTokens: 400, stream: expect.any(String) },
+        ]);
+        // What a stream cut off whole would still have said: each message's running total, as it was counted.
+        expect(events.filter((event) => event.kind === "spend").map(({ inputTokens, outputTokens }) => [inputTokens, outputTokens])).toEqual([
+            [3, 40],
+            [3, 60],
+            [6, 70],
         ]);
     } finally {
         jest.useRealTimers();

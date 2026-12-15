@@ -605,7 +605,9 @@ class TurnFold {
     // Tool calls surface here (text and thinking streamed as deltas); a subagent's failure is its Agent call's result, not the turn's.
     // Returns true when the message ends the whole stream (a refused credential, onFailure).
     private async *onAssistant(message: SDKAssistantMessage, sessionId: unknown, parent: string | undefined): AsyncGenerator<AgentEvent, boolean> {
-        this.tally.take(message.message.id, message.message.usage);
+        if (this.tally.take(message.message.id, message.message.usage) !== undefined) {
+            yield this.tally.spendFrame();
+        }
         if (message.error !== undefined) {
             if (parent !== undefined) {
                 return false;

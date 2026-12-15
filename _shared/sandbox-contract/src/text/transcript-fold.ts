@@ -218,11 +218,10 @@ export class TranscriptFold {
                 const {
                     kind: _kind,
                     account: _account,
-                    cacheReadTokens: _read,
-                    cacheCreationTokens: _written,
-                    openingCacheReadTokens: _openingRead,
-                    openingCacheCreationTokens: _openingWritten,
+                    cacheReadTokens: _read, cacheCreationTokens: _written,
+                    openingCacheReadTokens: _openingRead, openingCacheCreationTokens: _openingWritten,
                     promptFingerprint: _fingerprint,
+                    stream: _stream,
                     ...usage
                 } = event;
                 const index = this.rows.findLastIndex((row) => row.role === "assistant");
@@ -370,6 +369,7 @@ export class TranscriptFold {
             case "agent_status":
             case "page_draft":
             case "file_draft":
+            case "spend":
             case "done":
                 return [];
         }
