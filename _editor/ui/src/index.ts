@@ -192,6 +192,10 @@ export {
     sandboxGroups,
     // Whether nothing named a sandbox, so a caller's own lead mark draws no initial of its raw id.
     isUntitled,
+    // Whether a sandbox that runs elsewhere does nothing here any more: the leftovers a list or a picture folds away.
+    idleHere,
+    // Where a sandbox stands on its machine as a word and a tone: the card's status, and the plate's on a computer's picture.
+    cardStatus,
 } from "./components/sandbox/deviceDetail.js";
 // Runners among a machine's sandboxes: whether a row is one, and its "runner of <sandbox>" word.
 export { isRunnerRow, runnerLine, type RunnerOfRow } from "./components/sandbox/deviceRunner.js";

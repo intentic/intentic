@@ -170,11 +170,30 @@ const keptCopies = (machine: MachineRow, now: number): MovedAway[] => {
     return [...seen.values()];
 };
 
+/** A computer's room, as this board measures it: memory against its engine, disk against the engine's data root. */
+export interface Room {
+    readonly memory: Capacity | undefined;
+    readonly disk: Capacity | undefined;
+    /** The GPUs its engine can hand a container; empty is "looked, none", undefined "did not say". */
+    readonly gpus: readonly string[] | undefined;
+}
+
+/** The room a computer has, whether or not it can take a sandbox from this board: what its own page draws at its foot. */
+export const machineRoom = (machine: MachineRow): Room => {
+    const engine = factOf(machine, `engine`);
+    const disk = factOf(machine, `disk`);
+    return {
+        memory:
+            engine === undefined ? undefined : { totalBytes: engine.memoryBytes, usedBytes: containersOf(machine).reduce((sum, sandbox) => sum + (memoryOf(sandbox) ?? 0), 0) },
+        disk: disk === undefined ? undefined : { totalBytes: disk.totalBytes, usedBytes: Math.max(0, disk.totalBytes - disk.freeBytes) },
+        gpus: factOf(machine, `gpus`)?.map((gpu) => gpu.name),
+    };
+};
+
 const columnOf = (machine: MachineRow, door: Device, ownSlug: string | undefined, now: number): PlacementColumn => {
     const containers = containersOf(machine);
     const people = containers.filter((sandbox) => sandbox.runnerOf === undefined || sandbox.runnerOf === null);
-    const engine = factOf(machine, `engine`);
-    const disk = factOf(machine, `disk`);
+    const room = machineRoom(machine);
     return {
         key: machine.key,
         label: machine.label,
@@ -182,9 +201,9 @@ const columnOf = (machine: MachineRow, door: Device, ownSlug: string | undefined
         hostId: door.hostId ?? machine.key,
         sandboxes: people.map((sandbox) => placed(sandbox, ownSlug)).toSorted(bySeat),
         runners: containers.length - people.length,
-        memory: engine === undefined ? undefined : { totalBytes: engine.memoryBytes, usedBytes: containers.reduce((sum, sandbox) => sum + (memoryOf(sandbox) ?? 0), 0) },
-        disk: disk === undefined ? undefined : { totalBytes: disk.totalBytes, usedBytes: Math.max(0, disk.totalBytes - disk.freeBytes) },
-        gpus: factOf(machine, `gpus`)?.map((gpu) => gpu.name),
+        memory: room.memory,
+        disk: room.disk,
+        gpus: room.gpus,
         power: powerHabit(factOf(machine, `power`)),
         movedAway: keptCopies(machine, now),
         warm: deviceSupports(door.facts, DEVICE_FEATURE_SANDBOX_MOVE_WARM),

@@ -17,10 +17,17 @@ import { closeDeviceTerminal, deviceTabName } from "../../../../models/terminal/
 import { environmentTitle } from "../machineEnvironments";
 import { attachDeviceTerminal, openDeviceTerminal } from "./remoteActions";
 
-const { row, machineKey, machineName } = defineProps<{
+const {
+    row,
+    machineKey,
+    machineName,
+    underSide = false,
+} = defineProps<{
     row: DeviceRow;
     machineKey: string;
     machineName: string;
+    /** Drawn under the side's own row (a computer's page, its side open): titled by what it is, not the side's name again. */
+    underSide?: boolean;
 }>();
 
 const t = useT();
@@ -136,10 +143,11 @@ const terminalLine = (terminal: RemoteTerminalInfo): string =>
 <template>
     <template v-if="side">
         <Row :description="note" indent>
-            <template #lead="{ mark: size }">
-                <BrandMark :size="size" :name="title" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="side.blocked !== undefined" />
+            <template #lead="{ mark: size, iconClass }">
+                <Icon v-if="underSide" name="screen" :class="iconClass" aria-hidden="true" />
+                <BrandMark v-else :size="size" :name="title" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="side.blocked !== undefined" />
             </template>
-            <template #title>{{ title }}</template>
+            <template #title>{{ underSide ? t(`sandbox.deviceRemote.title`) : title }}</template>
             <template #control>
                 <div class="flex shrink-0 items-center gap-1">
                     <Button

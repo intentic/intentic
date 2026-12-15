@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Button, Icon, toneTint } from "@intentic/ui";
 import type { DeviceAgentOp } from "@intentic/sandbox-contract/schemas/devices";
+import { inject } from "vue";
 import { type RouteLocationRaw, RouterLink } from "vue-router";
+import { MAP_JUMP } from "../map/machineMap";
 import type { DeviceConcern } from "../../../../models/sandbox/devices/deviceAttention";
 import { useT } from "@intentic/ui/i18n";
 
@@ -25,8 +27,10 @@ const { concern } = defineProps<{
 // `agent` carries the op rather than running it here: this component holds no client, and the row above it already owns
 // the machine every verb would be sent to.
 const emit = defineEmits<{ connect: []; agent: [op: DeviceAgentOp] }>();
+// On a computer's page the section may be a part the inspector has not opened yet: the page opens it first.
+const mapJump = inject(MAP_JUMP, undefined);
 const jump = (): void => {
-    if (concern.jump !== undefined) {
+    if (concern.jump !== undefined && mapJump?.(concern.jump.id) !== true) {
         const section = document.getElementById(concern.jump.id);
         section?.focus({ preventScroll: true });
         section?.scrollIntoView({ block: `start` });

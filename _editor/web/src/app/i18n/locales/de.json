@@ -8781,6 +8781,24 @@
             "useItsMenu": "Über sein ⋯-Menü",
             "select": "Auswählen"
         },
+        "machineMap": {
+            "wantsAHand": "Braucht dich",
+            "risks": "{count} Einstellung würde den Fernzugriff stoppen | {count} Einstellungen würden den Fernzugriff stoppen",
+            "heard": "{count} hört gerade zu | {count} hören gerade zu",
+            "seen": "{count} sieht gerade zu | {count} sehen gerade zu",
+            "sandboxes": "{count} Sandbox | {count} Sandboxen",
+            "runners": "{count} Runner | {count} Runner",
+            "runnersPart": "Runner",
+            "noSandboxes": "Keine Sandboxen auf diesem Computer.",
+            "keptHere": "Hier synchronisiert, läuft woanders",
+            "idle": "{count} untätig | {count} untätig",
+            "hideIdle": "Untätige ausblenden",
+            "backup": "Backup",
+            "pickOnMap": "Tippe die Sandboxen an, die du gemeinsam bearbeiten willst.",
+            "moreErrands": "{count} weitere | {count} weitere",
+            "fewerErrands": "Weniger zeigen",
+            "agent": "Agent {version}"
+        },
         "deviceRows": {
             "fileSyncing": "Dateisynchronisierung",
             "offForAll": "Aus für alle {total} Sandboxes",

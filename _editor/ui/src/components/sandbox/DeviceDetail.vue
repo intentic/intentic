@@ -49,6 +49,7 @@ const {
     busy = [],
     selected = [],
     leading = [],
+    banded = true,
 } = defineProps<{
     pairings?: readonly DeviceFolderRow[];
     ports?: readonly DevicePortRow[];
@@ -64,6 +65,8 @@ const {
     selected?: readonly string[];
     /** Sandbox ids drawn first, ahead of the running ones: the sandbox serving the page. */
     leading?: readonly string[];
+    /** Whether the idle leftovers fold under a header of their own; off where the caller already chose the cards to draw. */
+    banded?: boolean;
 }>();
 
 // Each slot returns what Vue's own `Slot` returns, the nodes it drew: `offersSync` reads them to tell an offer from
@@ -180,7 +183,7 @@ const untitled = isUntitled;
 const exactId = (group: DeviceSandboxGroup): string | undefined => group.subtitle ?? (untitled(group) ? group.title : undefined);
 
 // The list as it is read (see `cardOrder`): every sandbox that is doing something here, then, apart, the idle ones.
-const bands = computed(() => cardOrder(groups.value, leading));
+const bands = computed(() => (banded ? cardOrder(groups.value, leading) : { active: groups.value, idle: [] }));
 
 // The idle band folds away under a header that counts it, so leftovers stop being half of a busy machine's list. It
 // opens by itself on a machine with nothing else to show, and whenever one of its rows is named by the caller or

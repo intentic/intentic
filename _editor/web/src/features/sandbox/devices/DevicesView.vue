@@ -13,10 +13,9 @@ import { selectedKey } from "../../../models/sandbox/devices/deviceLinks";
 // left the work running on a machine with nowhere outside the hub to show. The board and each machine's page are
 // SandboxDevices; this only gives them the page every rail view stands in.
 
-// The board is a grid of tiles and takes the wide page, so a fleet lays out three across where a window has the room;
-// one machine's page is a column of rows and keeps the reading width.
+// The board is a grid of tiles and takes the wide page, so a fleet lays out three across where a window has the room; one
+// machine's page is its picture with the inspector beside it (DevicePage.vue), which wants the same width.
 const route = useRoute();
-const width = computed(() => (selectedKey(route.query[`device`]) === undefined ? `wide` : `content`));
 // A machine's screen takes the whole view, edge to edge, rather than a column of the page (remote/DeviceScreenPage.vue).
 const screen = computed(() => selectedKey(route.query[`screen`]) !== undefined);
 // A listening session's transcript is read in the machine page's column, with its way back there (sound/).
@@ -27,7 +26,7 @@ const watching = computed(() => selectedKey(route.query[`watching`]));
 
 <template>
     <DeviceScreenPage v-if="screen" />
-    <Page v-else :width="transcript === undefined && watching === undefined ? width : `content`">
+    <Page v-else :width="transcript === undefined && watching === undefined ? `wide` : `content`">
         <ListeningTranscript v-if="transcript !== undefined" :session="transcript" :machine-key="selectedKey(route.query[`device`])" />
         <WatchingSession v-else-if="watching !== undefined" :session="watching" :machine-key="selectedKey(route.query[`device`])" />
         <SandboxDevices v-else />

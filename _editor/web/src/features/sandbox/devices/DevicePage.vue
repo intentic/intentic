@@ -1,104 +1,89 @@
 <script setup lang="ts">
-import { deviceEnvironment } from "@intentic/sandbox-contract/schemas/devices";
-import { DEVICE_FEATURE_SLEEP, deviceSupports, HOST_NATIVE_ENVIRONMENT } from "@intentic/sandbox-contract/schemas/hosts";
 import {
     BrandMark,
     Button,
     ConfirmDialog,
+    ContextMenu,
     DeviceAgentNotes,
-    DeviceDetail,
     type DeviceSandboxGroup,
-    distroMark,
+    groupSummary,
     Icon,
-    isUntitled,
     type ResourcesForm,
     Row,
     RowGroup,
-    RowNote,
-    Section,
-    SandboxLogo,
-    type SandboxMenuVerb,
     SandboxResourcesDialog,
-    SandboxVerbs,
     StatusBadge,
+    toneFill,
+    toneInk,
     ui,
 } from "@intentic/ui";
-import Checkbox from "primevue/checkbox";
-import { computed, ref } from "vue";
-import { RouterLink } from "vue-router";
+import { useT } from "@intentic/ui/i18n";
+import type { MenuItem } from "primevue/menuitem";
+import { computed, defineAsyncComponent, nextTick, onMounted, provide, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import DeviceConcern from "./health/DeviceConcern.vue";
 import DeviceEnvironment from "./DeviceEnvironment.vue";
-import FenceFact from "../fence/FenceFact.vue";
 import DeviceOpFailure from "./runners/DeviceOpFailure.vue";
 import DeviceOpOutcome from "./runners/DeviceOpOutcome.vue";
-import DeviceVerbLog from "./runners/DeviceVerbLog.vue";
 import DeviceRunners from "./runners/DeviceRunners.vue";
 import DeviceRemote from "./remote/DeviceRemote.vue";
-import DeviceSenses from "./DeviceSenses.vue";
-import DeviceUpdateProgress from "./runners/DeviceUpdateProgress.vue";
-import SandboxBatchBar from "./batch/SandboxBatchBar.vue";
+import RemoteSideRow from "./remote/RemoteSideRow.vue";
 import DeviceBackups from "./backups/DeviceBackups.vue";
 import SyncSwitchMenu from "./sync/SyncSwitchMenu.vue";
-import { boardRoute, cardRoute } from "../../../models/sandbox/devices/deviceLinks";
+import MachineMap from "./map/MachineMap.vue";
+import SandboxInspector from "./map/SandboxInspector.vue";
+import { defaultPart, errandShown, errandsOf, MAP_JUMP, mapLayout, type MapPart, partExists, partOf, partValue, PART_QUERY } from "./map/machineMap";
+import { useMachinePorts } from "./map/useMachinePorts";
+import { BACKUPS_ANCHOR, boardRoute, cardRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { canSetShape } from "../../../models/sandbox/devices/shapeFlow";
-import { rollbackChoices } from "./rollbackChoices";
 import { deviceAgentPanel, machineAgent } from "./deviceAgent";
 import { blockAttention, deviceAttention } from "../../../models/sandbox/devices/deviceAttention";
+import { REACH_SECTION } from "../../../models/sandbox/devices/hostReach";
+import { backupDoorOf } from "../../../models/sandbox/devices/backups/deviceBackups";
+import { machineRoom } from "../../../models/sandbox/devices/placement/devicePlacement";
 import {
-    commandable,
     type DeviceRow,
-    clearable,
-    fixable,
-    folderOwner,
     machineCapacity,
     machineHardware,
     type MachineRow,
     machineLists,
     machineMark,
     machineState,
-    manageable,
     managerOf,
     manySided,
-    notOnAccount,
-    removableHere,
     selfGroup,
     slugOfDaemonUrl,
     switchMenus,
 } from "../../../models/sandbox/devices/deviceRows";
 import { useDeviceOps } from "./runners/deviceOps";
-import { verbStartedAt } from "./runners/deviceOpKeys";
 import { useSandboxSelection } from "./batch/sandboxSelection";
 import { environmentTitle, wslDistroRows } from "./machineEnvironments";
-import { type ConflictAsk, conflictAsk } from "./sync/conflictAsk";
-import SandboxSyncToggles from "./sync/SandboxSyncToggles.vue";
-import { type DeviceScopes, manageBlock, osMark } from "../../../models/sandbox/devices/deviceFacts";
-import { startAgent } from "../../../models/fleet/agentActions";
+import { type DeviceScopes, manageBlock } from "../../../models/sandbox/devices/deviceFacts";
 import HostConnectDialog from "../../capabilities/connect/hosts/HostConnectDialog.vue";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { isDefaultName } from "../../../models/capabilities/tiles";
 import { machineGrants } from "../../../models/capabilities/connections";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { useT } from "@intentic/ui/i18n";
 import MoveToPicker from "../placement/MoveToPicker.vue";
-import MoveToRow from "../placement/MoveToRow.vue";
 import { useMoveTo } from "../placement/useMoveTo";
-import { pairingVerbs } from "./sync/pairingVerbs";
 
-// One machine, as a page rather than an accordion body: who it is, what it wants from you, what this
-// sandbox has on it, and — last, and set apart — how to cut it off. Every button here acts on this one
-// machine, so one op at a time is the whole page's rule (see deviceOps.ts). A PC connected through several
-// environments (Windows and the distros on it) is still one page: its environments are rows of their own, each
-// with its agent and its concerns, and its sandboxes are listed once, since one engine serves every door.
-//
-// THE PAGE STATES A FACT ONCE. A machine whose Windows side was asleep used to say so four times — a badge, a
-// last-seen, a paragraph and an agent note — and name its own environments three times over. So: the badge owns
-// the state word, one line owns the errand, and a section is drawn for the MACHINE rather than once per door.
-// <DeviceEnvironment> is that rule made structural: a lone machine's masthead and a many-sided one's rows are the
-// same component (the kit's DeviceEnvironmentRow), which is why they can no longer drift; the desktop app's Devices
-// view opens on the same one for the computer it runs on, with the same Sandboxes list and the same Danger zone.
+// ONE COMPUTER, AS A PICTURE AND AN INSPECTOR (2026-12-15). Until today this page stacked nine sections down three and a
+// half screens (its sides, remote access, its readiness, sound, cameras, sandboxes, backups, runners, the danger zone),
+// so the sandboxes were on the third screen and the same fact was told three times. Now: one line for the computer, one
+// strip for what wants a hand, the computer drawn once (map/MachineMap.vue: its sides, its engine and the sandboxes in it
+// sized by what they take, its ports, its room), and beside it the inspector on whichever part is pressed, which holds
+// the same sections as before, one at a time. The part is in the URL (map/machineMap.ts). Every button acts on this one
+// machine, so one op at a time is still the whole page's rule (runners/deviceOps.ts); the dialogs those ops open are
+// mounted here, once, whichever part is open.
+
+// Sound and cameras are opened far less than they are passed: each loads, with the live sessions it names, when pressed.
+const DeviceSound = defineAsyncComponent(() => import(`./sound/DeviceSound.vue`));
+const DeviceCamera = defineAsyncComponent(() => import(`./camera/DeviceCamera.vue`));
 
 const t = useT();
+const route = useRoute();
+const router = useRouter();
 
 const { machine, rows, latest, ownSlug, readAt, refetch } = defineProps<{
     machine: MachineRow;
@@ -114,13 +99,10 @@ const { machine, rows, latest, ownSlug, readAt, refetch } = defineProps<{
 
 const environments = computed(() => machine.environments);
 const many = computed(() => manySided(machine));
-// The one device of a one-environment machine: the page reads exactly as it did before machines existed.
-const lone = computed<DeviceRow | undefined>(() => (many.value ? undefined : environments.value[0]));
 const ops = useDeviceOps(() => machine, refetch);
 
 // Why a row has no buttons, read from the capability rather than discovered by a click. Looked up by CARD: an
-// environment of a machine is a connection of that machine's card (`<card>::wsl:<distro>`), and the switches it is
-// admitted on are the card's.
+// environment of a machine is a connection of that machine's card (`<card>::wsl:<distro>`).
 const { capabilities } = useCapabilities();
 const capabilityOf = (row: DeviceRow) => {
     const { card } = row.device;
@@ -128,88 +110,79 @@ const capabilityOf = (row: DeviceRow) => {
 };
 const scopesOf = (row: DeviceRow): DeviceScopes | undefined => capabilityOf(row)?.config;
 
-// Revoking is maintainer and up, per machine, no fleet-wide equivalent: the only path that works for a laptop that is
-// lost, wiped, or someone else's. Minting this machine a fresh pairing has the same floor (the daemon's operating gate,
-// `ownerDenied`, admits a maintainer and refuses anyone below), so the same answer decides whether Reconnect is offered
-// at all.
+// Revoking, and minting this machine a fresh pairing, are maintainer and up (the daemon's `ownerDenied` gate).
 const { canShip } = useTier();
 
-// The door the sandbox list's buttons go through, and what stands between it and them. On a lone device the
-// block is one of its own concerns; on a many-sided machine it is drawn beside the list it is about.
+// The door the sandbox verbs go through, and what stands between it and them. It is about every sandbox drawn below,
+// whichever part is open, so it is said once under the computer's line rather than among one side's concerns.
 const manager = computed(() => managerOf(machine) ?? environments.value[0]);
 const block = computed(() => (manager.value === undefined ? undefined : manageBlock(manager.value.device, scopesOf(manager.value))));
-const listBlock = computed(() =>
-    many.value && manager.value !== undefined ? blockAttention(manager.value, { block: block.value, canPair: canShip.value }) : undefined,
-);
+const listBlock = computed(() => (manager.value === undefined ? undefined : blockAttention(manager.value, { block: block.value, canPair: canShip.value })));
+const concernsOf = (row: DeviceRow) => deviceAttention(row, { block: undefined, readAt, canPair: canShip.value });
 
-const concernsOf = (row: DeviceRow) => deviceAttention(row, { block: many.value ? undefined : block.value, readAt, canPair: canShip.value });
-
-// The agent as its own object rather than a version printed under the name: what it serves, what it wants,
-// and the verbs that change either. Undefined only on a machine with no version and no command door.
+// The agent as its own object: what it serves, what it wants, and the verbs that change either.
 const agentOf = (row: DeviceRow) => deviceAgentPanel(row, latest, readAt, { update: !many.value });
+// One agent version across every side is said once, on the computer's line; sides that disagree each say their own.
+const versions = computed(() => environments.value.map((side) => agentOf(side)?.version));
+const sharedVersion = computed(() => {
+    const [first] = versions.value;
+    return first !== undefined && versions.value.every((version) => version === first) ? first : undefined;
+});
+const versionOf = (row: DeviceRow): string | undefined => (sharedVersion.value === undefined ? agentOf(row)?.version : undefined);
 
 // The machine's one Update, and what only the whole machine can say: its sides disagreeing, or a newer release.
 const shared = computed(() => machineAgent(machine, latest));
-
-// An update in flight on any side answers the machine's own errands (its sides disagreeing, a newer release) and holds
-// its one Update down: the rows say how it is going, so the banner and a spinning header button would be its third and
-// fourth telling.
 const updating = computed(() => environments.value.some((environment) => ops.agentOp(environment) === `upgrade`));
-const machineNotes = computed(() => (updating.value ? [] : shared.value.notes));
-
+// A lone device's agent is its one side's, which says its own notes in that side's inspector.
+const machineNotes = computed(() => (updating.value || !many.value ? [] : shared.value.notes));
+// Its answer lands under the side it went through, so that side opens beside the picture to say it.
 const updateMachine = (): void => {
     const door = shared.value.door;
     if (door !== undefined) {
+        void open({ kind: `side`, key: door.device.key });
         void ops.runAgent(door, `upgrade`);
     }
 };
 
-// One verdict for the whole PC, so the masthead of a many-sided machine carries a state instead of listing the
-// environment names that are the section directly beneath it.
+// One verdict for the whole PC, and what it is: the hardware, its GPUs, then the engine every sandbox here shares.
 const state = computed(() => machineState(machine, readAt));
-// What the machine is, as its tile on the board says it: the hardware, then the engine every sandbox here shares.
-const hardware = computed(() => [machineHardware(machine), machineCapacity(machine)].filter((part) => part !== undefined && part !== ``).join(` · `));
+const room = computed(() => machineRoom(machine));
+const hardware = computed(() =>
+    [
+        machineHardware(machine),
+        room.value.gpus?.join(`, `),
+        machineCapacity(machine),
+        sharedVersion.value === undefined ? undefined : t(`sandbox.machineMap.agent`, { version: sharedVersion.value }),
+    ]
+        .filter((part) => part !== undefined && part !== ``)
+        .join(` · `),
+);
 const pcMark = computed(() => machineMark(machine));
-
-// The Windows side's distros this sandbox holds NO door into: the connected ones are rows of their own, and
-// listing them again was this page's third telling of its own environments.
 const distros = computed(() => wslDistroRows(machine));
 
-// Enrollments this reader may cut off. One list, so the page has one Danger zone however many doors the PC has.
+// Enrollments this reader may cut off: the header's ⋯, since it ends everything on the page at once.
 const revocable = computed(() => (canShip.value ? environments.value.filter((environment) => environment.device.sync !== undefined) : []));
-
-// The machine's three lists as the detail kit takes them, merged across environments.
-const lists = computed(() => machineLists(environments.value));
-
-// The machine-wide switches, one button per half in the list's header, whatever number of sides keep folders.
-const menus = computed(() => switchMenus(environments.value));
-const described = computed(() =>
-    environments.value.some((environment) => environment.device.report !== undefined || environment.device.sandboxes !== undefined),
+const menu = ref<InstanceType<typeof ContextMenu>>();
+const menuItems = computed<MenuItem[]>(() =>
+    revocable.value.map((environment) => ({
+        label: many.value ? t(`sandbox.devicePage.revokeSAccess`, { environment: environmentTitle(environment) }) : t(`sandbox.devicePage.revokeDevicesAccess`),
+        icon: `times`,
+        danger: true,
+        hint: t(`sandbox.devicePage.revokingStopsDeviceReaching`),
+        command: () => {
+            ops.confirmingRevoke.value = environment;
+        },
+    })),
 );
 
-// Reconnecting is the one remedy that doesn't travel over the machine's own socket — there isn't one — so it is a
-// dialog rather than an op: it mints a fresh single-use command here for the reader to run out there. Opened from
-// the sentence that explains the silence, instead of sending anyone off to find the machine's capability card.
-// Held by environment key, since each environment pairs on its own.
+// The machine's lists, merged across environments, and the machine-wide switches over them.
+const lists = computed(() => machineLists(environments.value));
+const menus = computed(() => switchMenus(environments.value));
+
+// Reconnecting is a dialog rather than an op: it mints a fresh single-use command here for the reader to run out
+// there. Held by environment key, since each environment pairs on its own.
 const reconnecting = ref<string | undefined>();
-// Which installer the command is built for: the ENVIRONMENT's own platform first, since a distro on a Windows PC takes
-// the sh installer while its card says windows. The card's pinned platform answers for a row that never described
-// itself.
 const connectPlatform = (row: DeviceRow): string => String(row.device.platform ?? scopesOf(row)?.[`platform`] ?? `linux`);
-
-const conflictTurn = (row: DeviceRow, group: DeviceSandboxGroup): ConflictAsk =>
-    conflictAsk({
-        machine: row.device.label,
-        // Guarded by `fixable`, which already requires this device to have a host id, and so a card.
-        card: row.device.card ?? ``,
-        environment: deviceEnvironment(row.device) ?? HOST_NATIVE_ENVIRONMENT,
-        localDir: group.folder?.localDir,
-        conflicts: group.folder?.conflicts ?? 0,
-        conflictedPaths: group.folder?.conflictedPaths ?? [],
-    });
-
-// The environment whose agent holds a group's folder: the door its file-sync buttons go through.
-const ownerOf = (group: DeviceSandboxGroup): DeviceRow | undefined => folderOwner(machine, group);
 
 // The sandbox serving this page, drawn first.
 const leadingIds = computed(() => {
@@ -217,36 +190,127 @@ const leadingIds = computed(() => {
     return mine === undefined ? [] : [mine.sandboxId];
 });
 
-// The card's ⋯ beyond the container's verbs: "Move to…" (../placement/useMoveTo.ts), offered only where a move can happen and
-// held with why where it could and cannot now, its picker at the ⋯ and its strip in the row's footer; then the file sync's.
 const moveTo = useMoveTo(
     () => rows,
     () => ownSlug,
     () => readAt,
 );
-const rowVerbs = (group: DeviceSandboxGroup): SandboxMenuVerb[] => [...moveTo.menuVerb(group.sandbox?.slug), ...pairingVerbs(machine, ops, group)];
 
 const applyReshape = (shape: ResourcesForm): void => ops.applyReshape(shape);
 const saveReshape = (shape: ResourcesForm | undefined): void => ops.saveReshape(shape);
 
-// The list is managed by ticking rows and choosing a verb for all of them (batch/sandboxSelection.ts, <SandboxBatchBar>).
-// Only once asked for: a tick box on every card and a "Select all" over them were furniture on a list that is read far
-// more often than it is acted on in bulk.
+// Several sandboxes at once: picked on the picture (a shift-press, or after Select), acted on from the inspector's bar.
 const selection = useSandboxSelection(() => machine, () => ownSlug, ops);
 const selecting = ref(false);
 const stopSelecting = (): void => {
     selection.pickAll(false);
     selecting.value = false;
 };
+const pick = (group: DeviceSandboxGroup): void => {
+    selecting.value = true;
+    selection.pick(group, !selection.picked.value.has(group.sandboxId));
+};
 
-// Each card's picture: the logo this account gave the sandbox, matched by slug as its name is (withSandboxNames).
+// Each plate's picture: the logo this account gave the sandbox, matched by slug as its name is (withSandboxNames).
 const { sandboxes: account } = useSandbox();
 const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
     group.sandbox === undefined ? undefined : account.value.find((sandbox) => slugOfDaemonUrl(sandbox.daemonUrl) === group.sandbox?.slug)?.image;
+
+// THE PICTURE'S PARTS, and the one open.
+const layout = computed(() => mapLayout(machine.groups, lists.value.sandboxes, leadingIds.value));
+const ports = useMachinePorts(() => machine);
+const backups = computed(() => backupDoorOf(machine) !== undefined);
+const wholes = computed(() => new Set<MapPart[`kind`]>([...ports.value.map((port) => port.kind), `runners`, ...(backups.value ? [`backups` as const] : [])]));
+const errands = computed(() =>
+    errandsOf(
+        environments.value.map((side) => ({ side, title: many.value ? environmentTitle(side) : undefined, concerns: concernsOf(side) })),
+        machine.groups,
+        (group) => groupSummary(group).warnings[0],
+    ),
+);
+const asked = computed(() => partOf(route.query[PART_QUERY]));
+const part = computed<MapPart | undefined>(() => {
+    const wanted = asked.value;
+    return wanted !== undefined && partExists(wanted, machine.groups, environments.value, wholes.value)
+        ? wanted
+        : defaultPart(errands.value, layout.value, environments.value);
+});
+// Stacked on a narrow screen, the inspector is under the picture: a press brings it up when it is out of sight.
+const inspector = ref<HTMLElement>();
+const open = async (next: MapPart): Promise<void> => {
+    if (selecting.value && next.kind !== `sandbox`) {
+        stopSelecting();
+    }
+    await router.replace({ ...route, query: { ...route.query, [PART_QUERY]: partValue(next) } });
+    await nextTick();
+    const top = inspector.value?.getBoundingClientRect().top;
+    if (top !== undefined && top > window.innerHeight - 96) {
+        inspector.value?.scrollIntoView({ block: `start`, behavior: `smooth` });
+    }
+};
+// Come back to a computer whose agent is still updating and the page opens on that run rather than on a fresh offer,
+// written into the address so the run's answer is still beside the picture when it ends.
+const updatingSide = computed(() => environments.value.find((side) => ops.agentOp(side) !== undefined));
+watch(
+    updatingSide,
+    (side) => {
+        if (side !== undefined && asked.value === undefined) {
+            void router.replace({ ...route, query: { ...route.query, [PART_QUERY]: partValue({ kind: `side`, key: side.device.key }) } });
+        }
+    },
+    { immediate: true },
+);
+// Arrived at a machine's Backups (`backupsRoute`, a sandbox's Overview), the hash names the part.
+onMounted(() => {
+    if (route.hash === `#${BACKUPS_ANCHOR}` && asked.value === undefined) {
+        void open({ kind: `backups` });
+    }
+});
+// A concern's "Review" names a section by its id; the page opens the part that holds it, then brings it into view.
+provide(MAP_JUMP, (id: string): boolean => {
+    if (id !== REACH_SECTION) {
+        return false;
+    }
+    void open({ kind: `remote` }).then(() => {
+        const section = document.getElementById(id);
+        section?.focus({ preventScroll: true });
+        section?.scrollIntoView({ block: `start` });
+    });
+    return true;
+});
+// Nothing left picked and no batch still running hands the inspector back to the open part: a batch clears its ticks as
+// it starts, and its bar is where it says how far it has got.
+watch(
+    () => selection.chosen.value.length === 0 && ops.batchProgress.value === undefined,
+    (done, before) => {
+        if (done && before === false) {
+            selecting.value = false;
+        }
+    },
+);
+
+const openGroups = computed(() => {
+    if (selecting.value) {
+        return selection.chosen.value;
+    }
+    const now = part.value;
+    return now?.kind === `sandbox` ? machine.groups.filter((group) => group.sandboxId === now.id) : [];
+});
+const openSide = computed(() => {
+    const now = part.value;
+    return now?.kind === `side` ? environments.value.find((side) => side.device.key === now.key) : undefined;
+});
+
+// The errands the inspector is not already showing: the open one is said there in full, with its fix.
+const shownErrands = computed(() => errands.value.filter((errand) => !errandShown(errand, part.value)));
+const allErrands = ref(false);
+const listedErrands = computed(() => (allErrands.value ? shownErrands.value : shownErrands.value.slice(0, 3)));
+// The strip warns while anything in it does; upkeep alone is said in the quieter info tint.
+const stripTone = computed(() => (shownErrands.value.some((errand) => errand.tone !== `info`) ? `warning` : `info`));
 </script>
 
 <template>
-    <div class="flex flex-col gap-6">
+    <div class="@container flex flex-col gap-4">
         <div class="flex flex-col gap-3">
             <!-- The way back out, above the name rather than beside it, so it is not read as part of the title. -->
             <RouterLink :to="boardRoute()" :class="ui.textButton({ size: `xs` }, `inline-flex w-fit items-center`)">
@@ -254,23 +318,8 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 {{ t(`ui.devicePage.allDevices`) }}
             </RouterLink>
 
-            <!-- A LONE machine's masthead IS its environment row: the name, the agent it runs and that agent's two
-                 verbs, rather than a title here and a whole Agent section restating it below. -->
-            <DeviceEnvironment
-                v-if="lone"
-                :environment="lone"
-                :panel="agentOf(lone)"
-                :concerns="concernsOf(lone)"
-                :read-at="readAt"
-                :ops="ops"
-                :masthead="true"
-                :hardware="hardware"
-                @connect="reconnecting = lone.device.key"
-            />
-
-            <!-- A many-sided machine's masthead carries one verdict for the PC; its sides are the section below. -->
-            <Row v-else :flush="true" :heading="2">
-                <!-- The PC wears the mark of the side that owns its screen, as its tile on the board does. -->
+            <!-- THE COMPUTER IN ONE LINE: its mark, name and what it is, one verdict, and what only the whole of it can do. -->
+            <Row :flush="true" :heading="2">
                 <template #lead="{ mark }">
                     <BrandMark :size="mark" :name="machine.label" :icon="pcMark.icon" :tint="pcMark.tint" :idle="state.variant === `neutral`" />
                 </template>
@@ -279,73 +328,111 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 <template #meta>
                     <StatusBadge :variant="state.variant" size="xs" :dot="true" :label="state.word" class="shrink-0" />
                 </template>
+                <template v-if="(many && shared.door && shared.updateNeeded && !updating) || menuItems.length > 0" #control>
+                    <div class="flex shrink-0 items-center gap-1">
+                        <!-- One press for the computer, which brings every side to one version itself. -->
+                        <Button
+                            v-if="many && shared.door && shared.updateNeeded && !updating"
+                            size="small"
+                            tier="boring"
+                            :label="shared.action.label"
+                            :disabled="ops.working.value || ops.agentOp(shared.door) !== undefined"
+                            v-tooltip.top="shared.action.hint"
+                            @click="updateMachine"
+                        />
+                        <button
+                            v-if="menuItems.length > 0"
+                            type="button"
+                            :class="ui.iconButton({ size: `md` })"
+                            :aria-label="t(`ui.action.moreActions`)"
+                            aria-haspopup="menu"
+                            data-machine-menu
+                            @click="(event) => menu?.show(event)"
+                        >
+                            <Icon name="ellipsis" class="text-sm" />
+                        </button>
+                    </div>
+                </template>
             </Row>
-        </div>
+            <ContextMenu v-if="menuItems.length > 0" ref="menu" :model="menuItems" :min-width="14" />
 
-        <!--
-            A many-sided machine: one row per environment, each its own door with its own agent, permissions and
-            concerns, since Windows and a distro on it are separate installs that happen to share the hardware.
-        -->
-        <RowGroup v-if="many" :label="t(`sandbox.devicePage.environments`)">
-            <!-- One press for the computer, which brings every side to one version itself; its log lands under the door's row. -->
-            <template v-if="shared.door && shared.updateNeeded && !updating" #actions>
-                <Button
-                    size="small"
-                    tier="boring"
-                    :label="shared.action.label"
-                    :disabled="ops.working.value || ops.agentOp(shared.door) !== undefined"
-                    v-tooltip.top="shared.action.hint"
-                    @click="updateMachine"
-                />
-            </template>
+            <DeviceAgentNotes v-if="machineNotes.length > 0" :notes="machineNotes" />
 
-            <RowNote v-if="machineNotes.length > 0" variant="block">
-                <DeviceAgentNotes :notes="machineNotes" />
-            </RowNote>
+            <!-- WHAT WANTS A HAND, each a press that opens the part holding its fix; the open one is said there instead. -->
+            <div v-if="shownErrands.length > 0" :class="toneFill(stripTone, `soft`, `flex min-w-0 flex-col gap-1 rounded-lg px-3 py-2`)">
+                <button
+                    v-for="errand in listedErrands"
+                    :key="errand.key"
+                    type="button"
+                    class="group/errand flex min-w-0 items-baseline gap-2 text-left text-xs"
+                    @click="void open(errand.part)"
+                >
+                    <Icon
+                        :name="errand.tone === `info` ? `info-circle` : `exclamation-triangle`"
+                        class="shrink-0 self-center text-xs"
+                        :class="toneInk(errand.tone)"
+                        aria-hidden="true"
+                    />
+                    <span v-if="errand.who" class="shrink-0 font-medium text-content">{{ errand.who }}</span>
+                    <span class="min-w-0 flex-1 truncate text-muted group-hover/errand:text-content">{{ errand.text }}</span>
+                    <Icon name="chevron-right" class="shrink-0 self-center text-2xs text-subtle" aria-hidden="true" />
+                </button>
+                <button
+                    v-if="shownErrands.length > 3"
+                    type="button"
+                    :class="ui.textButton({ size: `xs`, tone: `quiet`, flush: true }, `self-start pl-5`)"
+                    @click="allErrands = !allErrands"
+                >
+                    {{ allErrands ? t(`sandbox.machineMap.fewerErrands`) : t(`sandbox.machineMap.moreErrands`, { count: shownErrands.length - 3 }, shownErrands.length - 3) }}
+                </button>
+            </div>
 
-            <DeviceEnvironment
-                v-for="environment in environments"
-                :key="environment.device.key"
-                :environment="environment"
-                :panel="agentOf(environment)"
-                :concerns="concernsOf(environment)"
-                :read-at="readAt"
-                :ops="ops"
-                @connect="reconnecting = environment.device.key"
+            <!-- Why the sandboxes below have no buttons, said once for all of them. -->
+            <DeviceConcern
+                v-if="listBlock"
+                :concern="listBlock"
+                :route="listBlock.fix?.kind === `card` ? cardRoute(listBlock.fix) : undefined"
+                @connect="reconnecting = manager === undefined ? undefined : manager.device.key"
             />
 
-            <!-- The rest of this PC, as rows in the same list: a distro that is here but holds no door yet. A
-                 connected one is already a row above, and saying so twice is what made this a second list. -->
-            <Row v-for="distro in distros" :key="distro.name" :description="t(`sandbox.words.notConnected`)">
-                <template #lead="{ mark }">
-                    <BrandMark :size="mark" :name="distro.name" :icon="distroMark(distro.name).icon" :plain="true" :idle="true" />
-                </template>
-                <template #title
-                    ><span class="font-mono">{{ distro.name }}</span></template
-                >
-                <template #control>
-                    <Button
-                        :as="RouterLink"
-                        :to="distro.connect"
-                        size="small"
-                        tier="quiet"
-                        :label="t(`sandbox.devicePage.connect`)"
-                    >
-                        <template #icon><Icon name="arrow-up-right" /></template>
-                    </Button>
-                </template>
-            </Row>
-        </RowGroup>
-        <DeviceRemote :machine="machine" :ops="ops" :refetch="refetch" />
-        <DeviceSenses :machine="machine" />
-        <!-- One row per sandbox, the page's only disclosure: a row is a summary, its folder, ports, image and share the evidence. Either
-             answer draws rows (a card granting sandbox management alone lists containers, no folders). A section: each sandbox is a card. -->
-        <Section v-if="described" :label="t(`ui.devicePage.sandboxes`)">
-            <!-- THE LIST'S HEADER: the machine's two switches, each one button whose menu holds its verbs, and the way into
-                 acting on several sandboxes at once. -->
-            <template v-if="menus.length > 0 || selection.selectable.value" #actions>
-                <div class="flex flex-wrap items-center justify-end gap-1">
-                    <SyncSwitchMenu v-for="menu in menus" :key="menu.kind" :menu="menu" :ops="ops" />
+            <!-- The machine's own answer to a machine-wide press (a sync switch, a revoke), under the line it was pressed from. -->
+            <template v-for="environment in environments" :key="`answers:${environment.device.key}`">
+                <DeviceOpFailure
+                    v-if="ops.failure.value?.key === ops.switchKey(environment) || ops.failure.value?.key === ops.accessKey(environment)"
+                    :of="ops.failure.value.notice"
+                    :command="ops.failure.value.command"
+                    :machine="environment.device.label"
+                />
+                <DeviceOpOutcome v-else-if="ops.outcome.value?.key === ops.switchKey(environment)" v-bind="ops.outcome.value" />
+                <p v-else-if="ops.outcome.value?.key === ops.accessKey(environment)" class="text-xs text-muted" role="status">{{ ops.outcome.value.message }}</p>
+            </template>
+        </div>
+
+        <div class="flex min-w-0 flex-col gap-4 @4xl:flex-row @4xl:items-start">
+            <MachineMap
+                class="@4xl:flex-1"
+                :machine="machine"
+                :read-at="readAt"
+                :layout="layout"
+                :room="room"
+                :part="selecting ? undefined : part"
+                :ports="ports"
+                :errands="errands"
+                :version-of="versionOf"
+                :side-working="(side) => ops.agentOp(side) !== undefined"
+                :distros="distros"
+                :logo-of="logoOf"
+                :busy="ops.workingIds.value"
+                :picking="selecting"
+                :picked="selection.picked.value"
+                :unpickable="selection.unpickable"
+                :backups="backups"
+                @open="open"
+                @pick="pick"
+            >
+                <template #engine>
+                    <SyncSwitchMenu v-for="switchMenu in menus" :key="switchMenu.kind" :menu="switchMenu" :ops="ops" />
+                    <!-- While picking, the batch bar beside the map holds the one Cancel. -->
                     <Button
                         v-if="selection.selectable.value && !selecting"
                         size="small"
@@ -356,260 +443,52 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                     >
                         <template #icon><Icon name="check-square" /></template>
                     </Button>
-                </div>
-            </template>
+                </template>
+            </MachineMap>
 
-            <!-- On a many-sided machine the door's block is about this list, so it is said here rather than under a row. -->
-            <RowNote v-if="listBlock" variant="block">
-                <DeviceConcern
-                    :concern="listBlock"
-                    :route="listBlock.fix?.kind === `card` ? cardRoute(listBlock.fix) : undefined"
-                    @connect="reconnecting = manager === undefined ? undefined : manager.device.key"
+            <!-- THE INSPECTOR: the open part, drawn by the section that always drew it. -->
+            <div ref="inspector" class="flex min-w-0 scroll-mt-4 flex-col gap-4 @4xl:sticky @4xl:top-4 @4xl:w-96 @4xl:shrink-0 @6xl:w-104">
+                <SandboxInspector
+                    v-if="selecting || part?.kind === `sandbox`"
+                    :machine="machine"
+                    :groups="openGroups"
+                    :manager="manager"
+                    :ops="ops"
+                    :selection="selection"
+                    :picking="selecting"
+                    :read-at="readAt"
+                    :can-ship="canShip"
+                    :move-to="moveTo"
+                    @stop-picking="stopSelecting"
+                    @refetch="refetch()"
                 />
-            </RowNote>
-
-            <!-- The machine's own answer to a press of one of the header's switches, under the header it was pressed in. -->
-            <template v-for="environment in environments" :key="`switch:${environment.device.key}`">
-                <RowNote v-if="ops.failure.value?.key === ops.switchKey(environment)" variant="block">
-                    <DeviceOpFailure :of="ops.failure.value.notice" :command="ops.failure.value.command" :machine="environment.device.label" />
-                </RowNote>
-                <RowNote v-else-if="ops.outcome.value?.key === ops.switchKey(environment)"><DeviceOpOutcome v-bind="ops.outcome.value" /></RowNote>
-            </template>
-
-            <div class="flex flex-col gap-2">
-                <SandboxBatchBar v-if="selecting && selection.selectable.value" :selection="selection" :ops="ops" @cancel="stopSelecting" />
-
-                <!-- A run's one answer belongs to the list, not to a row: the rows it was about may be the ones that just
-                     left. Drawn under the bar that started it, where the eye still is. -->
-                <div v-if="ops.failure.value?.key === ops.listKey" class="mb-2">
-                    <DeviceOpFailure :of="ops.failure.value.notice" :machine="machine.label" />
-                </div>
-                <p v-else-if="ops.outcome.value?.key === ops.listKey" class="mb-2 flex items-center gap-1.5 text-xs text-muted" role="status">
-                    <Icon name="check-circle" class="shrink-0 text-success" aria-hidden="true" />{{ ops.outcome.value.message }}
-                </p>
-
-                <!-- No `agent` prop, deliberately: that state is the strip above, not a second liveness statement riding this list. -->
-                <DeviceDetail
-                    :pairings="lists.pairings"
-                    :ports="lists.ports"
-                    :sandboxes="lists.sandboxes"
-                    :leading="leadingIds"
-                    :busy="ops.workingIds.value"
-                    :selected="selection.chosenIds.value"
-                >
-                    <template #lead="{ group }">
-                        <SandboxLogo :image="logoOf(group)" :name="isUntitled(group) ? undefined : group.title" :size="logoOf(group) ? 32 : 18" />
-                    </template>
-                    <!-- Dead rather than absent on a row that can't go in a batch: a gap in the column says nothing, and
-                         the reason is the one thing somebody who ticked it wants. -->
-                    <template v-if="selecting && selection.selectable.value" #select="{ group }">
-                        <Checkbox
-                            :model-value="selection.picked.value.has(group.sandboxId)"
-                            :binary="true"
-                            size="small"
-                            :disabled="selection.unpickable(group) !== undefined || ops.working.value"
-                            :aria-label="group.title"
-                            :class="selection.unpickable(group) !== undefined ? `opacity-40` : undefined"
-                            v-tooltip.top="selection.unpickable(group)"
-                            @update:model-value="(on: boolean) => selection.pick(group, on)"
-                        />
-                    </template>
-                    <!-- The one row on this page that can close the page, said beside the name rather than only in the confirmation. -->
-                    <template #badges="{ group }">
-                        <span v-if="ops.selfGroup(group)" class="shrink-0 text-2xs text-info" v-tooltip.top="t(`sandbox.words.youreHere`)">{{
-                            t(`sandbox.devicePage.thisSandbox`)
-                        }}</span>
-                        <!-- Why a row is titled by a folder rather than a name: its sandbox is gone, or another account's. -->
-                        <span
-                            v-else-if="notOnAccount(group, account)"
-                            class="shrink-0 text-2xs text-subtle"
-                            v-tooltip.top="{ title: t(`sandbox.devicePage.notOnAccountTitle`), note: t(`sandbox.devicePage.notOnAccountTip`) }"
-                            >{{ t(`sandbox.devicePage.notOnAccount`) }}</span
-                        >
-                    </template>
-                    <!-- One quiet ⋯ per row, the kit's own menu, so this page and the desktop app's manager window offer the
-                         same verbs. A row whose container is elsewhere gets the same ⋯ holding the one act that applies. -->
-                    <template #actions="{ group }">
-                        <!-- No `busy`: the row's status glyph already spins (DeviceDetail `busy`). Roll back offers each version kept
-                             where the agent can go back to any; Sleep where it can sleep, never on this page's own sandbox (it would wake). -->
-                        <SandboxVerbs
-                            v-if="manager && manageable(manager.device, group)"
-                            :compact="true"
-                            :running="group.sandbox?.running === true"
-                            :disabled="ops.working.value"
-                            :logs-open="ops.logShown(group)"
-                            :rollback-choices="rollbackChoices(manager.device.facts, group.sandbox)"
-                            :sleeps="deviceSupports(manager.device.facts, DEVICE_FEATURE_SLEEP) && !ops.selfGroup(group)"
-                            :extra="rowVerbs(group)"
-                            @act="(verb) => ops.act(group, verb)"
-                            @rollback-to="(choice) => ops.act(group, `rollback`, choice)"
-                        />
-                        <SandboxVerbs
-                            v-else-if="removableHere(machine, group) || pairingVerbs(machine, ops, group).length > 0"
-                            :compact="true"
-                            :container="false"
-                            :running="false"
-                            :disabled="ops.working.value"
-                            :extra="pairingVerbs(machine, ops, group)"
-                            :removable="removableHere(machine, group)"
-                            @act="(verb) => ops.act(group, verb)"
-                        />
-                    </template>
-                    <!-- Controls for this pairing's files, under the folder rather than up with the container verbs: Pause stops no container, only the file movement. -->
-                    <!-- Which side of a many-sided machine holds the folder, among its facts rather than as a lead-in to
-                         its buttons: the path alone says it, but not in words. -->
-                    <template #where="{ group }">
-                        <span v-if="many && ownerOf(group)" class="inline-flex shrink-0 items-center" v-tooltip.top="environmentTitle(ownerOf(group)!)">
-                            <BrandMark
-                                :size="12"
-                                :name="environmentTitle(ownerOf(group)!)"
-                                :icon="osMark(ownerOf(group)!.device).icon"
-                                :tint="osMark(ownerOf(group)!.device).tint"
-                                :plain="true"
-                            />
-                        </span>
-                    </template>
-                    <!-- What settles a conflict, at the foot of the block that explains it. -->
-                    <template #conflicts="{ group }">
-                        <!-- Before the turn, because it is the cheaper of the two and usually the only one needed:
-                             clearing build output that blocks a deletion needs no judgement, so it costs a command
-                             rather than an agent. -->
-                        <Button
-                            v-if="ownerOf(group) && clearable(ownerOf(group)!.device, group)"
-                            size="small"
-                            tier="boring"
-                            :label="t(`sandbox.devicePage.clearBuildOutput`)"
-                            :loading="ops.syncRunning(ops.rowKey(group), `sync-clean`)"
-                            :disabled="ops.working.value"
-                            v-tooltip.top="{ title: t(`sandbox.devicePage.unblockDeletions`), note: t(`sandbox.devicePage.syncedFilesUntouched`) }"
-                            @click="void ops.runSync(ownerOf(group)!, ops.rowKey(group), group.sandboxId, `sync-clean`)"
-                        >
-                            <template #icon><Icon name="eraser" /></template>
-                        </Button>
-                        <!-- Only for conflicts with two real copies; starts a turn rather than a command. -->
-                        <Button
-                            v-if="ownerOf(group) && fixable(ownerOf(group)!.device, group)"
-                            size="small"
-                            tier="boring"
-                            :label="t(`sandbox.devicePage.fixAgent`)"
-                            :disabled="ops.working.value"
-                            v-tooltip.top="conflictTurn(ownerOf(group)!, group).hint"
-                            @click="startAgent(conflictTurn(ownerOf(group)!, group).prompt)"
-                        >
-                            <template #icon><Icon name="sparkles" /></template>
-                        </Button>
-                    </template>
-                    <!-- Nothing synced here yet: the folder field and the two ways to start, for this sandbox alone —
-                         a pairing belongs to one sandbox and one machine, and only this one's daemon can mint it. -->
-                    <template #sync="{ group }">
-                        <SandboxSyncToggles v-if="ops.selfGroup(group)" :machine="machine" :group="group" :ops="ops" />
-                    </template>
-                    <!-- ONE PORT'S OWN SWITCH, for the two outcomes localhost is never going to sort out by itself: a
-                         number something else on this machine permanently holds, and one already set aside. Absent on a
-                         mirrored port, where the row is working and a button per port would say nothing six times. -->
-                    <template #port="{ group, port }">
-                        <Button
-                            v-if="port.state !== `mirrored` && ownerOf(group) && commandable(ownerOf(group)!.device, group)"
-                            size="small"
-                            tier="quiet"
-                            :label="port.state === `ignored` ? t(`sandbox.devicePage.mirrorPortAgain`) : t(`sandbox.devicePage.dontMirrorPort`)"
-                            :loading="ops.syncRunning(ops.rowKey(group), `mirror-ignore`, port.port)"
-                            :disabled="ops.working.value"
-                            v-tooltip.top="
-                                port.state === `ignored`
-                                    ? { title: t(`sandbox.devicePage.backOnLocalhost`), note: t(`sandbox.devicePage.ifPortFree`) }
-                                    : { title: t(`sandbox.words.offLocalhost`), note: t(`sandbox.devicePage.otherPortsStayMirrored`) }
-                            "
-                            @click="
-                                void ops.runSync(
-                                    ownerOf(group)!,
-                                    ops.rowKey(group),
-                                    group.sandboxId,
-                                    port.state === `ignored` ? `mirror-unignore` : `mirror-ignore`,
-                                    { port: port.port },
-                                )
-                            "
-                        />
-                    </template>
-                    <template #fact="{ group, row, label }">
-                        <FenceFact :machine="machine" :group="group" :editable="canShip" :row-class="row" :label-class="label" @saved="refetch()" />
-                    </template>
-                    <!-- The machine's own output, visible while a row works and afterward for as long as its log is being read. -->
-                    <template #footer="{ group }">
-                        <MoveToRow :move-to="moveTo" :slug="group.sandbox?.slug" />
-                        <!-- An update or a rollback is minutes of `ic` and docker: drawn as its steps, the lines a press away. -->
-                        <DeviceUpdateProgress
-                            v-if="ops.stagedRun(group)"
-                            :run="ops.stagedRun(group)!"
-                            :name="group.title"
-                            :machine="machine.label"
-                            :self="ops.selfGroup(group)"
-                            :outcome="ops.outcome.value?.key === ops.rowKey(group) ? ops.outcome.value.message : undefined"
-                            @dismiss="ops.dismissStaged(group)"
-                        />
-                        <!-- Not while a batch works down the list: the bar says where it has got, and a pane opening under
-                             each row in turn would be five logs for one press. -->
-                        <DeviceVerbLog
-                            v-else-if="(ops.verbRunning(group) && ops.batchProgress.value === undefined) || ops.logShown(group)"
-                            :lines="ops.lines(group)"
-                            :running="ops.verbRunning(group)"
-                            :started-at="verbStartedAt(machine.key, group)"
-                        />
-                        <DeviceOpFailure
-                            v-if="ops.failure.value?.key === ops.rowKey(group)"
-                            :of="ops.failure.value.notice"
-                            :command="ops.failure.value.command"
-                            :machine="machine.label"
-                        />
-                        <!-- One line, the machine's output behind Details (opSaid.ts); an update's answer is said in its own card. -->
-                        <DeviceOpOutcome v-else-if="ops.outcome.value?.key === ops.rowKey(group) && !ops.stagedRun(group)" v-bind="ops.outcome.value" />
-                    </template>
-                </DeviceDetail>
+                <RowGroup v-else-if="openSide">
+                    <DeviceEnvironment
+                        :environment="openSide"
+                        :panel="agentOf(openSide)"
+                        :concerns="concernsOf(openSide)"
+                        :read-at="readAt"
+                        :ops="ops"
+                        :titled="machine.label"
+                        @connect="reconnecting = openSide.device.key"
+                    />
+                    <RemoteSideRow
+                        v-if="openSide.device.hostId !== undefined"
+                        :row="openSide"
+                        :machine-key="machine.key"
+                        :machine-name="machine.label"
+                        :under-side="true"
+                    />
+                </RowGroup>
+                <DeviceRemote v-else-if="part?.kind === `remote`" :machine="machine" :ops="ops" :refetch="refetch" />
+                <DeviceSound v-else-if="part?.kind === `sound`" :machine="machine" />
+                <DeviceCamera v-else-if="part?.kind === `camera`" :machine="machine" />
+                <DeviceBackups v-else-if="part?.kind === `backups`" :machine="machine" :read-at="readAt" />
+                <DeviceRunners v-else-if="part?.kind === `runners`" :machine="machine" />
             </div>
-        </Section>
+        </div>
 
-        <!-- Its sandboxes' backups, the daily round's switch, and the three acts of a reinstall (backups/DeviceBackups.vue);
-             drawn only where its agent backs up. -->
-        <DeviceBackups :machine="machine" :read-at="readAt" />
-
-        <!-- What this sandbox keeps here, as opposed to what the person does: runners it can hand a conversation to.
-             One group for the PC, not one per door — one Docker engine serves every door, and drawing it per
-             environment printed the same heading twice with two empty states under it. -->
-        <DeviceRunners :machine="machine" />
-
-        <!-- Cutting an enrollment off entirely, in one group at the bottom: it ends everything above it at once.
-             One row per enrollment, since each side of a PC pairs on its own and is revoked on its own. -->
-        <RowGroup v-if="revocable.length > 0" :label="t(`ui.devicePage.dangerZone`)">
-            <template v-for="environment in revocable" :key="`revoke:${environment.device.key}`">
-                <Row
-                    :title="
-                        many
-                            ? t(`sandbox.devicePage.revokeSAccess`, { environment: environmentTitle(environment) })
-                            : t(`sandbox.devicePage.revokeDevicesAccess`)
-                    "
-                >
-                    <template #description>
-                        {{ t(`sandbox.devicePage.revokingStopsDeviceReaching`) }}
-                    </template>
-                    <template #control>
-                        <Button
-                            size="small"
-                            tone="danger"
-                            tier="quiet"
-                            :label="t(`sandbox.words.revokeAccess`)"
-                            :disabled="ops.working.value"
-                            @click="ops.confirmingRevoke.value = environment"
-                        />
-                    </template>
-                </Row>
-                <RowNote v-if="ops.failure.value?.key === ops.accessKey(environment)" variant="block">
-                    <DeviceOpFailure :of="ops.failure.value.notice" :command="ops.failure.value.command" :machine="environment.device.label" />
-                </RowNote>
-                <RowNote v-else-if="ops.outcome.value?.key === ops.accessKey(environment)">{{ ops.outcome.value.message }}</RowNote>
-            </template>
-        </RowGroup>
-
-        <!-- Each environment's own pairing dialog, the one its capability card opens, mounted where its silence is read: a fresh single-use command to run out there. -->
+        <!-- Each environment's own pairing dialog, the one its capability card opens: a fresh single-use command to run out there. -->
         <template v-for="environment in environments" :key="`connect:${environment.device.key}`">
             <HostConnectDialog
                 v-if="environment.device.hostId !== undefined"
@@ -618,7 +497,7 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 :platform="connectPlatform(environment)"
                 :permissions="machineGrants(capabilityOf(environment))"
                 :unnamed="isDefaultName(connectPlatform(environment), environment.device.hostId)"
-                @update:visible="(open) => (reconnecting = open ? environment.device.key : undefined)"
+                @update:visible="(shown) => (reconnecting = shown ? environment.device.key : undefined)"
                 @connected="refetch()"
                 @renamed="refetch()"
             />
@@ -654,9 +533,7 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
             @save="saveReshape"
         />
 
-        <!-- The consequences one per effect, then the rows they fall on: a batch that deletes two sandboxes and unpairs
-             four has done two unlike things, and one sentence covering both would be false of each. Red because half
-             of it does not come back. -->
+        <!-- The consequences one per effect, then the rows they fall on. Red because half of it does not come back. -->
         <ConfirmDialog
             :open="ops.removalPrompt.value !== undefined"
             :header="ops.removalPrompt.value?.header ?? ``"
@@ -700,9 +577,7 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
         <!-- Names what survives as carefully as what ends: the local folder is untouched. -->
         <ConfirmDialog
             :open="ops.confirmingUnpair.value !== undefined"
-            :header="
-                t(`sandbox.devicePage.unpairHeader`, { sandbox: ops.confirmingUnpair.value?.group.title ?? t(`sandbox.devicePage.thisSandbox`) })
-            "
+            :header="t(`sandbox.devicePage.unpairHeader`, { sandbox: ops.confirmingUnpair.value?.group.title ?? t(`sandbox.devicePage.thisSandbox`) })"
             :confirm-label="t(`sandbox.words.unpair`)"
             @cancel="ops.confirmingUnpair.value = undefined"
             @confirm="ops.confirmUnpair()"

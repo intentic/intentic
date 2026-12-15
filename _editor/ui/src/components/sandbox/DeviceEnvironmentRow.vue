@@ -144,6 +144,11 @@ const menuItems = computed(() => menu.map(menuRow));
                 <span v-if="kind" class="shrink-0 truncate text-sm font-normal text-muted">{{ kind }}</span>
             </span>
         </template>
+        <!-- A list row with no line under it (its door id is the name the page's title already says) keeps the hover on
+             its own title, so what shell this side takes is still one reach away. -->
+        <template v-else-if="!identity && !hardware && detail" #title>
+            <span v-tooltip.top="detail">{{ kind }}</span>
+        </template>
 
         <!-- The hover rides the whole line, not the door id: a masthead that drops the id (because the name above already
              is it) must still be able to answer what shell this machine takes. -->

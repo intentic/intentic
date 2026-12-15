@@ -16,13 +16,13 @@ import { environmentAddressed, environmentDetail, environmentIdentity, environme
 import type { DeviceOps } from "./runners/deviceOps";
 
 // ONE ENVIRONMENT, ONE SHAPE. A PC reached through one door and a PC reached through three are the same kind of
-// thing, so they are the same row: this is the device page's masthead on a machine of one environment, and each
-// line of its Environments list on a machine of several. The row itself is the kit's (DeviceEnvironmentRow), which the
+// thing, so they are the same row: the one the device page opens beside its picture when a side of it is pressed,
+// whichever machine it is a side of. The row itself is the kit's (DeviceEnvironmentRow), which the
 // desktop app's Devices view opens on as well; this is what a sandbox's registry knows about one environment, and the
 // errands it raises, hung on the row's own spine so a sentence about this environment can never be read as a sentence
 // about the machine.
 
-const { environment, panel, concerns, readAt, ops, masthead, hardware } = defineProps<{
+const { environment, panel, concerns, readAt, ops, titled } = defineProps<{
     environment: DeviceRow;
     /** Undefined on an environment with no version from either door and no command door. */
     panel: DeviceAgentPanel | undefined;
@@ -31,11 +31,8 @@ const { environment, panel, concerns, readAt, ops, masthead, hardware } = define
     readAt: number;
     /** The page's own ops, so an answer lands under the row it was pressed on. */
     ops: DeviceOps;
-    /** The lone machine's row IS the page's masthead: one step up in size, outside any group. */
-    masthead?: boolean;
-    // What the machine is, for the masthead alone: on a many-sided machine this line belongs to the PC, not to
-    // any one of its environments, and the page's own masthead carries it.
-    hardware?: string;
+    /** The computer's name, which the page's title already says. */
+    titled?: string;
 }>();
 
 const emit = defineEmits<{ connect: [] }>();
@@ -47,12 +44,12 @@ const device = computed(() => environment.device);
 const os = computed(() => osMark(device.value));
 const asleep = computed(() => deviceTone(device.value, readAt) === `neutral`);
 
-// The door id, unless the masthead has already said it: a lone machine is usually addressed by its own name, and
-// printing `ada-air` under the title `ada-air` is the repetition this page was rebuilt to stop. A list row's title
-// is the OS, so its door id is never the thing above it.
+// The door id, unless the page's title has already said it: a machine is usually addressed by its own name, and
+// printing `ada-air` under the title `ada-air` is the repetition this page was rebuilt to stop. A distro's door
+// (`rog::wsl:Arch`) is never the computer's name, so it stays.
 const identity = computed(() => {
     const door = environmentIdentity(environment);
-    return masthead === true && door === device.value.label ? undefined : door;
+    return door === titled ? undefined : door;
 });
 
 // Only when it has stopped. A working enrollment used to say "syncing files and ports" on every visit; the folder
@@ -106,10 +103,8 @@ const below = computed(
         :kind="environmentTitle(environment)"
         :mark="os"
         :idle="asleep"
-        :masthead="masthead"
         :identity="identity"
         :identity-mono="environmentAddressed(environment)"
-        :hardware="hardware"
         :detail="environmentDetail(environment)"
         :seen="lastSeenNote(device)"
         :version="panel?.version"

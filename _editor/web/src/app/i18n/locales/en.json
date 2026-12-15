@@ -8781,6 +8781,24 @@
             "useItsMenu": "Use its ⋯ menu",
             "select": "Select"
         },
+        "machineMap": {
+            "wantsAHand": "Wants a hand",
+            "risks": "{count} setting would stop remote access | {count} settings would stop remote access",
+            "heard": "{count} listening now | {count} listening now",
+            "seen": "{count} watching now | {count} watching now",
+            "sandboxes": "{count} sandbox | {count} sandboxes",
+            "runners": "{count} runner | {count} runners",
+            "runnersPart": "Runners",
+            "noSandboxes": "No sandboxes on this computer.",
+            "keptHere": "Synced here, running elsewhere",
+            "idle": "{count} idle | {count} idle",
+            "hideIdle": "Hide idle",
+            "backup": "Backup",
+            "pickOnMap": "Press the sandboxes to act on together.",
+            "moreErrands": "{count} more | {count} more",
+            "fewerErrands": "Show fewer",
+            "agent": "Agent {version}"
+        },
         "deviceRows": {
             "fileSyncing": "File syncing",
             "offForAll": "Off for all {total} sandboxes",

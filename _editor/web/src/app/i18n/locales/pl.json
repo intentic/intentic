@@ -8101,6 +8101,24 @@
             "useItsMenu": "Użyj jego menu ⋯",
             "select": "Zaznacz"
         },
+        "machineMap": {
+            "wantsAHand": "Wymaga uwagi",
+            "risks": "{count} ustawienie zatrzymałoby dostęp zdalny | {count} ustawienia zatrzymałyby dostęp zdalny | {count} ustawień zatrzymałoby dostęp zdalny",
+            "heard": "{count} słucha teraz | {count} słuchają teraz | {count} słucha teraz",
+            "seen": "{count} ogląda teraz | {count} oglądają teraz | {count} ogląda teraz",
+            "sandboxes": "{count} sandbox | {count} sandboxy | {count} sandboxów",
+            "runners": "{count} runner | {count} runnery | {count} runnerów",
+            "runnersPart": "Runnery",
+            "noSandboxes": "Brak sandboxów na tym komputerze.",
+            "keptHere": "Synchronizowane tutaj, działają gdzie indziej",
+            "idle": "{count} bezczynny | {count} bezczynne | {count} bezczynnych",
+            "hideIdle": "Ukryj bezczynne",
+            "backup": "Kopia",
+            "pickOnMap": "Kliknij sandboxy, na których chcesz działać razem.",
+            "moreErrands": "jeszcze {count} | jeszcze {count} | jeszcze {count}",
+            "fewerErrands": "Pokaż mniej",
+            "agent": "Agent {version}"
+        },
         "deviceRows": {
             "fileSyncing": "Synchronizacja plików",
             "offForAll": "Wyłączone dla wszystkich {total} sandboxów",
