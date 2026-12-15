@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { registerCatalog } from "@intentic/ui/i18n";
 import type { CaptureResult } from "posthog-js";
+import { NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWords";
 import { addressRedactor, eventPrivacy } from "./eventPrivacy";
 
 // The interface's own wording, as a real catalog registers it.
@@ -175,6 +176,51 @@ describe(`a click event`, () => {
         expect(send(event(`$autocapture`, { $elements_chain: chain }))?.properties[`$elements_chain`]).toBe(
             `button:attr__title="Say \\"hi\\""text="${blank(`Say "bye"`)}"nth-child="1"`,
         );
+    });
+
+    // Where a click was is said in the product's own words or not at all: a region from the closed set, a rail tile by
+    // the view it opens. An owner's extension, its view and a file name never come through either attribute.
+    describe(`the region and the rail tile`, () => {
+        const product: ProductWords = { ...NO_PRODUCT_WORDS, place: (id) => [`approvals`, `agents`].includes(id) };
+        const sendKnowing = eventPrivacy(redact, product);
+        const chain = (tile: string, area: string): string =>
+            `a.icon-rail-tile:attr__data-tile="${tile}"attr__title="Commit all"nth-child="3"nth-of-type="1";` +
+            `div:nth-child="1"nth-of-type="1";nav.icon-rail:attr__data-area="${area}"attr__data-rail="folded"nth-child="1"nth-of-type="1"`;
+
+        it(`keeps a region the shell names and a tile of a view the product ships`, () => {
+            expect(sendKnowing(event(`$autocapture`, { $elements_chain: chain(`approvals`, `rail`) }))?.properties[`$elements_chain`]).toBe(chain(`approvals`, `rail`));
+        });
+
+        it(`reports an owner's own view as an extension's tile, and masks a region it names itself`, () => {
+            const sent = sendKnowing(
+                event(`$autocapture`, {
+                    $elements_chain: chain(`acme-client-portal`, `client acme`),
+                    $elements: [{ tag_name: `a`, "attr__data-tile": `acme-client-portal`, "attr__data-area": `invoices` }],
+                }),
+            );
+            expect(sent?.properties[`$elements_chain`]).toBe(chain(`extension`, blank(`client acme`)));
+            expect(sent?.properties[`$elements`]).toEqual([{ tag_name: `a`, "attr__data-tile": `extension`, "attr__data-area": blank(`invoices`) }]);
+            expect(JSON.stringify(sent)).not.toContain(`acme`);
+        });
+
+        it(`never lets a file's name through as a tile`, () => {
+            const sent = sendKnowing(event(`$autocapture`, { $elements_chain: chain(`checkout.ts`, `main`) }));
+            expect(sent?.properties[`$elements_chain`]).toBe(chain(`extension`, `main`));
+        });
+    });
+
+    // The SDK copies `data-ph-capture-attribute-<name>` off the clicked element and its parents onto the event as `<name>`;
+    // whatever wrote the attribute, the property is held to the attribute's rule.
+    it(`masks a property the SDK copied off an element as the attribute it came from`, () => {
+        const sent = send(
+            event(`$autocapture`, {
+                $elements_chain: `button:attr__data-ph-capture-attribute-client="Acme Corp"attr__data-ph-capture-attribute-kind="invoice"nth-child="1"nth-of-type="1"`,
+                client: `Acme Corp`,
+                kind: `invoice`,
+            }),
+        );
+        expect(sent?.properties).toMatchObject({ client: blank(`Acme Corp`), kind: `invoice` });
+        expect(sent?.properties[`$elements_chain`]).not.toContain(`Acme`);
     });
 
     it(`treats a rage click and a dead click the same way, since they carry the same fields`, () => {

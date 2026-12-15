@@ -251,6 +251,7 @@ watch(
     <div
         ref="panelEl"
         :data-lane-floor="resizable && !tucked ? `` : undefined"
+        data-area="terminal"
         class="term flex min-h-0 shrink-0 border-t border-line bg-card"
         :class="[vertical ? 'flex-row' : 'flex-col', tucked ? 'absolute inset-x-0 bottom-0 translate-y-full' : 'relative', { 'h-full': !resizable }]"
         :style="resizable ? { height: `${height}px` } : undefined"

@@ -84,7 +84,7 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         :append-to="appendTo"
         @hide="emit(`hide`)"
         :pt="{
-            root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem` } },
+            root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem` }, 'data-area': `menu` },
             rootList: { class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
             itemLink: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`,
             separator: `!my-1 !border-line-subtle`,

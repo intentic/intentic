@@ -12165,7 +12165,7 @@
                 "ingress": "Alles zwischen den Browsern der Nutzer und dieser Sandbox.",
                 "updateCheck": "Nur die Softwareversion. Keine personenbezogenen Daten.",
                 "modelDownload": "Der Name des geladenen Modells. Keine personenbezogenen Daten.",
-                "productAnalytics": "Klicks und Bildschirmaufnahmen im Editor von Personen, die zugestimmt haben.",
+                "productAnalytics": "Klicks und Bildschirmaufnahmen im Editor von Personen, die zugestimmt haben, und eine tägliche Zählung, welche Teile des Produkts diese Sandbox genutzt hat.",
                 "pushNotifications": "Der kurze Text einer Benachrichtigung."
             },
             "personal": {
@@ -12283,7 +12283,7 @@
                 },
                 "productAnalytics": {
                     "name": "Keine Produktanalyse",
-                    "what": "Der Editor sendet Intentic keine Nutzungsdaten oder Bildschirmaufnahmen aus dieser Sandbox, unabhängig von den Zustimmungen Einzelner."
+                    "what": "Weder der Editor noch die Sandbox sendet Intentic Nutzungsdaten oder Bildschirmaufnahmen aus dieser Sandbox, unabhängig von den Zustimmungen Einzelner."
                 },
                 "aiNotice": {
                     "name": "KI-Hinweis für Beschäftigte",

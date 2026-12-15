@@ -24,6 +24,7 @@ import { ManifestUnreadableError } from "../store/json-file.js";
 import { checkWatchSource } from "./watch/contributed-check.js";
 import { guardStateFile } from "./watch/watch-condition.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
+import { noteUsage } from "../product-usage/usage-tally.js";
 
 // The listed record, with its door's credential attached for an operator only; a viewer or a `read` control token sees
 // the list but never the firing string.
@@ -160,6 +161,7 @@ export const createAutomationsRoutes = (services: Services) => {
             if (pending === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "no pending approval with that id" });
             }
+            noteUsage(services, "heldWakes.approved");
             const automation = await services.automations.get(pending.automationId);
             // The ask is answered, so it comes off the lock screen whatever happens next.
             void withdrawApprovalPush(services, pending.automationId);
@@ -181,6 +183,7 @@ export const createAutomationsRoutes = (services: Services) => {
             if (!(await services.heldWakes.remove(input.id))) {
                 throw new ORPCError("NOT_FOUND", { message: "no pending approval with that id" });
             }
+            noteUsage(services, "heldWakes.rejected");
             if (pending !== undefined) {
                 await declineHeldWake(services, pending);
             }

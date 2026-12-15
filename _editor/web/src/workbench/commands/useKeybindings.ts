@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted } from "vue";
-import { boundCommand, executeCommand } from "./useCommands";
+import { boundCommand, runCommand } from "./useCommands";
 import { isApplePlatform } from "./keybindings";
 
 // Global keybinding dispatcher: one window keydown listener that turns a keystroke into a command invocation. The
@@ -19,7 +19,7 @@ export function useKeybindings(): void {
         }
         event.preventDefault();
         // A throwing command is its owner's bug: contained to the console, never breaks key handling.
-        void Promise.resolve(executeCommand(bound.command)).catch((caught: unknown) => console.error(`command ${bound.command} failed`, caught));
+        runCommand(bound, `keyboard`);
     };
 
     onMounted(() => window.addEventListener(`keydown`, onKey));

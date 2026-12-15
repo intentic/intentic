@@ -173,6 +173,7 @@ const restingLine = computed(() => {
     <div
         v-if="chatParked"
         class="chat-quick-seat pointer-events-none z-20 flex w-full justify-center self-end px-4 pb-5"
+        data-area="chat"
         style="grid-area: workspace"
     >
         <!-- One width at every state with the forms centred in it, so only opacity and transform ever animate. Nothing

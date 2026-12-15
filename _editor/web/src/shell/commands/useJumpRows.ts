@@ -15,7 +15,7 @@ import {
 } from "../../workbench/commands/jumpSearch";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
 import { recentCommandIds, rememberCommand } from "../../workbench/commands/recentCommands";
-import { commandLabel, commands, executeCommand, type RegisteredCommand } from "../../workbench/commands/useCommands";
+import { commandLabel, commands, type RegisteredCommand, runCommand } from "../../workbench/commands/useCommands";
 import { effectiveKeybinding } from "../../workbench/commands/useKeymap";
 import { categoryLabel, SANDBOX, SETTINGS } from "../../workbench/commands/categories";
 import { useHubSearch } from "../../workbench/hub/useHubSearch";
@@ -287,10 +287,7 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
             run: (): void => {
                 // Remembered on the press, not on success: what the reader reached for is the same either way.
                 rememberCommand(entry.command);
-                // A throwing command is its owner's bug: contain it to the console, never the palette.
-                void Promise.resolve(executeCommand(entry.command)).catch((caught: unknown) =>
-                    console.error(`command ${entry.command} failed`, caught),
-                );
+                runCommand(entry, `palette`);
             },
         };
     };

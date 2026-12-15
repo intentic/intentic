@@ -12165,7 +12165,7 @@
                 "ingress": "Everything between people's browsers and this sandbox.",
                 "updateCheck": "The software version only. No personal data.",
                 "modelDownload": "The name of the model downloaded. No personal data.",
-                "productAnalytics": "Clicks and screen recordings in the editor, from people who agreed to them.",
+                "productAnalytics": "Clicks and screen recordings in the editor, from people who agreed to them, and a daily count of which parts of the product this sandbox used.",
                 "pushNotifications": "The short text of a notification."
             },
             "personal": {
@@ -12283,7 +12283,7 @@
                 },
                 "productAnalytics": {
                     "name": "No product analytics",
-                    "what": "The editor sends Intentic no usage data or screen recordings from this sandbox, whatever each person agreed to."
+                    "what": "Neither the editor nor the sandbox sends Intentic usage data or screen recordings from this sandbox, whatever each person agreed to."
                 },
                 "aiNotice": {
                     "name": "AI notice for staff",

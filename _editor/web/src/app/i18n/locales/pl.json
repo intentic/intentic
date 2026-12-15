@@ -11441,7 +11441,7 @@
                 "ingress": "Cały ruch między przeglądarkami użytkowników a tym sandboxem.",
                 "updateCheck": "Tylko wersja oprogramowania. Bez danych osobowych.",
                 "modelDownload": "Nazwa pobieranego modelu. Bez danych osobowych.",
-                "productAnalytics": "Kliknięcia i nagrania ekranu w edytorze, od osób, które się na to zgodziły.",
+                "productAnalytics": "Kliknięcia i nagrania ekranu w edytorze, od osób, które się na to zgodziły, oraz dzienne liczniki tego, z których części produktu korzystał ten sandbox.",
                 "pushNotifications": "Krótka treść powiadomienia."
             },
             "personal": {
@@ -11559,7 +11559,7 @@
                 },
                 "productAnalytics": {
                     "name": "Bez analityki produktu",
-                    "what": "Edytor nie wysyła do Intentic danych o korzystaniu ani nagrań ekranu z tego sandboxa, niezależnie od zgód poszczególnych osób."
+                    "what": "Ani edytor, ani sandbox nie wysyła do Intentic danych o korzystaniu ani nagrań ekranu z tego sandboxa, niezależnie od zgód poszczególnych osób."
                 },
                 "aiNotice": {
                     "name": "Informacja o AI dla pracowników",

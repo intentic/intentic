@@ -365,11 +365,14 @@ useGettingStarted();
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
              folded, the template below: one sandbox's sections, the others in the cluster under its switcher. None on
              Intentic OS's desktop. -->
+        <!-- `data-area` and a tile's `data-tile` say where a click was, in the product's own words
+             (app/analyticsEvents/productWords.ts). -->
         <nav
             v-if="!desktop"
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="masterRail && !os ? `unrolled` : `folded`"
+            data-area="rail"
             style="grid-area: rail"
         >
             <MasterRail v-if="masterRail && !os" />
@@ -419,6 +422,7 @@ useGettingStarted();
                                 :class="{ 'ui-row-select-on text-link': isNavActive(tile.to) }"
                                 :data-rail-key="`section:${tile.to}`"
                                 data-rail-into="sections"
+                                :data-tile="tile.id"
                                 :aria-label="railTileLabel(tile)"
                                 v-tooltip.right="railTileTip(tile)"
                                 @contextmenu="onTileContextMenu(tile, $event)"
@@ -474,6 +478,7 @@ useGettingStarted();
                         type="button"
                         :class="ui.addTile(`icon-rail-tile rounded-lg hover:bg-overlay`)"
                         data-rail-key="rail:new-agent"
+                        data-tile="new-agent"
                         :aria-label="words.newAgent"
                         v-tooltip.right="words.newAgent"
                         @click="startAgent()"
@@ -489,6 +494,7 @@ useGettingStarted();
                         ]"
                         data-rail-key="section:capabilities"
                         data-rail-into="sections"
+                        data-tile="capabilities"
                         :aria-label="t(`shell.words.addCapability`)"
                         v-tooltip.right="t(`shell.words.addCapability`)"
                     >
@@ -528,6 +534,7 @@ useGettingStarted();
             class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
             :class="{ invisible: pageHidden }"
             :inert="pageHidden ? true : undefined"
+            data-area="main"
             style="grid-area: workspace"
         >
             <RouterView v-if="onHome" />

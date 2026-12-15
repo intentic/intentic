@@ -253,6 +253,14 @@
       }
     ]
   },
+  "history:product-usage.json": {
+    "days": [
+      {
+        "value": {},
+        "since": "unreleased"
+      }
+    ]
+  },
   "history:push.json": {
     "channels": [
       {

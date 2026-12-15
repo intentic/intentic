@@ -41,6 +41,12 @@ it(`keeps a menu opened near the top inside the room below it`, async () => {
     expect(list.classList.contains(`overflow-y-auto`)).toBe(true);
 });
 
+// Portaled to the body, away from the region it was opened in, so the menu names its own for analytics (productWords.ts).
+it(`names its region as a menu`, async () => {
+    const list = await openAt(40);
+    expect(list.closest(`[data-area]`)?.getAttribute(`data-area`)).toBe(`menu`);
+});
+
 it(`keeps a menu opened near the bottom inside the room above it, where PrimeVue flips it`, async () => {
     const list = await openAt(700);
     expect(list.style.maxHeight).toBe(`692px`);

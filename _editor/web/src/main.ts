@@ -8,7 +8,7 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, createApp, defineAsyncComponent, watch } from "vue";
 import App from "./App.vue";
 import { startAppI18n } from "./app/i18n";
-import { initAnalytics } from "./app/analytics";
+import { initAnalytics, noteCommandRun } from "./app/analytics";
 import { sandboxAnalyticsGate } from "./features/sandbox/analytics/analyticsGate";
 import { useAuth } from "./client/auth/useAuth";
 import { startAudienceSync } from "./client/sandbox/audienceSync";
@@ -26,6 +26,7 @@ import { localRosterAtStart } from "./features/sandbox/gates/localRoster";
 import { sleep } from "@intentic/base/async";
 import { installDesktopFullscreen, installDesktopLinks, installDesktopOpener } from "./app/environments/desktop";
 import { installAppOffer } from "./workbench/commands/appInstall";
+import { countCommandRuns } from "./workbench/commands/useCommands";
 import { installComposingEnterGuard, installModEnterSubmit } from "@intentic/ui/keys";
 import { installPerfConsole, installPerfReporter, observeLongFrames } from "./app/perf/perf";
 import { watchDragFrames } from "./app/perf/dragFrames";
@@ -57,7 +58,7 @@ import { useHubSearchSources } from "./shell/hubSearchSources";
 import { openInPage, router } from "./router";
 import { whileAppOpens } from "./models/home/thisComputerAway";
 import { installStartHooks } from "./router/startHooks";
-import { productRouteWords, routePatternOf } from "./router/routePattern";
+import { productRouteWords, productWords, routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
 import { installOfflineCopy } from "./workbench/offline/appWorker";
 import "./styles.css";
@@ -142,13 +143,18 @@ installModEnterSubmit();
 installDesktopOpener((path) => whileAppOpens(() => openInPage(path)));
 
 // Loads the SDK only after consent and the page's first idle moment (analytics.ts). An address is reported as its route,
-// keeping only the product's own words in it (router/routePattern.ts).
-const routeWords = productRouteWords();
+// keeping only the product's own words in it (router/routePattern.ts), and so are a click's region, a rail tile and a
+// command run (app/analyticsEvents/productWords.ts).
+const words = productWords();
+const routeWords = productRouteWords(words);
 void initAnalytics(
     (path) => routePatternOf(router, path, routeWords),
     useAuth().user,
     sandboxAnalyticsGate(computed(() => String(router.currentRoute.value.name ?? ``))),
+    words,
 );
+// A command a person runs from the palette, a chord or a menu is counted in those words too (workbench/commands).
+countCommandRuns(noteCommandRun);
 
 // Before mount, so a slow first paint's spans land in the ring buffer too (`__intenticPerf` in the console).
 installPerfConsole();

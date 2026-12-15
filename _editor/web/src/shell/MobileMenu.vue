@@ -80,7 +80,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
 <template>
     <!-- Every band is a group of the kit's own rows (MenuRow), the shape a phone's Sandbox and Settings indexes take too, so
          the Menu reads as one list of places in labelled cards rather than a flat run of lines in three type sizes. -->
-    <div class="mx-auto w-full max-w-lg p-4">
+    <div class="mx-auto w-full max-w-lg p-4" data-area="mobile-menu">
         <!-- The way back to the board, drawn by the shell (providePageBack), beside the page's name. -->
         <PageHeader :title="t(`shared.menu`)" />
         <div class="flex flex-col gap-6">

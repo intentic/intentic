@@ -223,8 +223,11 @@ const onHide = (): void => {
 // An attribute that is `undefined` is left off the element, and a `style` merges with the inline one PrimeVue lays out
 // the box with. The two aria names are attributes on <Dialog> in the template instead: PrimeVue lays a component's own
 // attributes over its `aria-labelledby` the way it lays pt, and there they are read on every render.
+// `data-area` names the kind of surface for the app's analytics, which reads only these closed words (the web editor's
+// analyticsEvents/productWords.ts).
 const rootAttrs = computed(() => ({
     tabindex: -1,
+    "data-area": sheet.value ? `sheet` : `dialog`,
     onVnodeMounted: held,
     onVnodeUnmounted: dropped,
     "data-scrolled": scrolled.value ? `` : undefined,

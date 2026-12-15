@@ -27,16 +27,16 @@ flowchart LR
   are optional, so an editor newer than its platform falls back to reading slots. `setSlots` and `changeTier`, the
   earlier buy-then-move form, stay on the wire for older editors.
 - `src/ingress/` is the other contract: `PLATFORM_INGRESS`, every route a machine calls outside `/rpc` (the daemon's
-  announce, boot report and wallet calls, `ic`'s setup claim and host report, the edge's reachability lookup), each
-  with its method, path, credential and body and answer schemas. The platform registers handlers under it and the
-  daemon calls it by route name, importing `@intentic/api-contract/ingress` alone. A route table rather than oRPC:
-  the paths sit at the root, are called by machines of every release, take header credentials, one takes a form and
-  answers text, two stream an upstream's bytes, and every refusal is `{ "error": … }`, which older daemons and `ic`
-  already read. A request field is added optional, and a label a machine sends about itself is dropped when it does
-  not parse rather than refusing the call. Its test pins the old body shapes, and the Rust and shell callers'
-  spellings of the paths and of `CONNECT_TOKEN_HEADER`. `presentationDigest` (WebCrypto, so the editor can import the
-  entry point) is the one rule both the platform's announce answer and the daemon's copy of a sandbox's name and logo
-  are digested by.
+  announce, boot report, daily usage summary and wallet calls, `ic`'s setup claim and host report, the edge's
+  reachability lookup), each with its method, path, credential and body and answer schemas. The platform registers
+  handlers under it and the daemon calls it by route name, importing `@intentic/api-contract/ingress` alone. A route
+  table rather than oRPC: the paths sit at the root, are called by machines of every release, take header credentials,
+  one takes a form and answers text, two stream an upstream's bytes, and every refusal is `{ "error": … }`, which
+  older daemons and `ic` already read. A request field is added optional, and a label a machine sends about itself is
+  dropped when it does not parse rather than refusing the call. Its test pins the old body shapes, and the Rust and
+  shell callers' spellings of the paths and of `CONNECT_TOKEN_HEADER`. `presentationDigest` (WebCrypto, so the editor
+  can import the entry point) is the one rule both the platform's announce answer and the daemon's copy of a sandbox's
+  name and logo are digested by.
 - `wakeAlarm` is the hosted daemon's durable sleep promise: `POST /sandbox/wake-alarm`, authenticated by its connect
   token, takes `{ at: <epoch milliseconds> }` or `{ at: null }` to cancel, with an optional `personAt` (the last moment
   a person was there since that boot), and answers `{ ok: true }` after storage. A daemon with something due requires

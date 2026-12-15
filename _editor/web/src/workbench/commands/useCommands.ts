@@ -4,6 +4,7 @@ import { evaluateWhen, parseWhen, type WhenExpression } from "@intentic/base/whe
 import { isTypingTarget } from "@intentic/ui/event-target";
 import { isMacTextChord } from "@intentic/ui/keys";
 import { shallowRef } from "vue";
+import type { CommandVia } from "../../app/analyticsEvents/productWords";
 import { categoryLabel } from "./categories";
 import { commandContext } from "./contextKeys";
 import { formatChord, isApplePlatform, matchesChord } from "./keybindings";
@@ -66,6 +67,30 @@ export const executeCommand = async (command: string, ...args: unknown[]): Promi
         throw new Error(`no command "${command}" is registered`);
     }
     return await found.handler(...args);
+};
+
+/** What counts a command a person ran: analytics.ts `noteCommandRun`, which names it only in the product's words. */
+export type CommandCount = (owner: string, command: string, via: CommandVia) => void;
+
+// allow(module-state): the one count main.ts hands in at startup, before any surface runs a command
+let count: CommandCount = () => undefined;
+
+/** Hands in what counts a command run (main.ts); until then, and in a suite that hands in none, nothing is counted. */
+export const countCommandRuns = (counter: CommandCount): void => {
+    count = counter;
+};
+
+/** Counts a command a person ran by some other way than `runCommand`: a menu row that acts on the tab it was opened on. */
+export const countCommandRun: CommandCount = (owner, command, via) => count(owner, command, via);
+
+/**
+ * A command a person asked for, from the palette or a key chord: counted by how, then run. A throwing command is its
+ * owner's bug, contained to the console, never the surface that ran it. An extension's or an agent's own
+ * `executeCommand` is not a person's choice and is not counted.
+ */
+export const runCommand = (entry: Pick<CommandRegistration, `owner` | `command`>, via: CommandVia): void => {
+    count(entry.owner, entry.command, via);
+    void Promise.resolve(executeCommand(entry.command)).catch((caught: unknown) => console.error(`command ${entry.command} failed`, caught));
 };
 
 // Command bound to a live keydown: matches the effective chord (remap ?? default), skips a closed `when` gate.

@@ -25,6 +25,7 @@ const { badge, active } = defineProps<{
         :to="to"
         class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg text-muted hover:text-content"
         :class="{ 'ui-row-select-on text-link': active }"
+        :data-tile="section"
         :aria-label="label"
         v-tooltip.right="label"
     >

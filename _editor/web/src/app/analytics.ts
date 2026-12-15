@@ -7,7 +7,9 @@ import { analyticsAvailable, analyticsChoice, internalHere, noteInternalSwitch }
 import { desktopApp } from "./environments/desktop";
 import { environment } from "./environments/environment";
 import { addressRedactor, eventPrivacy, type RoutePatternOf } from "./eventPrivacy";
+import { stampPlace } from "./analyticsEvents/clickPlace";
 import type { AnalyticsEvent, EventProperties } from "./analyticsEvents/eventRegistry";
+import { type CommandVia, commandWord, NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWords";
 import { createBurstCap, validEvent } from "./analyticsEvents/validate";
 import { replayPrivacy } from "./replayPrivacy";
 
@@ -19,6 +21,8 @@ import { replayPrivacy } from "./replayPrivacy";
 let enabled = false;
 let allowed = false;
 let client: PostHog | undefined;
+// The product's own names (analyticsEvents/productWords.ts), handed in with the router's table.
+let words: ProductWords = NO_PRODUCT_WORDS;
 // What a milestone carries, in PostHog's own terms.
 type Milestone = Parameters<PostHog[`capture`]>[1];
 const early: [event: string, properties: Milestone][] = [];
@@ -52,14 +56,22 @@ export interface AnalyticsGate {
 const OPEN_GATE: AnalyticsGate = { permitted: () => true, watch: () => undefined };
 
 // `routePatternOf` is the router's table as a question, so an address is reported as its route (`/workspace/:path*`).
-// `user` is the signed-in account (useAuth's), handed in since the account's client sits above this module.
-export const initAnalytics = async (routePatternOf: RoutePatternOf, user: Readonly<Ref<User | null>>, gate: AnalyticsGate = OPEN_GATE): Promise<void> => {
+// `user` is the signed-in account (useAuth's), handed in since the account's client sits above this module. `product`
+// is the product's own names (router/routePattern.ts `productWords`), the only words a click's region, a rail tile or a
+// command run may be reported in.
+export const initAnalytics = async (
+    routePatternOf: RoutePatternOf,
+    user: Readonly<Ref<User | null>>,
+    gate: AnalyticsGate = OPEN_GATE,
+    product: ProductWords = NO_PRODUCT_WORDS,
+): Promise<void> => {
     const { posthogKey, posthogHost, posthogUiHost } = environment.analytics;
     // Empty in dev; a literal `$POSTHOG_KEY` when the deploy container's envsubst had no key to substitute.
     if (!analyticsAvailable()) {
         return;
     }
     enabled = true;
+    words = product;
     const permittedHere = (): boolean => gate.permitted(analyticsChoice.value === `allow`);
     const sync = (): void => {
         const next = analyticsChoice.value === `allow` && permittedHere();
@@ -91,6 +103,7 @@ export const initAnalytics = async (routePatternOf: RoutePatternOf, user: Readon
     };
     await waitForAllow();
     const redactAddress = addressRedactor(routePatternOf);
+    const privacy = eventPrivacy(redactAddress, product);
     await firstIdle();
     await waitForAllow();
     const { posthog } = await import(`posthog-js`);
@@ -106,8 +119,8 @@ export const initAnalytics = async (routePatternOf: RoutePatternOf, user: Readon
         // No cookieless counts on refusal: the promise made by switching it off is that this client sends no events.
         defaults: `2026-06-25`,
         persistence: `sessionStorage`,
-        ...replayPrivacy(redactAddress, { touch: touchScreen() }),
-        before_send: (event) => (allowed ? eventPrivacy(redactAddress)(stampLoadReason(event)) : null),
+        ...replayPrivacy(redactAddress, { touch: touchScreen(), words: product }),
+        before_send: (event) => (allowed ? stampPlace(privacy(stampLoadReason(event))) : null),
     });
 
     client = posthog;
@@ -304,4 +317,16 @@ export const noteTurnCompleted = (agent: string): void => {
         return;
     }
     once(`first_turn_completed`, account, { agent, $set_once: { first_turn_completed_at: new Date().toISOString() } });
+};
+
+/**
+ * A command a person ran, handed to workbench/commands/useCommands.ts by main.ts (`countCommandRuns`): its id as the
+ * product names it (productWords.ts `commandWord`), so an owner's extension, project or view is never in it, and how
+ * they ran it.
+ */
+export const noteCommandRun = (owner: string, command: string, via: CommandVia): void => {
+    if (!enabled) {
+        return;
+    }
+    track(`command_run`, { command: commandWord(owner, command, words), via });
 };

@@ -12165,7 +12165,7 @@
                 "ingress": "Tout ce qui passe entre les navigateurs des utilisateurs et ce sandbox.",
                 "updateCheck": "Uniquement la version du logiciel. Aucune donnée personnelle.",
                 "modelDownload": "Le nom du modèle téléchargé. Aucune donnée personnelle.",
-                "productAnalytics": "Clics et enregistrements d'écran dans l'éditeur, des personnes qui l'ont accepté.",
+                "productAnalytics": "Clics et enregistrements d'écran dans l'éditeur, des personnes qui l'ont accepté, et un décompte quotidien des parties du produit que ce sandbox a utilisées.",
                 "pushNotifications": "Le court texte d'une notification."
             },
             "personal": {
@@ -12283,7 +12283,7 @@
                 },
                 "productAnalytics": {
                     "name": "Pas de statistiques d'utilisation",
-                    "what": "L'éditeur n'envoie à Intentic aucune donnée d'utilisation ni enregistrement d'écran de ce sandbox, quel que soit le consentement de chacun."
+                    "what": "Ni l'éditeur ni le sandbox n'envoient à Intentic de données d'utilisation ou d'enregistrements d'écran de ce sandbox, quel que soit le consentement de chacun."
                 },
                 "aiNotice": {
                     "name": "Avis sur l'IA pour le personnel",

@@ -28,7 +28,7 @@ Each piece is documented by its own package: the editor ([`_editor/web`](../../_
 
 The platform never opens a connection to a sandbox:
 
-- The sandbox dials out: the tunnel to the ingress, and `POST /sandbox/announce` to tell the platform its URL and liveness ([`announce.ts`](../../_sandbox/sandbox/src/system/boot/announce.ts)), with `POST /sandbox/adopt` when its owner reconnects it to a platform that lost its record. No inbound port or router rule is needed.
+- The sandbox dials out: the tunnel to the ingress, and `POST /sandbox/announce` to tell the platform its URL and liveness ([`announce.ts`](../../_sandbox/sandbox/src/system/boot/announce.ts)), with `POST /sandbox/adopt` when its owner reconnects it to a platform that lost its record. While its product analytics are on it also sends `POST /sandbox/usage` once a day, counts of which parts of the product it used ([`usage-report.ts`](../../_sandbox/sandbox/src/product-usage/usage-report.ts)). No inbound port or router rule is needed.
 - The machine a sandbox runs on reports on it when the sandbox cannot: `ic sandbox fix` (run by the machine agent by itself, by the recovery panel's command, or by the desktop app) posts what it found to `POST /host-report`, which is how a browser elsewhere learns that the machine is starting Docker Desktop or is out of disk. It is a report, never a request for instructions.
 - The browser and the devices dial the sandbox, through the ingress or on loopback.
 - A sandbox holding a `link` card dials the other sandbox's own address, like a browser would, presenting the link's token to its link doors ([links.md](links.md)). Nothing between the two relays or reads the token but the ingress, which ends TLS.

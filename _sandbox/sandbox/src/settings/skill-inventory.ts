@@ -25,6 +25,9 @@ const FEATURE_SKILLS: Record<string, string> = {
     approvals: "Approvals",
 };
 
+// The skills core features write, by name: the product's own, which the daily usage summary may name (product-usage/).
+export const featureSkillNames = (): readonly string[] => Object.keys(FEATURE_SKILLS);
+
 // Owner labels for a loaded skill the sandbox wrote that nothing above claims: one a release retired (it goes at the next
 // restart), and one a daemon writer stamped whose source is not otherwise named.
 export const RETIRED_OWNER = "Retired by this release, removed at the next restart";

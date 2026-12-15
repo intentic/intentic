@@ -65,7 +65,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` |
 | connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `share-links/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
-| orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
+| orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `product-usage/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
 | composition | boot wiring and whole-daemon self-checks, which import every layer and are imported by none | `bootstrap/` `invariants/` `harness/` |
 | (none) | in no layer: the boundary check places no module here | `e2e/` `evals/` |
 <!-- <<< end of generated layers.json -->
@@ -257,6 +257,23 @@ flowchart LR
   stopped, so not a program's token, an automation, a carry-on, a child's or a peer's turn; a re-run of their request
   after a failure keeps them as its speaker and counts. Recording it announces at once while registered
   (`announcer.nudge`) rather than at the next heartbeat. It does not travel in a bundle: the target records its own.
+- (2026-12-15) While `productAnalytics` is on and the sandbox is registered, it sends the platform a usage summary of
+  each finished UTC day it has not sent yet (`POST /sandbox/usage`, `product-usage/usage-report.ts`; the shape is
+  api-contract's `usage-schemas.ts`), which the platform forwards to PostHog. A pass rides every announce the platform
+  accepts (the announcer's `onAccepted`: the boot's registration and the hourly heartbeat), so it adds no timer. Counts only, keyed by names
+  Intentic defines: agent turns by runtime, harness, provider, outcome and who started them; calls to first-party
+  extensions per declared route, and which are on; loads of the skills the image and first-party extensions ship;
+  automation runs by trigger kind and outcome; the Approvals queue's items filed, approved, rejected, done, failed and
+  waiting, by kind; hook sets and held wakes decided; connections by kind. Whatever an owner named (a workspace or
+  third-party extension, a workspace skill, an automation) counts only in an `other` total. A first-party extension
+  is one published by `intentic` that is built in, or installed from an Intentic repository and sitting untouched at
+  its pinned commit (`product-usage/first-party.ts`), since a workspace manifest is the owner's to write. What no other
+  store keeps (approval decisions and removals, hook sets, held wakes, automation runs, extension calls per route) is
+  tallied per day in `/history/product-usage.json` for eight days; the rest is read from the turns ledger, the skill
+  loads, the queue and the automations as the day is assembled. A day with nothing in it is not sent. The first pass
+  a sandbox ever makes only marks today as reached, and so does every pass that finds the switch off (switching it
+  off runs one at once), so a day it was off on is never sent. An unregistered sandbox sends nothing and marks
+  nothing. A 429 or 5xx is tried again at the next pass; any other refusal drops that day.
 - (2026-11-09) The sandbox keeps a copy of the name and logo the platform holds for it, so a client that reaches it
   while the platform is down still shows them (`system/presentation/presentation-mirror.ts`). It lives in
   `/history/presentation.json` as `{ name, image?, digest?, at }` (`system/presentation/presentation-store.ts`, a plain file `ic` reads like

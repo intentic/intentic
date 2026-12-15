@@ -59,6 +59,7 @@ import {
 } from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
+import { SandboxUsageSchema } from "./usage-schemas.js";
 import {
     ShareCommitBodySchema,
     ShareCreateBodySchema,
@@ -181,6 +182,18 @@ export const PLATFORM_INGRESS = {
         body: "json",
         answer: "json",
         input: BootReportBodySchema,
+        output: IngressOkSchema,
+    },
+    // (2026-12-15) Yesterday's usage in counts keyed by names Intentic defines (usage-schemas.ts), once a day while the
+    // owner leaves `productAnalytics` on. The platform forwards it to its product analytics when it has a key for them,
+    // and answers ok either way. A platform from before it answers 404, which the daemon takes as nobody listening.
+    sandboxUsage: {
+        method: "POST",
+        path: "/sandbox/usage",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: SandboxUsageSchema,
         output: IngressOkSchema,
     },
     // The organisation's policy it enforces, if it belongs to one, with the edition it already holds.

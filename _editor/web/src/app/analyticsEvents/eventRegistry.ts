@@ -112,6 +112,10 @@ export const ANALYTICS_EVENTS = {
     voice_wake_cancelled: nothing,
     voice_wake_routed: z.strictObject({ kind: token, why: token, switched: flag.optional(), empty: flag.optional() }),
 
+    // Using the app. `command` is a command id as productWords.ts `commandWord` reports it: the product's own id or a
+    // family word, never an owner's extension, project or view; `analytics.ts` `noteCommandRun` is its one call.
+    command_run: z.strictObject({ command: token, via: z.enum([`palette`, `keyboard`, `menu`]) }),
+
     // The getting-started checklist and the community invite.
     // A hint can also point at the board, which is not a checklist step of its own (tour/tourMarks.ts `MarkStep`).
     tour_step_shown: z.strictObject({ step: z.enum([...tourStep.options, `board`]), place: token }),

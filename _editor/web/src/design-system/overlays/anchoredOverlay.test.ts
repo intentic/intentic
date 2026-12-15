@@ -87,6 +87,8 @@ it(`leaves the placement on the box instead of stripping it a frame later`, asyn
     // The parking transform is cleared, not merely left hiding the box off-screen.
     expect(style.transform).toBe(``);
     expect(document.body.querySelector(`.ui-anchored`)?.className).toContain(`ui-anchored-top`);
+    // Teleported out of whatever opened it, so the box names its own region for analytics (productWords.ts AREAS).
+    expect(document.body.querySelector(`.ui-anchored`)?.getAttribute(`data-area`)).toBe(`popover`);
 });
 
 it(`places it again on every open, not only the first`, async () => {

@@ -201,7 +201,16 @@ onBeforeUnmount(disarm);
 
 <template>
     <Teleport v-if="open && anchor !== undefined" :to="anchor.ownerDocument.body">
-        <div ref="box" class="ui-anchored" :class="[`ui-anchored-${placement?.side ?? side}`, menu && `ui-anchored-menu`]" :style="style" role="dialog" aria-modal="false" @keydown.esc="onOwnEscape">
+        <div
+            ref="box"
+            class="ui-anchored"
+            :class="[`ui-anchored-${placement?.side ?? side}`, menu && `ui-anchored-menu`]"
+            :style="style"
+            role="dialog"
+            aria-modal="false"
+            :data-area="menu ? `menu` : `popover`"
+            @keydown.esc="onOwnEscape"
+        >
             <!-- This div is the surface that paints and clips; the frame around it must not, or it would cut off its own arrow. -->
             <div class="ui-anchored-surface">
                 <slot />

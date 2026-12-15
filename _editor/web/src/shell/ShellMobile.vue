@@ -110,7 +110,7 @@ useKeybindings();
         :class="{ 'pb-[env(safe-area-inset-bottom)]': !keyboardOpen }"
         style="overscroll-behavior: none"
     >
-        <main id="main-content" ref="surface" tabindex="-1" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <main id="main-content" ref="surface" tabindex="-1" class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-area="main">
             <!-- What an edge swipe uncovers (edgeBack.ts): the place a release goes back to, darker while the page still
                  covers most of it, and the arrow that fills once letting go would go there. Hidden unless a swipe is on. -->
             <div aria-hidden="true" class="pointer-events-none invisible absolute inset-0 bg-canvas">
@@ -140,6 +140,7 @@ useKeybindings();
                 <div
                     v-if="onBoard && !inApp && sandboxBar"
                     ref="bar"
+                    data-area="bar"
                     class="grid shrink-0 transition-[grid-template-rows] duration-200 motion-reduce:transition-none"
                     :class="barOpen ? `grid-rows-[1fr]` : `grid-rows-[0fr]`"
                     :inert="!barOpen"

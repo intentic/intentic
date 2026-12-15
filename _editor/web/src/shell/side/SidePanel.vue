@@ -372,6 +372,7 @@ onBeforeUnmount(() => {
         :tabindex="spans ? -1 : undefined"
         class="side-panel relative flex min-h-0 min-w-0 border-line bg-card"
         :class="{ 'side-fills icon-rail-page': spans, 'border-l': !columnless }"
+        data-area="side-panel"
         :style="panelStyle"
     >
         <!-- What was opened beside: the strip, then every tab's body stacked in one box, the one on screen visible. -->

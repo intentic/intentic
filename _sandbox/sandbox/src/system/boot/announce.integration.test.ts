@@ -271,6 +271,22 @@ describe("createAnnouncer", () => {
             expect(info).toHaveBeenCalledTimes(1);
         });
 
+        it("tells every onAccepted listener of each accepted announce, the heartbeat's included, and none of a refused one", async () => {
+            outcomes.push({ status: 200 }, { status: 404 }, { status: 200 });
+            const announcer = createAnnouncer(config, logger);
+            const heard: string[] = [];
+            announcer.onAccepted(() => heard.push("usage"));
+            const unheard = announcer.onAccepted(() => heard.push("gone"));
+            announcer.start();
+            await settle();
+            expect(heard).toEqual(["usage", "gone"]);
+            unheard();
+            // The heartbeat is refused (404) and asked again two seconds on: three announces, two of them accepted.
+            await advanceTimersByTimeAsync(HEARTBEAT_MS * 1.2);
+            expect(requestMock).toHaveBeenCalledTimes(3);
+            expect(heard).toEqual(["usage", "gone", "usage"]);
+        });
+
         it("ends for good on a deletion record, as a registration does", async () => {
             outcomes.push({ status: 200 }, { status: 410 });
             const announcer = createAnnouncer(config, logger);

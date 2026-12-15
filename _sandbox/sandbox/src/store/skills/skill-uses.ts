@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { SKILL_USES_WINDOW_DAYS, type SkillUses } from "@intentic/sandbox-contract/schemas/settings";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { defineDocument } from "../evolution/documents.js";
 import { openDocument } from "../open-document.js";
 
@@ -73,6 +74,22 @@ export const readSkillUses = async (historyRoot: string, now: number = Date.now(
         counts.set(name, { week: use.recent.filter((instant) => instant > cutoff).length, last: new Date(use.last).toISOString() });
     }
     return counts;
+};
+
+/** Each skill's loads on one UTC day (`YYYY-MM-DD`), by name, for the daily usage summary (product-usage/): read off the
+    kept instants, so only a day inside the window answers. A skill loaded nowhere that day is absent. */
+export const readSkillLoadsOn = async (historyRoot: string, day: string): Promise<ReadonlyMap<string, number>> => {
+    const loads = new Map<string, number>();
+    if (historyRoot === "") {
+        return loads;
+    }
+    for (const [name, use] of Object.entries(await usesFile(historyRoot).read())) {
+        const count = use.recent.filter((instant) => utcDayOf(instant) === day).length;
+        if (count > 0) {
+            loads.set(name, count);
+        }
+    }
+    return loads;
 };
 
 // What a call is read off: its kind, its name, and the places its words could name a SKILL.md.

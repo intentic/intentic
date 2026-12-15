@@ -1,6 +1,7 @@
 import type { User } from "@intentic/api-contract";
 import { freshImport, mocked, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { nextTick, ref } from "vue";
+import { NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWords";
 
 // Plain ref stands in for useAuth's module singleton, handed to every boot as main.ts hands in the real one, so
 // re-imported analytics modules (one evaluation per test) watch the same instance.
@@ -25,7 +26,12 @@ const routePatternOf = (path: string): string | undefined => (path.startsWith(`/
 
 // `desktop` stands in for the app's init script (windows.rs), the only signal that tells this SPA it's running in
 // the desktop app rather than a browser tab.
-const bootAnalytics = async (posthogKey: string, desktop?: { version: string; installId: string; update: string | null; internal?: boolean }, launchId?: string) => {
+const bootAnalytics = async (
+    posthogKey: string,
+    desktop?: { version: string; installId: string; update: string | null; internal?: boolean },
+    launchId?: string,
+    product?: ProductWords,
+) => {
     environment.analytics.posthogKey = posthogKey;
     const stubbed: { env: typeof environment } & Pick<Window, `__INTENTIC_DESKTOP__` | `__INTENTIC_LAUNCH_ID__`> = { env: environment };
     if (desktop !== undefined) {
@@ -39,7 +45,7 @@ const bootAnalytics = async (posthogKey: string, desktop?: { version: string; in
     const { analyticsChoice } = await import("./analyticsConsent");
     analyticsChoice.value = `allow`;
     const analytics = await freshImport<typeof import("./analytics")>("./analytics", import.meta.url);
-    await analytics.initAnalytics(routePatternOf, user);
+    await analytics.initAnalytics(routePatternOf, user, undefined, product);
     return { posthog, analytics };
 };
 
@@ -476,5 +482,51 @@ describe(`funnel milestones`, () => {
         const sent = mocked(posthog.capture).mock.calls.filter(([event]) => event === `first_turn_completed`);
         expect(sent).toHaveLength(1);
         expect(sent[0]![1]).toEqual(expect.objectContaining({ agent: `claude` }));
+    });
+});
+
+// The product's own names, as main.ts hands them in (router/routePattern.ts `productWords`), reduced to these cases.
+const product: ProductWords = {
+    ...NO_PRODUCT_WORDS,
+    place: (id) => id === `approvals`,
+    command: (owner, command) => owner === `builtin` && command === `workspace.commandPalette`,
+};
+
+describe(`where and what`, () => {
+    it(`reports a command a person ran in the product's words, never an owner's extension or project`, async () => {
+        const { posthog, analytics } = await bootAnalytics(`phc_test`, undefined, undefined, product);
+        analytics.noteCommandRun(`builtin`, `workspace.commandPalette`, `keyboard`);
+        analytics.noteCommandRun(`acme.client-portal`, `client-portal.syncInvoices`, `palette`);
+        analytics.noteCommandRun(`builtin`, `project.focus.acme-invoices`, `palette`);
+        analytics.noteCommandRun(`builtin`, `side.closeTab`, `menu`);
+        expect(mocked(posthog.capture).mock.calls).toEqual([
+            [`command_run`, { command: `workspace.commandPalette`, via: `keyboard` }],
+            [`command_run`, { command: `extension`, via: `palette` }],
+            [`command_run`, { command: `project.focus`, via: `palette` }],
+            [`command_run`, { command: `builtin`, via: `menu` }],
+        ]);
+        expect(JSON.stringify(mocked(posthog.capture).mock.calls)).not.toContain(`acme`);
+    });
+
+    it(`sends no command run with analytics off`, async () => {
+        const { posthog, analytics } = await bootAnalytics(``, undefined, undefined, product);
+        analytics.noteCommandRun(`builtin`, `workspace.commandPalette`, `keyboard`);
+        expect(posthog.capture).not.toHaveBeenCalled();
+    });
+
+    // Both places an attribute leaves through, a click event and the replay, are wired to the product's words.
+    it(`names a click's region and rail tile in the product's words, in events and in the replay`, async () => {
+        const { posthog } = await bootAnalytics(`phc_test`, undefined, undefined, product);
+        const config = mocked(posthog.init).mock.calls[0]![1]!;
+        const [beforeSend] = [config.before_send].flat();
+        const click = (tile: string) => ({
+            uuid: `c`,
+            event: `$autocapture`,
+            properties: { $elements_chain: `a:attr__data-tile="${tile}"nth-child="1"nth-of-type="1";nav:attr__data-area="rail"nth-child="1"nth-of-type="1"` },
+        });
+        expect(beforeSend!(click(`approvals`))?.properties).toMatchObject({ area: `rail`, tile: `approvals` });
+        expect(beforeSend!(click(`acme-client-portal`))?.properties).toMatchObject({ area: `rail`, tile: `extension` });
+        expect(config.session_recording!.maskAttributeFn!(`data-tile`, `acme-client-portal`)).toBe(`extension`);
+        expect(config.session_recording!.maskAttributeFn!(`data-tile`, `approvals`)).toBe(`approvals`);
     });
 });

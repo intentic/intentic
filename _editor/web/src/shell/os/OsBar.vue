@@ -323,7 +323,7 @@ if (panels) {
 </script>
 
 <template>
-    <header ref="bar" class="os-bar bg-card">
+    <header ref="bar" class="os-bar bg-card" data-area="bar">
         <!-- The desktop: the screen's top-left corner, the square where the bar meets the rail, the whole of it a press, so a
              pointer thrown into the corner cannot overshoot it. Empty, as the frame's own corner, until the pointer is on it.
              Out of the grid, over the bar's own padding. -->

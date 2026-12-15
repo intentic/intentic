@@ -62,6 +62,7 @@ const keepOnRail = (tile: SectionTile): void => {
         :aria-expanded="moreOpen"
         data-rail-key="section:more"
         data-rail-into="sections"
+        data-tile="more"
         :aria-label="moreLabel"
         v-tooltip.right="moreOpen ? undefined : moreTip"
         @click="moreOpen = !moreOpen"
@@ -82,6 +83,7 @@ const keepOnRail = (tile: SectionTile): void => {
             <div
                 v-for="tile in tiles"
                 :key="tile.to"
+                :data-tile="tile.id"
                 class="ui-row-select group flex items-center rounded-md text-xs"
                 :class="isNavActive(tile.to) ? 'ui-row-select-on text-link' : 'text-content'"
             >
@@ -126,6 +128,7 @@ const keepOnRail = (tile: SectionTile): void => {
             <RouterLink
                 v-if="maker && connects"
                 :to="here(page.capabilities())"
+                data-tile="capabilities"
                 class="ui-row-select flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs"
                 :class="isPage(route, `capabilities`) ? 'ui-row-select-on text-link' : 'text-content'"
                 @click="dismissMore"

@@ -16,9 +16,14 @@ export interface SkillDiscovery {
 const EVERY_SKILL: SkillDiscovery = { workspace: true, builtIn: true, kit: true };
 const NO_SKILL_LOADER: SkillDiscovery = { workspace: false, builtIn: false, kit: false };
 
+// Every loop a turn can run on, as a value: what a closed set of them is checked against (the sandbox's daily usage
+// summary counts turns by these names and nothing else).
+export const AGENT_RUNTIMES = ["claude-code", "codex", "opencode", "opencode-gemini", "acp", "devin", "kimi-cli", "grok-build", "pi", "cursor", "muse"] as const;
+export type AgentRuntime = (typeof AGENT_RUNTIMES)[number];
+
 export interface AgentCapabilities {
     // Which loop serves the turn; `opencode-gemini` stays separate since adapter health keys off this field.
-    readonly runtime: "claude-code" | "codex" | "opencode" | "opencode-gemini" | "acp" | "devin" | "kimi-cli" | "grok-build" | "pi" | "cursor" | "muse";
+    readonly runtime: AgentRuntime;
     // Mid-turn injection (the SteeringQueue behind /agent/steer); needs the SDK's streaming-input mode.
     readonly steering: boolean;
     // How much of the permission-mode axis the runtime honours: every PermissionMode, or just propose-then-approve.

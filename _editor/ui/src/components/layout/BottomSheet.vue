@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
         :show-close-icon="false"
         :block-scroll="true"
         class="!h-auto !max-h-panel-xl !rounded-t-2xl !border-x-0 !border-b-0 !border-t !border-line !bg-card"
-        :pt="{ header: { class: `!hidden` }, content: { class: `flex min-h-0 flex-col !overflow-hidden !p-0` } }"
+        :pt="{ root: { 'data-area': `sheet` }, header: { class: `!hidden` }, content: { class: `flex min-h-0 flex-col !overflow-hidden !p-0` } }"
     >
         <!-- `touch-none`: the browser must not read the drag as a scroll, or the sheet never sees the move. The handle bar
      is its `::before`: drawn, never in the accessibility tree. -->

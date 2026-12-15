@@ -831,15 +831,33 @@ flowchart LR
   vitals attribution are switched off by name, since the PostHog project's own settings would otherwise decide. In an
   event every address becomes the router's route pattern (`routePatternOf` in `router/routePattern.ts`, for example
   `/workspace/:path*`), keeping only a param whose value is one of the product's own words (`productRouteWords` there: a
-  first-party extension's view id, a built-in settings section), so `/ext/approvals` is told from `/ext/pipelines` while an
+  first-party extension's view id or a tile of the rail's own table, a built-in settings section), so `/ext/approvals` is told from `/ext/pipelines` while an
   owner's own extension stays `/ext/:ext/:key?` (2026-12-15; from 2026-09-29 every extension page and settings section
   was one pattern, and which of them anyone used could not be read). The text and attributes of a clicked element pass the same rules, and an exception's message is
-  masked while its stack stays. Decided 2026-09-29 as default-deny because workspace names show all over the app (rail,
+  masked while its stack stays. A property the SDK copies off an element's `data-ph-capture-attribute-<name>` is masked
+  as that attribute. Decided 2026-09-29 as default-deny because workspace names show all over the app (rail,
   tabs, board, search), not only in the editor and chat, so a list of content views would miss the next one. Widened
   2026-10-04 to sentences around values, numbers and setup diagnostics: replays of a failed onboarding showed a
   screen of asterisks, the error included, and a deny-list of content views was rejected again for the reason above.
   Rejected: a marker on each content view, and one on each piece of chrome. The privacy policy
   (`_site/site-content/src/legal.ts`) states what leaves the browser, so change both together.
+- **Where a click was, and which commands are run** (2026-12-15; before, a rail tile was told from a chat's press only by
+  its localized label, a press in the side panel carried the page's path, and no command was counted). Every word is the
+  product's own, from `src/app/analyticsEvents/productWords.ts`, built from the tables that define them by
+  `productWords` in `router/routePattern.ts` and handed in by `main.ts`. The shell's regions and the kit's overlays carry
+  `data-area`: `rail`, `bar`, `main`, `side-panel`, `chat`, `terminal`, `palette`, `mobile-menu`, `notifications`, and
+  from `_editor/ui` `dialog`, `sheet`, `menu`, `popover`. A rail tile, a More row and the rail's own presses carry
+  `data-tile`: the id of the view it opens, or `more`, `new-agent`, `capabilities`. In a replay and a click event alike
+  `data-area` is kept only as one of those words and starred otherwise, and `data-tile` only as a place the product
+  names, any other (an owner's own view) as `extension`; `analyticsEvents/clickPlace.ts` then stamps the innermost
+  region and the tile on the click as `area` and `tile`. A suite holds every `data-area` the editor and the kit write to
+  the set. A command a person runs from the palette, a key chord or a file tab's menu is `command_run` with `via`
+  (`palette`, `keyboard`, `menu`) and `command`: a declared built-in's id or a first-party extension's, the shell's
+  destinations by family (`view.approvals`, `view.settings.data`, `view.extension` for an owner's view, `project.focus`
+  for any one project), and `extension` for a command any other extension contributes. `main.ts` hands the count to
+  `workbench/commands/useCommands.ts` (`countCommandRuns`); an extension's or an agent's own `executeCommand` is not
+  counted. A dashboard breaks clicks down by `properties.area` and `properties.tile`, or matches `elements_chain` for
+  `data-area="chat"`, and command use by `properties.command` and `properties.via`.
 - **Gotcha.** The dev server must stay on `https://localhost:47145`: CORS, Better Auth and the Google OAuth client
   trust that exact origin. It serves with the local certificate from
   [localhost-https](../../_tools/localhost-https).

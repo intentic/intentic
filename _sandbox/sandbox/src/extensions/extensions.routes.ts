@@ -41,6 +41,7 @@ import {
     writeUpdatePolicy,
 } from "./extension-update-policy.js";
 import { readExtensionUsage, recordExtensionUsage } from "./extension-usage.js";
+import { tallyExtensionCalls } from "../product-usage/usage-tally.js";
 import { ESSENTIAL_EXTENSIONS, extensionInventory, type InstalledExtension, installedExtensions, type PendingExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import { listenerOwnership } from "./listener/listener-state.js";
 import { writeWorkspaceExtension } from "./workspace-extension-scaffold.js";
@@ -105,6 +106,33 @@ const updateLifecycleOf = async (
         updatePolicy: policyOf(policies, identity),
         updatePolicyOwn: ownsUpdateAnswer(policies, identity),
     };
+};
+
+// A browser's batch of extension calls, per extension. Manifest filters the batch: an undeclared route is a stale
+// browser's old manifest, dropped not refused. A removed extension's report is the same stale case, ignored, or the
+// browser would retry it forever. The same calls are counted for the day (product-usage/), whose summary names only a
+// first-party extension's; a count that fails to write is only a count.
+const recordUsageReports = async (services: Services, reports: Readonly<Record<string, Readonly<Record<string, number>>>>): Promise<void> => {
+    const installed = new Map((await installedExtensions(services)).map((extension) => [extension.id, extension]));
+    const now = Date.now();
+    const at = new Date(now).toISOString();
+    await Promise.all(
+        Object.entries(reports).flatMap(([id, used]) => {
+            const extension = installed.get(id);
+            if (extension === undefined) {
+                return [];
+            }
+            const identity = extensionIdOf(extension.manifest);
+            const declared = extension.manifest.permissions?.sandbox ?? [];
+            const counted = Object.fromEntries(declared.flatMap((route) => (used[route] === undefined ? [] : [[route, used[route]]])));
+            return [
+                recordExtensionUsage(services.workspace.root, identity, declared, used, at),
+                tallyExtensionCalls(services.config.historyRoot, identity, counted, now).catch((error: Error) =>
+                    services.logger.warn({ err: error }, "product usage: an extension's calls were not counted"),
+                ),
+            ];
+        }),
+    );
 };
 
 export const createExtensionsRoutes = (services: Services) => {
@@ -331,18 +359,7 @@ export const createExtensionsRoutes = (services: Services) => {
             return { ok: true } as const;
         }),
         recordUsage: i.recordUsage.handler(async ({ input }) => {
-            const installed = new Map((await installedExtensions(services)).map((extension) => [extension.id, extension]));
-            const at = new Date().toISOString();
-            // Manifest filters the batch: an undeclared route is a stale browser's old manifest, dropped not refused.
-            // A removed extension's report is the same stale case, ignored, or the browser would retry it forever.
-            await Promise.all(
-                Object.entries(input.reports).flatMap(([id, used]) => {
-                    const extension = installed.get(id);
-                    return extension === undefined
-                        ? []
-                        : [recordExtensionUsage(root, extensionIdOf(extension.manifest), extension.manifest.permissions?.sandbox ?? [], used, at)];
-                }),
-            );
+            await recordUsageReports(services, input.reports);
             return { ok: true } as const;
         }),
         readiness: i.readiness.handler(async ({ input }) => {

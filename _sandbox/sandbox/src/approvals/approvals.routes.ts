@@ -9,6 +9,7 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { approveHookSet, dismissHookSet, hookRequests } from "../guard/hooks/hook-approvals.js";
 import { opt } from "../opt.js";
+import { noteUsage } from "../product-usage/usage-tally.js";
 import { approvalCosign, approvalPasskeyOptions } from "./approval-cosign.js";
 import { forgetApprovals, recordApproval } from "./approval-decisions.js";
 import { approvalsExecutorFor } from "./approvals-executor.js";
@@ -27,6 +28,17 @@ const splitUpsert = (input: ApprovalUpsert) => {
     }
     const { passkey, ...item } = input;
     return { item: item satisfies ApprovalSummary, passkey: passkey satisfies AuthenticationResponse | undefined };
+};
+
+// A removed item, in the daily usage counts: a reject when it was still waiting or approved and not yet run, and, either
+// way, filed on the day it says it was made, since the queue no longer holds it for the summary to read.
+const noteRemoved = (services: Services, item: ApprovalSummary): void => {
+    if (item.status === "proposed" || item.status === "approved") {
+        noteUsage(services, `approvals.rejected.${item.kind}`);
+    }
+    if (item.createdAt !== undefined) {
+        noteUsage(services, `approvals.filed.${item.kind}`, item.createdAt);
+    }
 };
 
 // The owner's side of the agent-written queue: `upsert` covers approve/edit/reschedule/retry in one shape, `remove` is
@@ -60,6 +72,7 @@ export const createApprovalsRoutes = (services: Services) => {
                 // (2026-11-28) A passkey co-signs the yes when one came, and must when the item's filer required it.
                 const caller = { email: context.identity?.email, origin: context.headers.get("origin") ?? undefined };
                 await recordApproval(roots, item, context.identity?.email, Date.now(), await approvalCosign(services, item, passkey, caller));
+                noteUsage(services, `approvals.approved.${item.kind}`);
             } else {
                 await forgetApprovals(roots.historyRoot, [item.id]);
             }
@@ -78,8 +91,14 @@ export const createApprovalsRoutes = (services: Services) => {
         }),
         remove: i.remove.handler(async ({ input }) => {
             await forgetApprovals(roots.historyRoot, [input.id]);
+            // Read before it goes, for the daily usage counts (product-usage/): what kind it was, whether it was still
+            // waiting (a reject) or done with (a clear-out), and the day it was filed, which counts it once it is gone.
+            const removed = (await services.approvals.list()).approvals.find((each) => each.id === input.id);
             if (!(await services.approvals.remove(input.id))) {
                 throw new ORPCError("NOT_FOUND", { message: "no approval with that id" });
+            }
+            if (removed !== undefined) {
+                noteRemoved(services, removed);
             }
             rearm();
             return { ok: true } as const;
@@ -92,6 +111,7 @@ export const createApprovalsRoutes = (services: Services) => {
             if (!(await approveHookSet(services.config.historyRoot, input.digest))) {
                 throw new ORPCError("NOT_FOUND", { message: "no turn has found a hook set with that fingerprint" });
             }
+            noteUsage(services, "hookSets.approved");
             return { ok: true } as const;
         }),
         dismissHooks: i.dismissHooks.handler(async ({ input, context }) => {
@@ -99,6 +119,7 @@ export const createApprovalsRoutes = (services: Services) => {
             if (!(await dismissHookSet(services.config.historyRoot, input.digest))) {
                 throw new ORPCError("NOT_FOUND", { message: "no turn has found a hook set with that fingerprint" });
             }
+            noteUsage(services, "hookSets.dismissed");
             return { ok: true } as const;
         }),
     };

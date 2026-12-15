@@ -1,8 +1,10 @@
 import type { CapturedNetworkRequest, PostHogConfig } from "posthog-js";
+import { areaWord, NO_PRODUCT_WORDS, type ProductWords, tileWord } from "./analyticsEvents/productWords";
 import { maskText } from "./replayText";
 
 // Default-deny replays keep layout/interactions, UI copy, quantities and scrubbed setup diagnostics; replayText.ts masks other text/attributes.
-// Always mask addresses/paths; keep identifiers/data-* only as bare lowercase words or numbers. Block editors, terminals, pixels and frames.
+// Always mask addresses/paths; keep identifiers/data-* only as bare lowercase words or numbers, and `data-area`/`data-tile` only as the
+// product's own (analyticsEvents/productWords.ts). Block editors, terminals, pixels and frames.
 // Explicitly disable canvas, console, network/body/header and vitals-attribution recording rather than inheriting PostHog project settings.
 // Capture changes must also update the privacy policy in legal.ts.
 
@@ -62,8 +64,25 @@ const KEYWORD = /^(?:[a-z][a-z-]{0,23}(?: [a-z][a-z-]{0,23}){0,3}|\d{1,6})$/;
 
 const stars = (text: string): string => text.replace(/\S/g, `*`);
 
-export const maskAttribute = (name: string, value: string, element?: Element): string => {
-    const key = name.toLowerCase();
+/**
+ * The rule for one attribute's value, in a replay and in a click event alike. `words` are the product's own names
+ * (analyticsEvents/productWords.ts), which the two attributes that say where a click was may keep: `data-area` only as
+ * one of the shell's regions, `data-tile` only as a place the product names, any other tile as `extension`.
+ */
+export const attributeMask =
+    (words: ProductWords = NO_PRODUCT_WORDS) =>
+    (name: string, value: string, element?: Element): string => {
+        const key = name.toLowerCase();
+        if (key === `data-area`) {
+            return areaWord(value) ?? stars(value);
+        }
+        if (key === `data-tile`) {
+            return tileWord(value, words);
+        }
+        return maskOther(key, value, element);
+    };
+
+const maskOther = (key: string, value: string, element?: Element): string => {
     if (WORDS.has(key)) {
         return maskText(value);
     }
@@ -78,17 +97,24 @@ export const maskAttribute = (name: string, value: string, element?: Element): s
     return key === `style` ? value.replace(/url\([^)]*\)/gi, `url()`) : value;
 };
 
+/** `attributeMask` with no product names: every tile is `extension`. */
+export const maskAttribute = attributeMask();
+
 /**
  * What `posthog.init` gets so that a replay never holds the workspace, see the head of this file. `redactAddress` is
- * `addressRedactor` from eventPrivacy.ts, which the recorder runs the address of the page it records through.
+ * `addressRedactor` from eventPrivacy.ts, which the recorder runs the address of the page it records through; `words`
+ * the product's own names, which `attributeMask` keeps.
  */
-export const replayPrivacy = (redactAddress: (address: string) => string, screen: { readonly touch?: boolean } = {}) =>
+export const replayPrivacy = (
+    redactAddress: (address: string) => string,
+    screen: { readonly touch?: boolean; readonly words?: ProductWords } = {},
+) =>
     ({
         session_recording: {
             maskAllInputs: true,
             maskTextSelector: `*`,
             maskTextFn: (text: string, element?: HTMLElement | null) => maskText(text, element),
-            maskAttributeFn: maskAttribute,
+            maskAttributeFn: screen.words === undefined ? maskAttribute : attributeMask(screen.words),
             blockSelector: [...BLOCKED, ...(screen.touch === true ? TOUCH_BLOCKED : [])].join(`,`),
             captureCanvas: { recordCanvas: false },
             recordBody: false,

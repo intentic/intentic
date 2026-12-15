@@ -91,7 +91,7 @@ const onShow = async (): Promise<void> => {
 
 <template>
     <Modal v-model:open="isOpen" size="md" :chrome="false" :scroll="false" :labelled-by="titleId" position="top" @show="onShow">
-        <div>
+        <div data-area="palette">
             <h2 :id="titleId" class="sr-only">{{ label }}</h2>
             <!-- The panel's top band, not a boxed field: the panel border and the divider under it are already its frame. -->
             <SearchBar

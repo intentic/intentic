@@ -12165,7 +12165,7 @@
                 "ingress": "Todo lo que pasa entre los navegadores de los usuarios y este sandbox.",
                 "updateCheck": "Solo la versión del software. Sin datos personales.",
                 "modelDownload": "El nombre del modelo descargado. Sin datos personales.",
-                "productAnalytics": "Clics y grabaciones de pantalla en el editor, de quienes lo aceptaron.",
+                "productAnalytics": "Clics y grabaciones de pantalla en el editor, de quienes lo aceptaron, y un recuento diario de qué partes del producto usó este sandbox.",
                 "pushNotifications": "El texto breve de una notificación."
             },
             "personal": {
@@ -12283,7 +12283,7 @@
                 },
                 "productAnalytics": {
                     "name": "Sin analítica del producto",
-                    "what": "El editor no envía a Intentic datos de uso ni grabaciones de pantalla de este sandbox, sea cual sea el consentimiento de cada persona."
+                    "what": "Ni el editor ni el sandbox envían a Intentic datos de uso ni grabaciones de pantalla de este sandbox, sea cual sea el consentimiento de cada persona."
                 },
                 "aiNotice": {
                     "name": "Aviso sobre la IA para el personal",

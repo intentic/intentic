@@ -95,7 +95,7 @@ const PL: Words = {
         ingress: "cały ruch między przeglądarką użytkownika a systemem (szyfrowanie TLS kończy się na brzegu sieci)",
         "update-check": "wersja oprogramowania; bez danych osobowych",
         "model-download": "nazwa pobieranego modelu; bez danych osobowych",
-        "product-analytics": "zdarzenia w edytorze i nagrania sesji osób, które się na nie zgodziły",
+        "product-analytics": "zdarzenia w edytorze i nagrania sesji osób, które się na nie zgodziły; dzienne liczniki użycia części produktu przez tę piaskownicę (bez nazw i treści)",
         "push-notifications": "krótka treść powiadomienia",
     },
     questions: {
@@ -213,7 +213,7 @@ const PL: Words = {
         },
         "product-analytics": {
             name: "Wyłączona analityka produktu",
-            what: "Edytor nie wysyła do Intentic zdarzeń ani nagrań sesji z tej piaskownicy, niezależnie od zgód poszczególnych osób.",
+            what: "Ani edytor, ani piaskownica nie wysyła do Intentic zdarzeń, nagrań sesji ani dziennego podsumowania użycia z tej piaskownicy, niezależnie od zgód poszczególnych osób.",
             where: "Sandbox ▸ Osłona prywatności",
         },
         "ai-notice": {
@@ -306,7 +306,7 @@ const EN: Words = {
         ingress: "all traffic between the user's browser and the system (TLS terminates at the network edge)",
         "update-check": "the software version; no personal data",
         "model-download": "the name of the model downloaded; no personal data",
-        "product-analytics": "editor events and session recordings of people who agreed to them",
+        "product-analytics": "editor events and session recordings of people who agreed to them; a daily count of which parts of the product this sandbox used (no names or content)",
         "push-notifications": "a short notification text",
     },
     questions: {
@@ -424,7 +424,7 @@ const EN: Words = {
         },
         "product-analytics": {
             name: "Product analytics switched off",
-            what: "The editor sends Intentic no events or session recordings from this sandbox, whatever each person agreed to.",
+            what: "Neither the editor nor the sandbox sends Intentic events, session recordings or the daily usage summary from this sandbox, whatever each person agreed to.",
             where: "Sandbox ▸ Privacy shield",
         },
         "ai-notice": {

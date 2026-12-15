@@ -96,6 +96,7 @@ import { privacyLedgerDocument } from "../privacy/privacy-ledger.js";
 import { privacyShieldDocument } from "../privacy/privacy-policy.js";
 import { privacyVaultDocument } from "../privacy/privacy-vault.js";
 import { panelRecordsDocument } from "../processes/panel-records.js";
+import { productUsageDocument } from "../product-usage/usage-tally.js";
 import { pushDocument } from "../push/push-store.js";
 import { conversationGrantsDocument } from "../roles/conversation-grants.js";
 import { ownerGrantsDocument } from "../roles/owner-grants.js";
@@ -288,6 +289,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     privacyShieldDocument,
     privacyVaultDocument,
     panelRecordsDocument,
+    productUsageDocument,
     pushDocument,
     conversationGrantsDocument,
     ownerGrantsDocument,
@@ -301,10 +303,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

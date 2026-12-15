@@ -92,7 +92,7 @@ const flows: DataFlow[] = [
         group: `analytics`,
         kind: `product-analytics`,
         name: `PostHog`,
-        hosts: [`us.i.posthog.com`],
+        hosts: [`us.i.posthog.com`, `us-assets.i.posthog.com`],
         operator: `PostHog Inc.`,
         region: `US`,
         thirdCountry: true,

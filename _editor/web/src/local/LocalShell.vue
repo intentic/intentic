@@ -358,6 +358,7 @@ onUnmounted(() => stopTaking?.());
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="localRailUnrolled && !os ? `unrolled` : `folded`"
+            data-area="rail"
             style="grid-area: rail"
         >
             <!-- Unrolled: This computer, then every sandbox, as the workspace's unrolled rail wears them. -->
@@ -415,6 +416,7 @@ onUnmounted(() => stopTaking?.());
             class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
             :class="{ invisible: pageCovered }"
             :inert="pageCovered ? true : undefined"
+            data-area="main"
             style="grid-area: workspace"
         >
             <div class="min-h-0 flex-1 overflow-auto">

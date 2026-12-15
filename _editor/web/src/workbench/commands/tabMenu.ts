@@ -1,7 +1,7 @@
 import { clipboardOf, type IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { commandShortcut } from "./useCommands";
+import { commandShortcut, countCommandRun } from "./useCommands";
 
 // THE FILE-TAB RIGHT-CLICK, one menu wherever a file's tab stands: the Workspace's strip (either pane) and the side
 // panel's (beside the chat, in the main window or a popped-out one). Same rows in the same order, each with its glyph
@@ -41,6 +41,15 @@ export interface TabMenuActions extends TabStripActions {
     readonly copyPath?: { readonly path: string; readonly root: () => Element | undefined };
 }
 
+// A row that does what a declared command does, to the tab it was opened on rather than the active one: counted as that
+// command run from a menu (useCommands.ts `countCommandRun`), then done.
+const counted =
+    (command: string, run: () => void) =>
+    (): void => {
+        countCommandRun(`builtin`, command, `menu`);
+        run();
+    };
+
 // Groups rather than inline separators: most rows are conditional, and an inline separator would draw a line under a
 // group that turned out empty.
 const joinGroups = (groups: readonly (readonly MenuItem[])[]): MenuItem[] => {
@@ -63,14 +72,14 @@ const writePath = ({ path, root }: NonNullable<TabMenuActions[`copyPath`]>): voi
 export const tabStripMenu = (surface: FileTabSurface, actions: TabStripActions): MenuItem[] => [
     ...(actions.closeAll === undefined
         ? []
-        : [{ label: t(`workspace.workspaceDesktop.closeAll`), shortcut: commandShortcut(`${surface}.closeAllTabs`), command: actions.closeAll }]),
+        : [{ label: t(`workspace.workspaceDesktop.closeAll`), shortcut: commandShortcut(`${surface}.closeAllTabs`), command: counted(`${surface}.closeAllTabs`, actions.closeAll) }]),
     ...(actions.reopen === undefined
         ? []
         : [
               {
                   label: t(`workspace.workspaceDesktop.reopenClosedTab`),
                   shortcut: commandShortcut(`${surface}.reopenClosedTab`),
-                  command: actions.reopen,
+                  command: counted(`${surface}.reopenClosedTab`, actions.reopen),
               },
           ]),
 ];
@@ -79,23 +88,23 @@ export const fileTabMenu = (surface: FileTabSurface, actions: TabMenuActions): M
     const { keep, place, closeOthers, closeToRight, copyPath } = actions;
     return joinGroups([
         // Promotes the preview tab, as the double-click does.
-        keep === undefined ? [] : [{ label: t(`ui.action.keepOpen`), icon: `pin`, shortcut: commandShortcut(`${surface}.keepTab`), command: keep }],
+        keep === undefined ? [] : [{ label: t(`ui.action.keepOpen`), icon: `pin`, shortcut: commandShortcut(`${surface}.keepTab`), command: counted(`${surface}.keepTab`, keep) }],
         place === undefined
             ? []
-            : [{ label: place.label, icon: place.icon, disabled: place.disabled === true, shortcut: commandShortcut(place.command), command: place.run }],
+            : [{ label: place.label, icon: place.icon, disabled: place.disabled === true, shortcut: commandShortcut(place.command), command: counted(place.command, place.run) }],
         [
-            { label: t(`ui.action.close`), icon: `times`, shortcut: commandShortcut(`${surface}.closeTab`), command: actions.close },
+            { label: t(`ui.action.close`), icon: `times`, shortcut: commandShortcut(`${surface}.closeTab`), command: counted(`${surface}.closeTab`, actions.close) },
             {
                 label: t(`workspace.workspaceDesktop.closeOthers`),
                 disabled: closeOthers === undefined,
                 shortcut: commandShortcut(`${surface}.closeOtherTabs`),
-                command: () => closeOthers?.(),
+                command: counted(`${surface}.closeOtherTabs`, () => closeOthers?.()),
             },
             {
                 label: t(`ui.action.closeToRight`),
                 disabled: closeToRight === undefined,
                 shortcut: commandShortcut(`${surface}.closeTabsToRight`),
-                command: () => closeToRight?.(),
+                command: counted(`${surface}.closeTabsToRight`, () => closeToRight?.()),
             },
         ],
         tabStripMenu(surface, actions),

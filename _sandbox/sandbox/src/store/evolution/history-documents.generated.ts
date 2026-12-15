@@ -65,6 +65,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "phone-pair-consumed.json", portability: "identity" },
     { path: "phone-pairings.json", portability: "identity" },
     { path: "phone-wake.json", portability: "identity" },
+    { path: "product-usage.json", portability: "derived" },
     { path: "project-deliveries.json", portability: "identity" },
     { path: "provider-answers.json", portability: "carry" },
     { path: "provider-refusals.json", portability: "carry" },

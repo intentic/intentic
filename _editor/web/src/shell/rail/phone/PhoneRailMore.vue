@@ -75,6 +75,7 @@ const pinLabel = (tile: SectionTile): string =>
         :class="{ 'ui-row-select-on text-link': open }"
         aria-haspopup="dialog"
         :aria-expanded="open"
+        data-tile="more"
         :aria-label="t(`shell.shellDesktop.moreSections`)"
         @click="open = true"
     >
@@ -96,6 +97,7 @@ const pinLabel = (tile: SectionTile): string =>
                 <Row
                     v-for="tile in sections"
                     :key="tile.to"
+                    :data-tile="tile.id"
                     header-button
                     interactive
                     :selected="isHere(tile.to)"

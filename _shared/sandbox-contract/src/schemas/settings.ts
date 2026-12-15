@@ -664,13 +664,13 @@ export const SandboxSettingsSchema = z.object({
     audit: AuditSettingsSchema.prefault({}).describe(
         "The audit trail: who changed a policy, a member, a gate or a setting, and optionally who read what. How long it is kept, and where a copy is sent.",
     ),
-    // Read by the editor, not the daemon: the product analytics run in the browser, so the switch is honoured there for
-    // as long as this sandbox is the one open.
+    // Read by the editor, which honours it for as long as this sandbox is the one open, and (2026-12-15) by the daemon,
+    // whose daily usage summary goes only while it is on (sandbox product-usage/usage-report.ts).
     productAnalytics: z
         .boolean()
         .default(true)
         .describe(
-            "Let Intentic's product analytics (usage events and session recordings in the editor, for people who agreed to them) run while this sandbox is open. Off sends nothing about any visit to this sandbox, whatever each person agreed to.",
+            "Let Intentic's product analytics run for this sandbox: usage events and session recordings in the editor, for people who agreed to them, while this sandbox is open, and the sandbox's own daily summary of how much each part of Intentic was used (counts only, keyed by names Intentic defines, never anything the workspace or its people named). Off sends nothing about any visit to this sandbox, whatever each person agreed to, and no daily summary for any day it was off.",
         ),
     // searchEngine is the editor's (its address bar's searches, handed to the suggestion route on each call), and
     // recordAgentBrowsing the daemon's browser routers' (browser/media/recordings.ts); both in schemas/browsing.ts.

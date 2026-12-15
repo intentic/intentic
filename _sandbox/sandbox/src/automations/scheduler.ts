@@ -15,6 +15,7 @@ import { onMachineWoke } from "../system/resources/loop/loop-watchdog.js";
 import { expireAutomation } from "./watch/fire-targets.js";
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { withdrawApprovalPush } from "./held-wake-answers.js";
+import { noteUsage } from "../product-usage/usage-tally.js";
 import { fireAutomation, runHeldWake, recordHeldWake } from "./fire/automation-fire.js";
 
 export interface AutomationsScheduler {
@@ -255,6 +256,7 @@ const releaseCountdownHolds = async (services: Services, now: number, due: DueAt
         if (released === undefined) {
             continue;
         }
+        noteUsage(services, "heldWakes.countdown");
         if (automation === undefined || !resumable(automation)) {
             await forgetHeldWake(services, released.id);
             continue;

@@ -1,14 +1,17 @@
 import type { Router } from "vue-router";
+import type { ProductWords } from "../app/analyticsEvents/productWords";
 import { builtinModules } from "../extension-host/builtins";
 import { coreViews } from "../core-views/coreViews";
 import { settingsSections } from "../features/settings/settingsNav";
 import { sandboxBuiltInSlugs } from "../models/sandbox/sandboxNav";
+import { BUILTIN_COMMANDS } from "../workbench/commands/builtinCommands";
+import { railGroups } from "../workbench/views/registry";
 
 /**
  * The words a param may keep in analytics: for a param's name, whether this value is one of the product's own. A param
  * holds a file path, a conversation or a sandbox, so the default is the pattern; only a value from a closed set Intentic
  * itself wrote (a first-party view's id, a built-in settings section) is reported as it is, since it can carry nothing
- * of a workspace. The app's own are `productRouteWords` below.
+ * of a workspace. The app's own are `productRouteWords` below, from `productWords`.
  */
 export type RouteWords = Readonly<Record<string, (value: string) => boolean>>;
 
@@ -69,11 +72,37 @@ const LISTED_FIRST_PARTY_VIEWS = [
     `network-settings`,
 ] as const;
 
-const viewIds = (): ReadonlySet<string> =>
+// The commands the editor's own shell registers with a fixed id beside the declared built-ins (BUILTIN_COMMANDS): the
+// destinations of shell/commands/useNavigationCommands.ts and the one project command of useProjectCommands.ts that names
+// no project. useNavigationCommands.test.ts holds every destination the shell registers to a product word.
+const SHELL_COMMANDS = [
+    `view.agents`,
+    `view.workspace`,
+    `view.preview`,
+    `view.browsers`,
+    `view.capabilities`,
+    `view.devices`,
+    `view.deletedSandboxes`,
+    `view.desktop`,
+    `sandbox.add`,
+    `project.showAll`,
+] as const;
+
+// The commands first-party extensions that ship from their own repositories declare (`contributes.commands`), keyed by
+// extension id, read off /work/extensions on 2026-12-15 like the views above.
+const LISTED_FIRST_PARTY_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+    "intentic.documentation": [`documentation.generate`],
+    "intentic.visitor-chat": [`visitor-chat.install`],
+};
+
+// Every view the product ships, and every tile of the rail's own table (its core sections among them: Agents, the
+// Workspace, Messages, Devices).
+const placeIds = (): ReadonlySet<string> =>
     new Set([
         ...coreViews().map((view) => view.id),
         ...[...builtinModules.values()].flatMap((module) => (module.manifest.contributes?.views ?? []).map((view) => view.id)),
         ...LISTED_FIRST_PARTY_VIEWS,
+        ...railGroups().flatMap((group) => group.items.map((item) => item.id)),
     ]);
 
 // Every section and part of the sandbox's settings and the account's, whatever this reader is shown of them.
@@ -83,12 +112,35 @@ const settingsTabs = (): ReadonlySet<string> =>
         ...settingsSections(true, false, false, false).flatMap((section) => [section.slug, ...(section.within ?? []).map((part) => part.slug)]),
     ]);
 
+// Each owner's declared commands, `builtin` the editor's own.
+const commandIds = (): ReadonlyMap<string, ReadonlySet<string>> =>
+    new Map([
+        [`builtin`, new Set<string>([...Object.keys(BUILTIN_COMMANDS), ...SHELL_COMMANDS])],
+        ...[...builtinModules].map(([id, module]): [string, ReadonlySet<string>] => [id, new Set((module.manifest.contributes?.commands ?? []).map((entry) => entry.command))]),
+        ...Object.entries(LISTED_FIRST_PARTY_COMMANDS).map(([id, list]): [string, ReadonlySet<string>] => [id, new Set(list)]),
+    ]);
+
 // Built on first use rather than at import: the core views and the settings rows read the message catalog for their
 // labels, which is registered only once the app starts.
-const lazily = (build: () => ReadonlySet<string>): ((value: string) => boolean) => {
-    let words: ReadonlySet<string> | undefined;
-    return (value) => (words ??= build()).has(value);
+const once = <T>(build: () => T): (() => T) => {
+    let built: T | undefined;
+    return () => (built ??= build());
 };
 
-/** The param values analytics may report as they are: `:ext` a first-party view, `:tab` a built-in settings section. */
-export const productRouteWords = (): RouteWords => ({ ext: lazily(viewIds), tab: lazily(settingsTabs) });
+/**
+ * The product's own names (app/analyticsEvents/productWords.ts), from the tables that define them: the views and the
+ * rail's tiles, the settings and hub sections, and each owner's declared commands. main.ts hands them to analytics.
+ */
+export const productWords = (): ProductWords => {
+    const places = once(placeIds);
+    const sections = once(settingsTabs);
+    const declared = once(commandIds);
+    return {
+        place: (id) => places().has(id),
+        section: (slug) => sections().has(slug),
+        command: (owner, command) => declared().get(owner)?.has(command) === true,
+    };
+};
+
+/** The param values analytics may report as they are: `:ext` a place the product names, `:tab` a built-in settings section. */
+export const productRouteWords = (words: ProductWords = productWords()): RouteWords => ({ ext: words.place, tab: words.section });

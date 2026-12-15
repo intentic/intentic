@@ -9,6 +9,8 @@ import { settingsSections } from "../../features/settings/settingsNav";
 import { startAppI18n } from "../../app/i18n";
 import { commands } from "../../workbench/commands/useCommands";
 import { useNavigationCommands } from "./useNavigationCommands";
+import { commandWord } from "../../app/analyticsEvents/productWords";
+import { productWords } from "../../router/routePattern";
 
 // Pins the promise this composable exists for: everywhere the shell can take you is reachable by name, derived from
 // the same tables the rail and the hubs draw, and nothing is offered that the surface would bounce the reader off.
@@ -78,6 +80,17 @@ it(`names each destination by its family, so the palette groups them`, () => {
     expect(commands.value.find((entry) => entry.command === `view.sandbox.secrets`)).toMatchObject({ category: `Sandbox`, title: `Secrets` });
     expect(commands.value.find((entry) => entry.command === `view.settings.appearance`)).toMatchObject({ category: `Settings`, title: `Appearance` });
     expect(commands.value.find((entry) => entry.command === `view.agents`)).toMatchObject({ category: `Go to`, title: `Agents` });
+    app.unmount();
+});
+
+// Analytics counts a command run by the product's name for it (app/analyticsEvents/productWords.ts), and the shell's own
+// destinations are named in router/routePattern.ts's table by hand: a destination added here without its name there
+// would be counted as a nameless `builtin`.
+it(`registers only destinations the product's words name, each by its own id`, () => {
+    const app = mountShell();
+    const words = productWords();
+
+    expect(ids().filter((id) => commandWord(`builtin`, id, words) !== id)).toEqual([]);
     app.unmount();
 });
 

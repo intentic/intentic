@@ -19,6 +19,7 @@ import { sweepCodeAllowances } from "./sign-in.js";
 import { sweepLapsedListings } from "./directory/directory-retention.js";
 import { sweepShares } from "./share/share-lifecycle.js";
 import { shareStoreOf, shareStoreRefusal } from "./share/share-store.js";
+import { sendPlatformDaily } from "./usage/platform-daily.js";
 
 // GDPR storage limitation: expired sessions/verifications/handoffs, plus invites unclaimed past this age.
 const INVITE_MAX_AGE_MS = 90 * DAY_MS;
@@ -230,7 +231,9 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
         await step(logger, `admin rollup/digest`, async () => {
             const rollup = await rollupAdminDaily(prisma);
             await sendAdminDigest(prisma, config, logger, rollup.day, undefined, findings);
-            return rollup;
+            // (2026-12-15) The platform's own day for product analytics (usage/platform-daily.ts), latched to the pass
+            // that first rolls the day up, as the digest is.
+            return rollup.created ? { ...rollup, platformDaily: await sendPlatformDaily(prisma, config, rollup.day) } : rollup;
         });
     };
     const tick = (): void => {

@@ -101,6 +101,15 @@ describe(`with this browser signed in as someone`, () => {
         expect(accountWaysIn.value).toBeUndefined();
     });
 
+    // The team's own answer and the account's age come from /me too: analytics.ts tags the first and times `signed_up` by the second.
+    it(`holds what /me says of the account beside its ways in`, async () => {
+        meGet.mockResolvedValue({ ...SESSION_USER, signInMethods: [`email`], internal: true, createdAt: `2026-12-15T10:00:00.000Z` });
+
+        const account = await useAuth().refresh();
+
+        expect(account).toEqual({ ...SESSION_USER, signInMethods: [`email`], internal: true, createdAt: `2026-12-15T10:00:00.000Z` });
+    });
+
     it(`does not ask ahead once the account's ways in are known`, async () => {
         await useAuth().refresh();
         await useAuth().refresh();

@@ -2,7 +2,7 @@
 import "@intentic/testing/dom";
 import { ref } from "vue";
 import { publishContextKey } from "./contextKeys";
-import { boundCommand, type CommandRegistration, commands, executeCommand, registerCommand } from "./useCommands";
+import { boundCommand, type CommandRegistration, commands, countCommandRuns, executeCommand, registerCommand, runCommand } from "./useCommands";
 
 // Pins the command registry's invariants: unique ids, dispose removes a command, execute reaches the live handler.
 
@@ -45,6 +45,33 @@ describe(`command registry`, () => {
 
     it(`throws when executing an unknown command`, async () => {
         await expect(executeCommand(`nope`)).rejects.toThrow(/no command "nope"/);
+    });
+});
+
+// What a person runs is counted, by owner and id, before it runs; how it is named is analytics.ts's business.
+describe(`runCommand`, () => {
+    afterEach(() => countCommandRuns(() => undefined));
+
+    it(`counts a command a person ran, and how, then runs it`, async () => {
+        const counted: string[] = [];
+        countCommandRuns((owner, command, via) => counted.push(`${owner} ${command} ${via}`));
+        const ran = Promise.withResolvers<void>();
+        registerCommand({ ...entry(`portal.sync`, () => ran.resolve()), owner: `acme.portal` });
+        runCommand({ owner: `acme.portal`, command: `portal.sync` }, `palette`);
+        await ran.promise;
+        expect(counted).toEqual([`acme.portal portal.sync palette`]);
+    });
+
+    it(`contains a throwing command to the console`, async () => {
+        const error = jest.spyOn(console, `error`).mockImplementation(() => undefined);
+        registerCommand(entry(`broken`, () => {
+            throw new Error(`boom`);
+        }));
+        runCommand({ owner: `builtin`, command: `broken` }, `keyboard`);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(error).toHaveBeenCalledWith(`command broken failed`, expect.any(Error));
+        error.mockRestore();
     });
 });
 

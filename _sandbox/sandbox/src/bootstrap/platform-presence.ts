@@ -26,6 +26,7 @@ import { settingsDocument } from "../settings/settings-store.js";
 import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
 import { firstTurnRecorder } from "../system/activation/first-turn.js";
+import { startUsageReports } from "../product-usage/usage-report.js";
 
 // Webhooks have no durable ingress outside this daemon; gateway listeners need their live connection. A sandbox on
 // somebody's own computer keeps receiving until the owner disables them (or they expire): staying up costs it only
@@ -144,8 +145,11 @@ export const startPlatformPresence = ({ config, logger, role, services, shutdown
         services.announcer.onStanding((standing) => void followStanding({ config, logger, stop, standby }, standing));
         services.announcer.start();
         // A standby copy reports no reach: its boot report would overwrite the active copy's with an address it never dials.
+        // Nor the day's usage, which is the active copy's to tell (product-usage/usage-report.ts); that one sends nothing
+        // while the owner has product analytics off.
         if (standby === undefined) {
             services.reach.start(reach);
+            shutdown.push(startUsageReports(services));
         }
     }
     // The first turn a person gets done here, recorded once on the history volume and announced at once rather than at

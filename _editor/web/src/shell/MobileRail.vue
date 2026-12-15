@@ -71,6 +71,7 @@ const frame = phoneRailFrame();
     <nav
         class="icon-rail flex shrink-0 flex-col items-center border-r border-line bg-card"
         :style="[frame, { width: `var(--icon-rail-width)` }]"
+        data-area="rail"
         :aria-label="t(`shared.menu`)"
     >
         <!-- The sandbox: its logo, the way to every sandbox and to what this one needs. -->
@@ -89,6 +90,7 @@ const frame = phoneRailFrame();
                     :to="tile.to"
                     class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg text-muted active:text-content"
                     :class="{ 'ui-row-select-on text-link': isNavActive(tile.to) }"
+                    :data-tile="tile.id"
                     :aria-label="tileLabel(tile)"
                     :aria-current="isNavActive(tile.to) ? `page` : undefined"
                     @click="tile.id === `agents` && isNavActive(tile.to) && askForAttention()"

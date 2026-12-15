@@ -1,5 +1,6 @@
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
-import { productRouteWords, routePatternOf } from "./routePattern";
+import { commandWord, tileWord } from "../app/analyticsEvents/productWords";
+import { productRouteWords, productWords, routePatternOf } from "./routePattern";
 
 // The shapes the app's own table uses (`router/index.ts`): a shell with children, params with a regex, an optional param,
 // a path-spanning param, and a catch-all.
@@ -91,5 +92,34 @@ describe(`productRouteWords`, () => {
 
     it(`names only the params it has words for`, () => {
         expect(Object.keys(words).toSorted()).toEqual([`ext`, `tab`]);
+    });
+});
+
+// The same tables, for a click's rail tile and a command run (app/analyticsEvents/productWords.ts).
+describe(`productWords`, () => {
+    const words = productWords();
+
+    it(`names the rail's own tiles, its core sections among them, and no owner's view`, () => {
+        for (const id of [`agents`, `workspace`, `messages`, `devices`, `run`, `approvals`, `workflows`, `documentation`]) {
+            expect(tileWord(id, words)).toBe(id);
+        }
+        expect(tileWord(`saldeo`, words)).toBe(`extension`);
+        expect(tileWord(`acme-client-portal`, words)).toBe(`extension`);
+    });
+
+    it(`knows every declared built-in command, and the commands first-party extensions declare`, () => {
+        expect(commandWord(`builtin`, `workspace.commandPalette`, words)).toBe(`workspace.commandPalette`);
+        expect(commandWord(`builtin`, `terminal.toggle`, words)).toBe(`terminal.toggle`);
+        expect(commandWord(`builtin`, `side.closeTab`, words)).toBe(`side.closeTab`);
+        expect(commandWord(`intentic.documentation`, `documentation.generate`, words)).toBe(`documentation.generate`);
+        expect(commandWord(`intentic.example`, `example.reload`, words)).toBe(`extension`);
+    });
+
+    it(`reports the shell's named destinations by what the product calls them`, () => {
+        expect(commandWord(`builtin`, `view.settings.guardrails`, words)).toBe(`view.settings.guardrails`);
+        expect(commandWord(`builtin`, `view.sandbox.acme`, words)).toBe(`view.sandbox`);
+        expect(commandWord(`builtin`, `view.approvals`, words)).toBe(`view.approvals`);
+        expect(commandWord(`builtin`, `view.acme-client-portal`, words)).toBe(`view.extension`);
+        expect(commandWord(`builtin`, `project.focus.acme-shop`, words)).toBe(`project.focus`);
     });
 });

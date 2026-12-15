@@ -110,6 +110,7 @@ const press = (entry: Notification, action: NotificationAction): void => {
     <!-- Viewport clipping retires overflowing receipts while keeping fixed questions reachable. -->
     <div
         ref="lane"
+        data-area="notifications"
         class="pointer-events-none fixed z-50 flex flex-col justify-end gap-2 overflow-hidden"
         :class="
             mobile

@@ -332,6 +332,7 @@ watch(
         :data-chat-panel="panelMark.id"
         :data-chat-focus="only === undefined ? drawnFocus : undefined"
         data-window-band
+        data-area="chat"
     >
         <template v-if="tabs && !bar">
             <ChatTabsMobile v-if="mobile" @select="setActive" @close="closeTabs" @open="openConversation" />

@@ -93,6 +93,9 @@ export interface Announcer {
     // Who hears whether this copy is the one that runs the sandbox, at every accepted announce that says (standby.ts);
     // the boot sets it once it can stop the daemon. The last one set is the one told.
     readonly onStanding: (listener: NonNullable<AnnounceListeners["standing"]>) => void;
+    // Who hears every announce the platform accepts, the hourly heartbeat's included: work that goes to the platform
+    // when the sandbox talks to it anyway, with no timer of its own (product-usage/usage-report.ts). Answers the unsubscribe.
+    readonly onAccepted: (listener: () => void) => () => void;
     // Announces now rather than at the next heartbeat, for news the announce carries (the first finished turn,
     // first-turn.ts). Only while registered: a registration still being retried carries it at its next attempt anyway,
     // and a stopped or deleted one sends nothing.
@@ -140,6 +143,8 @@ export interface AnnounceListeners {
     readonly platformId?: (id: string) => void;
     readonly presentationDigest?: (digest: string) => void;
     readonly adopted?: (presentation: Presentation) => void;
+    // (2026-12-15) Every announce the platform accepted, whatever it carried.
+    readonly accepted?: () => void;
 }
 
 // What an accepted announce carries besides its verdict, to whoever listens for it.
@@ -160,6 +165,9 @@ const handOn = (answer: IngressAnswer<IngressOutput<"announce">>, listeners: Ann
     if (accepted?.active !== undefined) {
         listeners.standing?.({ active: accepted.active, ...opt("activeHost", accepted.activeHost), ...opt("activeEpoch", accepted.activeEpoch) });
     }
+    if (answer.status === 200) {
+        listeners.accepted?.();
+    }
 };
 
 // The same body on every announce, the heartbeat's included, fixed for this process's life; only what the history volume
@@ -179,14 +187,35 @@ const announceBodyOf = (config: Config): AnnounceBody => ({
 export const hybridTokensOf = (config: Pick<Config, "platform">): DaemonHybridToken[] =>
     hybridPublicKeyOf(config.platform.publicKeyPq) === undefined ? ["pa2", "sp2"] : ["pa2", "sp2", "ot2"];
 
-// The listeners as given, with whoever the boot set through `onStanding` told as well.
-const withStanding = (listeners: AnnounceListeners, current: () => AnnounceListeners["standing"]): AnnounceListeners => ({
-    ...listeners,
-    standing: (standing) => {
-        listeners.standing?.(standing);
-        current()?.(standing);
-    },
-});
+// The listeners as given, with those the boot sets later told as well: whoever it named through `onStanding` (the last
+// one named), and everyone listening through `onAccepted`.
+const laterListeners = (listeners: AnnounceListeners) => {
+    let standingListener: AnnounceListeners["standing"];
+    const acceptedListeners = new Set<() => void>();
+    const heard: AnnounceListeners = {
+        ...listeners,
+        standing: (standing) => {
+            listeners.standing?.(standing);
+            standingListener?.(standing);
+        },
+        accepted: () => {
+            listeners.accepted?.();
+            for (const listener of acceptedListeners) {
+                listener();
+            }
+        },
+    };
+    return {
+        heard,
+        onStanding: (listener: NonNullable<AnnounceListeners["standing"]>): void => {
+            standingListener = listener;
+        },
+        onAccepted: (listener: () => void): (() => void) => {
+            acceptedListeners.add(listener);
+            return () => void acceptedListeners.delete(listener);
+        },
+    };
+};
 
 // One announce: the fixed body, with the moment the first turn a person started here finished once one has
 // (first-turn.ts) and the takeover ic left for this copy when there is one (deleted once an announce carrying it is
@@ -234,8 +263,7 @@ export const createAnnouncer = (config: Config, logger: Logger, listeners: Annou
     const flight = new SingleFlight<"announce", AnnounceState>();
     // The same body on every announce, the heartbeat's included, fixed for this process's life; only the first finished
     // turn and a takeover ic left for this copy ride beside it, read fresh each time (announceOnce).
-    let standingListener: AnnounceListeners["standing"];
-    const heard = withStanding(listeners, () => standingListener);
+    const { heard, onStanding, onAccepted } = laterListeners(listeners);
     const announceBody = announceBodyOf(config);
 
     const register = (signal: AbortSignal): Promise<AnnounceState> =>
@@ -327,9 +355,8 @@ export const createAnnouncer = (config: Config, logger: Logger, listeners: Annou
         },
         stop: () => running.abort(),
         status: () => status,
-        onStanding: (listener) => {
-            standingListener = listener;
-        },
+        onStanding,
+        onAccepted,
         nudge: () => {
             const run = running.current;
             if (run !== undefined && status.state === "registered") {

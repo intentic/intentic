@@ -120,6 +120,17 @@ flowchart LR
   make it one with subscription cancel and update switched off, since a change made there bypasses every sandbox.
 - `ADMIN_EMAILS` opens the operator panel only to a verified address with a Google account linked, unless
   `ADMIN_SIGN_IN=any` (the default is `google`), so a mailed code alone never reaches `/admin`.
+- Product analytics of its own (`src/usage/`, 2026-12-15), into the PostHog project `POSTHOG_KEY` names and nowhere
+  without one. `POST /sandbox/usage` takes a sandbox's daily usage summary (api-contract `usage-schemas.ts`: counts keyed
+  by names Intentic defines, sent only while the sandbox's `productAnalytics` is on) and forwards it as one
+  `sandbox_usage_daily` event under a keyed hash of the sandbox's row id, never an address, stamped `internal: true` when its owner
+  is one of the team's accounts (below; left unset otherwise, since the project's test-account filter keeps events whose
+  `internal` is not set), `hosted` and the daemon's version, with the lists a dashboard breaks a day down by
+  (`extensions_called`, `skills_loaded`, and `extension_calls.<id>` per first-party extension). Without a key it answers ok and drops it; a
+  capture PostHog refuses is answered 502, which the sandbox sends again. The daily sweep sends `platform_daily` once per
+  rolled-up day: accounts active in the last 24 hours and 7 days (a session created or refreshed), new accounts, all
+  accounts and sandboxes that checked in, each also `_external` (without the team's accounts), as the denominator for the
+  people the browser analytics never see. Neither event creates a PostHog person or looks up an address.
 - The team's own accounts (`src/me/internal-accounts.ts`): every `ADMIN_EMAILS` address, `HOSTED_CANARY_EMAIL`, and
   `TELEMETRY_INTERNAL_ACCOUNTS`, a comma-separated list of further addresses (`qa@example.com`) and whole domains
   (`@example.com`, matched exactly, never a subdomain) for test accounts. `me.get` answers the caller's own

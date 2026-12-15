@@ -1,4 +1,4 @@
-import type { SandboxSummary, SignInMethod, User } from "@intentic/api-contract";
+import type { SandboxSummary, User } from "@intentic/api-contract";
 import { t } from "@intentic/ui/i18n";
 import { createAuthClient } from "better-auth/client";
 import { emailOTPClient, multiSessionClient } from "better-auth/client/plugins";
@@ -68,11 +68,15 @@ let refreshing: Promise<User | null> | undefined;
 // allow(module-state): about this page's life, which the sign-out's own navigation ends
 let leaving = false;
 
-// How the account signs in, which the session's own answer does not carry: asked of /me once per account and kept, since
-// it changes only when Google is linked, and linking returns through Google's redirect, which loads the page afresh. A
-// failed ask is not kept, so the next session check asks again; until then the account reads as a Google one, the
-// answer every platform from before email sign-in gives.
-let methodsKnown: { readonly id: string; readonly methods: readonly SignInMethod[] | undefined } | undefined;
+// What the session's own answer does not carry: how the account signs in, when it was made and whether it is the team's
+// own (`internal`). Asked of /me once per account and kept, since none of it changes within a page's life but the ways
+// in, and linking Google returns through Google's redirect, which loads the page afresh. A failed ask is not kept, so
+// the next session check asks again; until then the account reads as a Google one, the answer every platform from
+// before email sign-in gives, and as not the team's.
+// 2026-12-15: only the ways in were taken from /me, so `internal` and `createdAt` never reached analytics.ts: the team's
+// own account was counted as a customer in every browser, and `signed_up` was never sent.
+type AccountFacts = Pick<User, `signInMethods` | `createdAt` | `internal`>;
+let factsKnown: { readonly id: string; readonly facts: AccountFacts } | undefined;
 
 type MeAnswer = Awaited<ReturnType<typeof apiClient.me.get>>;
 
@@ -85,28 +89,28 @@ type MeAnswer = Awaited<ReturnType<typeof apiClient.me.get>>;
 // the window is not torn down for it. Its answer counts only for the account the session check then names: one naming
 // another account is asked again after the check, and one that failed is the ask failing, exactly as an ask after it.
 const askedAhead = (): Promise<MeAnswer> | undefined => {
-    if (methodsKnown !== undefined || accountPartition() === undefined) {
+    if (factsKnown !== undefined || accountPartition() === undefined) {
         return undefined;
     }
     const ahead = apiClient.me.get(undefined, { context: { ahead: true } });
-    // allow(silent-catch): read by signInMethodsOf, which owns a failure; a check that found no session never reads it.
+    // allow(silent-catch): read by accountFactsOf, which owns a failure; a check that found no session never reads it.
     ahead.catch(() => undefined);
     return ahead;
 };
 
-const signInMethodsOf = async (id: string, ahead?: Promise<MeAnswer>): Promise<readonly SignInMethod[] | undefined> => {
-    if (methodsKnown?.id === id) {
-        return methodsKnown.methods;
+const accountFactsOf = async (id: string, ahead?: Promise<MeAnswer>): Promise<AccountFacts> => {
+    if (factsKnown?.id === id) {
+        return factsKnown.facts;
     }
     try {
         const early = await ahead;
         const me = early !== undefined && early !== null && early.id === id ? early : await apiClient.me.get();
-        const methods = me?.id === id ? me.signInMethods : undefined;
-        methodsKnown = { id, methods };
-        return methods;
+        const facts: AccountFacts = me?.id === id ? { signInMethods: me.signInMethods, createdAt: me.createdAt, internal: me.internal } : {};
+        factsKnown = { id, facts };
+        return facts;
     } catch (error) {
         console.warn(`[auth] the platform could not say how this account signs in:`, error);
-        return undefined;
+        return {};
     }
 };
 
@@ -129,7 +133,7 @@ onPlatformAuthInvalidated(async () => {
     // Signed-in runtime stops first, before storage/cache cleanup, so no live daemon stream outlives the teardown. The
     // account's session ended, so it is this page's no longer: the next one entered starts afresh (lib/accounts/accountBoundary.ts).
     holdAccount(null);
-    methodsKnown = undefined;
+    factsKnown = undefined;
     sessionToken = undefined;
     directMode.value = false;
     releaseAccount();
@@ -176,9 +180,15 @@ const refresh = async (): Promise<User | null> => {
             return new Promise<never>(() => undefined);
         }
         sessionToken = data.session.token;
-        const methods = await signInMethodsOf(data.user.id, ahead);
-        if (methods !== undefined) {
-            account.signInMethods = [...methods];
+        const { signInMethods, createdAt, internal } = await accountFactsOf(data.user.id, ahead);
+        if (signInMethods !== undefined) {
+            account.signInMethods = [...signInMethods];
+        }
+        if (createdAt !== undefined) {
+            account.createdAt = createdAt;
+        }
+        if (internal !== undefined) {
+            account.internal = internal;
         }
         holdAccount(account);
         // The platform answered with a session: whatever was opened directly is on it again.
