@@ -583,8 +583,8 @@ const finePrint = computed(
                 </div>
             </template>
 
-            <!-- First: the sandbox not running what this page expects is the card's most urgent answer. -->
-            <VersionDrift v-if="drifting" />
+            <!-- First: the most urgent answer. A rebuild under way below ends in the restart that fixes it, so none is offered twice. -->
+            <VersionDrift v-if="drifting" :rebuilding="rebuilding" />
             <RowNote v-if="quietBody" variant="block">
                 <div class="flex flex-col gap-4">
                     <!-- A pause the owner can lift, the one thing an update that takes itself says with nothing on offer. -->

@@ -10,20 +10,35 @@ import { DEV_REBUILD_STEPS, type DevRebuildStage, type DevRebuildStep } from "./
 // is estimated before one exists: a card with no past run says how long it has been going, never how long it will take.
 
 export interface PastRebuild {
-    /** Each step's own length, waits at the gate left out: the hold is the owner's time, not the build's. */
+    /** Each step's own length, holds at the gate left out: the hold is the owner's time, not the build's. */
     readonly ms: Readonly<Record<DevRebuildStage, number>>;
     /** Turbo's task count, for "23 of 48" while the next compile has not said its total yet. */
     readonly tasks: number | undefined;
     readonly at: number;
 }
 
+// `v: 2` marks a record whose holds were taken out of the step they fell in. Before it, a hold that began once the
+// restart's own narration had shown was left in the restart step: one run on rog (2026-12-15) taught the next card that
+// "Restarting onto it" takes 56 minutes, and the card said "About 57 minutes left" over a two-minute compile. Such a
+// record cannot be mended after the fact, so it is read as none and the next watched run replaces it.
 const PastRebuildSchema = z.object({
+    v: z.literal(2),
     ms: z.object({ compile: z.number().nonnegative(), image: z.number().nonnegative(), swap: z.number().nonnegative() }),
     tasks: z.number().int().positive().optional(),
     at: z.number(),
 });
 
 const keyOf = (slug: string): string => `intentic.devRebuild.${slug}.took`;
+
+/** One stretch the swap gate held the restart for, from when it began holding to when it let go. */
+export interface HeldSpan {
+    readonly from: number;
+    readonly to: number;
+}
+
+// How much of the holds fell inside one step's own stretch of time.
+const heldWithin = (waits: readonly HeldSpan[], from: number, to: number): number =>
+    waits.reduce((sum, wait) => sum + Math.max(0, Math.min(to, wait.to) - Math.max(from, wait.from)), 0);
 
 /** The last rebuild of this sandbox this browser saw end to end; undefined when it has seen none. */
 export const pastRebuild = (slug: string): PastRebuild | undefined => {
@@ -37,8 +52,8 @@ export interface FinishedRebuild {
     readonly startedAt: number | undefined;
     readonly endedAt: number | undefined;
     readonly stageAt: Partial<Record<DevRebuildStage, number>>;
-    /** Time the gate held the restart, which the image step's clock ran through. */
-    readonly waitedMs: number;
+    /** The stretches the gate held the restart, which the clock of whichever step was showing ran through. */
+    readonly waits: readonly HeldSpan[];
     readonly tasks: number | undefined;
 }
 
@@ -51,12 +66,19 @@ export const keepRebuild = (slug: string, run: FinishedRebuild): PastRebuild | u
     if (run.startedAt === undefined || run.endedAt === undefined || compile === undefined || image === undefined || swap === undefined) {
         return undefined;
     }
-    const ms = { compile: image - compile, image: Math.max(0, swap - image - run.waitedMs), swap: run.endedAt - swap };
-    if (ms.compile < 0 || ms.swap < 0) {
+    // A hold lands in whichever step was showing while it held: the image step's tail, or the restart's when ic's
+    // narration of it had already begun. Either way it is the owner's time, and taken out of that step alone.
+    const { endedAt, waits } = run;
+    const ms = {
+        compile: image - compile,
+        image: Math.max(0, swap - image - heldWithin(waits, image, swap)),
+        swap: Math.max(0, endedAt - swap - heldWithin(waits, swap, endedAt)),
+    };
+    if (ms.compile < 0 || endedAt < swap) {
         return undefined;
     }
-    const kept: PastRebuild = { ms, tasks: run.tasks, at: run.endedAt };
-    storeValue(keyOf(slug), JSON.stringify(kept));
+    const kept: PastRebuild = { ms, tasks: run.tasks, at: endedAt };
+    storeValue(keyOf(slug), JSON.stringify({ v: 2, ...kept }));
     return kept;
 };
 

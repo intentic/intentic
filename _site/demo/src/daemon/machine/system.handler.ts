@@ -12,6 +12,7 @@ import { demoDiskPressure, demoStorageCancel, demoStorageClean, demoStorageRepor
 import { demoQuiet, deskEdition } from "../../mode";
 import { demoBootedAt } from "../../outage";
 import { agentFlow, sandboxFlow } from "./deviceFlows";
+import { devRebuildCommand, restartDemoCheckout } from "../checkout/rebuild";
 import { demoReach } from "../account/reach";
 import { events } from "../events";
 import { manifestProblems, repairManifest } from "./settingsManifests";
@@ -129,7 +130,16 @@ export const systemDoors = {
     // The container verbs and the unpair a removal ends with, answered the way a machine does, so a batch over
     // several rows can be pressed and watched rather than refused as a route nobody serves.
     manageDeviceSandbox: ({ id, slug, op, setupCode }) => sandboxFlow(slug, op, setupCode, id),
+    // A checkout rebuild's commands are answered by the rebuild they act on (daemon/checkout/rebuild.ts), and the drift row's
+    // restart catches a checkout-built sandbox up with the page.
     runDeviceCommand: ({ id, command, sandboxId }) => {
+        const rebuild = devRebuildCommand(command);
+        if (rebuild !== undefined) {
+            return rebuild;
+        }
+        if (command === `dev-restart`) {
+            restartDemoCheckout();
+        }
         switchDemoPairings(id, command, sandboxId);
         return { ok: true, refused: false, message: demoCommandSaid(command, sandboxId) };
     },

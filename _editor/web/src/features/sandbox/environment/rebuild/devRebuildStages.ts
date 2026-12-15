@@ -71,7 +71,10 @@ const SWAP_LINE = /^intentic: /;
 // trees and compiles the checkout's own ic, and ic builds the environment's overlay on top of the image (minutes of
 // docker on rog, 2026-10-26). Read as the swap, those minutes drew "Restarting onto it" while the sandbox had not even
 // begun to restart. They are the image step's tail; the swap is what ic says after them.
-const PREP_LINE = /^intentic: (?:mounting|building)\b/;
+// A warning is no step at all: dev-sandbox.sh says one when the checkout's ic fails to build and it falls back to the
+// released one, before the gate. Read as the swap, it dated the restart at the gate's start, and a held restart's whole
+// hold was taken for the restart's length (rog, 2026-12-15: "~56m 15s" for "Restarting onto it").
+const PREP_LINE = /^intentic: (?:mounting|building|warning)\b/;
 // The prepare script's last word: the only marker for the gap between the compile ending and docker's first line.
 const TREES_READY = /image trees ready in/;
 // BuildKit's own step counter — the one honest fraction anything in this build reports.

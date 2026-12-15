@@ -1,5 +1,6 @@
 import type { DevRebuildLog, DevRebuildTasks } from "@intentic/sandbox-contract/schemas/devices";
 import type { DevRebuildLayers, DevRebuildStage } from "./devRebuildStages";
+import type { HeldSpan } from "./rebuildHistory";
 
 // WHAT IS KNOWN OF ONE REBUILD, as useDevRebuild keeps it per slug: its phase on this page, what the machine's log last
 // said, and what the card draws from both. Its own file so the follower is the polling and nothing else.
@@ -68,8 +69,8 @@ export interface DevRebuildRun {
     tasks: DevRebuildTasks | undefined;
     /** When the gate began holding, while it holds. */
     waitingSince: number | undefined;
-    /** Time already spent held, so a step's clock and the next run's measure leave the owner's wait out. */
-    waitedMs: number;
+    /** Each hold that has ended, so the next run's measure leaves the owner's wait out of whichever step it fell in. */
+    waits: readonly HeldSpan[];
 }
 
 const LIVE: ReadonlySet<DevRebuildPhase> = new Set(["starting", "building", "restarting"]);
@@ -97,7 +98,7 @@ export const idleRun = (): DevRebuildRun => ({
     swapping: false,
     tasks: undefined,
     waitingSince: undefined,
-    waitedMs: 0,
+    waits: [],
 });
 
 // For an older daemon's read: how recently the log must have grown for a rebuild nobody here started to be adopted.

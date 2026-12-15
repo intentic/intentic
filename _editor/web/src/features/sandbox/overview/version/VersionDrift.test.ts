@@ -52,10 +52,10 @@ const reshaped = (...names: string[]): Record<string, string> => ({ ...SHAPES, .
 
 let app: App | undefined;
 
-const mount = (): HTMLElement => {
+const mount = (props: { rebuilding?: boolean } = {}): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ render: () => h(VersionDrift) });
+    app = createApp({ render: () => h(VersionDrift, props) });
     app.component(`Icon`, IconStub);
     // NO GLOBAL `Button` STUB. The card imports <Button> itself, so a stub here never reached one — but <Row>
     // builds its own headline as `<component :is="'button'">`, and Vue resolves that string against registered
@@ -107,7 +107,6 @@ it(`names the sandbox as behind only when a missing route proves it`, () => {
     setDaemonRoutes(withoutVpn, SHAPES);
     const text = mount().textContent ?? ``;
     expect(text).toContain(`Your sandbox is older than this page`);
-    expect(text).toContain(`Your sandbox was built before these parts existed`);
     // The area reads as the product names it, on the line of its kind; where it lives waits in its chip's popover.
     expect(text).toContain(`Not available`);
     expect(chip(`VPN`)).toEqual(expect.any(HTMLButtonElement));
@@ -128,14 +127,24 @@ it(`refuses to name a side when only the payloads disagree`, () => {
     expect(text).not.toContain(`Your sandbox is older than this page`);
 });
 
-// The heading names the two sides; the one fact it can't hold is which machine the sandbox is on, said only when
-// something knows it rather than guessing from the one connected device.
-it(`says which machine the sandbox runs on, once, when it is known`, () => {
+// The title says what is wrong and the button fixes it. A paragraph saying the title again, then which machine the
+// sandbox runs on, was three lines under it (2026-12-15); the machine is the Restart button's hover.
+it(`draws no paragraph under a title that already says it all`, () => {
     hostId.value = `ada-laptop`;
     setDaemonRoutes(withoutVpn, SHAPES);
-    expect(mount().textContent ?? ``).toContain(
-        `Your sandbox was built before these parts existed, so it doesn't know about them. It runs on ada-laptop.`,
-    );
+    const el = mount();
+    expect(el.textContent ?? ``).not.toContain(`ada-laptop`);
+    expect(el.querySelector(`[data-version-drift] p`)).toBeNull();
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(true);
+});
+
+// A rebuild from the checkout ends by restarting onto what it built: offering a second restart over it would race it.
+it(`offers no restart while a rebuild that ends in one is under way`, () => {
+    hostId.value = `ada-laptop`;
+    setDaemonRoutes(withoutVpn, SHAPES);
+    const el = mount({ rebuilding: true });
+    expect(el.textContent ?? ``).toContain(`Your sandbox is older than this page`);
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(false);
 });
 
 // Each kind is said once, as its line's label, never once per part of the app.
@@ -209,7 +218,7 @@ it(`calls a total disagreement one mismatch rather than naming every area`, () =
     const text = mount().textContent ?? ``;
     expect(text).toContain(`This page and your sandbox are far apart`);
     expect(text).toContain(`Nearly every part of the app is affected, so they aren't listed one by one.`);
-    expect(text).toContain(`two quite different versions`);
+    expect(text).toContain(`This page and your sandbox are far apart`);
     // Not forty chips: the name of one that would otherwise be listed.
     expect(chip(`Files`)).toBeUndefined();
 });
@@ -222,7 +231,6 @@ it(`names an uncompiled contract as the cause`, () => {
     const el = mount();
     const text = el.textContent ?? ``;
     expect(text).toContain(`Your sandbox hasn't picked up your latest changes`);
-    expect(text).toContain(`Refreshing this page won't help`);
     expect(text).not.toContain(`Some parts of this page may not work`);
     expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Reload page`)).toBe(false);
 });
@@ -238,7 +246,7 @@ it(`calls a two-way gap a fork rather than naming either side as behind`, () => 
     setDaemonRoutes([...withoutVpn, `future.feature`], SHAPES);
     const text = mount().textContent ?? ``;
     expect(text).toContain(`This page and your sandbox are from different versions`);
-    expect(text).toContain(`neither one is simply newer`);
+    expect(text).toContain(`a restart alone won't settle it`);
     // Both directions get a line of their own, since they are different failures: one feature is gone, one is unused.
     expect(text).toContain(`Not available`);
     expect(text).toContain(`Not used yet`);
@@ -400,7 +408,8 @@ it(`keeps a restart going across the card closing and opening again`, async () =
     el = mount();
     await nextTick();
     expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(false);
-    expect(el.textContent ?? ``).toContain(`Rebuilding on ada-laptop`);
+    // The press under way is its own button's word, not a sentence of its own under the rows.
+    expect(el.textContent ?? ``).toContain(`Restarting…`);
 
     finish();
     await heldRestart;

@@ -104,7 +104,7 @@ watch(
         :outcome="outcome"
         @dismiss="$emit(`dismiss`)"
     >
-        <template v-if="stopped && canRetry" #actions-end>
+        <template v-if="stopped && canRetry" #controls>
             <Button size="small" tier="boring" :label="t(`ui.action.tryAgain`)" @click="$emit(`retry`)">
                 <template #icon><Icon name="refresh" /></template>
             </Button>
@@ -134,7 +134,7 @@ watch(
             <Icon name="check-circle" class="shrink-0 text-success" />
             <span>{{ ended }}</span>
         </p>
-        <template v-if="stopped && canRetry" #actions-end>
+        <template v-if="stopped && canRetry" #controls>
             <Button size="small" tier="boring" :label="t(`ui.action.tryAgain`)" @click="$emit(`retry`)">
                 <template #icon><Icon name="refresh" /></template>
             </Button>

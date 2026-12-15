@@ -9,6 +9,7 @@ import { refuse } from "@intentic/contract-serve";
 import { demoEnvironment, demoEnvironmentContents } from "../../fixture/sandbox";
 import { demoQuiet } from "../../mode";
 import { roster } from "../board/roster";
+import { checkoutEnvironment, demoGateSettled, holdDemoRebuild, releaseDemoRebuild } from "../checkout/rebuild";
 
 // The environment's image as the owner decides it (the daemon's environment/environment.routes.ts): the agent's
 // proposal approved or rejected, a recurring install adopted or dismissed, and a rebuild or a checkout's restart held
@@ -73,6 +74,8 @@ export const environmentNow = (): Environment => {
         waitsForAgents: true,
         // The blocks Nix could carry instead, which the card offers to move once no proposal waits on the owner.
         nixMigration: { blocks: [`postgresql-client`, `imagemagick`] },
+        // A sandbox built from its checkout under `?checkout=`: the image the checkout built, and the checkout.
+        ...checkoutEnvironment(),
     };
 };
 
@@ -170,14 +173,26 @@ export const cancelRebuildWhenIdle = (): Environment => {
     return environmentNow();
 };
 
-/** A checkout rebuild's restart, let through once nobody is mid-turn; the restart itself is over a few seconds later. */
+/**
+ * A checkout rebuild's restart, held at its gate and let through once nobody is mid-turn: the agents settle RELEASE_MS
+ * after the build reaches the gate (at once for a build already past it, or none). The restart itself is over a few
+ * seconds later.
+ */
+const GATE_CHECK_MS = 1_000;
 export const devSwapWhenIdle = (host: string): Environment => {
     clearTimeout(timers.devSwap);
+    holdDemoRebuild();
     state.devSwap = { host, requestedAt: Date.now(), phase: `waiting`, waitingOn: busyTitles() };
-    timers.devSwap = setTimeout(() => {
+    const letThrough = (): void => {
+        if (!demoGateSettled(RELEASE_MS)) {
+            timers.devSwap = setTimeout(letThrough, GATE_CHECK_MS);
+            return;
+        }
+        releaseDemoRebuild();
         state.devSwap = { host, requestedAt: Date.now(), phase: `released`, waitingOn: [] };
         timers.devSwap = setTimeout(() => (state.devSwap = undefined), RESTART_MS);
-    }, RELEASE_MS);
+    };
+    timers.devSwap = setTimeout(letThrough, RELEASE_MS);
     return environmentNow();
 };
 

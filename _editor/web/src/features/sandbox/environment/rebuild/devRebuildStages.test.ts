@@ -87,6 +87,15 @@ it(`reads the build that comes before the swap as the image step, not the restar
     expect(read?.detail).toContain(`building intentic-sandbox-dev-env-box`);
 });
 
+it(`reads a warning before the gate as the image step's, not the restart starting`, () => {
+    const read = readRebuildProgress([
+        `#27 naming to docker.io/library/intentic-sandbox:dev`,
+        `intentic: warning — the checkout's ic build failed; falling back to the released ic.`,
+    ]);
+
+    expect(read?.stage).toBe(`image`);
+});
+
 it(`fills the compile's share from turbo's own count of the tasks it has started`, () => {
     expect(compileFraction(0, 48)).toBe(0);
     expect(compileFraction(24, 48)).toBeCloseTo(stageStart(`image`) / 2, 5);

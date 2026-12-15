@@ -36,19 +36,27 @@ import { useT } from "@intentic/ui/i18n";
 // code it should, so SandboxUpdateCard draws these rows first and drops its "up to date" while they show. The card's
 // own heading stays the topic; the problem is this first row, with its fix at the row's edge.
 //
-// WHAT IT DRAWS IS ONE SENTENCE AND THEN THE FALLOUT, because "7 routes disagree" named the mechanism and nothing a
-// reader could act on. The title names which side is behind and the sentence under it says why (and, when known,
-// which machine the sandbox is on); then one line per kind of gap ("Not available", "May misbehave"), its parts as
-// chips (DriftChip). A row per part with a badge each was the version before, and fifteen rows saying "may misbehave"
-// fifteen times read as a wall. What a part is, what the gap costs and the dotted route names are a chip's popover.
+// WHAT IT DRAWS IS ONE TITLE AND THEN THE FALLOUT, because "7 routes disagree" named the mechanism and nothing a reader
+// could act on. The title names which side is behind; then one line per kind of gap ("Not available", "Small
+// differences"), its parts as chips (DriftChip). A row per part with a badge each was the version before, and fifteen
+// rows saying "may misbehave" fifteen times read as a wall. What a part is, what the gap costs and the dotted route
+// names are a chip's popover.
+//
+// NO PARAGRAPH UNDER THE TITLE (2026-12-15). It said the title again at three lines' length ("You've changed code your
+// sandbox hasn't rebuilt yet, so it's still running the old version. Refreshing this page won't help…") and then which
+// machine the sandbox runs on, which the Restart button's hover already says. A line stays only where it adds what the
+// title cannot: that a restart alone will not settle a fork, or that this page is the older side.
 //
 // EVERY SENTENCE HERE IS WRITTEN FOR SOMEONE WHO DID NOT BUILD THIS. No "contract", "route", "call", "daemon",
 // "compiled" or "working tree" reaches the screen; those words made the first two versions of this card unreadable.
 // And nothing here says RELOAD for what restarts the sandbox: to anyone with a browser open, reload is F5.
 
-const { updateBeside = false } = defineProps<{
+const { updateBeside = false, rebuilding = false } = defineProps<{
     /** The card these rows stand in offers the update itself, so the line pointing at one is not drawn. */
     updateBeside?: boolean;
+    /** A rebuild from the checkout is under way beside these rows. It ends by restarting the sandbox onto the code it
+     *  just built, so it is this gap's fix already, and a second one offered over it would race it. */
+    rebuilding?: boolean;
 }>();
 
 const t = useT();
@@ -176,31 +184,20 @@ const heading = computed(() => {
 // than a sentence to append: the wholesale cause says it inside its own message, so no language has to be glued.
 const leaning = computed(() => appBehind.value && !forked.value && !contractUncompiled.value);
 
-// WHY, in one sentence and no numbers. Partial drift has no cause line: the heading and the chips carry it.
-const cause = computed((): string | undefined => {
+// The line under the title, only for what the title cannot say: a fork no restart settles, or this page being the
+// older side. Every other cause is the title itself.
+const said = computed((): string | undefined => {
     if (contractUncompiled.value) {
-        return t(`sandbox.sandboxBehindCard.causeUncompiled`);
+        return undefined;
     }
     if (forked.value) {
         return t(`sandbox.sandboxBehindCard.causeForked`);
     }
-    if (daemonBehind.value) {
-        return t(`sandbox.sandboxBehindCard.causeBehind`);
-    }
-    if (driftScope.value === `wholesale`) {
-        return leaning.value ? t(`sandbox.sandboxBehindCard.causeWholesaleAppOlder`) : t(`sandbox.sandboxBehindCard.causeWholesale`);
-    }
     return leaning.value ? t(`sandbox.sandboxBehindCard.appOlder`) : undefined;
 });
 
-// Which machine the sandbox is actually on, said only when this app is sure of it: the fallback `hostId` above is a
-// one-device guess, good enough to aim a restart at and not good enough to state as a fact.
-const runsOn = computed(() => (running.value === undefined ? undefined : t(`sandbox.sandboxBehindCard.runsOn`, { where: running.value })));
-// The sentence under the title: why, then where. Partial drift with nothing to add has none.
-const said = computed(() => {
-    const parts = [cause.value, runsOn.value].filter((part) => part !== undefined);
-    return parts.length === 0 ? undefined : parts.join(` `);
-});
+// The restart, offered only while nothing else is already bringing the sandbox up to date.
+const offerRestart = computed(() => isDev && hostId.value !== undefined && !rebuilding);
 
 // EVERY AREA AT ONCE IS NOT A LIST, IT IS A WALL. Past the wholesale threshold the drift reaches all forty-odd
 // areas of the product, and forty chips indict the whole app for one cause. So the drifted line holds one sentence
@@ -218,10 +215,12 @@ const groups = computed((): readonly (DriftGroup & { readonly note?: string })[]
     return [...found.filter((group) => group.kind === `missing`), drifted, ...found.filter((group) => group.kind !== `missing`)];
 });
 
-// The bottom block holds only what is there to say: a restart in flight or done, a refusal, the printed command, the
-// offer to connect, or (outside dev) where the fix lives, unless that fix is the offer on the same card.
-const restartStatus = computed(() => hostId.value !== undefined && (restarted.value || restarting.value));
-const hasFooter = computed(() => (isDev ? restartStatus.value || failed.value !== undefined || showCommand.value : !updateBeside));
+// The bottom block holds only what is there to say: a restart done, a refusal, the printed command, the offer to
+// connect, or (outside dev) where the fix lives, unless that fix is the offer on the same card. A restart under way is
+// its button's own "Restarting…".
+const hasFooter = computed(() =>
+    isDev ? (hostId.value !== undefined && restarted.value) || failed.value !== undefined || (showCommand.value && !rebuilding) : !updateBeside,
+);
 </script>
 
 <template>
@@ -234,7 +233,7 @@ const hasFooter = computed(() => (isDev ? restartStatus.value || failed.value !=
             <!-- Wraps rather than taking a row title's ellipsis: a problem cut to "hasn't picked up your lates…" on a
                  phone says nothing, and no row beside this one has a height to keep. -->
             <template #title>{{ heading }}</template>
-            <template v-if="isDev && hostId" #control>
+            <template v-if="offerRestart" #control>
                 <Button
                     tier="accent"
                     :label="restarting ? t(`sandbox.sandboxBehindCard.restarting`) : t(`sandbox.sandboxBehindCard.restartSandbox`)"
@@ -264,20 +263,17 @@ const hasFooter = computed(() => (isDev ? restartStatus.value || failed.value !=
 
         <RowNote v-if="hasFooter" variant="block">
             <div v-if="isDev" class="flex flex-col gap-2">
-                <!-- Only while it's happening or done: what the button does, before it's pressed, lives in its hover card. -->
-                <p v-if="restartStatus" class="text-2xs text-subtle">
-                    <template v-if="restarted">{{ t(`sandbox.sandboxBehindCard.rebuiltOnReloadPage`, { hostId }) }}</template>
-                    <template v-else>{{ t(`sandbox.sandboxBehindCard.restartingOn`, { hostId }) }}</template>
-                </p>
+                <!-- Only once done: what the button does, before it's pressed, lives in its hover card. -->
+                <p v-if="hostId && restarted" class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.rebuiltOnReloadPage`, { hostId }) }}</p>
                 <Notice v-if="failed" :of="failed" class="text-2xs" />
                 <RunCommand
-                    v-if="showCommand"
+                    v-if="showCommand && !rebuilding"
                     :command="restartCommand"
                     :explanation="daemonDrifted && !failed ? t(`sandbox.sandboxBehindCard.stillHereRun`) : t(`sandbox.sandboxBehindCard.run`)"
                     :label="t(`sandbox.sandboxBehindCard.restartCommand`)"
                 />
                 <!-- Only where the button never had a chance: a refusal means the door is open and something else went wrong, which connecting a second time would not fix. -->
-                <ConnectDeviceHint v-if="!hostId" :slug="slug" :gains="t(`sandbox.sandboxBehindCard.restartBecomesButton`)" />
+                <ConnectDeviceHint v-if="!hostId && !rebuilding" :slug="slug" :gains="t(`sandbox.sandboxBehindCard.restartBecomesButton`)" />
             </div>
             <p v-else-if="daemonDrifted" class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.staysUpdateSandboxImage`) }}</p>
             <p v-else class="text-2xs text-subtle">{{ t(`sandbox.sandboxBehindCard.updateSandboxImage`) }}</p>

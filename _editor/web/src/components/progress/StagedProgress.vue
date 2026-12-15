@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DeviceRunLog, formatElapsed, type IconName, ui } from "@intentic/ui";
+import { type ActionItem, DeviceRunLog, formatElapsed, type IconName, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { type Progress, progressShare, spanWords } from "./progress";
@@ -17,6 +17,12 @@ import { useT } from "@intentic/ui/i18n";
 // card's width away from the names they belonged to. Many steps (a machine's setup) stay a list under one bar, which is
 // the shape that still reads at six. The header's right edge answers the question a reader brings to a long run — how
 // long is left — where the steps were measured before, and only says how long it has run where they were not.
+//
+// ONE HEAD LINE, NOT A FOOT OF LINKS (2026-12-15). The time left, the run's own choices (`#controls`: when a restart
+// lands, the step a failure asks for) and its presses as glyphs at the edge share the line above the bar. The presses were
+// a row of grey text under everything ("Show the build log", "Cancel rebuild"), which the owner found "don't even look
+// like buttons" and, being rarely pressed, not worth a row; a step's name and its clock were two rows, and the detail a
+// third. Now a step is its name with its clock beside it, and only the running one has a line under it.
 
 const t = useT();
 
@@ -48,11 +54,13 @@ const props = defineProps<{
     logNote?: string | undefined;
     /** Inside a surface whose own buttons put an ended run away (a dialog's footer), so there are not two. */
     hideDismiss?: boolean;
+    /** The run's own rare presses (a cancel), drawn as glyphs at the head line's edge beside the log's. */
+    actions?: readonly ActionItem[];
     /** Drawn as a page's subject (Home's new sandbox) rather than inside a card: the list's type a step larger. */
     page?: boolean;
 }>();
 
-defineEmits<{ dismiss: [] }>();
+const emit = defineEmits<{ dismiss: [] }>();
 
 // Opened by the reader, or by the caller on a failure, where the lines ARE the answer.
 const showLog = defineModel<boolean>("log", { default: false });
@@ -145,19 +153,58 @@ const leftLine = computed(() => (left.value === undefined || left.value.overdue 
 const detailOf = (step: (typeof steps.value)[number]): string | undefined => (step === running.value ? (props.detail ?? step.note) || undefined : undefined);
 
 const share = computed(() => Math.round((progressShare(props.progress) ?? 0) * 100));
+// The presses at the head line's edge: the caller's, then putting an ended run away. The log's own toggle goes first,
+// drawn apart because it stays pressed while its pane is open.
+const presses = computed((): readonly ActionItem[] => [
+    ...(props.actions ?? []),
+    ...(props.live || props.hideDismiss ? [] : [{ id: `dismiss`, label: t(`ui.action.dismiss`), icon: `times` as const, run: () => emit(`dismiss`) }]),
+]);
+
 // The bar to a screen reader: the step it is on and what is left, in the words the card shows.
 const spoken = computed(() => [running.value?.label, figure.value].filter((part) => part !== undefined).join(`, `));
 </script>
 
 <template>
-    <!-- No card of its own: it is drawn inside a group that is already a surface, and a second border there is chrome. -->
-    <div class="flex flex-col gap-3">
-        <!-- One line for the whole run: what it is, and how long it has left (or has been going). -->
-        <div v-if="!hideHeading" class="flex items-baseline gap-2">
-            <span class="flex-1 font-medium text-content" :class="page ? `text-sm` : `text-xs`">{{ heading }}</span>
-            <span v-if="figure" class="shrink-0 font-mono tabular-nums text-muted" :class="page ? `text-xs` : `text-2xs`">{{ figure }}</span>
+    <!-- No card of its own: it is drawn inside a group that is already a surface, and a second border there is chrome.
+         A container, so the steps know their own width rather than the window's. -->
+    <div class="@container/staged flex flex-col gap-3">
+        <!-- One line for the whole run: where it is and how long it has left, the caller's own choices, and the presses as
+             glyphs at the edge. On a narrow pane the choices wrap under the words; the glyphs stay at the edge. -->
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <!-- As tall as the glyphs beside it, so the words sit on the line the presses do. -->
+            <span class="flex min-h-7 min-w-0 flex-1 basis-40 items-center">
+                <span v-if="!hideHeading" class="flex min-w-0 items-baseline gap-2">
+                    <span class="min-w-0 font-medium text-content" :class="page ? `text-sm` : `text-xs`">{{ heading }}</span>
+                    <span v-if="figure" class="shrink-0 font-mono tabular-nums text-muted" :class="page ? `text-xs` : `text-2xs`">{{ figure }}</span>
+                </span>
+                <span v-else-if="leftLine" class="text-content first-letter:uppercase" :class="page ? `text-sm` : `text-xs`">{{ leftLine }}</span>
+            </span>
+            <span class="-my-1 flex items-center gap-0.5 sm:order-last" data-staged-presses>
+                <button
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, on: showLog })"
+                    :aria-label="showLog ? hideLogLabel : showLogLabel"
+                    :aria-pressed="showLog"
+                    v-tooltip.top="showLog ? hideLogLabel : showLogLabel"
+                    @click="showLog = !showLog"
+                >
+                    <Icon name="terminal" class="text-sm" />
+                </button>
+                <button
+                    v-for="press in presses"
+                    :key="press.id"
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, tone: press.danger ? `danger` : `muted` })"
+                    :disabled="press.disabled"
+                    :aria-label="press.label"
+                    v-tooltip.top="press.hint ?? press.label"
+                    @click="press.run($event.currentTarget as HTMLElement)"
+                >
+                    <Icon :name="press.icon" class="text-sm" />
+                </button>
+            </span>
+            <span v-if="$slots.controls" class="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:basis-auto"><slot name="controls" /></span>
         </div>
-        <p v-else-if="leftLine" class="text-muted first-letter:uppercase" :class="page ? `text-sm` : `text-xs`">{{ leftLine }}</p>
 
         <!-- Read out once per step, not once per second: the label changes when the step does. -->
         <span class="sr-only" aria-live="polite">{{ running?.label }}</span>
@@ -192,15 +239,29 @@ const spoken = computed(() => [running.value?.label, figure.value].filter((part)
                         :style="{ width: `${step.state === 'done' ? 100 : step.fill * 100}%` }"
                     />
                 </div>
-                <span class="flex min-w-0 items-center gap-1.5">
+                <!-- The step's name and its clock on one line, with room before the next step's mark. On a narrow pane
+                     there is not width for three clocks: the steps keep their marks and names, and the running one's
+                     clock opens the line under it. -->
+                <span class="flex min-w-0 items-center gap-1.5" :class="step.key !== steps[steps.length - 1]?.key && `pr-3`">
                     <Icon :name="ICONS[step.state]" :spin="step.state === 'running'" :class="`shrink-0 text-2xs ${TONES[step.state]}`" />
                     <span class="min-w-0 truncate text-2xs" :class="LABEL_TONES[step.state]" :title="step.label">{{ step.label }}</span>
+                    <span
+                        v-if="clockOf(step)"
+                        class="ml-auto hidden shrink-0 pl-1 font-mono text-2xs tabular-nums @md/staged:inline"
+                        :class="step.state === 'running' ? `text-muted` : `text-subtle`"
+                        >{{ clockOf(step) }}</span
+                    >
                 </span>
-                <span v-if="clockOf(step)" class="truncate pl-5 font-mono text-2xs tabular-nums" :class="step.state === 'running' ? `text-muted` : `text-subtle`">{{
-                    clockOf(step)
-                }}</span>
                 <!-- Width-neutral (w-0 min-w-full): a package name changing every second must not move the bar. -->
-                <span v-if="detailOf(step)" class="w-0 min-w-full truncate pl-5 text-2xs text-subtle" :title="detailOf(step)">{{ detailOf(step) }}</span>
+                <span
+                    v-if="detailOf(step) || (step === running && clockOf(step))"
+                    class="w-0 min-w-full truncate pl-4 text-2xs text-subtle"
+                    :class="!detailOf(step) && `@md/staged:hidden`"
+                    :title="detailOf(step)"
+                    ><span v-if="step === running && clockOf(step)" class="font-mono tabular-nums text-muted @md/staged:hidden"
+                        >{{ clockOf(step) }}<template v-if="detailOf(step)">&ensp;</template></span
+                    >{{ detailOf(step) }}</span
+                >
             </li>
         </ol>
 
@@ -243,20 +304,9 @@ const spoken = computed(() => [running.value?.label, figure.value].filter((part)
         <slot />
 
         <!-- Verbatim, unsummarised, and only ever on purpose. -->
-        <DeviceRunLog v-if="showLog" :lines="lines" :running="live" :empty="emptyLog" :note="logNote" />
-
-        <!-- Every quiet action on one row: the log, what the caller adds (a cancel), and at the far edge the way out
-             of trouble. Keep the text buttons' expanded tap targets inside the content's scroll bounds. -->
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-            <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` })" :aria-expanded="showLog" @click="showLog = !showLog">
-                <Icon :name="showLog ? `chevron-down` : `chevron-right`" />{{ showLog ? hideLogLabel : showLogLabel }}
-            </button>
-            <slot name="actions" />
-            <button v-if="!live && !hideDismiss" type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` })" @click="$emit(`dismiss`)">
-                <Icon name="times" />{{ t(`ui.action.dismiss`) }}
-            </button>
-            <slot v-if="showLog" name="log-footer" />
-            <span v-if="$slots[`actions-end`]" class="ml-auto"><slot name="actions-end" /></span>
-        </div>
+        <template v-if="showLog">
+            <DeviceRunLog :lines="lines" :running="live" :empty="emptyLog" :note="logNote" />
+            <slot name="log-footer" />
+        </template>
     </div>
 </template>

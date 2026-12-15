@@ -59,7 +59,8 @@ jest.mock(`./useBackgroundDownload`, () => ({
 jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet: ref([]) }) }));
 type ActiveRow = { id: string; tier: string; hosted?: { region: string; warm: boolean; canRollBack?: boolean } };
 const active = ref<ActiveRow>({ id: `sb1`, tier: `owner` });
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
+// useEndpoint reads the active sandbox and its address as it loads (its stream carrier), so the mock carries both.
+jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
 // The platform's restart, held back by a test that leaves it running while the card closes and opens again.
 let hostedAnswer: Promise<undefined> | undefined;
 const hostedRestarts: string[] = [];

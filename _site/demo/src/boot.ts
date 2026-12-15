@@ -8,6 +8,7 @@ import { demoMode } from "./mode";
 import { demoOutage, withOutage } from "./outage";
 import { DEMO_SANDBOX, DEMO_SANDBOXES, DEMO_USER, platform } from "./platform";
 import { readsNote, withReads } from "./reads";
+import { checkoutNote } from "./daemon/checkout/rebuild";
 import { withFloors } from "./floors";
 import { withSeals } from "./daemon/seal/sealGate";
 import { installFetch, installWebSocket, installWebTransport, installXhr } from "./transport";
@@ -92,6 +93,10 @@ if (demoOutage !== undefined) {
 const reads = readsNote();
 if (reads !== undefined) {
     console.info(reads);
+}
+const checkout = checkoutNote();
+if (checkout !== undefined) {
+    console.info(checkout);
 }
 
 const served = coverage();

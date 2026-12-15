@@ -260,27 +260,9 @@ const checkout = computed(() => {
 </script>
 
 <template>
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-3">
         <!-- The machine holding the checkout is reachable from here, so this is a button wherever you're reading it. -->
         <template v-if="hostId && root">
-            <!-- The button, and beside it the way back while there is no run below to carry it. -->
-            <div v-if="!live" class="flex flex-wrap items-start justify-between gap-2">
-                <div
-                    ref="anchorRef"
-                    class="inline-flex"
-                    @pointerenter="onEnter"
-                    @pointerleave="onLeave"
-                    @focusin="onFocus"
-                    @focusout="onBlur"
-                >
-                    <!-- A hammer, not the bolt a swap onto an image that already exists wears: this one builds it first. -->
-                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" :tier="recipePending ? `accent` : `boring`" @click="onButtonClick">
-                        <template #icon><Icon name="hammer" /></template>
-                    </Button>
-                </div>
-                <slot v-if="!following" name="trouble" />
-            </div>
-
             <AnchoredOverlay v-model="overlayOpen" :anchor="anchorRef" side="right" cross="start">
                 <div class="flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2.5 p-3 text-left" @pointerenter="onCardEnter" @pointerleave="onLeave">
                     <p class="text-2xs text-muted">
@@ -325,6 +307,25 @@ const checkout = computed(() => {
             >
                 <template #trouble><slot name="trouble" /></template>
             </DevRebuildProgress>
+
+            <!-- The button, and beside it the way back while there is no run to carry it. Under an ended run, not over it:
+                 how the last one went is the news, starting another the tool. -->
+            <div v-if="!live" class="flex flex-wrap items-start justify-between gap-2">
+                <div
+                    ref="anchorRef"
+                    class="inline-flex"
+                    @pointerenter="onEnter"
+                    @pointerleave="onLeave"
+                    @focusin="onFocus"
+                    @focusout="onBlur"
+                >
+                    <!-- A hammer, not the bolt a swap onto an image that already exists wears: this one builds it first. -->
+                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" :tier="recipePending ? `accent` : `boring`" @click="onButtonClick">
+                        <template #icon><Icon name="hammer" /></template>
+                    </Button>
+                </div>
+                <slot v-if="!following" name="trouble" />
+            </div>
 
             <ConfirmDialog
                 :open="confirming"

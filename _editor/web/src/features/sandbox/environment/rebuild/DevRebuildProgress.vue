@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Code, commandLang, ConfirmDialog, formatElapsed, Notice, type NoticeModel, Picker, type PickerOption, ui } from "@intentic/ui";
+import { type ActionItem, Button, Code, commandLang, ConfirmDialog, Notice, type NoticeModel, Picker, type PickerOption } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import StagedProgress from "../../../../components/progress/StagedProgress.vue";
@@ -17,6 +17,12 @@ import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
 // working (the steps), how long (the header's time left, from the last run's own lengths), what it will cost me (the
 // restart, and who is mid-turn when it lands), and can I change my mind (when it restarts, and Cancel). Then how it
 // ended, and where its ending is written once this page can no longer read it. The log opens itself on a failure.
+//
+// THE HEAD LINE CARRIES THE STATE, NOT A SENTENCE PER STATE UNDER THE BAR (2026-12-15). "Rebuilt from your checkout in
+// 2m 3s. You're running the new image.", "Cancelled before the restart…", "The new image is ready. Your sandbox keeps
+// running as it is until you restart it." and "Your sandbox is restarting on the new image. This page reconnects on its
+// own." each repeated the heading or the steps above them. The heading says where the run is, the steps say how far it
+// got, and the head line holds the one thing to do (Restart now, Fix with agent) or the one choice (when it restarts).
 
 export type SwapPolicy = "built" | "idle" | "manual";
 
@@ -101,7 +107,8 @@ const detail = computed(() => {
         return ``;
     }
     if (on === `image` && layers !== undefined) {
-        return t(`sandbox.devRebuildProgress.layerOf`, { done: layers.done, total: layers.total });
+        const layer = t(`sandbox.devRebuildProgress.layerOf`, { done: layers.done, total: layers.total });
+        return quiet.value === undefined ? layer : `${layer} · ${quiet.value}`;
     }
     if (on === `compile` && tasks !== undefined && tasks.started > 0) {
         // Turbo's own total once its summary says it; until then the last run's, marked as the approximation it is.
@@ -112,10 +119,15 @@ const detail = computed(() => {
                 : past !== undefined
                   ? t(`sandbox.devRebuildProgress.packagesOfAbout`, { started: Math.min(tasks.started, past), total: past })
                   : t(`sandbox.devRebuildProgress.packages`, { count: tasks.started }, tasks.started);
-        return said === undefined ? count : `${said} · ${count}`;
+        // The count first: on a narrow pane the line is cut from its end, and the package name is the part to lose.
+        return said === undefined ? count : `${count} · ${said}`;
     }
-    // In the restart, ic's own narration when it has said something, and nothing otherwise: the line under the card
-    // already says the sandbox is restarting and that this page comes back on its own.
+    // A still pane is said where the step is, not as a sentence of its own across the card.
+    if (quiet.value !== undefined) {
+        return said === undefined ? quiet.value : `${said} · ${quiet.value}`;
+    }
+    // In the restart, ic's own narration when it has said something, and nothing otherwise: the heading already says
+    // the sandbox is restarting.
     return on === `swap` ? (said ?? ``) : said;
 });
 
@@ -125,14 +137,16 @@ const heading = computed(() => {
         case `done`:
             return t(`sandbox.devRebuildProgress.headingDone`);
         case `failed`:
-            return t(`sandbox.devRebuildProgress.headingFailed`);
+            return props.run.exitCode === undefined
+                ? t(`sandbox.devRebuildProgress.headingFailed`)
+                : t(`sandbox.devRebuildProgress.headingFailedExit`, { code: props.run.exitCode });
         case `cancelled`:
             return t(`sandbox.devRebuildProgress.headingCancelled`);
         case `lost`:
             return t(`sandbox.devRebuildProgress.headingLost`);
         default:
             if (waiting.value) {
-                return t(`sandbox.devRebuildProgress.headingWaiting`);
+                return props.policy === `idle` ? t(`sandbox.devRebuildProgress.headingWaitingIdle`) : t(`sandbox.devRebuildProgress.headingWaiting`);
             }
             return props.run.stage === `swap` ? t(`sandbox.devRebuildProgress.headingSwapping`) : t(`sandbox.devRebuildProgress.headingBuilding`);
     }
@@ -189,45 +203,17 @@ const restartCost = computed((): { label: string; tip: string; warn: boolean } |
     return undefined;
 });
 
-// The sentences that are not a cost of a choice: the restart under way, and an older daemon that offers no choice.
-const restartLine = computed(() => {
-    if (!live.value || unheard.value) {
-        return undefined;
-    }
-    if (swapping.value) {
-        return t(`sandbox.devRebuildProgress.restartingOnNewImage`);
-    }
-    // compat(daemon<1.364.0): the swap gate (hold mark) a policy needs
-    return props.policy === undefined ? t(`sandbox.devRebuildProgress.keepsWorking`) : undefined;
-});
+// compat(daemon<1.364.0): the swap gate (hold mark) a policy needs. No choice to offer, so the head line says the one
+// thing that will happen, in the words of the choice it would have been.
+const noGate = computed(() => live.value && !unheard.value && !swapping.value && props.policy === undefined);
 
-// Built and held: the one moment the owner is the thing the build is waiting on, so it is said as a strip with its button.
-const held = computed(() => {
-    if (!waiting.value) {
-        return undefined;
-    }
-    return props.policy === `idle` ? t(`sandbox.devRebuildProgress.builtWaitingIdle`) : t(`sandbox.devRebuildProgress.builtWaitingManual`);
-});
-
-const done = computed(() => {
-    if (props.run.phase === `cancelled`) {
-        return t(`sandbox.devRebuildProgress.cancelledLine`);
-    }
-    if (props.run.phase !== `done`) {
-        return undefined;
-    }
-    return props.elapsed === undefined
-        ? t(`sandbox.devRebuildProgress.rebuiltFewMinutes`)
-        : t(`sandbox.devRebuildProgress.rebuiltIn`, { elapsed: formatElapsed(props.elapsed) });
-});
+// A build that ran and failed: the heading says so with its exit code, and its own last words, when it printed any, stand
+// under the steps on one line. A run the machine never started, or one gone silent, is a notice: there is no log to read.
+const failedSaid = computed(() => (props.run.phase === `failed` && props.run.exitCode !== undefined ? props.run.trouble : undefined));
 
 const failure = computed<NoticeModel | undefined>(() => {
-    if (props.run.phase === `failed`) {
-        const title =
-            props.run.exitCode === undefined
-                ? t(`sandbox.devRebuildProgress.deviceDidntRun`)
-                : t(`sandbox.devRebuildProgress.failedOnDevice`, { code: props.run.exitCode });
-        return { tone: `warning`, title, ...(props.run.trouble === undefined ? {} : { detail: props.run.trouble }) };
+    if (props.run.phase === `failed` && props.run.exitCode === undefined) {
+        return { tone: `warning`, title: t(`sandbox.devRebuildProgress.deviceDidntRun`), ...(props.run.trouble === undefined ? {} : { detail: props.run.trouble }) };
     }
     if (props.run.phase === `lost` && unheard.value) {
         const said = [t(`sandbox.devRebuildProgress.lostContactGaveUp`), props.run.trouble].filter((line) => line !== undefined).join(`\n`);
@@ -253,8 +239,8 @@ const adrift = computed<NoticeModel | undefined>(() =>
 const notice = computed(() => failure.value ?? adrift.value);
 // A build that ran and failed has its cause in the lines it printed; one the machine never ran, or lost, is not a step to mend.
 const buildFix = computed(() =>
-    props.run.phase === `failed` && props.run.exitCode !== undefined && failure.value !== undefined
-        ? environmentBuildFix({ title: failure.value.title, reason: props.run.trouble, log: props.run.lines.join(`\n`), where: `on my computer (log: ${props.logPath})` })
+    props.run.phase === `failed` && props.run.exitCode !== undefined
+        ? environmentBuildFix({ title: heading.value, reason: props.run.trouble, log: props.run.lines.join(`\n`), where: `on my computer (log: ${props.logPath})` })
         : undefined,
 );
 
@@ -286,9 +272,9 @@ const showLog = ref(false);
 // A failure is the one state where nobody has to ask: the lines ARE the answer, so they are already open. Immediate,
 // because a card drawn onto a rebuild that failed before it mounted owes the reader the same thing.
 watch(
-    failure,
+    () => props.run.phase === `failed` || failure.value !== undefined,
     (bad) => {
-        if (bad !== undefined) {
+        if (bad) {
             showLog.value = true;
         }
     },
@@ -296,6 +282,14 @@ watch(
 );
 
 const confirmingCancel = ref(false);
+// Cancel, as a glyph at the head line's edge beside the log's: pressed rarely, and confirmed before it does anything.
+const presses = computed((): readonly ActionItem[] =>
+    cancellable.value
+        ? [{ id: `cancel`, label: t(`sandbox.devRebuildProgress.cancelRebuild`), icon: `stop`, danger: true, disabled: props.cancelling, run: () => (confirmingCancel.value = true) }]
+        : [],
+);
+// Whether the head line has anything of the run's own to hold, so an empty slot does not wrap a blank line on a phone.
+const controlled = computed(() => choosing.value || waiting.value || noGate.value || buildFix.value !== undefined || troubled.value);
 const confirmCancel = (): void => {
     confirmingCancel.value = false;
     emit(`cancel`);
@@ -320,29 +314,25 @@ const confirmCancel = (): void => {
         :show-log-label="t(`sandbox.devRebuildProgress.showLog`)"
         :hide-log-label="t(`sandbox.devRebuildProgress.hideLog`)"
         :hide-dismiss="live"
+        :actions="presses"
         @dismiss="$emit(`dismiss`)"
     >
-        <!-- Built and held at the gate: the image is ready and the sandbox untouched, waiting on the owner or an idle fleet. -->
-        <div v-if="held" class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-primary-600/10 px-3 py-2">
-            <span class="min-w-0 flex-1 text-2xs text-content"
-                >{{ held }}<span v-if="restartCost" v-tooltip.top="restartCost.tip" class="text-muted"> · {{ restartCost.label }}</span></span
+        <template v-if="controlled" #controls>
+            <!-- When the restart lands, decided where it is read and changeable until the build gets there. -->
+            <template v-if="choosing">
+                <span class="text-2xs text-muted">{{ t(`sandbox.devRebuildProgress.restartLabel`) }}</span>
+                <Picker
+                    v-model="policyModel"
+                    :options="POLICY_OPTIONS"
+                    variant="ghost"
+                    :disabled="policyBusy"
+                    :aria-label="t(`sandbox.devRebuildProgress.restartLabel`)"
+                    class="text-2xs"
+                />
+            </template>
+            <span v-else-if="noGate" class="text-2xs text-muted"
+                >{{ t(`sandbox.devRebuildProgress.restartLabel`) }} <span class="text-content">{{ t(`sandbox.devRebuildProgress.policyBuilt`) }}</span></span
             >
-            <Button :label="t(`sandbox.devRebuildProgress.restartNow`)" size="small" tier="accent" :loading="policyBusy" @click="$emit(`restartNow`)">
-                <template #icon><Icon name="refresh" /></template>
-            </Button>
-        </div>
-
-        <!-- When the restart lands, decided where it is read and changeable until the build gets there. -->
-        <div v-if="choosing" class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span class="text-2xs text-muted">{{ t(`sandbox.devRebuildProgress.restartLabel`) }}</span>
-            <Picker
-                v-model="policyModel"
-                :options="POLICY_OPTIONS"
-                variant="ghost"
-                :disabled="policyBusy"
-                :aria-label="t(`sandbox.devRebuildProgress.restartLabel`)"
-                class="text-2xs"
-            />
             <span
                 v-if="restartCost"
                 v-tooltip.top="restartCost.tip"
@@ -351,14 +341,18 @@ const confirmCancel = (): void => {
                 :aria-label="`${restartCost.label}: ${restartCost.tip}`"
                 >{{ restartCost.label }}</span
             >
-        </div>
-        <p v-if="restartLine" class="text-2xs text-muted">{{ restartLine }}</p>
-        <p v-if="policyTrouble" class="text-2xs text-warning">{{ policyTrouble }}</p>
+            <!-- Built and held: the one moment the owner is what the build waits on, so its step is the bright button. -->
+            <Button v-if="waiting" :label="t(`sandbox.devRebuildProgress.restartNow`)" size="small" tier="accent" :loading="policyBusy" @click="$emit(`restartNow`)">
+                <template #icon><Icon name="refresh" /></template>
+            </Button>
+            <!-- Boring: the card's one bright step stays the drift's Restart, which a failed rebuild leaves standing. -->
+            <FixWithAgent v-if="buildFix" :fix="buildFix" />
+            <slot v-if="troubled" name="trouble" />
+        </template>
 
+        <p v-if="failedSaid" class="text-2xs text-warning [overflow-wrap:anywhere]">{{ failedSaid }}</p>
         <div v-if="notice" class="flex flex-col gap-1.5">
-            <Notice :of="notice" class="text-2xs">
-                <template v-if="buildFix" #actions><FixWithAgent :fix="buildFix" /></template>
-            </Notice>
+            <Notice :of="notice" class="text-2xs" />
             <!-- Under the notice, not inside it: the notice is the reason, these are the way to the answer. -->
             <Code
                 v-if="unheard"
@@ -368,29 +362,10 @@ const confirmCancel = (): void => {
                 :wrap="true"
             />
         </div>
-        <p v-else-if="done" class="flex items-center gap-2 text-2xs text-muted">
-            <Icon :name="run.phase === `done` ? `check-circle` : `times-circle`" :class="`shrink-0 ${run.phase === `done` ? `text-success` : `text-subtle`}`" />
-            <span>{{ done }}</span>
-        </p>
 
-        <p v-if="quiet" class="text-2xs text-subtle">{{ quiet }}</p>
         <p v-if="hiccup" class="text-2xs text-subtle">{{ t(`sandbox.devRebuildProgress.cantReadLogAt`, { hiccup }) }}</p>
+        <p v-if="policyTrouble" class="text-2xs text-warning">{{ policyTrouble }}</p>
         <p v-if="cancelTrouble" class="text-2xs text-warning">{{ cancelTrouble }}</p>
-
-        <template #actions>
-            <button
-                v-if="cancellable"
-                type="button"
-                :class="ui.textButton({ tone: `quiet`, size: `xs` })"
-                :disabled="cancelling"
-                @click="confirmingCancel = true"
-            >
-                <Icon :name="cancelling ? `spinner` : `times-circle`" :spin="cancelling" />{{ t(`sandbox.devRebuildProgress.cancelRebuild`) }}
-            </button>
-        </template>
-        <template #actions-end>
-            <slot v-if="troubled" name="trouble" />
-        </template>
 
         <!-- The whole thing outlives this card, so where it lives is worth keeping beside the tail it shows. -->
         <template #log-footer>

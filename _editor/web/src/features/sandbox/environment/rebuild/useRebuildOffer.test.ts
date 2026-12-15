@@ -9,7 +9,8 @@ const active = ref<{ id: string; tier: string; hosted: { region: string; warm: b
     tier: `owner`,
     hosted: { region: `iad`, warm: true },
 });
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
+// useEndpoint reads the active sandbox and its address as it loads (its stream carrier), so the mock carries both.
+jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
 const pending = ref<{ hash: string; content: string } | undefined>({ hash: `h1`, content: `RUN true` });
 const proposal = ref<{ hash: string; content: string } | undefined>(undefined);
 jest.mock(`../../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal }) }));

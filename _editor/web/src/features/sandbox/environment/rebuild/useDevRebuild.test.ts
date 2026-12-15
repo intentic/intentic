@@ -804,7 +804,7 @@ it(`draws a hold at once and puts it back when the machine refuses it`, async ()
 // says it, and the last run's before then.
 it(`fills the compile from turbo's count against the last run's total`, async () => {
     const slug = nextSlug();
-    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 40, at: 1 }));
+    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 2, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 40, at: 1 }));
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_TASKS_MARK} 20 -`, `@intentic/sandbox:build: cache miss, executing 1a`));
     const { run } = useDevRebuild(slug);
     await useDevRebuild(slug).start(HOST);

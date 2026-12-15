@@ -129,6 +129,6 @@ watch(
             <span class="whitespace-pre-line">{{ ended.text }}</span>
         </p>
         <!-- The way past a stopped run, where the caller has one (a runner's Try again). -->
-        <template v-if="$slots[`actions-end`]" #actions-end><slot name="actions-end" /></template>
+        <template v-if="$slots.controls" #controls><slot name="controls" /></template>
     </StagedProgress>
 </template>

@@ -221,7 +221,7 @@ const noteWait = (run: DevRebuildRun, waiting: boolean): void => {
         run.waitingSince = now;
     }
     if (!waiting && run.waitingSince !== undefined) {
-        run.waitedMs += now - run.waitingSince;
+        run.waits = [...run.waits, { from: run.waitingSince, to: now }];
         run.waitingSince = undefined;
     }
     run.waiting = waiting;

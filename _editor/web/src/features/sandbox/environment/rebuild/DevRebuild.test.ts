@@ -33,7 +33,8 @@ jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useDevices: () => ({ devices: ref([]), loaded: devicesRead }),
     runDeviceCommand,
 }));
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sbx-1`) }) }));
+// useEndpoint reads the daemon's address as it loads (its stream carrier), so the mock carries one.
+jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sbx-1`), daemonUrl: ref(undefined), active: ref(undefined) }) }));
 // What the restart will interrupt, and whether it hands it back: both are read at the moment of asking, so both are
 // driven from here. `turnInFlight` stays real — what counts as mid-turn is not this card's opinion.
 const fleet = ref<{ status: string }[]>([]);
@@ -78,8 +79,9 @@ const mount = (props: { slug: string; base: string; root?: string; recipePending
 let counter = 0;
 const nextSlug = (): string => `demo-${(counter += 1)}`;
 
+// By its words, or by its name where it is a glyph (the log's toggle and the cancel at the head line's edge).
 const buttonSaying = (words: string): HTMLButtonElement | undefined =>
-    [...document.querySelectorAll(`button`)].find((button) => button.textContent?.includes(words));
+    [...document.querySelectorAll(`button`)].find((button) => button.textContent?.includes(words) || button.getAttribute(`aria-label`)?.includes(words));
 
 // The confirmation's restart picker, moved off its default ("Once no agent is mid-turn") onto another policy.
 const pickStartPolicy = async (label: string): Promise<void> => {
@@ -327,7 +329,8 @@ it(`names the step it is on, with a running clock and the layer docker is on`, a
 
     expect(el.textContent).toContain(`Building the image`);
     expect(el.textContent).toContain(`layer 4 of 9`);
-    expect(el.textContent).toContain(`Your sandbox keeps working`);
+    // A daemon with no gate to hold the restart at offers no choice, and says the one thing that will happen.
+    expect(el.textContent).toContain(`As soon as it's built`);
     // That the build outlives this page is said by the hub row, where leaving it can be seen.
     expect(el.textContent).not.toContain(`it keeps going even if you leave this page`);
     expect(hubWorkRunning(hubWorkKey(`sandbox`, `environment`))).toBe(`Rebuilding from your checkout`);
@@ -365,7 +368,7 @@ it(`explains a log that has gone quiet instead of leaving it to be read as stuck
     await useDevRebuild(slug).start(`host-1`);
     await settleUi();
 
-    expect(el.textContent).toContain(`Nothing new in the log for 4m`);
+    expect(el.textContent).toContain(`no output for 4m`);
 });
 
 // The build's last act replaces this container, so the daemon answering these reads dies mid-build. That is the swap.
@@ -379,8 +382,7 @@ it(`says the sandbox is restarting when the daemon goes quiet mid-build`, async 
     runDeviceCommand.mockRejectedValue(new TypeError(`Failed to fetch`));
     await settleUi(POLL_MS);
 
-    expect(el.textContent).toContain(`Restarting onto it`);
-    expect(el.textContent).toContain(`Your sandbox is restarting on the new image`);
+    expect(el.textContent).toContain(`Restarting onto the new image`);
     // What it printed before the connection went is still there: the restart is not a reason to forget it.
     buttonSaying(`Show the build log`)?.click();
     await nextTick();
@@ -397,8 +399,7 @@ it(`reports a finished rebuild with how long it took`, async () => {
     runDeviceCommand.mockResolvedValue(log(`0`, `#20 naming to intentic-sandbox:dev`, `${DEV_REBUILD_EXIT_MARK} 0`));
     await settleUi(POLL_MS);
 
-    expect(el.textContent).toMatch(/Rebuilt from your checkout in 2m \d{1,2}s/);
-    expect(el.textContent).toContain(`You're running the new image.`);
+    expect(el.textContent).toMatch(/Rebuilt\s*2m \d{1,2}s/);
     expect(buttonSaying(`Rebuild from checkout`)).toBeInstanceOf(HTMLButtonElement);
     // And the hub row stops turning with it: a mark left over a finished build is worse than none.
     expect(hubWorkRunning(hubWorkKey(`sandbox`, `environment`))).toBeUndefined();
@@ -435,7 +436,7 @@ it(`gives a failed rebuild its exit status and points at the whole log`, async (
     await useDevRebuild(slug).start(`host-1`);
     await settleUi();
 
-    expect(el.textContent).toContain(`The rebuild failed on that device (exit 1).`);
+    expect(el.textContent).toContain(`Rebuild failed (exit 1)`);
     expect(el.textContent).toContain(`ERROR: failed to solve: process did not complete`);
     expect(el.textContent).toContain(devRebuildLogPath(slug));
 });
@@ -475,7 +476,7 @@ it(`reports how a rebuild ended to a page that was reloaded while it ran`, async
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     await settleUi();
 
-    expect(el.textContent).toContain(`Rebuilt from your checkout in 7m`);
+    expect(el.textContent).toMatch(/Rebuilt\s*7m/);
 });
 
 // THE RESTART THAT NEVER CAME BACK. On 2026-10-06 the new daemon crash-looped, and this card said "Restarting onto it /
@@ -485,7 +486,7 @@ it(`reports how a rebuild ended to a page that was reloaded while it ran`, async
 const LOST_CONTACT = `This page lost contact with your sandbox while it was restarting.`;
 const STILL_TRYING = `How the rebuild ended is recorded on the machine that runs it. This page keeps trying, and picks the rebuild back up if your sandbox answers.`;
 const STOPPED_TRYING = `This page has stopped trying. How the rebuild ended is recorded on the machine that ran it.`;
-const RECONNECTS = `Your sandbox is restarting on the new image. This page reconnects on its own.`;
+const RESTARTING = `Restarting onto the new image`;
 const READ_THERE = `Read it on the machine that runs the rebuild`;
 
 const outcomeLines = (slug: string): string => `tail -n 40 ${devRebuildLogPath(slug)}\nic sandbox logs ${slug}\nic sandbox doctor ${slug}`;
@@ -510,14 +511,13 @@ it(`stops promising a reconnect once the restart has gone unheard for two minute
     // A poll short of the patience: still the swap a healthy restart is.
     await settleUi(OUT_OF_CONTACT_MS - POLL_MS);
     expect(el.textContent).toContain(`Restarting onto it`);
-    expect(el.textContent).toContain(RECONNECTS);
+    expect(el.textContent).toContain(RESTARTING);
     expect(el.textContent).not.toContain(LOST_CONTACT);
     expect(codeUnder(READ_THERE)).toBeUndefined();
 
     await settleUi(2 * POLL_MS);
     expect(el.textContent).toContain(LOST_CONTACT);
     expect(el.textContent).toContain(STILL_TRYING);
-    expect(el.textContent).not.toContain(RECONNECTS);
     expect(codeUnder(READ_THERE)).toBe(outcomeLines(slug));
     // No spinner claims the step is still going; the step this page lost sight of says it does not know.
     expect(el.querySelectorAll(`[data-spin]`)).toHaveLength(0);
@@ -541,13 +541,13 @@ it(`picks the rebuild back up when the sandbox answers again`, async () => {
     await settleUi(POLL_MS);
     expect(el.textContent).not.toContain(LOST_CONTACT);
     expect(codeUnder(READ_THERE)).toBeUndefined();
-    expect(el.textContent).toContain(RECONNECTS);
+    expect(el.textContent).toContain(RESTARTING);
     expect(el.textContent).toContain(`waiting for the new sandbox to answer`);
     expect(el.querySelectorAll(`[data-spin]`)).toHaveLength(1);
 
     runDeviceCommand.mockResolvedValue(log(`1`, `intentic: the new sandbox is up`, `${DEV_REBUILD_EXIT_MARK} 0`));
     await settleUi(POLL_MS);
-    expect(el.textContent).toContain(`You're running the new image.`);
+    expect(el.textContent).toMatch(/Rebuilt\s*\d/);
     expect(el.textContent).not.toContain(LOST_CONTACT);
 });
 
@@ -591,14 +591,13 @@ it(`paints a reload in the restart step as the silence it already was, not a fre
 
     // From the first paint, before any read has had the chance to fail again.
     expect(el.textContent).toContain(LOST_CONTACT);
-    expect(el.textContent).not.toContain(RECONNECTS);
     expect(codeUnder(READ_THERE)).toBe(outcomeLines(reloadedAs));
 });
 
 // WHAT IS LEFT, said only from a run that was measured: the last rebuild this browser watched end to end.
 it(`says how long is left from the last run's own lengths, and how far turbo has got against its last total`, async () => {
     const slug = nextSlug();
-    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 48, at: 1 }));
+    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 2, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 48, at: 1 }));
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(
         log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `${DEV_REBUILD_TASKS_MARK} 12 -`, `@intentic/sandbox:build: cache miss, executing 1a`),
@@ -624,7 +623,7 @@ it(`says nothing about time left before any run was measured, only how long it h
 });
 
 // WHEN THE RESTART LANDS is decided where it is read, and changeable until the build gets to its gate.
-it(`holds the restart when the owner picks "When I say", and lets it through from the strip once it is built`, async () => {
+it(`holds the restart when the owner picks "When I say", and lets it through from the head line once it is built`, async () => {
     const slug = nextSlug();
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `#12 [builder 4/9] RUN pnpm install`));
@@ -635,7 +634,6 @@ it(`holds the restart when the owner picks "When I say", and lets it through fro
     runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `#27 naming to intentic-sandbox:dev`, DEV_REBUILD_WAITING_MARK));
     await settleUi(POLL_MS);
     expect(el.textContent).toContain(`Built, waiting to restart`);
-    expect(el.textContent).toContain(`keeps running as it is until you restart it`);
 
     runDeviceCommand.mockClear();
     buttonSaying(`Restart now`)?.click();
@@ -658,7 +656,7 @@ it(`hands an idle-wait to the sandbox, and counts who it is waiting on, naming t
     expect(el.querySelector(`[aria-label*="Fix the login bug"]`)).not.toBeNull();
 });
 
-it(`cancels after asking, and says the sandbox never left its image`, async () => {
+it(`cancels after asking, and says the rebuild was cancelled`, async () => {
     const slug = nextSlug();
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `#12 [builder 4/9] RUN pnpm install`));
@@ -680,7 +678,6 @@ it(`cancels after asking, and says the sandbox never left its image`, async () =
 
     expect(runDeviceCommand).toHaveBeenCalledWith(`host-1`, `dev-rebuild-cancel`);
     expect(el.textContent).toContain(`Rebuild cancelled`);
-    expect(el.textContent).toContain(`still on the image it had`);
 });
 
 it(`offers no cancel once the restart has begun`, async () => {
