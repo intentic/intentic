@@ -657,14 +657,11 @@ watch([commitMessage, commitBlocker], () => {
 });
 
 // A commit pressed before its message exists (queuedCommit.ts): queued while the lit chip's message is still written.
+// The panel takes the press and shows the queue; the workspace runtime fires it, so leaving this view does not stall it.
 const { queued, canQueue, press } = useQueuedCommit({
     lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
     draft: () => filterDraft.value,
-    written: () => filterMessage.value,
     onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined && chipMove.held.value === undefined,
-    ready: () => commitReady.value && changes.loaded.value,
-    stuck: () => (changes.loaded.value && (blockedByConflicts.value || commitTarget.value.length === 0) ? commitBlocker.value : undefined),
-    commit: () => void runCommit(commitGroups.value),
     // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
     refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
 });

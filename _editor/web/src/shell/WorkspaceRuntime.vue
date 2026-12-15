@@ -10,6 +10,7 @@ import { onScreen } from "../workbench/window/onScreen";
 import { awayFromWindow } from "../workbench/window/inputAway";
 import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackgroundLoader";
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
+import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
 import { reportAway, reportIdle, reportSessionId, reportView } from "../workbench/presence/usePresence";
 import { useSandboxLiveness } from "../features/sandbox/overview/useSandboxLiveness";
 import { offerTimezone } from "../features/sandbox/overview/offerTimezone";
@@ -99,6 +100,8 @@ if (fullWindow) {
 if (fullWindow) {
     // Reports a landing's commit message being drafted; the walk-away happens off the Changes panel itself.
     startDraftingReceipts();
+    // A Commit queued on its message goes when the message lands, wherever the reader has gone since the press.
+    startQueuedCommits();
 
     // Follows the runs that end in this sandbox being replaced, for the same reason: the restart reaches the reader
     // wherever they are, so what explains it cannot live on the card that started it.

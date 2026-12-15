@@ -9,7 +9,7 @@ import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-co
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick } from "vue";
+import { type App, createApp, h, nextTick, ref } from "vue";
 import { workspaceView } from "../../../app/workspaceScope";
 import { queryClient } from "../../../lib/queryPersistence";
 import { router } from "../../../router";
@@ -19,6 +19,7 @@ import { changesKey, COMMIT_RUN, useChanges } from "../../../models/changes/useC
 import { operationAt } from "../../../workbench/operations/operations";
 import { followedRuns } from "../../../models/changes/indexRuns";
 import { commitMessage, nameCommitAfter } from "./commit/commitMessage";
+import { startQueuedCommits } from "./commit/queuedCommit";
 import * as actualSandboxRpc from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
@@ -51,6 +52,8 @@ jest.mock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sand
 const { default: ReviewPanel } = await import("./ReviewPanel.vue");
 
 let app: App | undefined;
+// The panel mounts behind a v-if in the workspace view; leaving the view takes it away while the app stays.
+const panelShown = ref(true);
 
 const mount = async (): Promise<HTMLElement> => {
     // Reads are gated on a live daemon, and the read is the whole subject here, so the connection is stood up for
@@ -58,7 +61,13 @@ const mount = async (): Promise<HTMLElement> => {
     signalConnection({ kind: `switched`, lastKnownOnline: true });
     const el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ setup: () => () => h(ReviewPanel) });
+    // The queued commit's runner lives above every route (WorkspaceRuntime), not in the panel: started here the same way.
+    app = createApp({
+        setup: () => {
+            startQueuedCommits();
+            return () => (panelShown.value ? h(ReviewPanel) : null);
+        },
+    });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.directive(`action`, { mounted: (node: HTMLElement, binding) => node.addEventListener(`click`, () => binding.value()) });
@@ -100,6 +109,7 @@ afterEach(() => {
     // A lit chip's ask lives at module scope, so one test's click would light the next test's chip.
     nameCommitAfter(undefined);
     commitMessage.value = ``;
+    panelShown.value = true;
 });
 
 const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement | undefined =>
@@ -777,6 +787,33 @@ it(`queues a Commit pressed while the lit chip's message is written, and commits
     expect(el.textContent).not.toContain(`Commits as soon as the message is written`);
     press()?.click();
     await settle();
+
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+    await settle();
+    expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
+});
+
+// The complaint this answers: queued, then off to the board, and the commit never went: the watch that fired it lived in
+// the panel and went with it, so the rail kept counting the files until the reader came back to the view.
+it(`commits a queued Commit once its message lands, with the Changes panel no longer open`, async () => {
+    const el = await mount();
+    const staged: GitChanges = {
+        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
+        originAgents: { a1: { title: TITLE, provider: `claude` } },
+    };
+    const writing = { startedAt: Date.now(), steps: [] };
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+    await answer(staged);
+    chip(TITLE)?.click();
+    await settle();
+    await answer(staged);
+    buttonNamed(el, `Commit 1`)?.click();
+    await settle();
+    expect(buttonNamed(el, `Queued`)).toBeDefined();
+
+    panelShown.value = false;
+    await settle();
+    expect(el.textContent).not.toContain(`Queued`);
 
     registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
     await settle();

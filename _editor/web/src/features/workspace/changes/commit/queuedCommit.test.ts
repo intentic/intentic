@@ -4,7 +4,7 @@ import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agen
 import { queueStep, type QueueFacts } from "./queuedCommit";
 
 const running: LandedMessageDraft = { startedAt: 0, steps: [] };
-const waiting: QueueFacts = { queued: { origin: `a1` }, lit: `a1`, draft: running, message: ``, boxIsYours: false };
+const waiting: QueueFacts = { queued: { origin: `a1`, view: {} }, lit: `a1`, draft: running, message: ``, boxIsYours: false };
 
 describe(`queueStep`, () => {
     it(`says nothing when no commit is queued`, () => {
