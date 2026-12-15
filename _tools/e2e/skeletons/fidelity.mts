@@ -69,12 +69,17 @@ const HUB_SECTIONS = [
     [`activity`, `SandboxActivity`],
     [`environment`, `SandboxEnvironment`],
     [`map`, `SandboxMap`],
-    [`access`, `SandboxAccess`],
+    // Their tabs are drawn for real (lazySection.ts), so what waits is the open tab's code: People's, and Browse's, the
+    // tab a browser that has never picked one opens on.
+    [`access`, `AccessPeople`],
     [`roles`, `SandboxRoles`],
     [`models`, `SandboxModels`],
     [`agent`, `SandboxAgent`],
-    [`extensions`, `SandboxExtensions`],
+    [`extensions`, `ExtensionsBrowse`],
 ] as const;
+
+// The sections whose code wait draws the outline their own first read draws, not the generic one: scored and failed.
+const OWN_OUTLINE: ReadonlySet<string> = new Set([`access`, `extensions`]);
 
 const SURFACES: readonly Surface[] = [
     { name: `agents`, path: inDemo(pages.agents()) },
@@ -98,7 +103,7 @@ const SURFACES: readonly Surface[] = [
         name: `section-${tab}`,
         path: hub(tab),
         hold: [`/${component}.vue`, `/${component}-`],
-        generic: true as const,
+        ...(OWN_OUTLINE.has(tab) ? {} : { generic: true as const }),
     })),
 ];
 

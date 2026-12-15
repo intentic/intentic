@@ -9,9 +9,13 @@ import SectionsOutline from "../../components/SectionsOutline.vue";
 // A HUB SECTION'S CODE, FETCHED WHEN THE SECTION IS OPENED. A hub draws one section at a time, so bundling them all
 // into the hub's chunk made a reload of any one page pay for every page. Each section is a chunk of its own instead,
 // waited for the way a route's chunk is (components/viewChunk.ts, drawn by <Await>): nothing for a short wait; past the
-// reveal delay, the section as it last looked (its imprint), or the body of the hub's route outline (SectionsOutline.vue) until it has been
-// seen once, standing until the section's own first reads have answered too; a dead chunk gets loadChunk's one reload,
-// and any other failure a notice with a retry.
+// reveal delay, the section as it last looked (its imprint), or until it has been seen once its outline: the one it names,
+// else the body of the hub's route outline (SectionsOutline.vue), standing until the section's own first reads have
+// answered too; a dead chunk gets loadChunk's one reload, and any other failure a notice with a retry.
+// A SECTION'S FRAME IS NEVER BEHIND ITS CODE. A section whose top is the same whatever it reads (a page's parts as tabs,
+// the verbs at the strip's end) is imported by its hub as it is, and lazy-loads its parts with this instead, each naming
+// the outline its own first read draws (SandboxAccess.vue, SandboxExtensions.vue). An outline drawn by hand for a whole
+// section promised a shape the section did not have, and drifted from it with every change nobody saw beside it.
 // Once the hub has drawn the section it opened on, it warms the rest at idle (useSectionWarmup), so moving between
 // sections draws at once, as it did when they were all in one chunk.
 
@@ -26,8 +30,10 @@ const arriving = new Set<Promise<void>>();
  * A section of a hub whose code is fetched the first time it is drawn: a stand-in for the component `load` resolves to,
  * taking the same props, attributes and slots. `name` tells it apart from the other sections a page can draw together
  * (a settings page and its parts), since what it last looked like is remembered per path, per open part and per section.
+ * `outline` is what it draws on its first wait, before it has a look of its own: the component its own first read draws
+ * (never one drawn for this alone), else the generic outline.
  */
-export const lazySection = <T extends Component>(name: string, load: Loader<T>): T => {
+export const lazySection = <T extends Component>(name: string, load: Loader<T>, outline: Component = SectionsOutline): T => {
     const chunk = viewChunk<Component>(async () => (await load()).default);
 
     const wrapper: Component = defineComponent({
@@ -54,7 +60,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>):
                     { of: section.value, imprint: imprint.value },
                     {
                         default: ({ data }: { readonly data: Component }) => h(data, { ...attrs }, slots),
-                        fallback: () => h(SectionsOutline),
+                        fallback: () => h(outline),
                     },
                 );
         },

@@ -248,7 +248,11 @@ flowchart LR
   been seen once usually paints from the query cache and shows no placeholder at all. A fallback follows these rules:
   - Everything the region draws whatever the answer says is drawn for real, outside the `<Await>` or ahead of the part
     that needs the data: titles with fixed words, tabs, toolbars, filter fields, buttons with fixed labels, explanatory
-    sentences. Where such chrome carries a count from the data, only the count is a bar.
+    sentences. Where such chrome carries a count from the data, only the count is a bar. The same holds for the wait
+    on a section's code: a hub section with such a frame (Access's and Extensions' tabs) is imported by its hub as it
+    is, and lazy-loads its tabs' bodies instead (`_editor/web/src/workbench/hub/lazySection.ts`), each naming as its
+    outline the component its own first read draws. _2026-12-15: both drew the generic outline of row cards, with
+    no tabs, in place of a tab strip over people cards and a tile catalogue._
   - What depends on the answer is drawn with the containers and components the answer uses: rows as `SkeletonRows`
     inside the same `RowGroup`, with `lead`, `description` and `control` matching the slots the real rows fill;
     cards in the same card classes and grid; sections under their real headers. A chart or meter is a block of its

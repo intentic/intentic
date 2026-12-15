@@ -1,3 +1,18 @@
+<script lang="ts">
+import { defineAsyncComponent } from "vue";
+import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
+import ExtensionsBrowseOutline from "./ExtensionsBrowseOutline.vue";
+import ExtensionsInstalledOutline from "./ExtensionsInstalledOutline.vue";
+
+// The tab strip, its verbs and the filter are this section's frame, so the hub imports this file as it is and they are
+// drawn for real while a list's code is on its way; each list is a chunk of its own (lazySection.ts), waited for in the
+// shape its own first read draws. Module scope, so a list drawn once draws at once from then on.
+const ExtensionsInstalled = lazySection(`ExtensionsInstalled`, () => import("./ExtensionsInstalled.vue"), ExtensionsInstalledOutline);
+const ExtensionsBrowse = lazySection(`ExtensionsBrowse`, () => import("./ExtensionsBrowse.vue"), ExtensionsBrowseOutline);
+// Opened by a verb, so fetched when first opened rather than with the frame.
+const NewExtensionDialog = defineAsyncComponent(() => import("./NewExtensionDialog.vue"));
+</script>
+
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { Button, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction } from "@intentic/ui";
@@ -12,11 +27,8 @@ import { dismissOperation, useOperations } from "../../../workbench/operations/o
 import { toListing, updateCount } from "../../../models/sandbox/discoverListing";
 import { openEntryOf } from "./extensionRoute";
 import { endedNotice, ROWS, SECTION } from "./extensionWork";
-import ExtensionsBrowse from "./ExtensionsBrowse.vue";
-import ExtensionsInstalled from "./ExtensionsInstalled.vue";
 import ExtensionUpdatesLine from "./ExtensionUpdatesLine.vue";
 import { INSTALLS, type InstallVerb, installNotice, installsInFlight, listingOf } from "./installsInFlight";
-import NewExtensionDialog from "./NewExtensionDialog.vue";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -122,6 +134,9 @@ const viewOptions = computed(() => [
     { label: t(`sandbox.words.installed`), value: `installed` as View, badge: entries.value.length },
     ...(browsable.value ? [browseOption.value] : []),
 ]);
+
+// The other list, warmed at idle once the open one has drawn, so switching tabs draws at once.
+useSectionWarmup(() => viewOptions.value.map((option) => (option.value === `installed` ? ExtensionsInstalled : ExtensionsBrowse)));
 
 // Work started from this section, kept in the operations ledger rather than here (extensionWork.ts): the section's own
 // verbs, the installed tiles' and Browse's installs. Whatever ended is said in the notice region until put away, which

@@ -1,6 +1,10 @@
 <script lang="ts">
 import { type Component, defineAsyncComponent } from "vue";
 import { lazySection } from "../../workbench/hub/lazySection";
+// Access and Extensions are drawn as they are: their tabs are their frame, the same whatever they read, so they stand
+// while the open tab's code is on its way, and each tab's list is the chunk of its own (lazySection.ts).
+import SandboxAccess from "./access/SandboxAccess.vue";
+import SandboxExtensions from "./extensions/SandboxExtensions.vue";
 
 // Each section's code is a chunk of its own, fetched when the section is first drawn, so a reload of one page does not
 // pay for all of them (workbench/hub/lazySection.ts); the rest are warmed at idle once the open one has drawn. Module
@@ -16,17 +20,16 @@ const SandboxRetention = lazySection(`SandboxRetention`, () => import("./retenti
 const SandboxActivity = lazySection(`SandboxActivity`, () => import("./activity/SandboxActivity.vue"));
 const SandboxEnvironment = lazySection(`SandboxEnvironment`, () => import("./environment/SandboxEnvironment.vue"));
 const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"));
-const SandboxAccess = lazySection(`SandboxAccess`, () => import("./access/SandboxAccess.vue"));
 const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"));
 const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/SandboxMessages.vue"));
 const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"));
 const SandboxAgent = lazySection(`SandboxAgent`, () => import("./overview/SandboxAgent.vue"));
-const SandboxExtensions = lazySection(`SandboxExtensions`, () => import("./extensions/SandboxExtensions.vue"));
 // The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
 // the Extensions and Access sections in the feature graph, so the hub hands it down (models/jobs/agentRunJobs.ts).
 const AgentRunJobs = defineAsyncComponent(() => import("./agent-settings/jobs/AgentRunJobs.vue"));
 
-// The same sections by slug, for the warm-up alone: the template's chain is what draws them.
+// The lazy sections by slug, for the warm-up alone: the template's chain is what draws them. Access and Extensions
+// warm their own tabs once drawn.
 const SECTIONS = new Map<string, Component>([
     [`overview`, SandboxOverview],
     [`usage`, SandboxUsage],
@@ -38,12 +41,10 @@ const SECTIONS = new Map<string, Component>([
     [`activity`, SandboxActivity],
     [`environment`, SandboxEnvironment],
     [`map`, SandboxMap],
-    [`access`, SandboxAccess],
     [`roles`, SandboxRoles],
     [`messages`, SandboxMessages],
     [`models`, SandboxModels],
     [`agent`, SandboxAgent],
-    [`extensions`, SandboxExtensions],
 ]);
 </script>
 

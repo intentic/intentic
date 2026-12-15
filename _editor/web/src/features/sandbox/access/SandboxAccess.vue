@@ -1,3 +1,28 @@
+<script lang="ts">
+import type { Component } from "vue";
+import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
+import AccessPeopleOutline from "./parts/AccessPeopleOutline.vue";
+
+// The tabs are this section's frame, the same whatever the parts read, so the hub imports this file as it is and the
+// tabs are drawn for real while a part's code is on its way; each part is a chunk of its own (lazySection.ts), waited for
+// under them. Module scope, as the hub's own sections are, so a part drawn once draws at once from then on.
+const AccessPeople = lazySection(`AccessPeople`, () => import("./parts/AccessPeople.vue"), AccessPeopleOutline);
+const AccessProfiles = lazySection(`AccessProfiles`, () => import("./parts/AccessProfiles.vue"));
+const SandboxAreas = lazySection(`SandboxAreas`, () => import("../areas/SandboxAreas.vue"));
+const AccessSignIn = lazySection(`AccessSignIn`, () => import("./parts/AccessSignIn.vue"));
+const AccessPrograms = lazySection(`AccessPrograms`, () => import("./parts/AccessPrograms.vue"));
+const AccessAllowed = lazySection(`AccessAllowed`, () => import("./parts/AccessAllowed.vue"));
+
+const PARTS = {
+    people: AccessPeople,
+    profiles: AccessProfiles,
+    areas: SandboxAreas,
+    "sign-in": AccessSignIn,
+    programs: AccessPrograms,
+    allowed: AccessAllowed,
+} satisfies Record<AccessPart, Component>;
+</script>
+
 <script setup lang="ts">
 import { SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -7,14 +32,8 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { ACCESS_PARTS, type AccessPart, LINKED_SANDBOXES_ANCHOR, MEMBER_ACCESS_PARTS, PEOPLE_ACCESS_PARTS } from "../../../models/sandbox/sandboxNav";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
-import AccessProfiles from "./parts/AccessProfiles.vue";
 import OrgHeldSection from "../../organisations/OrgHeldSection.vue";
 import { useOrgPolicy } from "../../organisations/useOrgPolicy";
-import SandboxAreas from "../areas/SandboxAreas.vue";
-import AccessAllowed from "./parts/AccessAllowed.vue";
-import AccessPeople from "./parts/AccessPeople.vue";
-import AccessPrograms from "./parts/AccessPrograms.vue";
-import AccessSignIn from "./parts/AccessSignIn.vue";
 import { useWaitingLinkTasks } from "../../../models/sandbox/useInboundLinks";
 import { useStandingGrants } from "./useStandingGrants";
 
@@ -83,6 +102,9 @@ const part = computed<AccessPart>({
     get: () => parts.value.find((entry) => entry === route.query[`section`]) ?? legacy() ?? first.value,
     set: (value) => void router.push({ query: { ...route.query, section: value === first.value ? undefined : value }, hash: `` }),
 });
+
+// The other parts this reader is offered, warmed at idle once the open one has drawn, so moving between tabs draws at once.
+useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
 </script>
 
 <template>

@@ -15,7 +15,7 @@ import { reloadExtensions } from "../../../extension-host/useExtensionHost";
 import { useOperations } from "../../../workbench/operations/operations";
 import { auditBrief, updateBrief } from "../../../models/sandbox/extensionBrief";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
-import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
+import ExtensionsBrowseOutline from "./ExtensionsBrowseOutline.vue";
 import DiscoverCard from "./DiscoverCard.vue";
 import DiscoverDetail from "./DiscoverDetail.vue";
 import { type DiscoverListing, listingSections, toListing } from "../../../models/sandbox/discoverListing";
@@ -333,15 +333,7 @@ const emptyNote = computed<string | undefined>(() => {
         <!-- Registry loading, on arrival or after a change of registry, draws the listing as it last looked here; until it has
              been seen once, the tile grid's shape. A failed read says so in the section's notice region (`notice`). -->
         <Await :of="loaded" imprint="sandbox.extensions.browse" :label="t(`sandbox.extensionsBrowse.readingRegistry`)">
-            <!-- Until it has been seen once: the verified shelf a registry leads with, under its real heading, as tiles. -->
-            <template #fallback>
-                <div role="status" aria-busy="true">
-                    <span class="sr-only">{{ t(`sandbox.extensionsBrowse.readingRegistry`) }}</span>
-                    <Section :label="t(`sandbox.words.verified`)">
-                        <CatalogSkeleton />
-                    </Section>
-                </div>
-            </template>
+            <template #fallback><ExtensionsBrowseOutline :source="false" /></template>
             <template #failed />
             <!-- The sections and the empty note as one box; only drawn with something in it, or its gap would open a hole. -->
             <div v-if="sections.length > 0 || emptyNote !== undefined" class="flex flex-col gap-6">

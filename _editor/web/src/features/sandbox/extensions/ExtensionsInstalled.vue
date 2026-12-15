@@ -10,7 +10,7 @@ import { useExtensionList } from "../../extensions/useExtensionList";
 import { reloadExtensions } from "../../../extension-host/useExtensionHost";
 import { dismissOperation, useOperations } from "../../../workbench/operations/operations";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
-import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
+import ExtensionsInstalledOutline from "./ExtensionsInstalledOutline.vue";
 import ExtensionCard from "./ExtensionCard.vue";
 import ExtensionDetail from "./ExtensionDetail.vue";
 import ExtensionRemoveDialog from "./ExtensionRemoveDialog.vue";
@@ -336,16 +336,7 @@ const confirmRemove = async (): Promise<void> => {
                  list as it last looked in this sandbox, or until then a section of placeholder tiles. A failed read says so in
                  the section's notice region (`notice`), so nothing is drawn here for it. -->
             <Await :of="loaded" imprint="sandbox.extensions.installed" :label="t(`sandbox.extensionsInstalled.readingSandboxsExtensions`)">
-                <template #fallback>
-                    <div role="status" aria-busy="true">
-                        <span class="sr-only">{{ t(`sandbox.extensionsInstalled.readingSandboxsExtensions`) }}</span>
-                        <!-- The list is grouped by what each extension is for, so the heading is a bar: no group is known yet. -->
-                        <Section>
-                            <template #label><span class="skeleton block h-2.5 w-32" aria-hidden="true" /></template>
-                            <CatalogSkeleton :control="manage" />
-                        </Section>
-                    </div>
-                </template>
+                <template #fallback><ExtensionsInstalledOutline /></template>
                 <template #failed />
                 <!-- The sections and the empty note as one box (never empty once read: no healthy tile means a note), spaced as
                      the column it sits in. -->

@@ -108,6 +108,23 @@ it(`draws nothing for a short wait, the outline past the reveal delay, then the 
     expect(el.querySelector(`[data-section="usage"] [data-turns]`)).not.toBeNull();
 });
 
+it(`draws the outline the section names in place of the generic one`, async () => {
+    jest.useFakeTimers();
+    const chunk = gate(Shown);
+    const Own = defineComponent({ setup: () => () => h(`div`, { role: `status`, "aria-busy": `true`, "data-own": `` }) });
+    const Section = lazySection(`chunk`, chunk.load, Own);
+    const el = await mount(() => h(Section, { label: `usage` }));
+
+    jest.advanceTimersByTime(REVEAL_DELAY_MS);
+    await nextTick();
+    expect(outline(el)?.hasAttribute(`data-own`)).toBe(true);
+    expect(el.querySelectorAll(`[role="status"]`)).toHaveLength(1);
+    // Landed, so no wait is left for the warm-up below to stand behind.
+    jest.useRealTimers();
+    chunk.open();
+    await settle();
+});
+
 it(`draws a section it has drawn once at once, without asking for its chunk again`, async () => {
     const chunk = gate(Shown);
     const Section = lazySection(`chunk`, chunk.load);
