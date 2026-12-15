@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::docker;
-use crate::sandbox::{CONTAINER_PREFIX, DIND_PREFIX, TUNNEL_PREFIX};
+use crate::sandbox::{CONTAINER_PREFIX, DIND_PREFIX, MOVED_SUFFIX, TUNNEL_PREFIX};
 
 /* A removed sandbox's whole Docker footprint, held under a parallel set of names until its grace period runs out. */
 
@@ -414,6 +414,30 @@ fn trash_names(slug: &str) -> [String; 3] {
     container_pairs(slug).map(|(_, trashed)| trashed)
 }
 
+/// The copies a move set aside under this slug's names (`<name>.moved`) that no move still keeps (`kept`, the containers
+/// of the journal's entries not yet removed and within their days). Each holds the very volumes a purge deletes, and
+/// docker refuses to remove a volume any container names, so one left standing kept the purge failing for good: the two
+/// sandboxes an agent moved off radarsu-server by hand on 2026-11-09 renamed their containers `.moved` with no journal
+/// entry, tidy trashed their volumes, and every sweep since was refused (2026-12-15). Pure.
+pub fn abandoned_copies(slug: &str, kept: &[String]) -> Vec<String> {
+    container_pairs(slug)
+        .into_iter()
+        .map(|(live, _)| format!("{live}{MOVED_SUFFIX}"))
+        .filter(|moved| !kept.contains(moved))
+        .collect()
+}
+
+/// The `.moved` containers a recorded move still keeps for its days, whatever sandbox they are of.
+fn kept_copies() -> Vec<String> {
+    let now = crate::sandbox::now_ms();
+    crate::engine::moves::load_journal()
+        .moved
+        .into_iter()
+        .filter(|moved| !moved.removed && moved.remove_after > now)
+        .flat_map(|moved| moved.containers)
+        .collect()
+}
+
 /// Whether the slug may run on this device, under its own name or parked by a swap: true unless docker says both names
 /// are empty, since a purge refused on an engine that did not answer is retried, and one let through deletes a sandbox.
 fn is_live(slug: &str) -> bool {
@@ -421,7 +445,8 @@ fn is_live(slug: &str) -> bool {
         && docker::container_absent(&crate::sandbox::parked_of(slug)))
 }
 
-/// Deletes one removed sandbox for good: its containers in the trash and its data. Idempotent: every step no-ops on
+/// Deletes one removed sandbox for good: its containers in the trash, the `.moved` copies no move keeps any more
+/// ([`abandoned_copies`]), and its data. Idempotent: every step no-ops on
 /// what is already gone.
 ///
 /// Never a live-named container (2026-10-11): it used to `rm -f` those too, so a purge decided on before a restore of
@@ -465,6 +490,9 @@ pub fn delete(slug: &str) -> std::result::Result<(), String> {
 fn discard(slug: &str) -> std::result::Result<(), String> {
     for trashed in trash_names(slug) {
         docker::quiet(&["rm", "-f", &trashed]);
+    }
+    for copy in abandoned_copies(slug, &kept_copies()) {
+        docker::quiet(&["rm", "-f", &copy]);
     }
     for volume in data_volumes(slug) {
         docker::quiet(&["volume", "rm", &volume]);
@@ -545,6 +573,23 @@ mod tests {
         assert_eq!(
             declared_days(b"/* x */\nexport const SANDBOX_RECOVERY_DAYS = 12;\n"),
             12
+        );
+    }
+
+    #[test]
+    fn a_purge_takes_the_copies_a_move_left_unless_a_move_still_keeps_them() {
+        assert_eq!(
+            abandoned_copies("sandbox-850b3ad46a90", &[]),
+            vec![
+                "intentic-sandbox-sandbox-850b3ad46a90.moved",
+                "intentic-sandbox-tunnel-sandbox-850b3ad46a90.moved",
+                "intentic-dind-host-sandbox-850b3ad46a90.moved",
+            ]
+        );
+        let kept = vec!["intentic-sandbox-abc.moved".to_string()];
+        assert_eq!(
+            abandoned_copies("abc", &kept),
+            vec!["intentic-sandbox-tunnel-abc.moved", "intentic-dind-host-abc.moved"]
         );
     }
 
