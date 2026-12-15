@@ -7828,7 +7828,7 @@
             "nothingFoundYet": "Nichts Persönliches gefunden",
             "nothingToShow": "In diesen Anfragen ist nichts Persönliches aufgetaucht.",
             "off": "Aus",
-            "offNote": "Nichts wird umgeleitet oder gelesen: Jede Modellanfrage geht genau wie bisher an ihren Anbieter.",
+            "offNote": "",
             "on": "An",
             "onNote": "",
             "receives": {
@@ -7869,7 +7869,7 @@
             "valuesCount": "{count} Wert | {count} Werte",
             "valuesFound": "{count} Wert gefunden | {count} Werte gefunden",
             "watch": "Beobachten",
-            "watchNote": "Jede Anfrage, die das Gateway abdecken kann, läuft hindurch: Es zeichnet auf, was es maskieren würde, und sendet alles unverändert.",
+            "watchNote": "",
             "watched": "Beobachtet",
             "whatItKeeps": "Nicht vertrauenswürdige Anbieter erhalten statt personenbezogener Daten Tokens wie ⟦PERSON_3⟧; die echten Werte werden in den Antworten wiederhergestellt.",
             "wouldMask": "Unverändert gesendet, da der Schild nur beobachtet.",

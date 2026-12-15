@@ -7828,7 +7828,7 @@
             "nothingFoundYet": "No se encontró nada personal",
             "nothingToShow": "No ha aparecido nada personal en estas solicitudes.",
             "off": "Desactivado",
-            "offNote": "No se redirige ni se lee nada: cada solicitud al modelo llega a su proveedor exactamente igual que antes.",
+            "offNote": "",
             "on": "Activado",
             "onNote": "",
             "receives": {
@@ -7869,7 +7869,7 @@
             "valuesCount": "{count} valor | {count} valores",
             "valuesFound": "{count} valor encontrado | {count} valores encontrados",
             "watch": "Supervisar",
-            "watchNote": "Cada solicitud que la pasarela puede cubrir pasa por ella: registra lo que ocultaría y lo envía todo sin modificar.",
+            "watchNote": "",
             "watched": "Supervisado",
             "whatItKeeps": "Los proveedores sin confianza reciben tokens como ⟦PERSON_3⟧ en lugar de datos personales; los valores reales se restauran en las respuestas.",
             "wouldMask": "Enviado tal cual porque la protección solo supervisa.",

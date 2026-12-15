@@ -7105,7 +7105,7 @@
             "nothingFoundYet": "Nie znaleziono danych osobowych",
             "nothingToShow": "W tych zapytaniach nie pojawiły się dane osobowe.",
             "off": "Wyłączone",
-            "offNote": "Nic nie jest przekierowywane ani odczytywane: każde zapytanie do modelu trafia do dostawcy tak jak dotąd.",
+            "offNote": "",
             "on": "Włączone",
             "onNote": "",
             "receives": {
@@ -7146,7 +7146,7 @@
             "valuesCount": "{count} wartość | {count} wartości | {count} wartości",
             "valuesFound": "{count} znaleziona wartość | {count} znalezione wartości | {count} znalezionych wartości",
             "watch": "Obserwuj",
-            "watchNote": "Każde zapytanie, które bramka może objąć, przechodzi przez nią: zapisuje, co by zamaskowała, i wysyła wszystko bez zmian.",
+            "watchNote": "",
             "watched": "Obserwowano",
             "whatItKeeps": "Niezaufani dostawcy dostają tokeny takie jak ⟦PERSON_3⟧ zamiast danych osobowych, a prawdziwe wartości wracają na swoje miejsce w ich odpowiedziach.",
             "wouldMask": "Wysłane bez zmian, bo osłona tylko obserwuje.",

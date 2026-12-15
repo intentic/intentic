@@ -7828,7 +7828,7 @@
             "nothingFoundYet": "Nothing personal found",
             "nothingToShow": "Nothing personal has turned up in these requests.",
             "off": "Off",
-            "offNote": "Nothing is routed or read: every model request goes to its provider exactly as before.",
+            "offNote": "",
             "on": "On",
             "onNote": "",
             "receives": {
@@ -7869,7 +7869,7 @@
             "valuesCount": "{count} value | {count} values",
             "valuesFound": "{count} value found | {count} values found",
             "watch": "Watch",
-            "watchNote": "Every request the gateway can cover goes through it: it records what it would mask and sends everything unchanged.",
+            "watchNote": "",
             "watched": "Watched",
             "whatItKeeps": "Untrusted providers get tokens like ⟦PERSON_3⟧ instead of personal data; real values are restored in answers.",
             "wouldMask": "Sent as it was, since the shield only watches.",

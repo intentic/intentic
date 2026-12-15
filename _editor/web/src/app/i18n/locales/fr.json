@@ -7828,7 +7828,7 @@
             "nothingFoundYet": "Rien de personnel trouvé",
             "nothingToShow": "Rien de personnel n'est apparu dans ces requêtes.",
             "off": "Désactivé",
-            "offNote": "Rien n'est redirigé ni lu : chaque requête de modèle va à son fournisseur exactement comme avant.",
+            "offNote": "",
             "on": "Activé",
             "onNote": "",
             "receives": {
@@ -7869,7 +7869,7 @@
             "valuesCount": "{count} valeur | {count} valeurs",
             "valuesFound": "{count} valeur trouvée | {count} valeurs trouvées",
             "watch": "Surveiller",
-            "watchNote": "Chaque requête que la passerelle peut couvrir passe par elle : elle enregistre ce qu'elle masquerait et envoie tout sans modification.",
+            "watchNote": "",
             "watched": "Surveillé",
             "whatItKeeps": "Les fournisseurs non fiables reçoivent des tokens comme ⟦PERSON_3⟧ au lieu des données personnelles ; les vraies valeurs sont restaurées dans les réponses.",
             "wouldMask": "Envoyé tel quel, puisque le bouclier ne fait que surveiller.",
