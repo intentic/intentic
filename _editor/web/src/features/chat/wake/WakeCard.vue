@@ -9,7 +9,7 @@ import { destinationLabel } from "./wakeWords";
 
 // The one card the wake listener draws, at the top of the window where an eye lifted from anything finds it: the words
 // it heard and where they are bound, for the moment before they go (send now, send them to the other place, or drop
-// them with Escape); the name heard alone, while it waits for the request; and where the words went, for a moment after.
+// them with Escape), or until the reader sends them when they send spoken words themselves; the name heard alone, while it waits for the request; and where the words went, for a moment after.
 
 const t = useT();
 
@@ -21,13 +21,15 @@ const sent = computed(() => props.delivery.sent.value);
 const called = computed(() => pending.value === undefined && props.listener.mode.value === `called` && props.listener.modeUntil.value !== undefined);
 // Ticks only while a bar runs out under a card: the listener is mounted for the window's whole life, and a clock ten times
 // a second with nothing on screen kept waking the page for nothing.
-const now = useNow(() => pending.value !== undefined || called.value, 100);
+const now = useNow(() => (pending.value !== undefined && !waits.value) || called.value, 100);
 
 const word = computed(() => props.listener.word.value);
 
 // How much of the moment is left, 1 → 0: the bar under the card empties as it runs out.
 const left = (until: number | undefined, span: number): number => (until === undefined ? 0 : Math.max(0, Math.min(1, (until - now.value) / span)));
 const pendingLeft = computed(() => left(pending.value?.until, GLANCE_MS));
+// Waiting for the reader's Send rather than running out: no bar, and the press is the send itself, not a hurry.
+const waits = computed(() => pending.value !== undefined && pending.value.until === undefined);
 const calledLeft = computed(() => left(props.listener.modeUntil.value, CALLED_MS));
 
 const onKey = (event: KeyboardEvent): void => {
@@ -66,14 +68,18 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
                         <span class="min-w-0 truncate">{{ destinationLabel(pending.to) }}</span>
                     </p>
                     <div class="flex flex-wrap items-center gap-1.5">
-                        <Button tier="accent" size="small" thumb @click="delivery.sendNow">{{ t(`chat.wake.sendNow`) }}</Button>
+                        <Button tier="accent" size="small" thumb @click="delivery.sendNow">{{ waits ? t(`chat.wake.send`) : t(`chat.wake.sendNow`) }}</Button>
                         <Button v-if="pending.instead !== undefined" size="small" thumb tier="quiet" @click="delivery.switchRoute">
                             {{ t(`chat.wake.instead`, { destination: destinationLabel(pending.instead) }) }}
                         </Button>
                         <Button size="small" thumb tier="quiet" class="ml-auto" @click="delivery.cancel">{{ t(`chat.wake.cancel`) }}</Button>
                     </div>
                 </div>
-                <div class="absolute inset-x-0 bottom-0 h-0.5 bg-primary-500/70 transition-[width] duration-100 ease-linear" :style="{ width: `${pendingLeft * 100}%` }"></div>
+                <div
+                    v-if="!waits"
+                    class="absolute inset-x-0 bottom-0 h-0.5 bg-primary-500/70 transition-[width] duration-100 ease-linear"
+                    :style="{ width: `${pendingLeft * 100}%` }"
+                ></div>
             </section>
 
             <section

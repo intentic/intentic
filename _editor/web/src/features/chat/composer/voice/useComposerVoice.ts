@@ -14,8 +14,10 @@ import {
     type VoiceUnsupported,
     voiceUnsupported,
 } from "../../../../models/voice/useVoiceInput";
+import { sendsOnPause, voiceSend } from "../../../../models/voice/voiceSend";
 
-// Composer-side half of hands-free voice: one mic tap arms it, and an utterance's pause is the send. Capture
+// Composer-side half of hands-free voice: one mic tap arms it, and an utterance's pause is the send, unless the person
+// chose to send their words themselves (models/voice/voiceSend.ts): then they wait in the box for Send. Capture
 // and transcription live in useVoiceInput; this file owns the send rule, the glance window, the words appearing in
 // the box while they are spoken, the model's setup as the composer shows it, and the state words. Stays armed across
 // turns until the mic is tapped again, typing starts, or the owner calls `quit`.
@@ -100,6 +102,14 @@ const whenQuiet = (busy: () => boolean, done: () => void): (() => void) => {
     }, { flush: `sync` });
     return stop;
 };
+// Switched to sending by hand while words count down: they stay in the box for the Send.
+const whenSentByHand = (armed: Ref<boolean>, disarm: () => void): void => {
+    watch(voiceSend, (now) => {
+        if (now === `confirm` && armed.value) {
+            disarm();
+        }
+    }, { flush: `sync` });
+};
 // A download's pace is read over at least this long before a time left is promised.
 const ETA_AFTER_MS = 1500;
 
@@ -107,13 +117,13 @@ const ETA_AFTER_MS = 1500;
 const BUTTON_HINT: Record<VoiceState, () => TooltipValue> = {
     preparing: () => t(`chat.composerVoice.openingMic`),
     listening: () => t(`chat.composerVoice.stopVoice`),
-    idle: () => ({ title: t(`chat.chatPane.talkHandsFree`), note: t(`chat.composerVoice.pauseSends`) }),
+    idle: () => ({ title: t(`chat.chatPane.talkHandsFree`), note: sendsOnPause() ? t(`chat.composerVoice.pauseSends`) : t(`chat.composerVoice.youSend`) }),
 };
 
 // Shared with the turn's own shortcuts, so an idle mic yields it back.
 const SLOT_HINT: Record<VoiceState, () => string | undefined> = {
     preparing: () => t(`chat.composerVoice.openingMic`),
-    listening: () => t(`chat.composerVoice.listening`),
+    listening: () => (sendsOnPause() ? t(`chat.composerVoice.listening`) : t(`chat.composerVoice.listeningYouSend`)),
     idle: () => undefined,
 };
 
@@ -207,6 +217,7 @@ export const useComposerVoice = (composer: {
         armed.value = false;
         held = false;
     };
+    whenSentByHand(armed, disarm);
 
     // The countdown holds while more words are coming, then gives the glance window again from the last of them.
     const fire = (): void => {
@@ -242,9 +253,8 @@ export const useComposerVoice = (composer: {
     // Synchronous, so a phrase's final replaces its guess before the next guess is drawn after it.
     watch(interim, showGuess, { flush: `sync` });
 
-    // An utterance joins whatever the box already holds (its guess replaced), then the countdown re-arms: a second
-    // utterance inside the glance window extends the message rather than racing it. Words that land after the mic was
-    // stopped are written, not sent.
+    // An utterance joins the box (its guess replaced), then the countdown re-arms: a second one inside the glance window
+    // extends the message. Words landing after a stop, or for a person who sends by hand, are written, not sent.
     const heard = (text: string, { live }: Heard): void => {
         const committed = beforeGuess ?? composer.draft.value.trim();
         beforeGuess = undefined;
@@ -256,7 +266,7 @@ export const useComposerVoice = (composer: {
         }
         composer.draft.value = joinWords(committed, text);
         void nextTick(() => composer.grew());
-        if (!live) {
+        if (!live || !sendsOnPause()) {
             return;
         }
         disarm();

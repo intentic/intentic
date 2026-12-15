@@ -143,6 +143,15 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`settings.settingsNotifications.chimeAsks`), t(`settings.settingsNotifications.chimeFinished`), t(`settings.search.sounds`)],
     },
 
+    // When spoken words go, drawn at the foot of Notifications (settingsNav.ts `within`), on a phone too.
+    {
+        id: `voice-send`,
+        slug: `notifications`,
+        partLabel: () => t(`settings.section.dictation`),
+        title: () => t(`settings.settingsDictation.send`),
+        terms: () => [t(`settings.search.voiceSend`)],
+    },
+
     // Voice, drawn at the foot of Notifications (settingsNav.ts `within`): one card, and only where a desktop-sized
     // window can listen, as the part itself is.
     {

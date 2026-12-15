@@ -5105,6 +5105,7 @@
             "dictateNewAgent": "Dictate to a new agent",
             "fetchFailed": "Voice couldn't download its speech model. Check the sandbox's connection and retry.",
             "listening": "Listening, pause to send, Esc to stop",
+            "listeningYouSend": "Listening: your words wait for Send, Esc to stop",
             "listeningBridged": "Listening: your browser writes, on this device, until voice is ready",
             "listeningSetup": "Listening: keep talking, your words appear as soon as voice is ready",
             "micBlocked": "The microphone is blocked for this site. Allow it in the site controls at the left of the address bar (and in your system's privacy settings, if it's off there too), then press the mic again.",
@@ -5112,6 +5113,7 @@
             "noMic": "No microphone was found.",
             "openingMic": "Opening the microphone…",
             "pauseSends": "Pause to send",
+            "youSend": "Your words wait for Send",
             "retry": "Retry",
             "sending": "Sending: Esc to edit",
             "setupBridged": "your browser is writing meanwhile",
@@ -5573,6 +5575,7 @@
             "toContinue": "Continue in {title}",
             "toAnswer": "Answer in {title}",
             "heardLabel": "Heard “{word}”",
+            "send": "Send",
             "sendNow": "Send now",
             "instead": "{destination} instead",
             "cancel": "Cancel",
@@ -14328,6 +14331,7 @@
             "profile": "Profile",
             "tokens": "API tokens",
             "voice": "Voice",
+            "dictation": "Dictation",
             "organisation": "Organisation",
             "notificationsVoice": "Notifications & voice",
             "projects": "Projects",
@@ -14548,6 +14552,7 @@
             "statusBadge": "badge, tray, taskbar, favicon, tab title, icon",
             "sounds": "chime, audio, sound, beep, ding",
             "wakeWord": "voice, microphone, mic, hands-free, listen, speech",
+            "voiceSend": "voice, speak, hands-free, auto send, send automatically, confirm before sending, review, microphone",
             "productAnalytics": "telemetry, tracking, usage data, opt out",
             "exportData": "download, backup, gdpr, takeout",
             "deleteAccount": "close account, remove account, delete me"
@@ -14874,6 +14879,13 @@
                 "oneBill": "One bill, one card, one date",
                 "hours": "{hours} h/mo"
             }
+        },
+        "settingsDictation": {
+            "group": "Dictation",
+            "send": "Send what you say",
+            "sendNote": "Hands-free in a chat, and after the wake word.",
+            "pause": "After a pause",
+            "confirm": "When I press Send"
         }
     },
     "setup": {

@@ -5105,6 +5105,7 @@
             "dictateNewAgent": "Dictar a un agente nuevo",
             "fetchFailed": "No se pudo descargar el modelo de voz. Revisa la conexión del sandbox y vuelve a intentarlo.",
             "listening": "Escuchando: una pausa envía, Esc detiene",
+            "listeningYouSend": "Escuchando: tus palabras esperan a Enviar, Esc detiene",
             "listeningBridged": "Escuchando: hasta que la voz esté lista, escribe tu navegador, en este dispositivo",
             "listeningSetup": "Escuchando: sigue hablando, tus palabras aparecerán en cuanto la voz esté lista",
             "micBlocked": "El micrófono está bloqueado para este sitio. Permítelo en los controles del sitio, a la izquierda de la barra de direcciones (y en los ajustes de privacidad de tu sistema, si allí también está desactivado), y vuelve a pulsar el micrófono.",
@@ -5112,6 +5113,7 @@
             "noMic": "No se encontró ningún micrófono.",
             "openingMic": "Abriendo el micrófono…",
             "pauseSends": "Pausa para enviar",
+            "youSend": "Tus palabras esperan a Enviar",
             "retry": "Reintentar",
             "sending": "Enviando: Esc para editar",
             "setupBridged": "mientras tanto escribe tu navegador",
@@ -5573,6 +5575,7 @@
             "toContinue": "Seguir en {title}",
             "toAnswer": "Responder en {title}",
             "heardLabel": "Oído «{word}»",
+            "send": "Enviar",
             "sendNow": "Enviar ya",
             "instead": "En su lugar: {destination}",
             "cancel": "Cancelar",
@@ -14328,6 +14331,7 @@
             "profile": "Perfil",
             "tokens": "Tokens de API",
             "voice": "Voz",
+            "dictation": "Dictado",
             "organisation": "Organización",
             "notificationsVoice": "Notificaciones y voz",
             "projects": "Proyectos",
@@ -14548,6 +14552,7 @@
             "statusBadge": "insignia, bandeja, barra de tareas, favicon, título de la pestaña, icono",
             "sounds": "aviso sonoro, audio, sonido, pitido",
             "wakeWord": "voz, micrófono, micro, manos libres, escuchar, habla",
+            "voiceSend": "voz, hablar, manos libres, envío automático, confirmar antes de enviar, revisar, micrófono",
             "productAnalytics": "telemetría, seguimiento, datos de uso, desactivar",
             "exportData": "descargar, copia de seguridad, RGPD, exportación",
             "deleteAccount": "cerrar cuenta, quitar cuenta, borrar cuenta"
@@ -14874,6 +14879,13 @@
                 "oneBill": "Una factura, una tarjeta, una fecha",
                 "hours": "{hours} h/mes"
             }
+        },
+        "settingsDictation": {
+            "group": "Dictado",
+            "send": "Enviar lo que dices",
+            "sendNote": "Manos libres en un chat y tras la palabra de activación.",
+            "pause": "Tras una pausa",
+            "confirm": "Cuando pulso Enviar"
         }
     },
     "setup": {

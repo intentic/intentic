@@ -12,6 +12,7 @@ jest.mock(`../../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: asy
 jest.mock(`../../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 
 const { useComposerVoice } = await import(`./useComposerVoice`);
+const { voiceSend } = await import(`../../../../models/voice/voiceSend`);
 const { activeSandboxId } = await import(`../../../../app/storage/activeSandbox`);
 const { page, toInside } = await import(`../../../../lib/routes/links`);
 type Voice = ReturnType<typeof useComposerVoice>;
@@ -99,6 +100,7 @@ const mounted = (
 
 afterEach(() => {
     jest.useRealTimers();
+    voiceSend.value = `pause`;
 });
 
 describe(`a page that can never record`, () => {
@@ -223,6 +225,35 @@ describe(`words as they are spoken`, () => {
         voice.quit();
         expect(calls).toContain(`abandon`);
         expect(draft.value).toBe(`half a sent`);
+    });
+});
+
+describe(`a person who sends their words themselves`, () => {
+    it(`finds every phrase in the box, never sent, with the mic still listening for more`, () => {
+        jest.useFakeTimers();
+        voiceSend.value = `confirm`;
+        const { voice, draft, sent, say } = mounted();
+        expect(voice.buttonHint.value).toEqual({ title: `Talk hands-free`, note: `Your words wait for Send` });
+        voice.toggle();
+        expect(voice.slotHint.value).toBe(`Listening: your words wait for Send, Esc to stop`);
+        say(`Fix the build.`);
+        say(`Then rerun the tests.`);
+        jest.advanceTimersByTime(10_000);
+        expect(sent).toEqual([]);
+        expect(voice.armed.value).toBe(false);
+        expect(voice.on.value).toBe(true);
+        expect(draft.value).toBe(`Fix the build. Then rerun the tests.`);
+    });
+
+    it(`keeps words already counting down in the box when the choice changes under them`, () => {
+        jest.useFakeTimers();
+        const { voice, draft, sent, say } = mounted();
+        voice.toggle();
+        say(`Ship it.`);
+        expect(voice.armed.value).toBe(true);
+        voiceSend.value = `confirm`;
+        jest.advanceTimersByTime(5000);
+        expect([draft.value, sent, voice.armed.value]).toEqual([`Ship it.`, [], false]);
     });
 });
 

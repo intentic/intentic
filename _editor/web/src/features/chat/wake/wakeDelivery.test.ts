@@ -11,12 +11,13 @@ const { GLANCE_MS, WakeDelivery } = await import(`./wakeDelivery`);
 
 const NOW = 1_800_000_000_000;
 
-const harness = (open: WakeConversation[] = [], focused?: string) => {
+const harness = (open: WakeConversation[] = [], focused?: string, waits = false) => {
     const calls: string[] = [];
     let minted = 0;
     let answers = true;
     const host: DeliveryHost = {
         now: () => NOW,
+        waitsForSend: () => waits,
         lookup: (id) => open.find((conversation) => conversation.id === id),
         focused: () => open.find((conversation) => conversation.id === focused),
         startNew: (text) => {
@@ -129,4 +130,31 @@ test(`words that answer a waiting card answer it; words that do not are said bac
     delivery.heard({ text: `banana`, via: `following` });
     delivery.sendNow();
     expect(calls).toEqual([`answer:a:banana`, `unclear`]);
+});
+
+test(`for a reader who sends spoken words themselves, the words wait on the card until sent, switched or dropped`, async () => {
+    jest.useFakeTimers();
+    const { delivery, calls } = harness([chat(`a`, { lastSaidAt: NOW - 60_000 })], `a`, true);
+    delivery.heard({ text: `and add tests`, via: `wake` });
+    expect(delivery.pending.value?.until).toBeUndefined();
+    await advanceTimersByTimeAsync(GLANCE_MS * 10);
+    expect(calls).toEqual([]);
+    delivery.switchRoute();
+    await advanceTimersByTimeAsync(GLANCE_MS * 10);
+    expect(calls).toEqual([]);
+    expect(delivery.pending.value?.until).toBeUndefined();
+    delivery.sendNow();
+    expect(calls).toEqual([`new:new-1:and add tests`, `hold`, `sent`, `notify:new`]);
+});
+
+test(`for that reader, the request a new session was opened for waits on the card too`, async () => {
+    jest.useFakeTimers();
+    const { delivery, calls } = harness([], undefined, true);
+    delivery.heard({ text: `new session`, via: `wake` });
+    delivery.heard({ text: `write the release notes`, via: `called` });
+    await advanceTimersByTimeAsync(GLANCE_MS * 10);
+    expect(calls).toEqual([`new:new-1:`, `expect`]);
+    expect(delivery.pending.value?.to.route).toEqual({ kind: `continue`, id: `new-1`, why: `thread` });
+    delivery.sendNow();
+    expect(calls).toEqual([`new:new-1:`, `expect`, `continue:new-1:write the release notes`, `hold`, `sent`, `notify:continue`]);
 });

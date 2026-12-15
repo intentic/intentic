@@ -21,20 +21,19 @@ it(`offers every section on a desktop where a plan is sold, account first, then 
     ]);
 });
 
-it(`draws the wake word under Notifications and gives privacy its own page`, () => {
-    expect(parts(true)).toEqual([`notifications#voice`]);
+it(`draws dictation and the wake word under Notifications and gives privacy its own page`, () => {
+    expect(parts(true)).toEqual([`notifications#dictation`, `notifications#voice`]);
 });
 
 it(`leaves billing out where no plan is sold`, () => {
     expect(slugs(false)).toEqual([`profile`, `organisation`, `access`, `data`, `projects`, `appearance`, `notifications`, `keybindings`, `tokens`]);
 });
 
-it(`leaves keybindings and the wake word out of a phone's index, and Notifications its own name there`, () => {
+it(`leaves keybindings and the wake word out of a phone's index, but keeps dictation, which a phone's composer does too`, () => {
     expect(slugs(true, true)).toEqual([`profile`, `billing`, `organisation`, `access`, `data`, `projects`, `appearance`, `notifications`, `tokens`]);
-    expect(parts(true, true)).toEqual([]);
-    const desktop = settingsSections(true, false, false).find((section) => section.slug === `notifications`);
+    expect(parts(true, true)).toEqual([`notifications#dictation`]);
     const phone = settingsSections(true, true, false).find((section) => section.slug === `notifications`);
-    expect(desktop?.label).not.toBe(phone?.label);
+    expect(phone?.label).toBe(`Notifications & voice`);
 });
 
 it(`leaves notifications, the wake word, project claims and the access map out of a window with no sandbox to push them, hear it or draw`, () => {
@@ -61,7 +60,10 @@ it(`leaves the tokens out of a non-coder's index, and their heading with them, b
 it(`sends a part's old address and its name to its anchor on the section it is drawn on`, () => {
     const data = toHome(undefined, page.account(`data`));
     const voice = toHome(undefined, page.account(`notifications`, { hash: `voice` }));
-    expect(settingsPartHosts()).toEqual([{ part: `voice`, host: `notifications` }]);
+    expect(settingsPartHosts()).toEqual([
+        { part: `dictation`, host: `notifications` },
+        { part: `voice`, host: `notifications` },
+    ]);
     expect(settingsDestinations(true).find((place) => place.slug === `data`)?.path).toBe(data);
     expect(settingsDestinations(true).find((place) => place.slug === `profile`)?.path).toBe(toHome(undefined, page.account()));
     expect(settingsPartPath(`voice`)).toBe(voice);

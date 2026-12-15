@@ -24,6 +24,8 @@ export const ACCOUNT_PREFERENCE_KEYS: readonly string[] = [
     `ui-diff-show-comments`,
     `ui-file-hide-comments`,
     `ui-markdown-outline`,
+    // Whether words spoken hands-free go by themselves after a pause or wait for Send (models/voice/voiceSend.ts).
+    `ui-voice-send`,
 ];
 // Left out on purpose. `ui-audience`: the words are the sandbox's to keep (client/sandbox/audienceSync.ts).
 // `ui-profile`: which link brought this browser, a fact about the browser.

@@ -9,6 +9,7 @@ import { onScreen } from "../../../workbench/window/onScreen";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { handsFreeOn } from "../composer/voice/useComposerVoice";
+import { sendsOnPause } from "../../../models/voice/voiceSend";
 import { summonChat, summonTurn } from "../../../models/conversations/run/summon";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { active, conversations } from "../../../models/conversations/tabs/useChat-tabs";
@@ -66,6 +67,7 @@ const asWake = (conversation: Conversation): WakeConversation => ({
 
 const delivery = new WakeDelivery({
     now: Date.now,
+    waitsForSend: () => !sendsOnPause(),
     lookup: (id) => {
         const conversation = open(id);
         return conversation === undefined ? undefined : asWake(conversation);

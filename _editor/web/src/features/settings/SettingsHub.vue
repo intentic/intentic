@@ -15,6 +15,7 @@ const SettingsKeybindings = lazySection(`SettingsKeybindings`, () => import("./S
 const SettingsTokens = lazySection(`SettingsTokens`, () => import("./SettingsTokens.vue"));
 const OrgConsole = lazySection(`OrgConsole`, () => import("../organisations/OrgConsole.vue"));
 const SettingsVoice = lazySection(`SettingsVoice`, () => import("./SettingsVoice.vue"));
+const SettingsDictation = lazySection(`SettingsDictation`, () => import("./SettingsDictation.vue"));
 const SettingsData = lazySection(`SettingsData`, () => import("./SettingsData.vue"));
 const SettingsProjects = lazySection(`SettingsProjects`, () => import("./SettingsProjects.vue"));
 const AccessMap = lazySection(`AccessMap`, () => import("./access-map/AccessMap.vue"));
@@ -31,6 +32,7 @@ const SECTIONS = {
     keybindings: SettingsKeybindings,
     tokens: SettingsTokens,
     voice: SettingsVoice,
+    dictation: SettingsDictation,
     data: SettingsData,
     projects: SettingsProjects,
 } satisfies Record<SettingsSlug | SettingsPartSlug, Component>;
@@ -158,7 +160,8 @@ useSectionWarmup(() => sections.value.flatMap((section) => pageOf(section.slug))
                 <OrgConsole v-else-if="slug === `organisation`" />
                 <AccessMap v-else-if="slug === `access`" />
                 <section v-for="part in partsOf(slug)" :id="part.slug" :key="part.slug" class="scroll-mt-4">
-                    <SettingsVoice v-if="part.slug === `voice`" />
+                    <SettingsDictation v-if="part.slug === `dictation`" />
+                    <SettingsVoice v-else-if="part.slug === `voice`" />
                 </section>
             </div>
         </template>

@@ -6,7 +6,8 @@ import { askedForNew } from "../../../models/voice/wakeWord";
 
 // Where a request said to the agent by name goes, and the moment before it goes. The rule is wakeRoute.ts's; this is the
 // doing: the words wait GLANCE_MS on a card that says where they are bound, which the reader may send at once, send to
-// the other place instead, or drop, and then they go. What it went to becomes the exchange under way (the thread),
+// the other place instead, or drop, and then they go; for a reader who sends spoken words themselves
+// (models/voice/voiceSend.ts), they wait on the card until sent or dropped. What it went to becomes the exchange under way (the thread),
 // which the next request may go on in. Free of the chat's own modules, which the shell wires in (WakeListener.vue), so
 // the doing can be pinned without a chat.
 
@@ -24,6 +25,8 @@ export interface WakeConversation extends WakeTarget {
 /** What the delivery needs of the chat around it. */
 export interface DeliveryHost {
     readonly now: () => number;
+    /** The reader sends spoken words themselves: the card waits for its Send rather than running out. */
+    readonly waitsForSend: () => boolean;
     /** A conversation open in this window, by id. */
     readonly lookup: (id: string) => WakeConversation | undefined;
     /** The chat in front of the reader, while this window is on screen. */
@@ -59,8 +62,8 @@ export interface PendingWake {
     readonly to: Destination;
     /** The other place they could go, offered as the switch. */
     readonly instead: Destination | undefined;
-    /** When they go by themselves (epoch ms). */
-    readonly until: number;
+    /** When they go by themselves (epoch ms), or undefined while they wait for the reader's Send. */
+    readonly until: number | undefined;
     /** The reader switched them once already. */
     readonly switched: boolean;
 }
@@ -91,8 +94,14 @@ export class WakeDelivery {
         const opened = this.calledFor === undefined ? undefined : this.host.lookup(this.calledFor);
         this.calledFor = undefined;
         if (request.via === `called` && opened !== undefined) {
-            // The request a new session was opened to wait for: it goes there, no question.
-            this.go(request.text, this.destination({ kind: `continue`, id: opened.id, why: `thread` }), false);
+            // The request a new session was opened to wait for: it goes there, no question, and at once unless the
+            // reader sends spoken words themselves.
+            const to = this.destination({ kind: `continue`, id: opened.id, why: `thread` });
+            if (!this.host.waitsForSend()) {
+                this.go(request.text, to, false);
+                return;
+            }
+            this.pending.value = { text: request.text, to, instead: undefined, until: undefined, switched: false };
             return;
         }
         const asked = askedForNew(request.text);
@@ -112,10 +121,10 @@ export class WakeDelivery {
             text,
             to: this.destination(route),
             instead: instead === undefined ? undefined : this.destination(instead),
-            until: this.host.now() + GLANCE_MS,
+            until: undefined,
             switched: false,
         };
-        this.timer = setTimeout(this.sendNow, GLANCE_MS);
+        this.runOut();
     };
 
     /** Sends the waiting words now, where the card says. */
@@ -135,8 +144,8 @@ export class WakeDelivery {
             return;
         }
         clearTimeout(this.timer);
-        this.pending.value = { ...waiting, to: waiting.instead, instead: waiting.to, until: this.host.now() + GLANCE_MS, switched: !waiting.switched };
-        this.timer = setTimeout(this.sendNow, GLANCE_MS);
+        this.pending.value = { ...waiting, to: waiting.instead, instead: waiting.to, switched: !waiting.switched };
+        this.runOut();
     };
 
     /** Drops the waiting words. */
@@ -153,6 +162,20 @@ export class WakeDelivery {
         this.clearPending();
         clearTimeout(this.sentTimer);
     };
+
+    // The waiting words' moment, from now: they go by themselves when it passes, unless the reader sends them.
+    private runOut(): void {
+        const waiting = this.pending.value;
+        if (waiting === undefined) {
+            return;
+        }
+        if (this.host.waitsForSend()) {
+            this.pending.value = { ...waiting, until: undefined };
+            return;
+        }
+        this.pending.value = { ...waiting, until: this.host.now() + GLANCE_MS };
+        this.timer = setTimeout(this.sendNow, GLANCE_MS);
+    }
 
     private clearPending(): void {
         clearTimeout(this.timer);

@@ -5050,6 +5050,7 @@
             "dictateNewAgent": "Podyktuj nowemu agentowi",
             "fetchFailed": "Nie udało się pobrać modelu mowy. Sprawdź połączenie sandboxa i spróbuj ponownie.",
             "listening": "Słucham: pauza wysyła, Esc zatrzymuje",
+            "listeningYouSend": "Słucham: słowa czekają na Wyślij, Esc zatrzymuje",
             "listeningBridged": "Słucham: do czasu gotowości głosu pisze przeglądarka, na tym urządzeniu",
             "listeningSetup": "Słucham: mów dalej, słowa pojawią się, gdy głos będzie gotowy",
             "micBlocked": "Mikrofon jest zablokowany dla tej witryny. Zezwól na niego w ustawieniach witryny po lewej stronie paska adresu (i w ustawieniach prywatności systemu, jeśli tam też jest wyłączony), a potem ponownie naciśnij mikrofon.",
@@ -5057,6 +5058,7 @@
             "noMic": "Nie znaleziono mikrofonu.",
             "openingMic": "Otwieram mikrofon…",
             "pauseSends": "Pauza wysyła",
+            "youSend": "Słowa czekają na Wyślij",
             "retry": "Spróbuj ponownie",
             "sending": "Wysyłam: Esc, by edytować",
             "setupBridged": "w międzyczasie pisze przeglądarka",
@@ -5573,6 +5575,7 @@
             "toContinue": "Dalej w: {title}",
             "toAnswer": "Odpowiedź w: {title}",
             "heardLabel": "Usłyszano „{word}”",
+            "send": "Wyślij",
             "sendNow": "Wyślij teraz",
             "instead": "Zamiast tego: {destination}",
             "cancel": "Anuluj",
@@ -13604,6 +13607,7 @@
             "profile": "Profil",
             "tokens": "Tokeny API",
             "voice": "Głos",
+            "dictation": "Dyktowanie",
             "organisation": "Organizacja",
             "notificationsVoice": "Powiadomienia i głos",
             "projects": "Projekty",
@@ -13824,6 +13828,7 @@
             "statusBadge": "plakietka, zasobnik, pasek zadań, favicon, tytuł karty, ikona",
             "sounds": "sygnał, dźwięk, audio, piknięcie",
             "wakeWord": "głos, mikrofon, mikro, bez użycia rąk, słuchaj, mowa",
+            "voiceSend": "głos, mówienie, bez rąk, automatyczne wysyłanie, potwierdź przed wysłaniem, przejrzyj, mikrofon",
             "productAnalytics": "telemetria, śledzenie, dane o użyciu, rezygnacja",
             "exportData": "pobierz, kopia zapasowa, RODO, eksport",
             "deleteAccount": "zamknij konto, usuń konto, skasuj konto"
@@ -14150,6 +14155,13 @@
                 "oneBill": "Jeden rachunek, jedna karta, jedna data",
                 "hours": "{hours} godz./mies."
             }
+        },
+        "settingsDictation": {
+            "group": "Dyktowanie",
+            "send": "Wysyłanie tego, co mówisz",
+            "sendNote": "Bez rąk w czacie i po słowie wybudzającym.",
+            "pause": "Po pauzie",
+            "confirm": "Gdy kliknę Wyślij"
         }
     },
     "setup": {

@@ -5105,6 +5105,7 @@
             "dictateNewAgent": "Dicter à un nouvel agent",
             "fetchFailed": "Impossible de télécharger le modèle vocal. Vérifiez la connexion de la sandbox et réessayez.",
             "listening": "À l'écoute : une pause envoie, Échap arrête",
+            "listeningYouSend": "À l'écoute : vos mots attendent Envoyer, Échap arrête",
             "listeningBridged": "À l'écoute : en attendant que la voix soit prête, votre navigateur écrit, sur cet appareil",
             "listeningSetup": "À l'écoute : continuez, vos mots apparaîtront dès que la voix sera prête",
             "micBlocked": "Le micro est bloqué pour ce site. Autorisez-le dans les paramètres du site, à gauche de la barre d'adresse (et dans les réglages de confidentialité de votre système, s'il y est aussi désactivé), puis appuyez à nouveau sur le micro.",
@@ -5112,6 +5113,7 @@
             "noMic": "Aucun micro trouvé.",
             "openingMic": "Ouverture du micro…",
             "pauseSends": "Pause pour envoyer",
+            "youSend": "Vos mots attendent Envoyer",
             "retry": "Réessayer",
             "sending": "Envoi : Échap pour modifier",
             "setupBridged": "en attendant, votre navigateur écrit",
@@ -5573,6 +5575,7 @@
             "toContinue": "Continuer dans {title}",
             "toAnswer": "Répondre dans {title}",
             "heardLabel": "« {word} » entendu",
+            "send": "Envoyer",
             "sendNow": "Envoyer maintenant",
             "instead": "Plutôt : {destination}",
             "cancel": "Annuler",
@@ -14328,6 +14331,7 @@
             "profile": "Profil",
             "tokens": "Jetons d'API",
             "voice": "Voix",
+            "dictation": "Dictée",
             "organisation": "Organisation",
             "notificationsVoice": "Notifications et voix",
             "projects": "Projets",
@@ -14548,6 +14552,7 @@
             "statusBadge": "badge, zone de notification, barre des tâches, favicon, titre de l'onglet, icône",
             "sounds": "signal sonore, audio, son, bip",
             "wakeWord": "voix, microphone, micro, mains libres, écouter, parole",
+            "voiceSend": "voix, parler, mains libres, envoi automatique, confirmer avant d'envoyer, relire, micro",
             "productAnalytics": "télémétrie, suivi, données d'utilisation, désactiver",
             "exportData": "télécharger, sauvegarde, RGPD, export",
             "deleteAccount": "fermer le compte, retirer le compte, effacer le compte"
@@ -14874,6 +14879,13 @@
                 "oneBill": "Une facture, une carte, une date",
                 "hours": "{hours} h/mois"
             }
+        },
+        "settingsDictation": {
+            "group": "Dictée",
+            "send": "Envoyer ce que vous dites",
+            "sendNote": "Mains libres dans un chat, et après le mot d'éveil.",
+            "pause": "Après une pause",
+            "confirm": "Quand j'appuie sur Envoyer"
         }
     },
     "setup": {

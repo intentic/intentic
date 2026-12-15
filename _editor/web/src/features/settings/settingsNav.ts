@@ -89,15 +89,19 @@ const SETTINGS_SECTIONS = [
     // Which of the account's sandboxes answers for which project (account-level report routing, api projects/).
     { slug: `projects`, icon: `folder`, group: `account`, sandbox: true },
     { slug: `appearance`, icon: `palette`, group: `preferences` },
-    // What a sandbox's daemon pushes to this device (usePushNotifications.ts), and, below it, whether this device
-    // listens for the agent's name (chat/wake): its own microphone, heard by the sandbox's model. What this device says
-    // and what it hears, both per device; Voice was a row of its own, of one switch, until 2026-10-17.
+    // What a sandbox's daemon pushes to this device (usePushNotifications.ts), and, below it, when spoken words go
+    // (Dictation, models/voice/voiceSend.ts: the account's, and a phone's too) and whether this device listens for the
+    // agent's name (chat/wake): its own microphone, heard by the sandbox's model. Voice was a row of its own, of one
+    // switch, until 2026-10-17.
     {
         slug: `notifications`,
         icon: `volume-up`,
         group: `preferences`,
         sandbox: true,
-        within: [{ slug: `voice`, icon: `microphone`, sandbox: true, desktop: true }],
+        within: [
+            { slug: `dictation`, icon: `microphone`, sandbox: true },
+            { slug: `voice`, icon: `microphone`, sandbox: true, desktop: true },
+        ],
         withinLabel: `notificationsVoice`,
     },
     // Everyone's, not only a developer's: a Mac user who finds ⌃⇧X foreign looks here first (until 2026-10-26 it was
