@@ -150,10 +150,11 @@ const listId = useId();
                 <span class="shrink-0" data-notice-receipt-profile>{{ ranAs }}</span>
             </template>
             <span class="min-w-1 flex-1" />
+            <!-- Its plate ends at the column's edge: past it is the reader's gutter, where the fork mark stands (ChatForkCut). -->
             <button
                 v-if="count > 0"
                 type="button"
-                class="-mr-1.5 flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-overlay hover:text-muted"
+                class="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-overlay hover:text-muted"
                 :aria-expanded="open"
                 :aria-controls="listId"
                 data-notice-receipt-count
