@@ -27,6 +27,10 @@ const WIDTH_KEY = `ui-chat-width`;
 // Shared by chat panes and their column floor; a mismatch reintroduces a scrollbar, not a narrower layout.
 export const MIN_PANE_PX = 352;
 
+// A column folded to a strip where it stood: tucked tabs' icons (shell/side/SideTucked.vue), a covered page's spine
+// (shell/side/PageSpine.vue).
+export const STRIP_PX = 32;
+
 // Default leaves slack above the floor for the composer's optional controls; max stays under the viewport.
 export const DEFAULT_CHAT_WIDTH = 432;
 const NARROW_DEFAULT_CHAT_WIDTH = 360;
@@ -135,13 +139,25 @@ const HOME_ARRANGE_KEY = `ui-home-arrange`;
 // reads also follows the account to other devices (app/accountPreferenceKeys.ts); sizes and positions do not, since a
 // width that suits one screen is wrong on another.
 
-// Clamped to a floor and ~95% of the viewport, sliver reserved for the workspace, after subtracting the icon rail's
-// width (the chat column sits beside it) and converting from screen pixels.
+// allow(module-state): the window's own width, which no sandbox switch changes
+const windowWidthRef = shallowRef(globalThis.innerWidth ?? 0);
+globalThis.addEventListener?.(`resize`, () => {
+    windowWidthRef.value = globalThis.innerWidth;
+});
+/** The window's width in screen pixels, followed as it resizes, for a layout that changes shape with it. */
+export const windowWidth = readonly(windowWidthRef);
+
+// The room the rail leaves the page and the side panel together. `width`, in screen pixels, for a caller that follows the
+// window's width reactively (`windowWidth`).
+export const roomBesideRail = (width: number = window.innerWidth): number => toAppPx(width - ICON_RAIL_SCREEN_PX);
+
 /**
- * The one bound that moves: tracks the viewport and the rail beside it, so the seam is handed a function rather than a
- * constant.
+ * THE CHAT'S EDGE STOPS WHERE THE PAGE BESIDE IT WOULD GET LESS THAN A PANE. Until 2026-12-15 it went to 95% of the room,
+ * and a page left a sliver of it (the Agents board a column of rings) was worth nothing to anyone. Drawn on past half a
+ * pane more, the chat covers the page instead (models/conversations/panel/chatPanelLayout.ts `chatFills`). The one bound
+ * that moves, so the seam is handed a function rather than a constant; never under the chat's own floor.
  */
-export const maxChatWidth = (): number => Math.min(MAX_CHAT_WIDTH, toAppPx((window.innerWidth - ICON_RAIL_SCREEN_PX) * 0.95));
+export const maxChatWidth = (width?: number): number => Math.max(MIN_CHAT_WIDTH, Math.min(MAX_CHAT_WIDTH, roomBesideRail(width) - MIN_PANE_PX));
 const clampWidth = (px: number): number => Math.round(Math.max(MIN_CHAT_WIDTH, Math.min(px, maxChatWidth())));
 
 // A popped-out chat's side panel (FloatingSection.vue), its own width since that window holds no rail and no section:
@@ -153,8 +169,8 @@ export const defaultFloatingSideWidth = (): number => clampFloatingSideWidth(toA
 
 // Split, the beside column shares the room the rail and the chat leave with the section in the main area: at most all
 // of it but one pane for that section, and half of it until dragged. Unsplit, it takes all of that room.
-// `windowWidth`, in screen pixels, for a caller that follows the window's width reactively (shell/side/sideLayout.ts).
-export const roomBesideChat = (windowWidth: number = window.innerWidth): number => toAppPx(windowWidth - ICON_RAIL_SCREEN_PX) - chatWidth.value;
+// `width`, in screen pixels, for a caller that follows the window's width reactively (shell/side/sideLayout.ts).
+export const roomBesideChat = (width: number = window.innerWidth): number => roomBesideRail(width) - chatWidth.value;
 const maxBesideWidth = (): number => Math.max(MIN_PANE_PX, roomBesideChat() - MIN_PANE_PX);
 const clampBesideWidth = (px: number): number => Math.round(Math.max(MIN_PANE_PX, Math.min(px, maxBesideWidth())));
 export const defaultBesideWidth = (): number => clampBesideWidth(roomBesideChat() / 2);
@@ -170,6 +186,9 @@ const clampSidePaneWidth = (px: number): number => Math.round(Math.max(MIN_SIDE_
 const terminalOpen = sandboxRef<boolean>(() => readWindowState(terminalOpenKey(activeSandboxId.value), parseTerminalOpen) ?? false);
 
 const chatWidth = numberPreference(WIDTH_KEY, clampWidth, defaultChatWidth);
+// The chat's column as drawn: its stored width, given up down to its floor in a window narrower than the one it was set in,
+// so the page beside it keeps its pane. Stored as it was, so the window widening again brings it back.
+const chatFitWidth = computed(() => Math.min(chatWidth.value, maxChatWidth(windowWidthRef.value)));
 const floatingSideWidth = numberPreference(FLOATING_SIDE_WIDTH_KEY, clampFloatingSideWidth, defaultFloatingSideWidth);
 const sidebarWidth = numberPreference(SIDEBAR_WIDTH_KEY, clampSidebarWidth, defaultSidebarWidth);
 const reviewListWidth = numberPreference(REVIEW_LIST_WIDTH_KEY, clampReviewListWidth, defaultReviewListWidth);
@@ -315,6 +334,7 @@ const toggleMarkdownOutline = (): void => {
 export function useLayout() {
     return {
         chatWidth,
+        chatFitWidth,
         liveChatWidth: readonly(liveChatWidth),
         floatingSideWidth,
         sidebarWidth,

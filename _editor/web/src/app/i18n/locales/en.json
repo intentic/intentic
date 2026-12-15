@@ -15594,7 +15594,10 @@
             "unavailable": "Not available",
             "unavailableNote": "The extension that shows it is off or was removed.",
             "closeTab": "Close {title}",
-            "showChat": "Show chat"
+            "showChat": "Show chat",
+            "showPage": "Show {page}",
+            "showPageUnnamed": "Show page",
+            "showPageNote": "Or drag its edge right"
         },
         "useNavigationCommands": {
             "add": "Add…"
@@ -15608,7 +15611,10 @@
             "settings": "Settings",
             "togglePanel": "Toggle Panel",
             "tuckChat": "Tuck Chat Away",
-            "showChat": "Show Chat"
+            "showChat": "Show Chat",
+            "toggleChatOverPage": "Toggle Chat Over Page",
+            "chatOverPage": "Widen Chat Over Page",
+            "showPageBeside": "Show Page Beside Chat"
         },
         "windowControls": {
             "maximise": "Maximise",

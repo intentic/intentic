@@ -106,6 +106,8 @@ export const BUILTIN_COMMANDS = {
     },
     // The side panel's own fold (side.toggleTucked) for the chat column. Unbound: F9 is spent.
     "chat.toggleTucked": { title: () => t(`shell.useShellCommands.tuckChat`), category: CHAT, icon: `chevrons-right` },
+    // The chat over the page beside it, from the rail to the window's edge, or the page back (chatPanelLayout.ts `chatFills`).
+    "chat.toggleFills": { title: () => t(`shell.useShellCommands.toggleChatOverPage`), category: CHAT, icon: `arrows-h` },
     "terminal.toggleFloating": {
         title: () => t(`shell.useShellCommands.moveIntoNewWindow`),
         category: TERMINAL,

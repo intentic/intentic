@@ -19,9 +19,10 @@ const PAIRED_BOARD_REM = 56;
 // 90rem until 2026-11-23, which kept that screen in two columns whenever a lane was empty (pinned in boardGrid.test.ts).
 export const ROOMY_BOARD_REM = 66;
 
-// HOW MUCH OF A CARD FITS, read off the same measured width. Beside a chat stretched wide the stacked board narrows to a
-// sliver (the chat may take 95% of the window, useLayout's maxChatWidth), and the row card's corner, which never wraps,
-// left its title a few letters ("Re…") or none at all. So under 20rem a card sheds what it carries and keeps what a
+// HOW MUCH OF A CARD FITS, read off the same measured width. Beside a chat stretched wide the stacked board narrowed to a
+// sliver (until 2026-12-15 the chat could take 95% of the window; now it stops where the page keeps a pane, useLayout's
+// maxChatWidth, and covers the page past that), and the row card's corner, which never wraps, left its title a few letters
+// ("Re…") or none at all; a larger text size or a narrow window still narrows the board that far. So under 20rem a card sheds what it carries and keeps what a
 // squeezed board is scanned for: which agent, whether it needs the reader, how far it got, and when.
 // - full:    the card as it is.
 // - compact: the title takes the card's width; the "when", the stamps and the standing share the line under it; then the

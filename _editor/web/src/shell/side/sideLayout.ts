@@ -1,10 +1,11 @@
-import { computed, ref, watch } from "vue";
+import type { IconName } from "@intentic/ui";
+import { computed, type InjectionKey, type Ref, watch } from "vue";
 import { chatInSidePanel, chatTucked } from "../../models/conversations/panel/chatPanelLayout";
 import { sandboxBeside } from "../../models/home/masterRail";
 import { forgetInsistence, useSidePanel } from "../../workbench/side/sideTabs";
 import { shownSideTabs } from "../../workbench/side/sideViews";
 import { reviewFocused } from "../../workbench/window/reviewFocus";
-import { MIN_PANE_PX, roomBesideChat } from "../../workbench/window/useLayout";
+import { MIN_PANE_PX, roomBesideChat, STRIP_PX, windowWidth } from "../../workbench/window/useLayout";
 
 // HOW THE SHELL LAYS OUT WHAT WAS OPENED BESIDE A SIDE-DOCKED CHAT, read by the shell's grid and the side panel alike.
 // Opening something beside the chat means the reader wants to look at it now, so it takes the whole middle: in a column
@@ -20,16 +21,11 @@ export const besideChat = computed(() => chatInSidePanel.value && shownSideTabs.
 // tucks it (dragging the column's edge past half a pane, or its Tuck away button), and so does a window too narrow to give
 // it a pane beside the chat. That one undoes itself when the window widens again; the reader's own tuck stays until they
 // bring it back.
-export const TUCKED_STRIP_PX = 32;
+export const TUCKED_STRIP_PX = STRIP_PX;
 // Dragged narrower than this, the column tucks away; the same distance past the floor as filling the middle is past the
 // section's (SidePanel.vue).
 export const TUCK_BELOW_PX = MIN_PANE_PX / 2;
 
-// allow(module-state): the window's own width, which no sandbox switch changes
-const windowWidth = ref(globalThis.innerWidth ?? 0);
-globalThis.addEventListener?.(`resize`, () => {
-    windowWidth.value = globalThis.innerWidth;
-});
 const squeezed = computed(() => besideChat.value && roomBesideChat(windowWidth.value) < MIN_PANE_PX);
 // Each narrowing tucks it again, whatever the reader asked for while the window was wide.
 watch(squeezed, (now) => now && forgetInsistence());
@@ -53,3 +49,14 @@ export const besideFills = computed(() => besideChat.value && !panel.split.value
 export const sideShown = computed(() => sandboxBeside.value && (chatInSidePanel.value || shownSideTabs.value.length > 0));
 // Focus review (reviewFocus.ts) gives the section the panel's column too: the panel stays mounted, only hidden.
 export const sideColumnShown = computed(() => sideShown.value && !reviewFocused.value);
+
+/** The page under a chat that covers it, as its spine names it (PageSpine.vue): its rail tile's glyph and name. */
+export interface PageMark {
+    readonly title: string;
+    // The rail tile's identity, which RailIcon draws by; absent for a page that has no tile.
+    readonly section?: string;
+    readonly icon?: IconName;
+    readonly monogram?: string;
+}
+/** Provided by the shell, which knows its rail's tiles and the page it is on; undefined names the page nothing. */
+export const PAGE_MARK: InjectionKey<Readonly<Ref<PageMark | undefined>>> = Symbol(`page-mark`);

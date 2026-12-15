@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, watch, type WatchStopHandle } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../lib/routes/links";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
-import { chatTucked, toggleChatFloating, toggleChatTucked } from "../../models/conversations/panel/chatPanelLayout";
+import { chatFills, chatTucked, toggleChatFills, toggleChatFloating, toggleChatTucked } from "../../models/conversations/panel/chatPanelLayout";
 import { useChatFloating } from "../../models/conversations/panel/chatFloating";
 import { toggleBrowsersFloating, useBrowsersFloating } from "../../workbench/browsers/browsersFloating";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
@@ -54,6 +54,9 @@ export function useShellCommands(): void {
             // In-app counterpart to the pop-out: the chat folded into the strip at the window's edge, or back.
             registerBuiltin(`chat.toggleTucked`, () => toggleChatTucked(), {
                 title: () => (chatTucked.value ? t(`shell.useShellCommands.showChat`) : t(`shell.useShellCommands.tuckChat`)),
+            }),
+            registerBuiltin(`chat.toggleFills`, () => toggleChatFills(), {
+                title: () => (chatFills.value ? t(`shell.useShellCommands.showPageBeside`) : t(`shell.useShellCommands.chatOverPage`)),
             }),
             // The jump to its area is a destination (useNavigationCommands), like every other area's.
             registerBuiltin(`browsers.toggleFloating`, () => toggleBrowsersFloating(), { title: () => dockWord(browsersFloat.floats.value) }),

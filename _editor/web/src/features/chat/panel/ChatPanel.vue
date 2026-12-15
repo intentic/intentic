@@ -9,7 +9,7 @@ import { chatRun, closeRun, modeForSessions, type RunSession, runOnFocus, runToF
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { traceFocus } from "../../../models/conversations/run/focusTrace";
 import { openRunSessions } from "../../../models/fleet/openRun";
-import { chatRailDrawn, chatWide } from "../../../models/conversations/panel/chatPanelLayout";
+import { chatRailDrawn, chatShownWidth, chatWide } from "../../../models/conversations/panel/chatPanelLayout";
 import { shownSideTabs } from "../../../workbench/side/sideViews";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import { useChat } from "../../../models/conversations/run/useChat";
@@ -66,15 +66,15 @@ const minPaneLength = uiLength(MIN_PANE_PX);
 // draws its own edge, and it does not clip, so the `@` and `/` lists can stand above a composer with no room over it.
 const ground = computed(() => (bar ? `` : `ground-card h-full overflow-hidden bg-card`));
 // Which chats are on screen: the store holds the pane set, but a window only draws as many as fit at their floor.
-// A docked panel now shows a split too, once wide enough — the set survives docking, so popping back out restores
-// the split.
+// A docked panel now shows a split too, once wide enough (all the room the rail leaves while it covers the page) — the
+// set survives docking, so popping back out restores the split.
 const dockedRoom = (count: number): number => count * MIN_PANE_PX;
 const paneIds = computed(() => {
     // The bar is one composer; a split there would be two boxes with no transcripts to tell them apart.
     if (mobile.value || bar) {
         return [activeId.value];
     }
-    return chatWide.value || layout.chatWidth.value >= dockedRoom(panes.value.length) ? panes.value : [activeId.value];
+    return chatWide.value || chatShownWidth.value >= dockedRoom(panes.value.length) ? panes.value : [activeId.value];
 });
 // Conversations behind the shown ids, in column order; an id naming no open chat is dropped, not backfilled with
 // the focused chat (which drew it twice, in two columns keyed the same, corrupting Vue's diff). The floor
@@ -253,7 +253,7 @@ watch([activeId, tabReveal], () => {
 // Room for the band that just opened: a docked column asks for the width its own floor needs (mirroring a
 // floating window's `fit`), clamped short of the viewport and left for the reader to drag.
 const makeRoomFor = (count: number): void => {
-    if (chatWide.value || mobile.value || layout.chatWidth.value >= dockedRoom(count)) {
+    if (chatWide.value || mobile.value || chatShownWidth.value >= dockedRoom(count)) {
         return;
     }
     layout.setChatWidth(dockedRoom(count));

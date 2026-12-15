@@ -6,23 +6,21 @@ import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { type Component, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { useSandboxLiveness } from "../../client/sandbox/freshness/queryFreshness";
-import { chatInSidePanel, chatParked, chatTucked, setChatTucked, showChat } from "../../models/conversations/panel/chatPanelLayout";
+import {
+    chatFills,
+    chatInSidePanel,
+    chatParked,
+    chatTucked,
+    setChatTucked,
+    showChat,
+    showPage,
+} from "../../models/conversations/panel/chatPanelLayout";
 import { composerFocus, focusComposer } from "../../models/conversations/tabs/useChat-tabs";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { fileTabMenu, type TabStripActions, tabStripMenu } from "../../workbench/commands/tabMenu";
 import { chatSlot } from "../../workbench/window/panelSlots";
 import { toAppPx, toScreenPx, uiLength } from "../../workbench/window/uiScale";
-import {
-    defaultBesideWidth,
-    defaultChatWidth,
-    defaultFloatingSideWidth,
-    maxChatWidth,
-    maxFloatingSideWidth,
-    MIN_CHAT_WIDTH,
-    MIN_PANE_PX,
-    roomBesideChat,
-    useLayout,
-} from "../../workbench/window/useLayout";
+import { defaultChatWidth, MIN_CHAT_WIDTH, MIN_PANE_PX, roomBesideChat, useLayout } from "../../workbench/window/useLayout";
 import { besideChat, besideFills, sideTucked, sideTuckedStrip, TUCK_BELOW_PX, TUCKED_STRIP_PX } from "./sideLayout";
 import { FILE_SIDE_VIEW, FileSideInputSchema } from "../../workbench/side/sideFileInput";
 import {
@@ -45,6 +43,8 @@ import { describeTab, homeOf, shownSideActive, shownSideTabs, type SideViewEntry
 import { sideBarSeatId } from "../../workbench/side/sideBar";
 import SideBarActions from "./SideBarActions.vue";
 import SideBarSeat from "./SideBarSeat.vue";
+import PageSpine from "./PageSpine.vue";
+import { usePanelEdge } from "./sideEdge";
 import SideBookmark from "./SideBookmark.vue";
 import SideStrip, { type SideStripItem } from "./SideStrip.vue";
 import SideTucked from "./SideTucked.vue";
@@ -82,6 +82,11 @@ const chatFolded = computed(() => !floating && chatInSidePanel.value && chatTuck
 const columnless = computed(() => (chatFolded.value && !tabsOnScreen.value) || tabsBookmarked.value);
 // The chat with the panel to itself: the panel's edge is the chat's, and folds it the way the tabs' edge folds them.
 const chatAlone = computed(() => !floating && !beside.value && !tabsAlone.value && chatInSidePanel.value);
+// The chat over the page beside it (chatPanelLayout.ts `chatFills`): the panel spans the page's cell as well as its own,
+// the page's spine at its start. Never in a popped-out chat's window, whose panel has no page beside it.
+const covers = computed(() => !floating && chatFills.value);
+// Either way the panel is what the window shows in its middle, standing in for the page's landmark (ShellDesktop.vue).
+const spans = computed(() => fills.value || covers.value);
 // Anything asking for the caret (New agent, a shortcut) wants the chat's composer on screen: tucked, the quick bar opens
 // with it (ChatQuickBar.vue) and the page keeps its width; otherwise the chat comes out of its bookmark.
 watch(composerFocus, () => {
@@ -90,95 +95,8 @@ watch(composerFocus, () => {
     }
 });
 
-// The seams speak pointer pixels; what is stored is app pixels. The panel's left edge sizes whatever stands there: the
-// beside column when there is one, else the one column the panel is (the chat's, or a popped-out window's own). Beside the
-// chat it runs from one section-pane's width to all of the middle: drawn into the section's floor, it snaps to filling;
-// drawn past half its own floor, it tucks away into its strip, and drawn back out of the strip, it comes back. Both
-// happen under the pointer, so a drag that went too far undoes itself on the way back.
-const besideEdge = (px: number): void => {
-    if (px < TUCK_BELOW_PX) {
-        setTucked(true);
-        return;
-    }
-    setTucked(false);
-    const room = roomBesideChat();
-    if (px > room - MIN_PANE_PX / 2) {
-        // The drag here passed through the widest split, which would leave the section at its floor next time.
-        layout.setBesideWidth(defaultBesideWidth());
-        setSplit(false);
-        return;
-    }
-    layout.setBesideWidth(px);
-    setSplit(true);
-};
-// The tabs alone tuck the same way; their width is stored only for a column that stays.
-const aloneEdge = (px: number): void => {
-    if (px < TUCK_BELOW_PX) {
-        setTucked(true);
-        return;
-    }
-    setTucked(false);
-    layout.setChatWidth(px);
-};
-// So does the chat alone, into its bookmark, the column going with it; drawn back out within the same drag, it comes back
-// at the width the pointer let go at. Columnless, the seam stands on the window's edge, out of reach, till a column is back.
-const chatEdge = (px: number): void => {
-    if (px < TUCK_BELOW_PX) {
-        setChatTucked(true);
-        return;
-    }
-    setChatTucked(false);
-    layout.setChatWidth(px);
-};
-const edgeSeam = computed<number>({
-    get: () =>
-        toScreenPx(
-            columnless.value
-                ? 0
-                : tucked.value
-                  ? TUCKED_STRIP_PX
-                  : beside.value
-                    ? fills.value
-                        ? roomBesideChat()
-                        : layout.besideWidth.value
-                    : floating
-                      ? layout.floatingSideWidth.value
-                      : layout.chatWidth.value,
-        ),
-    set: (px) =>
-        beside.value
-            ? besideEdge(toAppPx(px))
-            : floating
-              ? layout.setFloatingSideWidth(toAppPx(px))
-              : tabsAlone.value
-                ? aloneEdge(toAppPx(px))
-                : chatEdge(toAppPx(px)),
-});
-// Alone in the panel, the chat's edge is drawn live while dragged (useLayout's previewChatWidth, which only the shell's
-// grid reads) and stored once on release, so the drag moves the column and redraws nothing. Beside what was opened it
-// trades two widths and may snap that column to filling the middle, so there it moves the stored widths as it goes.
-// The tabs alone, or the chat alone, tuck while dragged too, drawing no width of their own meanwhile.
-const previewEdge = (px: number | undefined): void => {
-    if (px !== undefined && (tabsAlone.value || chatAlone.value)) {
-        const fold = tabsAlone.value ? setTucked : setChatTucked;
-        if (toAppPx(px) < TUCK_BELOW_PX) {
-            fold(true);
-            layout.previewChatWidth(undefined);
-            return;
-        }
-        fold(false);
-    }
-    layout.previewChatWidth(px === undefined ? undefined : toAppPx(px));
-};
-const edgePreview = computed(() => (beside.value || floating ? undefined : previewEdge));
-// Down to the strip's own width wherever there are tabs to tuck: the seam reports how far past the floor it was drawn.
-const edgeBounds = computed(() =>
-    beside.value
-        ? { min: TUCKED_STRIP_PX, max: roomBesideChat(), reset: roomBesideChat() }
-        : floating
-          ? { min: MIN_CHAT_WIDTH, max: maxFloatingSideWidth(), reset: defaultFloatingSideWidth() }
-          : { min: TUCKED_STRIP_PX, max: maxChatWidth(), reset: defaultChatWidth() },
-);
+// The panel's left edge, sizing whatever stands there (sideEdge.ts).
+const { edgeSeam, edgePreview, edgeBounds } = usePanelEdge({ floating, beside, fills, tucked, tabsAlone, chatAlone, columnless, covers });
 // Between the two columns. Filling, what was opened takes whatever the chat leaves; split, the seam trades width between
 // the two, so the section in the main area never moves under it. Either way what was opened keeps one pane's width.
 // Drawn past half its floor, the chat folds into its bookmark here too.
@@ -238,9 +156,9 @@ const chatStyle = computed(() => {
 const chatClass = computed(() =>
     chatFolded.value ? `absolute inset-y-0 left-full invisible` : beside.value ? `relative border-l border-line` : `relative flex-1`,
 );
-// Filling, the panel spans the main area's cell as well as its own; the section stays mounted under it (ShellDesktop).
-// In the main area's row by name, which is the second on Intentic OS's screen, under its bar.
-const panelStyle = computed(() => (fills.value ? { gridRow: `workspace`, gridColumn: `workspace-start / side-end` } : { gridArea: `side` }));
+// Filling, or the chat covering the page, the panel spans the main area's cell as well as its own; the section stays
+// mounted under it (ShellDesktop). In the main area's row by name, which is the second on Intentic OS's screen, under its bar.
+const panelStyle = computed(() => (spans.value ? { gridRow: `workspace`, gridColumn: `workspace-start / side-end` } : { gridArea: `side` }));
 
 // One element id per tab for as long as the panel lives, since a tab's own id is JSON and no fit for an attribute.
 const domIds = new Map<string, string>();
@@ -344,6 +262,14 @@ watch(chatFolded, (folded) => {
         void nextTick(() => bookmarkEl.value?.focusChat());
     }
 });
+// The spine's press hands the keyboard to the page it brought back, which is the window's main landmark again.
+const revealPage = (): void => {
+    const hadFocus = rootEl.value?.querySelector(`.page-spine`)?.contains(document.activeElement) === true;
+    showPage();
+    if (hadFocus) {
+        void nextTick(() => document.getElementById(`main-content`)?.focus());
+    }
+};
 const revealChat = (): void => {
     const hadFocus = rootEl.value?.querySelector(`.side-chat-tucked`)?.contains(document.activeElement) === true;
     setChatTucked(false);
@@ -374,7 +300,12 @@ const menuItems = computed<MenuItem[]>(() => {
         place:
             home === undefined
                 ? undefined
-                : { label: t(`shell.sidePanel.openIn`, { section: home.label }), icon: `arrow-up-right`, command: `side.openInSection`, run: () => openHome(tab) },
+                : {
+                      label: t(`shell.sidePanel.openIn`, { section: home.label }),
+                      icon: `arrow-up-right`,
+                      command: `side.openInSection`,
+                      run: () => openHome(tab),
+                  },
         close: () => closeTab(tab.id),
         closeOthers: shownSideTabs.value.length < 2 ? undefined : () => closeOtherTabs(tab.id),
         closeToRight: toRight.size === 0 ? undefined : () => closeTabsByReader(toRight),
@@ -401,12 +332,24 @@ onMounted(() => {
     commandDisposables = [
         registerBuiltin(`side.nextTab`, () => cycleTab(1, shownSideTabs.value)),
         registerBuiltin(`side.previousTab`, () => cycleTab(-1, shownSideTabs.value)),
-        registerBuiltin(`side.closeTab`, acting((tab) => closeTab(tab.id))),
-        registerBuiltin(`side.closeOtherTabs`, acting((tab) => closeOtherTabs(tab.id))),
-        registerBuiltin(`side.closeTabsToRight`, acting((tab) => closeTabsByReader(toRightOf(tab.id)))),
+        registerBuiltin(
+            `side.closeTab`,
+            acting((tab) => closeTab(tab.id)),
+        ),
+        registerBuiltin(
+            `side.closeOtherTabs`,
+            acting((tab) => closeOtherTabs(tab.id)),
+        ),
+        registerBuiltin(
+            `side.closeTabsToRight`,
+            acting((tab) => closeTabsByReader(toRightOf(tab.id))),
+        ),
         registerBuiltin(`side.closeAllTabs`, closeAllTabs),
         registerBuiltin(`side.reopenClosedTab`, reopenClosedTab),
-        registerBuiltin(`side.keepTab`, acting((tab) => keepTab(tab.id))),
+        registerBuiltin(
+            `side.keepTab`,
+            acting((tab) => keepTab(tab.id)),
+        ),
         registerBuiltin(`side.openInSection`, acting(openHome)),
         registerBuiltin(`side.toggleSplit`, () => setSplit(fills.value)),
         registerBuiltin(`side.toggleTucked`, toggleTucked),
@@ -424,11 +367,11 @@ onBeforeUnmount(() => {
     <!-- `flex-row`: with the chat here too, the two stand side by side rather than one over the other. -->
     <div
         ref="rootEl"
-        :id="fills ? `main-content` : undefined"
-        :role="fills ? `main` : `complementary`"
-        :tabindex="fills ? -1 : undefined"
+        :id="spans ? `main-content` : undefined"
+        :role="spans ? `main` : `complementary`"
+        :tabindex="spans ? -1 : undefined"
         class="side-panel relative flex min-h-0 min-w-0 border-line bg-card"
-        :class="{ 'side-fills icon-rail-page': fills, 'border-l': !columnless }"
+        :class="{ 'side-fills icon-rail-page': spans, 'border-l': !columnless }"
         :style="panelStyle"
     >
         <!-- What was opened beside: the strip, then every tab's body stacked in one box, the one on screen visible. -->
@@ -541,6 +484,9 @@ onBeforeUnmount(() => {
             @close="closeTab"
             @contextmenu="onTabMenu"
         />
+
+        <!-- The page the chat covers, as its spine where it stood: what it is, and the press that brings it back. -->
+        <PageSpine v-if="covers" @show="revealPage" />
 
         <!-- The chat's slot, the same element for as long as the chat lives here: tabs coming and going beside it never
              move the chat, so its transcript keeps its place. -->

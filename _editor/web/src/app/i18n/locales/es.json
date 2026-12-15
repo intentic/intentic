@@ -15594,7 +15594,10 @@
             "unavailable": "No disponible",
             "unavailableNote": "La extensión que lo muestra está desactivada o se eliminó.",
             "closeTab": "Cerrar {title}",
-            "showChat": "Mostrar el chat"
+            "showChat": "Mostrar el chat",
+            "showPage": "Mostrar {page}",
+            "showPageUnnamed": "Mostrar la página",
+            "showPageNote": "O arrastra el borde a la derecha"
         },
         "useNavigationCommands": {
             "add": "Añadir…"
@@ -15608,7 +15611,10 @@
             "settings": "Ajustes",
             "togglePanel": "Alternar el panel",
             "tuckChat": "Plegar el chat",
-            "showChat": "Mostrar el chat"
+            "showChat": "Mostrar el chat",
+            "toggleChatOverPage": "Alternar chat sobre la página",
+            "chatOverPage": "Ensanchar el chat sobre la página",
+            "showPageBeside": "Mostrar la página junto al chat"
         },
         "windowControls": {
             "maximise": "Maximizar",

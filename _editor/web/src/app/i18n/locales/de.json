@@ -15594,7 +15594,10 @@
             "unavailable": "Nicht verfügbar",
             "unavailableNote": "Die Erweiterung, die es zeigt, ist aus oder wurde entfernt.",
             "closeTab": "{title} schließen",
-            "showChat": "Chat anzeigen"
+            "showChat": "Chat anzeigen",
+            "showPage": "{page} anzeigen",
+            "showPageUnnamed": "Seite anzeigen",
+            "showPageNote": "Oder Rand nach rechts ziehen"
         },
         "useNavigationCommands": {
             "add": "Hinzufügen…"
@@ -15608,7 +15611,10 @@
             "settings": "Einstellungen",
             "togglePanel": "Panel umschalten",
             "tuckChat": "Chat einklappen",
-            "showChat": "Chat anzeigen"
+            "showChat": "Chat anzeigen",
+            "toggleChatOverPage": "Chat über Seite umschalten",
+            "chatOverPage": "Chat über Seite verbreitern",
+            "showPageBeside": "Seite neben Chat anzeigen"
         },
         "windowControls": {
             "maximise": "Maximieren",

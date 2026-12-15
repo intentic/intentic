@@ -15594,7 +15594,10 @@
             "unavailable": "Indisponible",
             "unavailableNote": "L'extension qui l'affiche est désactivée ou a été supprimée.",
             "closeTab": "Fermer {title}",
-            "showChat": "Afficher le chat"
+            "showChat": "Afficher le chat",
+            "showPage": "Afficher {page}",
+            "showPageUnnamed": "Afficher la page",
+            "showPageNote": "Ou glissez le bord vers la droite"
         },
         "useNavigationCommands": {
             "add": "Ajouter…"
@@ -15608,7 +15611,10 @@
             "settings": "Réglages",
             "togglePanel": "Basculer le panneau",
             "tuckChat": "Replier le chat",
-            "showChat": "Afficher le chat"
+            "showChat": "Afficher le chat",
+            "toggleChatOverPage": "Basculer le chat sur la page",
+            "chatOverPage": "Élargir le chat sur la page",
+            "showPageBeside": "Afficher la page à côté du chat"
         },
         "windowControls": {
             "maximise": "Agrandir",

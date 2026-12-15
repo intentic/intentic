@@ -3,8 +3,8 @@ import type { ViewBadge,Disposable } from "@intentic/extension-api";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { useT } from "@intentic/ui/i18n";
 import { loadChunk } from "@intentic/ui/chunk";
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, unref, watch, watchPostEffect } from "vue";
-import { RouterView, useRoute, useRouter } from "vue-router";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, unref, watch, watchPostEffect } from "vue";
+import { isNavigationFailure, NavigationFailureType, RouterView, useRoute, useRouter } from "vue-router";
 import { holdFirstScreenUntil } from "../lib/windows/firstScreenDrawn";
 import { LOCAL_NAVIGATE_EVENT, LOCAL_PROJECT_ASK_EVENT, localFace } from "../app/environments/local";
 import { type LocalView, localHost } from "../app/environments/localHost";
@@ -30,7 +30,8 @@ import { switchableSandboxes } from "../models/sandbox/live/roster";
 import ProcessTiles from "../parts/processes/ProcessTiles.vue";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
-import { chatTucked } from "../models/conversations/panel/chatPanelLayout";
+import { chatFills, chatTucked, showPage } from "../models/conversations/panel/chatPanelLayout";
+import { PAGE_MARK, type PageMark } from "../shell/side/sideLayout";
 import { useLayout } from "../workbench/window/useLayout";
 import { uiLength } from "../workbench/window/uiScale";
 import { useHeldAgentDraft } from "./agents/appHeldDraft";
@@ -181,7 +182,7 @@ if (host.agents !== undefined) {
 }
 const layout = useLayout();
 const shellEl = ref<HTMLElement>();
-const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
+const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
 watchPostEffect(() => {
     shellEl.value?.style.setProperty(`--side-width`, chatBeside.value ? uiLength(chatColumn.value) : `0px`);
 });
@@ -192,6 +193,23 @@ const tiles = computed<readonly Tile[]>(() => [
     ...(repairTile.value === undefined ? [] : [repairTile.value]),
     ...host.views.filter((view) => view.logo !== true && (unref(view.inRail) !== false || isActive(`/${view.path}`))).map(viewTile),
 ]);
+// The chat covering the page, as in a sandbox's shell (chatPanelLayout.ts `chatFills`): the page hidden and inert under
+// it, its spine named by its tile (shell/side/PageSpine.vue), and any navigation giving it back, a press on the tile of the
+// page already on screen included.
+const pageCovered = computed(() => chatBeside.value && chatFills.value);
+const pageMark = computed<PageMark | undefined>(() => {
+    const tile = tiles.value.find((candidate) => isActive(candidate.to));
+    return tile === undefined ? undefined : { title: tile.label, section: tile.section };
+});
+provide(PAGE_MARK, pageMark);
+onUnmounted(
+    router.afterEach((to, from, failure) => {
+        const visit = failure === undefined ? to.path !== from.path : isNavigationFailure(failure, NavigationFailureType.duplicated);
+        if (visit && pageCovered.value) {
+            showPage();
+        }
+    }),
+);
 // THE PROCESSES UNDER WAY, the same group Home's rail wears (parts/processes/ProcessTiles.vue): this PC's setup, a sandbox's,
 // a sign-in, Docker, another folder's sandbox, a machine of ours started from Home. Each opens its page here, in this window
 // (local/process/LocalProcess.vue), and is answered here. This folder's own way to a sandbox and Repair keep the tiles above,
@@ -391,7 +409,14 @@ onUnmounted(() => stopTaking?.());
             </template>
         </OsBar>
 
-        <main id="main-content" tabindex="-1" class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas" style="grid-area: workspace">
+        <main
+            :id="pageCovered ? undefined : `main-content`"
+            tabindex="-1"
+            class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
+            :class="{ invisible: pageCovered }"
+            :inert="pageCovered ? true : undefined"
+            style="grid-area: workspace"
+        >
             <div class="min-h-0 flex-1 overflow-auto">
                 <!-- Keyed by the folder: one pointed at in this window's place gets a page of its own, not the last one's
                      search, selection and layout (folderSwitch.ts). -->

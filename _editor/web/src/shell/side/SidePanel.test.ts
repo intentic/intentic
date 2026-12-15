@@ -2,17 +2,33 @@
 // chat's slot is the same element whatever comes and goes beside it.
 import "@intentic/testing/dom";
 import { installUi } from "@intentic/ui";
-import { type App, createApp, defineComponent, h, nextTick, ref, Teleport } from "vue";
+import { type App, computed, createApp, defineComponent, h, nextTick, ref, Teleport } from "vue";
 
-// Whether the chat is in the side panel rather than a window of its own, whether it is folded into its strip, and whether
-// the quick bar holds its composer meanwhile: the facts the panel reads from the chat.
+// Whether the chat is in the side panel rather than a window of its own, whether it is folded into its strip, whether
+// the quick bar holds its composer meanwhile, and whether it covers the page: the facts the panel reads from the chat.
 const chatInSidePanel = ref(true);
 const chatTucked = ref(false);
 const chatParked = ref(false);
+const chatFilled = ref(false);
 const setChatTucked = (tucked: boolean): void => {
     chatTucked.value = tucked;
 };
-jest.mock("../../models/conversations/panel/chatPanelLayout", () => ({ chatInSidePanel, chatParked, chatTucked, setChatTucked, showChat: () => setChatTucked(false) }));
+const setChatFilled = (filled: boolean): void => {
+    chatFilled.value = filled;
+};
+// Set once the side panel's tabs are imported below: the chat covers the page only with nothing opened beside it.
+let tabsOnScreen = (): boolean => false;
+const chatFills = computed(() => chatInSidePanel.value && !chatTucked.value && chatFilled.value && !tabsOnScreen());
+jest.mock("../../models/conversations/panel/chatPanelLayout", () => ({
+    chatFills,
+    chatInSidePanel,
+    chatParked,
+    chatTucked,
+    setChatFilled,
+    setChatTucked,
+    showChat: () => setChatTucked(false),
+    showPage: () => setChatFilled(false),
+}));
 // The strip's own marks read the open chats; with none open it draws none.
 jest.mock("../../models/conversations/run/useChat", () => ({ useChat: () => ({ conversations: ref([]) }) }));
 
@@ -22,6 +38,9 @@ const { registerSideView } = await import("../../workbench/side/sideViews");
 const { useSideBarSeat } = await import("../../workbench/side/sideBar");
 const { chatSlot } = await import("../../workbench/window/panelSlots");
 const { focusComposer } = await import("../../models/conversations/tabs/useChat-tabs");
+const { shownSideTabs } = await import("../../workbench/side/sideViews");
+const { PAGE_MARK } = await import("./sideLayout");
+tabsOnScreen = () => shownSideTabs.value.length > 0;
 
 const panel = useSidePanel();
 
@@ -89,6 +108,8 @@ const mount = async (props: { floating?: boolean } = {}): Promise<HTMLElement> =
     document.body.append(host);
     app = createApp({ render: () => h(SidePanel, props) });
     installUi(app);
+    // The page beside the chat, as the shell names it for the spine of a covered page.
+    app.provide(PAGE_MARK, ref({ title: `Agents`, section: `agents` }));
     app.mount(host);
     await settle();
     return host;
@@ -107,6 +128,7 @@ const button = (host: HTMLElement, label: string): HTMLButtonElement | null => h
 beforeEach(() => {
     chatInSidePanel.value = true;
     chatTucked.value = false;
+    chatFilled.value = false;
     chatParked.value = false;
     lent.value = false;
     openedHome.mockClear();
@@ -540,5 +562,76 @@ describe(`a window too narrow for the column`, () => {
         await narrowTo(2400);
         await narrowTo(600);
         expect(host.querySelector(`.side-tucked`)).not.toBeNull();
+    });
+});
+
+// Drawn past where the page beside it keeps a pane, the chat covers the page rather than leaving it a sliver, and the page's
+// spine stands where it was, naming it, till a press there gives it back.
+describe(`the chat over the page`, () => {
+    const spine = (host: HTMLElement): HTMLButtonElement | null => host.querySelector(`.page-spine`);
+    const sidePanel = (host: HTMLElement): HTMLElement | null => host.querySelector(`.side-panel`);
+
+    it(`covers the page when the chat's edge is drawn past the page's floor, and gives it back on the way back`, async () => {
+        for (const [name, value] of [
+            [`setPointerCapture`, () => undefined],
+            [`hasPointerCapture`, () => false],
+            [`releasePointerCapture`, () => undefined],
+        ] as const) {
+            if (!(name in HTMLElement.prototype)) {
+                Object.defineProperty(HTMLElement.prototype, name, { configurable: true, value });
+            }
+        }
+        const host = await mount();
+        const press = (type: string, x: number): void =>
+            void [...host.querySelectorAll<HTMLElement>(`.side-panel > [role="separator"]`)]
+                .at(-1)
+                ?.dispatchEvent(new MouseEvent(type, { clientX: x, bubbles: true }));
+        const frame = async (): Promise<void> => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await settle();
+        };
+        expect(spine(host)).toBeNull();
+
+        press(`pointerdown`, 2000);
+        // Leftward widens a column whose edge is its left: all the way to the rail, the chat takes the page's place.
+        press(`pointermove`, -5000);
+        await frame();
+        expect(chatFilled.value).toBe(true);
+        expect(spine(host)?.getAttribute(`aria-label`)).toBe(`Show Agents`);
+        // The panel is the window's middle now, in the page's landmark.
+        expect([sidePanel(host)?.id, sidePanel(host)?.getAttribute(`role`)]).toEqual([`main-content`, `main`]);
+        // Back under the pointer, within the same drag.
+        press(`pointermove`, 2000);
+        await frame();
+        expect(chatFilled.value).toBe(false);
+        expect(spine(host)).toBeNull();
+        press(`pointermove`, -5000);
+        await frame();
+        press(`pointerup`, -5000);
+        await settle();
+        expect(chatFilled.value).toBe(true);
+
+        spine(host)?.click();
+        await settle();
+        expect(chatFilled.value).toBe(false);
+        expect(spine(host)).toBeNull();
+        expect(sidePanel(host)?.getAttribute(`role`)).toBe(`complementary`);
+    });
+
+    it(`never covers the page with something opened beside the chat, which fills the middle itself`, async () => {
+        chatFilled.value = true;
+        openBeside(`stub`, { n: 1 });
+        const host = await mount();
+        expect(spine(host)).toBeNull();
+
+        closeAllTabs();
+        await settle();
+        expect(spine(host)).not.toBeNull();
+    });
+
+    it(`never covers a page from a popped-out chat's window`, async () => {
+        chatFilled.value = true;
+        const host = await mount({ floating: true });
+        expect(spine(host)).toBeNull();
     });
 });

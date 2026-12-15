@@ -25,7 +25,7 @@ import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 import { useVocabulary } from "../workbench/views/vocabulary";
-import { chatTucked } from "../models/conversations/panel/chatPanelLayout";
+import { chatFills, chatTucked, showPage } from "../models/conversations/panel/chatPanelLayout";
 import { useShellCommands } from "./commands/useShellCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { useLayout } from "../workbench/window/useLayout";
@@ -48,7 +48,17 @@ import SidePanel from "./side/SidePanel.vue";
 import ChatQuickBar from "../features/chat/panel/ChatQuickBar.vue";
 import { registerCoreSideViews } from "./side/coreSideViews";
 import { setSplit, sideDocked } from "../workbench/side/sideTabs";
-import { besideChat, besideFills, sideColumnShown, sideShown, sideTucked, sideTuckedStrip, TUCKED_STRIP_PX } from "./side/sideLayout";
+import {
+    besideChat,
+    besideFills,
+    PAGE_MARK,
+    type PageMark,
+    sideColumnShown,
+    sideShown,
+    sideTucked,
+    sideTuckedStrip,
+    TUCKED_STRIP_PX,
+} from "./side/sideLayout";
 import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useSectionTiles } from "./rail/sectionTiles";
 import { useRailSplit } from "./rail/railSplit";
@@ -266,8 +276,9 @@ const railStyle = railFrame();
 // `--side-width` is registered non-inherited (below): an inherited custom property changed on this root restyled every
 // element in the app on every move, most of what a drag cost.
 const shellEl = ref<HTMLElement>();
-// Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue).
-const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
+// Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue). In a window
+// narrower than the one its width was set in, it gives way to the page's pane (useLayout's chatFitWidth).
+const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatFitWidth.value)));
 // Tucked, what was opened is only its strip beside the open chat; at the window's edge it rides in the bookmark and takes
 // no width at all (sideLayout.ts `sideTuckedStrip`).
 const sideWidth = computed(() => {
@@ -283,12 +294,31 @@ watchPostEffect(() => {
 // Toggled by the rail tile or Ctrl+`; the panel docks below the workspace since sessions are sandbox-global.
 const terminal = useTerminalPanel();
 
+// The page under the chat that covers it (chatPanelLayout.ts `chatFills`): only where the side column stands beside it.
+const pageCovered = computed(() => !onHome.value && !nothingOpen.value && sideColumnShown.value && chatFills.value);
+// Under either, the page is out of sight, and the side panel is the window's main landmark in its place.
+const pageHidden = computed(() => !onHome.value && (besideFills.value || pageCovered.value));
+// What the covered page's spine names it by (side/PageSpine.vue): its rail tile, else the title its route gives the tab.
+const pageMark = computed<PageMark | undefined>(() => {
+    const tile = tiles.value.find((candidate) => isNavActive(candidate.to));
+    if (tile !== undefined) {
+        return { title: tile.label, section: tile.id, icon: tile.icon, monogram: tile.monogram };
+    }
+    const title = route.meta.title?.();
+    return title === undefined ? undefined : { title };
+});
+provide(PAGE_MARK, pageMark);
+
 // Going to a section (a rail tile, the palette, a link; the section already on screen included) while what was opened
 // fills the middle brings the section back beside it, rather than leaving the click with nothing to show. So does the
-// terminal, which docks in the section's cell. A query alone changing is the section's own state, not a visit.
+// terminal, which docks in the section's cell. A query alone changing is the section's own state, not a visit. The chat
+// covering the page gives it back the same way.
 const showSection = (): void => {
     if (besideFills.value) {
         setSplit(true);
+    }
+    if (pageCovered.value) {
+        showPage();
     }
 };
 // Nor is the rail unrolling or folding around the page on screen: the same screen at its other address.
@@ -490,14 +520,14 @@ useGettingStarted();
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
         <SidePanel v-if="sideShown && !nothingOpen" v-show="sideColumnShown" />
 
-        <!-- Under what was opened while it fills the middle: hidden and inert, but mounted at its own size, so the section
-             comes back as it was left, scrolled where it was. -->
+        <!-- Under what was opened while it fills the middle, or the chat while it covers the page: hidden and inert, but
+             mounted at its own size, so the section comes back as it was left, scrolled where it was. -->
         <main
-            :id="!onHome && besideFills ? undefined : `main-content`"
+            :id="pageHidden ? undefined : `main-content`"
             tabindex="-1"
             class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
-            :class="{ invisible: !onHome && besideFills }"
-            :inert="!onHome && besideFills ? true : undefined"
+            :class="{ invisible: pageHidden }"
+            :inert="pageHidden ? true : undefined"
             style="grid-area: workspace"
         >
             <RouterView v-if="onHome" />

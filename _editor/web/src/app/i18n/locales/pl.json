@@ -14821,7 +14821,10 @@
             "unavailable": "Niedostępne",
             "unavailableNote": "Rozszerzenie, które to pokazuje, jest wyłączone lub zostało usunięte.",
             "closeTab": "Zamknij {title}",
-            "showChat": "Pokaż czat"
+            "showChat": "Pokaż czat",
+            "showPage": "Pokaż {page}",
+            "showPageUnnamed": "Pokaż stronę",
+            "showPageNote": "Lub przeciągnij krawędź w prawo"
         },
         "useNavigationCommands": {
             "add": "Dodaj…"
@@ -14835,7 +14838,10 @@
             "settings": "Ustawienia",
             "togglePanel": "Przełącz panel",
             "tuckChat": "Zwiń czat",
-            "showChat": "Pokaż czat"
+            "showChat": "Pokaż czat",
+            "toggleChatOverPage": "Przełącz czat na całą szerokość",
+            "chatOverPage": "Rozszerz czat na stronę",
+            "showPageBeside": "Pokaż stronę obok czatu"
         },
         "windowControls": {
             "maximise": "Maksymalizuj",

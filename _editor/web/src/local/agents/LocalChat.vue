@@ -5,7 +5,7 @@ import { computed, onMounted, onUnmounted, provide } from "vue";
 import ChatPanel from "../../features/chat/panel/ChatPanel.vue";
 import ChatQuickBar from "../../features/chat/panel/ChatQuickBar.vue";
 import { readComputerHarnesses } from "../../models/conversations/accounts/computerSignIn";
-import { chatParked, chatTucked, toggleChatTucked } from "../../models/conversations/panel/chatPanelLayout";
+import { chatFills, chatParked, chatTucked, toggleChatFills, toggleChatTucked } from "../../models/conversations/panel/chatPanelLayout";
 import SidePanel from "../../shell/side/SidePanel.vue";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { chatBarSlot, chatSlot } from "../../workbench/window/panelSlots";
@@ -47,12 +47,16 @@ provide(SANDBOX_PITCH, {
     hasSandboxes: computed(() => (recordedUntilListed() ?? sandboxes.value).length > 0),
 });
 
-// The fold, by keyboard as by its button, the sandbox shell's own command (shell/commands/useShellCommands.ts).
+// The fold, and the chat over the page, by keyboard as by the panel, the sandbox shell's own commands
+// (shell/commands/useShellCommands.ts).
 let commands: readonly Disposable[] = [];
 onMounted(() => {
     commands = [
         registerBuiltin(`chat.toggleTucked`, toggleChatTucked, {
             title: () => (chatTucked.value ? t(`shell.useShellCommands.showChat`) : t(`shell.useShellCommands.tuckChat`)),
+        }),
+        registerBuiltin(`chat.toggleFills`, toggleChatFills, {
+            title: () => (chatFills.value ? t(`shell.useShellCommands.showPageBeside`) : t(`shell.useShellCommands.chatOverPage`)),
         }),
     ];
 });

@@ -22,7 +22,7 @@ const activeSandboxId = ref<string | undefined>(`sb1`);
 
 jest.mock("../../app/storage/activeSandbox", () => ({ activeSandboxId }));
 
-const { useLayout } = await import("./useLayout");
+const { MIN_CHAT_WIDTH, MIN_PANE_PX, maxChatWidth, roomBesideRail, useLayout } = await import("./useLayout");
 
 beforeEach(() => {
     local.clear();
@@ -109,5 +109,37 @@ describe(`technical files follow the audience until a press says otherwise`, () 
         expect(layout.hideTechnical.value).toBe(false);
         layout.toggleHideTechnical();
         expect(layout.hideTechnical.value).toBe(true);
+    });
+});
+
+// The chat's edge stops where the page beside it keeps a pane (past that it covers the page, SidePanel.vue); a window
+// narrowing under it gives the chat's width up to the page, and widening again brings it back, the stored width unmoved.
+describe(`the chat beside a page`, () => {
+    const wide = window.innerWidth;
+    const resizeTo = (width: number): void => {
+        Object.defineProperty(window, `innerWidth`, { configurable: true, value: width });
+        window.dispatchEvent(new Event(`resize`));
+    };
+    afterEach(() => resizeTo(wide));
+
+    it(`stops where the page keeps a pane, and gives way to it in a narrower window`, () => {
+        resizeTo(1800);
+        const layout = useLayout();
+        layout.setChatWidth(5000);
+        expect(layout.chatWidth.value).toBe(Math.round(roomBesideRail() - MIN_PANE_PX));
+        const stored = layout.chatWidth.value;
+
+        resizeTo(1200);
+        expect(layout.chatFitWidth.value).toBeCloseTo(roomBesideRail() - MIN_PANE_PX);
+        expect(layout.chatWidth.value).toBe(stored);
+
+        resizeTo(1800);
+        expect(layout.chatFitWidth.value).toBe(stored);
+    });
+
+    it(`never gives the chat less than its own floor`, () => {
+        resizeTo(500);
+        expect(maxChatWidth()).toBe(MIN_CHAT_WIDTH);
+        expect(useLayout().chatFitWidth.value).toBe(MIN_CHAT_WIDTH);
     });
 });
