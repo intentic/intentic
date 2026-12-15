@@ -95,13 +95,19 @@
 }
 /* The open/close control, inset from the corner so it stays inside the bubble's curve. It paints nothing at rest: in
    every state the words keep out of its column (the padding-right of each), so a fill of its own would only show as a
-   flat patch on a bubble whose face is more than one colour. */
+   flat patch on a bubble whose face is more than one colour. A SQUARE with the glyph centred: left inline, the button
+   took the bubble's relaxed line height, so its hover patch stood as a tall sliver with the chevron sunk to its baseline. */
 .chat-prompt-toggle {
     position: absolute;
     right: 0.5rem;
-    bottom: 0.375rem;
+    bottom: 0.5625rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
     border-radius: var(--radius-md);
-    padding: 0.125rem 0.25rem;
     color: var(--color-subtle);
     transition:
         color var(--motion-hover),
