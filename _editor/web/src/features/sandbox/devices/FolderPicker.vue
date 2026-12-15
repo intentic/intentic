@@ -18,6 +18,7 @@ const {
     placeholder,
     label,
     excludes,
+    disabled = false,
 } = defineProps<{
     /** Several folders (a fence), or exactly one (where a session starts). */
     multiple?: boolean;
@@ -28,6 +29,8 @@ const {
     // Folders this caller's own schema would refuse, hidden rather than offered: an area cannot name the sandbox's
     // configuration or its public outbox, and a pick that can only end in a refusal is a dead end with a tree in it.
     excludes?: (path: string) => boolean;
+    /** Shown, not changed: the chips stay, and neither they nor the tree take a press. */
+    disabled?: boolean;
 }>();
 
 const picked = defineModel<string[]>({ required: true });
@@ -120,6 +123,9 @@ const open = ref(false);
 const anchor = ref<HTMLElement | undefined>(undefined);
 
 const choose = (path: string): void => {
+    if (disabled) {
+        return;
+    }
     if (!multiple) {
         // Picking answers a single-folder question, so the panel closes; picking the current folder clears it instead.
         picked.value = isPicked(path) ? [] : [path];
@@ -130,6 +136,9 @@ const choose = (path: string): void => {
 };
 
 const remove = (path: string): void => {
+    if (disabled) {
+        return;
+    }
     picked.value = picked.value.filter((entry) => entry !== path);
 };
 </script>
@@ -142,13 +151,15 @@ const remove = (path: string): void => {
                 v-for="path in picked"
                 :key="path"
                 type="button"
-                :class="ui.chip({ on: true, size: `sm` }, `group hover:border-danger`)"
+                :class="ui.chip({ on: true, size: `sm` }, disabled ? `` : `group hover:border-danger`)"
                 :aria-label="t(`sandbox.folderPicker.remove`, { path })"
+                :disabled="disabled"
                 @click="remove(path)"
             >
                 <Icon name="folder" class="shrink-0 text-2xs text-muted" />
                 <span class="truncate font-medium text-content">{{ path }}</span>
-                <Icon name="times" class="shrink-0 text-2xs text-subtle group-hover:text-danger" />
+                <!-- Hidden rather than dropped while disabled, so a chip keeps its width through a moment's busy. -->
+                <Icon name="times" class="shrink-0 text-2xs text-subtle group-hover:text-danger" :class="{ invisible: disabled }" />
             </button>
 
             <span v-if="picked.length === 0" class="text-sm text-subtle">{{ placeholder }}</span>
@@ -157,6 +168,7 @@ const remove = (path: string): void => {
                 type="button"
                 :class="ui.textButton({ tone: `quiet` }, 'ml-auto h-auto shrink-0 py-0')"
                 :aria-expanded="open"
+                :disabled="disabled"
                 @click="open = !open"
             >
                 <Icon name="folder-open" class="text-2xs" />

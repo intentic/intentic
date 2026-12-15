@@ -50,8 +50,10 @@ describe("addresses and scopes", () => {
 
 describe("payloads", () => {
     it("have one schema per kind the header may name, and refuse any other", () => {
-        expect(S2S_PAYLOAD_KINDS.length).toBe(15);
+        expect(S2S_PAYLOAD_KINDS.length).toBe(16);
         expect(S2sPayloadSchema.safeParse({ kind: `poll.vote` }).success).toBe(false);
+        // Shared files moved: the news alone, never a path or a byte of them.
+        expect(S2sPayloadSchema.parse({ kind: `files.changed`, paths: [`docs/a.md`] })).toEqual({ kind: `files.changed` });
         expect(S2sPayloadSchema.parse({ kind: `message`, text: `hi` })).toEqual({ kind: `message`, text: `hi`, attachments: [] });
         expect(S2sPayloadSchema.parse({ kind: `task.stop`, task: `r-1` })).toEqual({ kind: `task.stop`, task: `r-1` });
     });

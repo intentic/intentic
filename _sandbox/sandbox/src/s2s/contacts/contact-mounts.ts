@@ -7,9 +7,11 @@ import type { ServerTool } from "../../agent/subagents/waiting/subagent-wait.js"
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
-import type { S2sCallInput, S2sCallMethod } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sCallInput, S2sCallMethod, S2sMirrorStatus } from "@intentic/sandbox-contract/schemas/s2s";
 import type { CallContact, CallResult } from "../calls/call-client.js";
 import { contactCallTools } from "../calls/call-tools.js";
+import { contactFilesTools } from "../files/files-tools.js";
+import type { ContactMirrors } from "../files/mirrors.js";
 import { contactTaskTools } from "../tasks/task-tools.js";
 import type { ContactRow } from "./contacts-store.js";
 
@@ -20,7 +22,8 @@ import type { ContactRow } from "./contacts-store.js";
  *
  * THE EXTENSION POINT is CONTACT_TOOL_GROUPS: a `ContactToolGroup` takes the contact and the turn and answers its tools.
  * Tasks (`delegate`, s2s/tasks/task-tools.ts) are the first; the calls (the records tools, and where granted
- * `run_command`, `read_file` and `write_file`, s2s/calls/call-tools.ts) the second, reaching the contact by `call`. A
+ * `run_command`, `read_file` and `write_file`, s2s/calls/call-tools.ts) the second, reaching the contact by `call`; the
+ * files it shares (`search_files`, `read_files`, `change_files`, `sync_files`, s2s/files/files-tools.ts) the third. A
  * mounted contact's server also carries `about` (below), what the contact said it allows, read off its row.
  *
  * A contact names itself, so its server's name is never one the daemon or the owner already uses: never a daemon server's
@@ -35,6 +38,11 @@ export interface MountedContact {
     readonly server: string;
     readonly name: string;
     readonly call: <M extends S2sCallMethod>(method: M, input: S2sCallInput<M>, signal?: AbortSignal) => Promise<CallResult<M>>;
+    // The mirror of the files it shares with this sandbox (s2s/files/mirrors.ts): as it stands, and synced now.
+    readonly mirror: {
+        readonly status: () => S2sMirrorStatus | undefined;
+        readonly sync: () => Promise<S2sMirrorStatus | undefined>;
+    };
 }
 
 // The turn a contact's server is mounted for: its conversation, and its supervisor while it may hand work on (armed at
@@ -48,7 +56,7 @@ export interface ContactTurn {
 export type ContactToolGroup = (contact: MountedContact, turn: ContactTurn) => readonly ServerTool[];
 
 /** Every group a contact's server is composed from, in the order its tools are listed. */
-export const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools];
+export const CONTACT_TOOL_GROUPS: readonly ContactToolGroup[] = [contactTaskTools, contactCallTools, contactFilesTools];
 
 // What the layer above fills in: the turn engine's half (its supervisors, and the door an in-process server is served
 // through), so this module stands below it (_sandbox/sandbox/layers.json).
@@ -61,6 +69,8 @@ export interface ContactMountDeps {
     readonly door: (server: ReturnType<ReturnType<typeof sdk>["createSdkMcpServer"]>) => InProcessServer;
     // A call to a contact over its session (s2s/calls/call-client.ts).
     readonly call: CallContact;
+    // Every contact's mirror of the files it shares with this sandbox (s2s/files/mirrors.ts).
+    readonly mirrors: Pick<ContactMirrors, "status" | "sync">;
 }
 
 /** The name a contact goes by for an agent: its tool server's name, and what `delegate`'s `to` may say. */
@@ -96,11 +106,15 @@ export const contactServerNames = (rows: readonly ContactRow[], taken: ReadonlyS
     return names;
 };
 
-const named = (rows: readonly ContactRow[], taken: ReadonlySet<string>, call: CallContact): MountedContact[] => {
+const named = (rows: readonly ContactRow[], taken: ReadonlySet<string>, deps: Pick<ContactMountDeps, "call" | "mirrors">): MountedContact[] => {
     const names = contactServerNames(rows, taken);
     return rows.flatMap((row) => {
         const server = names.get(row.id);
-        return server === undefined ? [] : [{ row, server, name: row.name ?? row.document.name, call: (method, input, signal) => call(row, method, input, signal) }];
+        if (server === undefined) {
+            return [];
+        }
+        const mirror = { status: () => deps.mirrors.status(row.id), sync: async () => deps.mirrors.sync(row.id) };
+        return [{ row, server, name: row.name ?? row.document.name, call: (method, input, signal) => deps.call(row, method, input, signal), mirror }];
     });
 };
 
@@ -112,7 +126,8 @@ const aboutTool = (contact: MountedContact) => {
     return sdk().tool(
         "about",
         `What the contact "${name}" said it allows this sandbox (messages, reports, tasks with the role they wear there, ` +
-            "whether each waits for its owner and how many turns an hour, records, operating), its address, its key's " +
+            "whether each waits for its owner and how many turns an hour, records, operating, the folders it shares and where " +
+            "the copy of them is kept here), its address, its key's " +
             "fingerprint, and when it was last heard from. Read off this sandbox's own record: nothing is sent.",
         {},
         async () => ({
@@ -137,6 +152,7 @@ const aboutTool = (contact: MountedContact) => {
                             ),
                             records: theirs?.records ?? false,
                             operate: theirs?.operate ?? false,
+                            ...opt("files", theirs?.files === undefined ? undefined : { ...theirs.files, ...opt("mirror", contact.mirror.status()) }),
                         },
                         ...opt("lastSeenAt", row.lastSeenAt === undefined ? undefined : new Date(row.lastSeenAt).toISOString()),
                     }),
@@ -164,7 +180,7 @@ export const contactMountsOf = async (
     }
     const turn: ContactTurn = { conversationId, supervisor: () => deps.supervisorOf(conversationId) };
     const names = new Set([...taken, ...granted.map((capability) => capability.id)]);
-    return named(await deps.usable(conversationId), names, deps.call).flatMap((contact) => {
+    return named(await deps.usable(conversationId), names, deps).flatMap((contact) => {
         const tools = groups.flatMap((group) => group(contact, turn));
         return tools.length === 0
             ? []

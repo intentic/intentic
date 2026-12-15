@@ -98,7 +98,8 @@ const ATTESTATION_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["attestation.req
 const grantOf = (kind: S2sPayloadKind | S2sCallMethod): ((grants: S2sGrants) => boolean) | undefined => {
     if (isS2sCallMethod(kind)) {
         const grant = S2S_CALLS[kind].grant;
-        return grant === "task" ? (grants) => grants.task !== undefined : (grants) => grants[grant];
+        // The two grants with terms are given by their presence.
+        return grant === "task" || grant === "files" ? (grants) => grants[grant] !== undefined : (grants) => grants[grant];
     }
     if (kind === "message" || ATTESTATION_KINDS.has(kind)) {
         return (grants) => grants.message;

@@ -5,6 +5,7 @@ import {
     type S2sGrants,
     S2sGrantsSchema,
     type S2sGrantsInput,
+    type S2sGrantsUpdate,
     type S2sPaired,
     type S2sPairingAnswer,
     type S2sPairingRequest,
@@ -46,7 +47,8 @@ const contact = (id: string, address: string, name: string, more: Partial<S2sCon
 const shopContacts = (): S2sContact[] => [
     contact(`research`, `research-7f2.intentic.app`, `research-desk`, {
         grants: grants({ report: true, task: { approve: true, turnsPerHour: 20 } }),
-        theirGrants: grants({ report: true, wake: true }),
+        theirGrants: grants({ report: true, wake: true, files: { folders: [`briefs`, `market-notes`], write: false } }),
+        mirror: { state: `synced`, dir: `refs/mirrors/research-desk`, files: 214, bytes: 18_400_000, syncedAt: Date.now() - 6 * MINUTE, reverted: 2 },
         holdsWake: true,
         fingerprint: fingerprintOf(`research#2`),
         notices: [{ kind: `rotated`, at: Date.now() - 6 * DAY, from: fingerprintOf(`research`), to: fingerprintOf(`research#2`), seen: false }],
@@ -65,7 +67,15 @@ const shopContacts = (): S2sContact[] => [
         scope: { kind: `person`, person: DEMO_USER.email },
         origin: `paired`,
         fingerprint: identityDocument(new URL(LAPTOP_SANDBOX.origin)).fingerprint,
-        theirGrants: grants(),
+        theirGrants: grants({ files: { folders: [`Documents/acme`], write: true } }),
+        mirror: {
+            state: `unreachable`,
+            dir: `refs/mirrors/ada-laptop`,
+            files: 1_032,
+            bytes: 96_000_000,
+            syncedAt: Date.now() - 20 * HOUR,
+            error: `laptop.demo.invalid timed out after 30 s`,
+        },
         lastSeenAt: Date.now() - 20 * HOUR,
     }),
     contact(`billing`, `billing.acme-partners.example`, `billing-partners`, {
@@ -130,6 +140,27 @@ export const addContact = (at: URL, add: S2sContactAdd): S2sContact => {
     return made;
 };
 
+// A change laid over the grants held, as the daemon applies one: each field given replaced, `task: null` and `files: null`
+// taking those away.
+const regranted = (held: S2sGrants, update: S2sGrantsUpdate): S2sGrants => {
+    const merged: S2sGrants = {
+        message: update.message ?? held.message,
+        report: update.report ?? held.report,
+        records: update.records ?? held.records,
+        operate: update.operate ?? held.operate,
+        wake: update.wake ?? held.wake,
+    };
+    const task = update.task === undefined ? held.task : update.task;
+    if (task !== null && task !== undefined) {
+        merged.task = task;
+    }
+    const files = update.files === undefined ? held.files : update.files;
+    if (files !== null && files !== undefined) {
+        merged.files = files;
+    }
+    return merged;
+};
+
 export const changeContact = (at: URL, id: string, change: S2sContactChange): S2sContact =>
     replace(at, id, (held) => {
         const next: S2sContact = { ...held, updatedAt: Date.now(), name: change.name ?? held.name };
@@ -138,18 +169,7 @@ export const changeContact = (at: URL, id: string, change: S2sContactChange): S2
             if (update.operate === true && held.scope.kind === `person`) {
                 refuse(`Only a contact that is a sandbox as itself may operate this one.`, 400);
             }
-            const merged: S2sGrants = {
-                message: update.message ?? held.grants.message,
-                report: update.report ?? held.grants.report,
-                records: update.records ?? held.grants.records,
-                operate: update.operate ?? held.grants.operate,
-                wake: update.wake ?? held.grants.wake,
-            };
-            const task = update.task === undefined ? held.grants.task : update.task;
-            if (task !== null && task !== undefined) {
-                merged.task = task;
-            }
-            next.grants = merged;
+            next.grants = regranted(held.grants, update);
         }
         return next;
     });

@@ -84,6 +84,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "s2s/imported-files.json", portability: "derived" },
     { path: "s2s/listed-on.json", portability: "identity", note: "Attach the sandbox again on each other platform it should be listed on: the new sandbox has a key of its own." },
     { path: "s2s/listing.json", portability: "identity", note: "List the sandbox again from Settings ▸ Messages ▸ Identity if you want it found: the new sandbox has a key of its own." },
+    { path: "s2s/mirrors/", portability: "derived" },
     { path: "s2s/seen-ids.jsonl", portability: "derived" },
     { path: "script-runs/", portability: "carry" },
     { path: "shares.json", portability: "carry" },

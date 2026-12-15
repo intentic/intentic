@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { type AddressIo, type RandomBytes, resolveAddress } from "@intentic/sandbox-contract/s2s";
-import type { S2sContact, S2sEnvelope, S2sInboxAccepted, S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sContact, S2sEnvelope, S2sInboxAccepted, S2sMirrorStatus, S2sRefusal } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import type { Caller } from "../auth/auth.js";
 import { opt } from "../opt.js";
@@ -57,6 +57,8 @@ export interface S2sDeps {
     // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
     // opening a conversation pays no handshake either.
     readonly warm?: (url: string) => void;
+    // The mirror of the files a contact shares with this sandbox, as it stands (files/mirrors.ts), for its view.
+    readonly mirrorOf?: (contactId: string) => S2sMirrorStatus | undefined;
 }
 
 // What the inbox door answers: taken (with what runs once the sender has its answer), or refused.
@@ -185,7 +187,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
                 await outbox.enqueue({ contact: row, payload: { kind: "receipt", of: newest.id, read: true, at: deps.now() }, thread: held?.wire });
             }
         },
-        view: async (row) => contactView(row, (await secrets.theirs(row.id)) !== undefined),
+        view: async (row) => contactView(row, (await secrets.theirs(row.id)) !== undefined, deps.mirrorOf?.(row.id)),
         onHeard,
         hear: heard,
         announceRotation: async () => {

@@ -9,7 +9,17 @@ import { t } from "@intentic/ui/i18n";
 
 /** The grants that are on, in the contract's order. */
 const grantsOn = (grants: S2sGrantsInput): S2sGrantKind[] =>
-    S2S_GRANT_KINDS.filter((kind) => (kind === `task` ? grants.task !== undefined : kind === `message` ? grants.message !== false : grants[kind] === true));
+    S2S_GRANT_KINDS.filter((kind) => {
+        switch (kind) {
+            case `task`:
+            case `files`:
+                return grants[kind] !== undefined;
+            case `message`:
+                return grants.message !== false;
+            default:
+                return grants[kind] === true;
+        }
+    });
 
 /** One grant's short word, as a list of them reads: "message, report, hand tasks". */
 export const grantWord = (kind: S2sGrantKind): string => {
@@ -26,13 +36,18 @@ export const grantWord = (kind: S2sGrantKind): string => {
             return t(`sandbox.messages.grants.words.operate`);
         case `wake`:
             return t(`sandbox.messages.grants.words.wake`);
+        case `files`:
+            return t(`sandbox.messages.grants.words.files`);
     }
 };
 
-/** The grants that are on, as a list: "message, report, hand tasks", or that it may do nothing here. */
+/** The grants that are on, as a list: "message, report, hand tasks", or that it may do nothing here. Files it may also
+ * change read as changing them. */
 export const grantsLine = (grants: S2sGrantsInput): string => {
     const on = grantsOn(grants);
-    return on.length === 0 ? t(`sandbox.messages.grants.none`) : on.map(grantWord).join(`, `);
+    const word = (kind: S2sGrantKind): string =>
+        kind === `files` && grants.files?.write === true ? t(`sandbox.messages.grants.words.filesWrite`) : grantWord(kind);
+    return on.length === 0 ? t(`sandbox.messages.grants.none`) : on.map(word).join(`, `);
 };
 
 /** The glyph a grant is drawn with wherever it is named, so it is recognised before it is read. */
@@ -43,6 +58,7 @@ export const GRANT_ICONS = {
     records: `eye`,
     operate: `terminal`,
     wake: `sun`,
+    files: `folder`,
 } as const satisfies Record<S2sGrantKind, IconName>;
 
 /** What giving a grant away costs, for the ones that cost more than a message: drawn as a toned tag beside its label. */
@@ -88,5 +104,7 @@ export const grantLabel = (kind: S2sGrantKind): GrantLabel => {
             };
         case `wake`:
             return { icon, label: t(`sandbox.messages.grants.wake`), line: t(`sandbox.messages.grants.wakeHint`) };
+        case `files`:
+            return { icon, label: t(`sandbox.messages.grants.files`), line: t(`sandbox.messages.grants.filesHint`) };
     }
 };

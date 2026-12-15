@@ -48,6 +48,7 @@ import { startS2s } from "../s2s/s2s-slice.js";
 import { startS2sDirectory } from "../s2s/directory/directory-slice.js";
 import { startUpgradeSweep } from "../links/upgrade/upgrade-sweep.js";
 import { startContactCalls } from "../links/contacts/contact-calls.js";
+import { startSharedFiles } from "../s2s/files/shared-files.js";
 import { startContactTasks } from "../links/contacts/contact-tasks.js";
 import { dispatchListenerMessage } from "../automations/listeners.js";
 import { startPoolSignalsFor } from "../agent/providers/accounts/pool-signals.js";
@@ -375,6 +376,9 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     shutdown.push(startContactTasks(services));
     // What a contact's calls answer: records, operating and a task's live view (links/contacts/contact-calls.ts).
     shutdown.push(startContactCalls(services));
+    // Files shared between contacts: their `files.*` calls here, a word to each when what it is shared moved, and the
+    // mirror of what each contact shares with this sandbox (s2s/files/shared-files.ts).
+    shutdown.push(startSharedFiles(services));
     shutdown.push(startAccountOutbox(services));
     shutdown.push(startPoolSignalsFor(services));
     shutdown.push(startIdentityDomainChecks(services));

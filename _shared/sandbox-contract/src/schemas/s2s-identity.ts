@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LinkTermsSchema } from "./links.js";
+import { S2sFilesGrantSchema } from "./s2s-files.js";
 
 // SANDBOX-TO-SANDBOX, the identity half: what a sandbox is to another one (an address
 // and a hybrid post-quantum key set, published as a signed document), and what it lets a contact do here. Re-exported
@@ -397,7 +398,7 @@ export const S2sTaskGrantSchema = LinkTermsSchema.pick({ actsAs: true, runAs: tr
 );
 export type S2sTaskGrant = z.infer<typeof S2sTaskGrantSchema>;
 
-export const S2S_GRANT_KINDS = ["message", "report", "task", "records", "operate", "wake"] as const;
+export const S2S_GRANT_KINDS = ["message", "report", "task", "records", "operate", "wake", "files"] as const;
 export const S2sGrantKindSchema = z.enum(S2S_GRANT_KINDS);
 export type S2sGrantKind = z.infer<typeof S2sGrantKindSchema>;
 
@@ -412,12 +413,13 @@ export const S2sGrantsSchema = z
             .default(false)
             .describe("Run commands and read and write files here as the owner's own terminal does. Sandbox-scoped contacts only."),
         wake: z.boolean().default(false).describe("Hold this sandbox's wake secret, so a message to it starts it when it sleeps."),
+        files: S2sFilesGrantSchema.optional().describe("Read, search and with `write` change files in these folders, by call; absent, none."),
     })
     .describe("What this sandbox lets a contact do here.");
 export type S2sGrants = z.infer<typeof S2sGrantsSchema>;
 export type S2sGrantsInput = z.input<typeof S2sGrantsSchema>;
 
-// A change to the grants: whole fields replaced, the rest kept; `task: null` takes the task grant away.
+// A change to the grants: whole fields replaced, the rest kept; `task: null` and `files: null` take those grants away.
 export const S2sGrantsUpdateSchema = z.object({
     message: z.boolean().optional(),
     report: z.boolean().optional(),
@@ -425,6 +427,7 @@ export const S2sGrantsUpdateSchema = z.object({
     records: z.boolean().optional(),
     operate: z.boolean().optional(),
     wake: z.boolean().optional(),
+    files: S2sFilesGrantSchema.nullable().optional(),
 });
 export type S2sGrantsUpdate = z.infer<typeof S2sGrantsUpdateSchema>;
 

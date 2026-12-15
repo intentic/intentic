@@ -13643,11 +13643,16 @@
                 "operateHint": "Commandes et fichiers, comme le terminal du propriétaire",
                 "wake": "Réveiller ce sandbox",
                 "wakeHint": "Un message de sa part réveille ce sandbox",
+                "files": "Lire des fichiers",
+                "filesHint": "Seulement dans les dossiers choisis ici",
                 "operateSandboxOnly": "Seul un contact qui est un sandbox en tant que tel peut opérer celui-ci.",
                 "approve": "Demander d'abord",
                 "turnsPerHour": "tours par heure",
                 "actsAs": "Rôle de ses tâches",
                 "noRole": "Aucun rôle",
+                "filesNone": "Aucun dossier partagé pour l'instant",
+                "filesWrite": "Peut les modifier",
+                "filesPersonal": "Seulement ce que les zones de cette personne atteignent ici",
                 "none": "rien",
                 "weight": {
                     "allowance": "Consomme le quota",
@@ -13660,7 +13665,9 @@
                     "task": "tâches",
                     "records": "lire les journaux",
                     "operate": "opérer",
-                    "wake": "réveiller"
+                    "wake": "réveiller",
+                    "files": "lire des fichiers",
+                    "filesWrite": "modifier des fichiers"
                 }
             },
             "contacts": {
@@ -14069,6 +14076,30 @@
                 "theyLet": "Ce qu'il permet à cette sandbox là-bas",
                 "clear": "Supprimer l'historique",
                 "clearAsk": "Supprimer votre historique avec {name} ?"
+            },
+            "mirror": {
+                "title": "Fichiers qu'il partage avec ce sandbox",
+                "readOnly": "lecture seule",
+                "mayChange": "peut modifier",
+                "state": {
+                    "syncing": "synchronisation",
+                    "synced": "synchronisé",
+                    "unreachable": "ne répond pas",
+                    "refused": "accès retiré",
+                    "tooLarge": "trop volumineux",
+                    "heldBack": "non copié",
+                    "failed": "échec de la copie"
+                },
+                "what": {
+                    "unreachable": "Il n'a pas répondu ; la copie ici reste telle quelle.",
+                    "refused": "Il ne permet plus à ce sandbox de les lire, la copie ici a donc été supprimée.",
+                    "tooLarge": "Plus que ce qu'une copie contient ; elle reste telle quelle. La recherche atteint toujours chaque fichier.",
+                    "heldBack": "Les fichiers d'une seule personne, donc pas copiés là où d'autres ici pourraient les lire. Les tours de cette personne les cherchent et les lisent toujours.",
+                    "failed": "La copie n'a pas pu être tenue ici ; elle reste telle quelle."
+                },
+                "size": "{files} fichier · {size} | {files} fichiers · {size}",
+                "synced": "synchronisé {when}",
+                "reverted": "{count} fichier modifié dans la copie a été rétabli ; la version modifiée est dans la corbeille. | {count} fichiers modifiés dans la copie ont été rétablis ; les versions modifiées sont dans la corbeille."
             },
             "blocked": {
                 "explainer": {

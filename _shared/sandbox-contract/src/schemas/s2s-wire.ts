@@ -32,6 +32,7 @@ import {
     S2sSigV2Schema,
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
+import { S2S_FILES_CALLS } from "./s2s-files.js";
 
 // SANDBOX-TO-SANDBOX, the wire half: the envelope a message travels in, every kind of
 // payload it can carry, what the inbox door answers, and the call sessions records and operating go through.
@@ -94,6 +95,7 @@ export const S2S_PAYLOAD_KINDS = [
     "receipt",
     "attestation.request",
     "attestation.issued",
+    "files.changed",
 ] as const;
 export const S2sPayloadKindSchema = z.enum(S2S_PAYLOAD_KINDS);
 export type S2sPayloadKind = z.infer<typeof S2sPayloadKindSchema>;
@@ -240,6 +242,11 @@ export const S2sAttestationRequestSchema = z.object({
 });
 // An issued one: the contact's signed vouch for this sandbox, sent by its issuer; the envelope's `replyTo` names the
 // request it answers, when it answers one.
+// Shared files moved (s2s-files.ts): sent by the sandbox that shares them to each contact it gives the `files` grant,
+// whenever something changed under those folders, at most one waiting at a time. It says nothing of what changed, so it
+// tells a contact nothing it may not read: the contact asks again (`files.list`) and its mirror catches up.
+export const S2sFilesChangedSchema = z.object({ kind: z.literal("files.changed") });
+
 export const S2sAttestationIssuedSchema = z.object({
     kind: z.literal("attestation.issued"),
     attestation: S2sAttestationSchema.describe("The attestation, signed by the sender about the receiver."),
@@ -275,6 +282,7 @@ export const S2sPayloadSchema = z.discriminatedUnion("kind", [
     S2sReceiptSchema,
     S2sAttestationRequestSchema,
     S2sAttestationIssuedSchema,
+    S2sFilesChangedSchema,
 ]);
 export type S2sPayload = z.infer<typeof S2sPayloadSchema>;
 export type S2sPayloadOf<K extends S2sPayloadKind> = Extract<S2sPayload, { readonly kind: K }>;
@@ -408,6 +416,10 @@ export const S2S_CALL_METHODS = [
     "operate.read",
     "operate.write",
     "task.watch",
+    "files.list",
+    "files.read",
+    "files.search",
+    "files.write",
 ] as const;
 export const S2sCallMethodSchema = z.enum(S2S_CALL_METHODS);
 export type S2sCallMethod = z.infer<typeof S2sCallMethodSchema>;
@@ -442,7 +454,8 @@ export const S2S_CALLS = {
     "operate.read": { grant: "operate", input: LinkReadSchema, output: LinkReadAnswerSchema },
     "operate.write": { grant: "operate", input: LinkWriteSchema, output: LinkWriteAnswerSchema },
     "task.watch": { grant: "task", input: S2sTaskWatchInputSchema, output: LinkTaskStatusSchema },
-} as const satisfies Record<S2sCallMethod, { readonly grant: "records" | "operate" | "task"; readonly input: z.ZodType; readonly output: z.ZodType }>;
+    ...S2S_FILES_CALLS,
+} as const satisfies Record<S2sCallMethod, { readonly grant: "records" | "operate" | "task" | "files"; readonly input: z.ZodType; readonly output: z.ZodType }>;
 export type S2sCallInput<M extends S2sCallMethod> = z.input<(typeof S2S_CALLS)[M]["input"]>;
 export type S2sCallOutput<M extends S2sCallMethod> = z.output<(typeof S2S_CALLS)[M]["output"]>;
 

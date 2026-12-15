@@ -147,6 +147,14 @@ const summaryOf = (call: ParsedCall): string | undefined => {
             return `diagnostics ${call.input.query}`;
         case "task.watch":
             return `watch ${call.input.task}`;
+        case "files.list":
+            return "list files";
+        case "files.read":
+            return `read ${call.input.reads.length} file part(s)`;
+        case "files.search":
+            return `search files "${call.input.query.slice(0, 80)}"`;
+        case "files.write":
+            return `change ${call.input.changes.length} file(s)`;
         default:
             return undefined;
     }

@@ -97,7 +97,7 @@ export const shortFingerprint = (fingerprint: string): string => {
     return groups.length <= 2 ? fingerprint : `${prefix}${groups.slice(0, 2).join(` `)}…`;
 };
 
-/** Grants with a change laid over them, as the daemon applies one: each field given replaced, `task: null` taking it away. */
+/** Grants with a change laid over them, as the daemon applies one: each field given replaced, `task: null` and `files: null` taking those away. */
 export const withGrants = (grants: S2sGrants, change: S2sGrantsUpdate): S2sGrants => {
     const next: S2sGrants = {
         message: change.message ?? grants.message,
@@ -109,6 +109,10 @@ export const withGrants = (grants: S2sGrants, change: S2sGrantsUpdate): S2sGrant
     const task = change.task === undefined ? grants.task : change.task;
     if (task !== null && task !== undefined) {
         next.task = task;
+    }
+    const files = change.files === undefined ? grants.files : change.files;
+    if (files !== null && files !== undefined) {
+        next.files = files;
     }
     return next;
 };

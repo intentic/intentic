@@ -6,6 +6,8 @@ import { defineSlice } from "../seams/slice.js";
 import { nodeTxtResolver } from "./identity/identity-domains.js";
 import { h2Pool } from "./h2-pool.js";
 import { createS2s, type S2s } from "./s2s-service.js";
+import { fileMirrorStore } from "./files/mirror-store.js";
+import { type ContactMirrors, createContactMirrors } from "./files/mirrors.js";
 import { publicAddressOf } from "../env.config.js";
 import { hostProblem, hostUrl, identityFetcher } from "./s2s-wiring.js";
 
@@ -15,6 +17,8 @@ import { hostProblem, hostUrl, identityFetcher } from "./s2s-wiring.js";
 export interface S2sSlice {
     // Contacts, the one admission, the inbox's kinds and threads, and the one outbox (s2s-service.ts).
     readonly s2s: S2s;
+    // The mirror of the files each contact shares with this sandbox, under refs/mirrors (files/mirrors.ts).
+    readonly contactMirrors: ContactMirrors;
 }
 
 // allow(module-state): the daemon's one set of kept HTTP/2 connections to other sandboxes' hosts (h2-pool.ts), each closed
@@ -36,7 +40,20 @@ export const daemonAddressing = (config: CompositionCore["config"]) => {
 export const s2sSlice = defineSlice<S2sSlice>({
     build: ({ config, authRoot, logger, whole }: Pick<CompositionCore, "config" | "authRoot" | "logger" | "whole">) => {
         const { zone, problem, addressIo } = daemonAddressing(config);
+        // Read through `whole` when they run: the contacts and the calls are made just below, the trash and the roster beside.
+        const contactMirrors = createContactMirrors({
+            root: config.workspaceRoot,
+            store: fileMirrorStore(config.historyRoot),
+            contacts: () => whole().s2s.contacts,
+            call: async (row, method, input, signal) => whole().s2s.calls.client.call(row, method, input, signal),
+            trash: async (abs, rel) => whole().files.trash.put(abs, rel),
+            ownerEmail: async () => whole().ownerEmail(),
+            now: Date.now,
+            logger,
+            changed: () => publishRuntimeChange("messages"),
+        });
         return {
+            contactMirrors,
             s2s: createS2s({
                 historyRoot: config.historyRoot,
                 authRoot,
@@ -50,9 +67,14 @@ export const s2sSlice = defineSlice<S2sSlice>({
                 roster: rosterReader(whole),
                 now: Date.now,
                 logger,
-                // Every open window's Messages page and badge read again the moment a message or a contact moves.
-                changed: () => publishRuntimeChange("messages"),
+                // Every open window's Messages page and badge read again the moment a message or a contact moves, and each
+                // contact is weighed against its mirror (a share granted, changed or withdrawn).
+                changed: () => {
+                    publishRuntimeChange("messages");
+                    contactMirrors.reconcile();
+                },
                 warm: kept.warm,
+                mirrorOf: contactMirrors.status,
             }),
         };
     },

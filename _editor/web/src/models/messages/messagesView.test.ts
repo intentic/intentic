@@ -12,6 +12,7 @@ import {
     tasksOfContact,
     unreadThreads,
     waitingTasks,
+    withGrants,
 } from "./messagesView";
 
 // What the Messages page works out from the daemon's answers before drawing anything: its badge, a contact's tasks, how a
@@ -164,4 +165,14 @@ it(`groups a fingerprint in fours to compare aloud, and keeps one it does not kn
     expect(`${prefix}${groups.join(``)}`).toBe(real);
     expect(fingerprintGroups(`nocolon`)).toEqual({ prefix: ``, groups: [`nocolon`] });
     expect(shortFingerprint(real)).toBe(`isk1:abcd efgh…`);
+});
+
+it(`gives, replaces and takes away the files grant by its presence, keeping the rest`, () => {
+    const none = S2sGrantsSchema.parse({ report: true });
+    const given = withGrants(none, { files: { folders: [`docs`], write: false } });
+    expect(given.files).toEqual({ folders: [`docs`], write: false });
+    expect(given.report).toBe(true);
+    expect(withGrants(given, { wake: true }).files).toEqual({ folders: [`docs`], write: false });
+    expect(withGrants(given, { files: { folders: [`docs`, `specs`], write: true } }).files).toEqual({ folders: [`docs`, `specs`], write: true });
+    expect(`files` in withGrants(given, { files: null })).toBe(false);
 });

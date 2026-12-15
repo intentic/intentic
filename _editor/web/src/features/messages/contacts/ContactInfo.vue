@@ -12,15 +12,16 @@ import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/messages/messagesView";
 import { attestationsServed, contactsChanged, threadsChanged } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
+import TheirFiles from "./TheirFiles.vue";
 import VouchForm from "./VouchForm.vue";
 
 // A CONTACT'S INFO, opened from its conversation's header as a chat app opens one: who it is and whom it speaks for, what
 // is true of it now that asks for a look (a key that changed with no proof, held both ways until a person compares the new
 // fingerprint and trusts it; the notices not yet read: a rotation, a recovery, a key vouched for only by DNS, a move, a
 // removal), what it may do here (each grant changed where it is shown, a maintainer's) and what it lets this sandbox do
-// there, the key pinned for it, a vouch for a sandbox speaking as itself (VouchForm.vue), and the two ways to end things:
-// delete the history here, or remove the contact. A sender that is no contact (from before contacts, or removed) has only
-// its history.
+// there, with the files it shares and the copy of them kept here (TheirFiles.vue), the key pinned for it, a vouch for a
+// sandbox speaking as itself (VouchForm.vue), and the two ways to end things: delete the history here, or remove the
+// contact. A sender that is no contact (from before contacts, or removed) has only its history.
 
 const props = defineProps<{
     partner: ChatPartner;
@@ -202,6 +203,7 @@ const clear = async (): Promise<void> => {
                 <span class="text-2xs text-subtle">{{ t(`sandbox.messages.info.theyLet`) }}</span>
                 <p class="text-xs text-content">{{ grantsLine(contact.theirGrants) }}</p>
             </div>
+            <TheirFiles v-if="contact.theirGrants?.files || contact.mirror" :files="contact.theirGrants?.files" :mirror="contact.mirror" />
             <div class="flex flex-col gap-1">
                 <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.pinnedKey`) }}</span>
                 <Fingerprint :fingerprint="contact.fingerprint" />

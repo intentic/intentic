@@ -1,4 +1,5 @@
-export { FILES_MAX_LISTED, findFiles, type FileFind, type FileSearchOptions } from "./file-search.js";
+export { FILES_MAX_LISTED, findFiles, listFiles, type FileFind, type FileSearchOptions } from "./file-search.js";
+export type { WalkScope } from "./walk.js";
 export { findText, RAN_LITERAL_NOTE, scanText, TEXT_MAX_HITS, TextPatternError, type TextFind, type TextScan, type TextScanOptions } from "./text-search.js";
 export {
     PROBE_BUDGET_MS,

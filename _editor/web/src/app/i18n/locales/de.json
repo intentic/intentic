@@ -13643,11 +13643,16 @@
                 "operateHint": "Befehle und Dateien, wie das Terminal des Eigentümers",
                 "wake": "Diese Sandbox wecken",
                 "wakeHint": "Eine Nachricht von ihr weckt diese Sandbox",
+                "files": "Dateien lesen",
+                "filesHint": "Nur in den hier gewählten Ordnern",
                 "operateSandboxOnly": "Nur ein Kontakt, der als Sandbox selbst spricht, darf diese bedienen.",
                 "approve": "Erst fragen",
                 "turnsPerHour": "Durchläufe pro Stunde",
                 "actsAs": "Rolle seiner Aufgaben",
                 "noRole": "Keine Rolle",
+                "filesNone": "Noch kein Ordner geteilt",
+                "filesWrite": "Darf sie ändern",
+                "filesPersonal": "Nur, was die eigenen Bereiche dieser Person hier erreichen",
                 "none": "nichts",
                 "weight": {
                     "allowance": "Verbraucht Kontingent",
@@ -13660,7 +13665,9 @@
                     "task": "Aufgaben",
                     "records": "Aufzeichnungen lesen",
                     "operate": "bedienen",
-                    "wake": "wecken"
+                    "wake": "wecken",
+                    "files": "Dateien lesen",
+                    "filesWrite": "Dateien ändern"
                 }
             },
             "contacts": {
@@ -14069,6 +14076,30 @@
                 "theyLet": "Was es dieser Sandbox dort erlaubt",
                 "clear": "Verlauf löschen",
                 "clearAsk": "Deinen Verlauf mit {name} löschen?"
+            },
+            "mirror": {
+                "title": "Dateien, die es mit dieser Sandbox teilt",
+                "readOnly": "nur lesend",
+                "mayChange": "darf ändern",
+                "state": {
+                    "syncing": "wird synchronisiert",
+                    "synced": "synchron",
+                    "unreachable": "antwortet nicht",
+                    "refused": "Zugriff beendet",
+                    "tooLarge": "zu groß",
+                    "heldBack": "nicht kopiert",
+                    "failed": "Kopie fehlgeschlagen"
+                },
+                "what": {
+                    "unreachable": "Es hat nicht geantwortet; die Kopie hier bleibt, wie sie war.",
+                    "refused": "Es lässt diese Sandbox sie nicht mehr lesen, daher wurde die Kopie hier entfernt.",
+                    "tooLarge": "Mehr, als eine Kopie fasst; sie bleibt, wie sie war. Die Suche erreicht weiterhin jede Datei.",
+                    "heldBack": "Dateien einer Person, daher nicht dorthin kopiert, wo andere hier sie lesen könnten. Die Durchläufe dieser Person durchsuchen und lesen sie weiterhin.",
+                    "failed": "Die Kopie konnte hier nicht gehalten werden; sie bleibt, wie sie war."
+                },
+                "size": "{files} Datei · {size} | {files} Dateien · {size}",
+                "synced": "synchronisiert {when}",
+                "reverted": "{count} in der Kopie geänderte Datei wurde zurückgesetzt; die geänderte Fassung liegt im Papierkorb. | {count} in der Kopie geänderte Dateien wurden zurückgesetzt; die geänderten Fassungen liegen im Papierkorb."
             },
             "blocked": {
                 "explainer": {

@@ -109,6 +109,7 @@ import { s2sContactsDocument } from "../s2s/contacts/contacts-store.js";
 import { s2sSecretsDocument } from "../s2s/contacts/s2s-secrets.js";
 import { s2sListedOnDocument } from "../s2s/directory/listed-on-store.js";
 import { s2sListingDocument } from "../s2s/directory/listing-store.js";
+import { s2sMirrorsDocument } from "../s2s/files/mirror-store.js";
 import { identityAttestationsDocument } from "../s2s/identity/identity-attestations.js";
 import { identityDomainsDocument } from "../s2s/identity/identity-domains.js";
 import { sandboxIdentityDocument } from "../s2s/identity/identity-keys.js";
@@ -237,10 +238,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     conversationRecordDocument,
     definitionDocument,
     enginePolicyDocument,
+    engineStateDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
@@ -297,12 +298,13 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sSecretsDocument,
     s2sListedOnDocument,
     s2sListingDocument,
+    s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+    sandboxIdentityDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,

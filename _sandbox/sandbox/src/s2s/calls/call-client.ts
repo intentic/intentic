@@ -121,6 +121,11 @@ const HOLD_S = {
     "operate.read": 30,
     "operate.write": 30,
     "task.watch": 25,
+    // A listing hashes what it has not seen before; a read or a write moves up to S2S_FILES_BYTES_MAX.
+    "files.list": 60,
+    "files.read": 30,
+    "files.search": 0,
+    "files.write": 30,
 } as const satisfies Record<S2sCallMethod, number>;
 
 // The contact as a session may be opened to: its pinned document s2s/2, or moved onto the s2s/2 one it serves now.

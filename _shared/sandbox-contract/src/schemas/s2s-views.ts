@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DropTakeSchema, DropTakenSchema } from "./account-routes.js";
+import { S2sMirrorStatusSchema } from "./s2s-files.js";
 import {
     S2sAddressSchema,
     S2sAttestationSchema,
@@ -48,6 +49,7 @@ export const S2sContactSchema = z.object({
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
     lastSeenAt: z.number().int().optional().describe("When something last arrived from it."),
+    mirror: S2sMirrorStatusSchema.optional().describe("This sandbox's mirror of the files it shares with this one, while it shares some."),
 });
 export type S2sContact = z.infer<typeof S2sContactSchema>;
 export const S2sContactsListSchema = z.object({ contacts: z.array(S2sContactSchema) });

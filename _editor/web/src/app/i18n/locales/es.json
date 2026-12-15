@@ -13643,11 +13643,16 @@
                 "operateHint": "Comandos y archivos, como la terminal del propietario",
                 "wake": "Despertar este sandbox",
                 "wakeHint": "Un mensaje suyo despierta este sandbox",
+                "files": "Leer archivos",
+                "filesHint": "Solo en las carpetas elegidas aquí",
                 "operateSandboxOnly": "Solo un contacto que es un sandbox en sí mismo puede operar este.",
                 "approve": "Preguntar antes",
                 "turnsPerHour": "turnos por hora",
                 "actsAs": "Rol de sus tareas",
                 "noRole": "Sin rol",
+                "filesNone": "Aún no se comparte ninguna carpeta",
+                "filesWrite": "Puede cambiarlos",
+                "filesPersonal": "Solo lo que alcanzan las áreas de esta persona aquí",
                 "none": "nada",
                 "weight": {
                     "allowance": "Gasta cuota",
@@ -13660,7 +13665,9 @@
                     "task": "tareas",
                     "records": "leer registros",
                     "operate": "operar",
-                    "wake": "despertar"
+                    "wake": "despertar",
+                    "files": "leer archivos",
+                    "filesWrite": "cambiar archivos"
                 }
             },
             "contacts": {
@@ -14069,6 +14076,30 @@
                 "theyLet": "Lo que permite a este sandbox allí",
                 "clear": "Borrar historial",
                 "clearAsk": "¿Borrar tu historial con {name}?"
+            },
+            "mirror": {
+                "title": "Archivos que comparte con este sandbox",
+                "readOnly": "solo lectura",
+                "mayChange": "puede cambiar",
+                "state": {
+                    "syncing": "sincronizando",
+                    "synced": "sincronizado",
+                    "unreachable": "no responde",
+                    "refused": "acceso retirado",
+                    "tooLarge": "demasiado grande",
+                    "heldBack": "sin copiar",
+                    "failed": "copia fallida"
+                },
+                "what": {
+                    "unreachable": "No respondió; la copia de aquí sigue como estaba.",
+                    "refused": "Ya no permite a este sandbox leerlos, así que la copia de aquí se eliminó.",
+                    "tooLarge": "Más de lo que cabe en una copia; sigue como estaba. La búsqueda sigue alcanzando todos los archivos.",
+                    "heldBack": "Archivos de una sola persona, así que no se copian donde otros aquí podrían leerlos. Los turnos de esa persona siguen buscándolos y leyéndolos.",
+                    "failed": "La copia no pudo mantenerse aquí; sigue como estaba."
+                },
+                "size": "{files} archivo · {size} | {files} archivos · {size}",
+                "synced": "sincronizado {when}",
+                "reverted": "{count} archivo cambiado en la copia se restauró; la copia cambiada está en la papelera. | {count} archivos cambiados en la copia se restauraron; las copias cambiadas están en la papelera."
             },
             "blocked": {
                 "explainer": {

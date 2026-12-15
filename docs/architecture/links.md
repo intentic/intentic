@@ -25,6 +25,45 @@ other, so an existing one becomes such a contact by itself, with no pairing agai
 minting a link toward such a sandbox. The `/link/*` doors are kept only for daemons that do not speak `s2s/1`
 (2026-11-27).
 
+## Shared files
+
+A contact's `files` grant (2026-12-14) shares named folders of one sandbox with another: the source of truth stays where
+it is, and the receiving sandbox keeps a read-only copy it can grep and read without asking again. It is what a "company
+brain" sandbox gives each person's own sandbox. The code is [`s2s/files/`](../../_sandbox/sandbox/src/s2s/files), the
+shapes and limits [`s2s-files.ts`](../../_shared/sandbox-contract/src/schemas/s2s-files.ts).
+
+```dag
+{ "title": "One shared file, both ways", "direction": "LR",
+  "nodes": [{ "id": "brain", "label": "Sharing sandbox", "note": "folders, the truth", "accent": "2" },
+            { "id": "mirror", "label": "refs/mirrors/<contact>", "note": "read-only copy", "accent": "1" },
+            { "id": "agent", "label": "A turn there", "note": "rg, cat, change_files", "accent": "neutral" }],
+  "edges": [{ "from": "brain", "to": "mirror" }, { "from": "agent", "to": "mirror", "dashed": true }, { "from": "agent", "to": "brain" }] }
+```
+
+- **The sharing side decides everything, on every call.** The grant names folders, never the whole workspace. A
+  person-scoped contact reaches only what of them that person's own areas there hold, and changes only where that person
+  may edit. Reach is worked out afresh per call, so an area edited or a grant narrowed holds from the next call. A path
+  is held to that reach as spelled and as it really lands on disk, so a link inside a shared folder leads nowhere out
+  of it; a `.git` and the sandbox's own configuration are never reached.
+- **The copy is a cache, not a second checkout.** It lives on the reference shelf, which no repository tracks. A sync
+  lists what the sharing side holds (paths, sizes, sha256), fetches only what differs, and verifies every file's hash
+  before writing it. Anything else in the folder (a file changed by hand, a stray, a link) goes to the trash and is
+  counted as `reverted`. There is no local edit state to merge, so there are no merge conflicts to resolve.
+- **Changes go to the source, checked against what was read.** `change_files` sends creates, replaces, edits and
+  deletes in one call. Each replace or delete names the sha256 it read, and each edit must find its exact text. If any
+  change no longer holds, nothing is written and the conflicts come back, so two people editing never overwrite each
+  other silently. A delete goes to the sharing side's trash, and every change lands in its audit trail under the
+  person or contact that made it.
+- **Freshness is pushed, then pulled.** When something under a shared folder moves, the sharing side sends that
+  contact `files.changed`, which carries no paths or bytes, with at most one waiting per contact. The receiving side
+  syncs a second later. It also syncs at boot, after its own changes, on `sync_files`, and on an hourly sweep, so a
+  lost notice costs at most an hour.
+- **A person's files stay with that person.** Every unfenced turn in a sandbox can read its shelf, so a person-scoped
+  contact's files are copied only into a sandbox that person owns. Anywhere else the copy is `held-back`, and that
+  person's turns reach the files by call (`search_files`, `read_files`).
+- **Withdrawn means removed.** When the sharing side refuses (grant withdrawn, or the person no longer on its roster),
+  the copy is emptied. When it is unreachable, the copy stays as last synced, and its status says since when.
+
 ## A link, or delegating as yourself
 
 Since 2026-11-24 a task can also go to another sandbox without a link, as the person the asking conversation acts for ([account-routing.md](account-routing.md), [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)). Each is for a different job:

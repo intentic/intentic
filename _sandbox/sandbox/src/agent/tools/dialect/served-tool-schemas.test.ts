@@ -88,7 +88,7 @@ const CONTACT = unread<ContactRow>("contact", {
     address: "far.example",
     scope: { kind: "sandbox" },
     document: unread("document", { name: "Far" }),
-    theirGrants: unread("grants", { task: { approve: false, turnsPerHour: 1 }, records: true, operate: true }),
+    theirGrants: unread("grants", { task: { approve: false, turnsPerHour: 1 }, records: true, operate: true, files: { folders: ["docs"], write: true } }),
 });
 
 // Every file under src that builds a tool server, with that server as a turn handed everything is listed it.
@@ -173,7 +173,7 @@ const BUILT = {
     "s2s/contacts/contact-mounts.ts": () =>
         mounted((lease) =>
             contactMountsOf(
-                { usable: async () => [CONTACT], supervisorOf: () => undefined, door: sdkServerDoor, call: unread("call") },
+                { usable: async () => [CONTACT], supervisorOf: () => undefined, door: sdkServerDoor, call: unread("call"), mirrors: { status: () => undefined, sync: unread("sync") } },
                 [],
                 lease,
                 "c",

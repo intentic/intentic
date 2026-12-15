@@ -93,6 +93,7 @@ const createLinksSlice = ({
                 supervisorOf: (id) => supervisorFor(whole().conversations, id),
                 door: sdkServerDoor,
                 call: (row, method, input, signal) => whole().s2s.calls.client.call(row, method, input, signal),
+                mirrors: { status: (id) => whole().contactMirrors.status(id), sync: async (id) => whole().contactMirrors.sync(id) },
             },
             granted,
             lease,

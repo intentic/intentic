@@ -66,7 +66,13 @@ const mounted = async (
         },
     };
     const conversations = options.conversations ?? memoryFleet().conversations;
-    const deps = { usable: async () => rows, supervisorOf: (id: string) => supervisorFor(conversations, id), door: sdkServerDoor, call: options.call ?? noCalls };
+    const deps = {
+        usable: async () => rows,
+        supervisorOf: (id: string) => supervisorFor(conversations, id),
+        door: sdkServerDoor,
+        call: options.call ?? noCalls,
+        mirrors: { status: () => undefined, sync: async () => undefined },
+    };
     await contactMountsOf(deps, options.granted ?? [], lease, "conv-a", options.taken, options.groups);
     return opened;
 };

@@ -30,8 +30,10 @@ export interface FileFind {
     readonly ceiling: boolean;
 }
 
-// Every admitted file under the scope, root-relative, in the order rg found them, and whether the listing was cut short.
-const listFiles = async (options: WalkScope): Promise<{ readonly paths: readonly string[]; readonly ceiling: boolean }> => {
+// Every admitted file under the scope, root-relative, in the order rg found them, and whether the listing was cut short
+// at `max`. Also what a sandbox sharing folders with a contact lists them by (the daemon's s2s/files), so the files it
+// shares are the ones its own search box finds there.
+export const listFiles = async (options: WalkScope, max = FILES_MAX_LISTED): Promise<{ readonly paths: readonly string[]; readonly ceiling: boolean }> => {
     const prefixes = options.paths?.map(normalized);
     const targets = await targetsOf(options, prefixes);
     if (targets.paths.length === 0) {
@@ -44,7 +46,7 @@ const listFiles = async (options: WalkScope): Promise<{ readonly paths: readonly
         if (admits(path)) {
             paths.push(path);
         }
-        return paths.length < FILES_MAX_LISTED;
+        return paths.length < max;
     });
     // 2 is a file or folder rg could not read, the rest listed; only a listing that found nothing at all is a failure.
     if (!run.stopped && run.code === 2 && paths.length === 0) {
