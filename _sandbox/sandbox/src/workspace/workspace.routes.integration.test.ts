@@ -888,6 +888,7 @@ test("workspace.addApps launches `intentic scaffold add-app` as a one-shot tmux 
                 command: `intentic scaffold add-app --dir ${shellQuote(repoDir)} --apps ${shellQuote("api,web:shop-web")} --source ${shellQuote(DEFAULT_TEMPLATE_SOURCE)} --ref ${shellQuote(DEFAULT_TEMPLATE_REF)}`,
                 cwd: repoDir,
                 oneShot: true,
+                env: {},
             },
         },
     ]);

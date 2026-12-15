@@ -623,16 +623,16 @@ test.each([
 
 // the window: the last gate, measured on the prompt as it will be sent
 
-const SMALL_WINDOW = { window: 16_384, onACard: true };
+const SMALL_WINDOW = { window: 8_192, onACard: true };
 const withChildren: TurnContext = { ...context, children: unstubbed<ChildSupervisor>("children", {}) };
 
 test("a window that cannot hold the loop refuses, and the log says how short it fell", () => {
     const decision = decideTurn({ ...FACTS, declared: SMALL_WINDOW }, turn({ agent: "endpoint/tiny", model: "llama" }), context);
 
-    expect(decision).toMatchObject({ ok: false, code: "context-window-too-small", message: expect.stringContaining("16,384 tokens") });
+    expect(decision).toMatchObject({ ok: false, code: "context-window-too-small", message: expect.stringContaining("8,192 tokens") });
     expect(decision.warnings).toEqual([
         {
-            fields: { provider: "endpoint/tiny", model: "llama", window: 16_384, needed: expect.any(Number) },
+            fields: { provider: "endpoint/tiny", model: "llama", window: SMALL_WINDOW.window, needed: expect.any(Number) },
             message: "context: the model's window cannot hold a turn of this loop, refused before sending",
         },
     ]);

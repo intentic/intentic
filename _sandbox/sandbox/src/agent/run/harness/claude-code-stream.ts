@@ -983,14 +983,15 @@ class TurnFold {
     }
 
     private async *onResult(message: SdkOf<"result">): AsyncGenerator<AgentEvent> {
-        // Every result teaches each model's dollar rate, which prices a later stream that ends owing (usd-rates.ts).
-        learnUsdRates(message.modelUsage);
+        // Per-model accounting teaches each model's dollar rate, which prices a later stream that ends owing.
+        const modelUsage = message.modelUsage ?? {};
+        learnUsdRates(modelUsage);
         yield* this.tally.resultFrames(message, { opening: this.opening, fingerprint: this.fingerprint?.hash });
         // Context-window fill: pairs the latest message_start size with the model's window, keyed by the turn's model.
         if (this.contextTokens !== undefined) {
             const window =
-                (this.contextModel !== undefined ? message.modelUsage[this.contextModel]?.contextWindow : undefined) ??
-                Object.values(message.modelUsage)[0]?.contextWindow;
+                (this.contextModel !== undefined ? modelUsage[this.contextModel]?.contextWindow : undefined) ??
+                Object.values(modelUsage)[0]?.contextWindow;
             if (window !== undefined && window > 0) {
                 // The cache instant rides this frame rather than one of its own: both answer "what would the next
                 // request cost", and a turn that reported one reported the other. A `cachedAt` with no TTL beside it is

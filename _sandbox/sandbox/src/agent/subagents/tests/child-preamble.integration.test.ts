@@ -214,7 +214,7 @@ describe("the note a spawned child's turn opens with", () => {
         // Live first, then the ones that ended; this child itself is not its own sibling, and one waiting after it says so.
         expect(text).toContain('\n  - `sub-net` ("Netcode rollback"): running; changed, not landed: `game/net/rollback.rs`\n');
         expect(text).toContain('\n  - `sub-ui` ("Lobby screen"): pending, starts after you\n');
-        expect(text).toContain('\n  - `sub-old` ("Asset audit"): completed\n');
+        expect(text.split("\n")).toContain('  - `sub-old` ("Asset audit"): completed');
         expect(text.indexOf("`sub-old`")).toBeGreaterThan(Math.max(text.indexOf("`sub-net`"), text.indexOf("`sub-ui`")));
         expect(text).not.toContain("`sub-kid` (");
         // Told of what is installed and of use here: no heavy build at its root and a brief that times nothing, so neither the

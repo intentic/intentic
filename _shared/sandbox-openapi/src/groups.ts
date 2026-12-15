@@ -442,6 +442,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "Read the runs and the jobs inside them, re-run or cancel one, and mark the board read. The interesting one hands a failing run to an agent rather than to you.",
     },
     {
+        name: "forge",
+        shelf: "ship",
+        label: "Issues and pull requests",
+        summary: "Read and manage issues and pull requests from connected forges",
+        description:
+            "List the workspace repositories linked to GitHub or GitLab and read their issues and pull requests. Comment on an item, close or reopen it, or merge a pull request.",
+    },
+    {
         name: "offload",
         shelf: "ship",
         label: "Offloaded work",
@@ -552,7 +560,15 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         label: "Moving sandboxes",
         summary: "Carrying a sandbox, whole, to another of your computers",
         description:
-            "The plan reads, without stopping anything, what a move would copy, whether it can copy while the sandbox runs and about how long it is offline, or why it cannot happen and which computer's switch or update fixes that. The move carries the workspace, history, Docker data, keys and settings over a channel encrypted end to end, and streams each side's progress to its outcome. Your press is the consent, so no card is raised. A failed move leaves the sandbox where it was, and the old computer keeps a stopped copy for 7 days. Moving the sandbox that answers the call ends the stream at the handover.",
+            "The plan reads, without stopping anything, what a move would copy, whether it can copy while the sandbox runs and about how long it is offline, or why it cannot happen and which computer's switch or update fixes that. The move carries the workspace, history, Docker data, keys and settings over a channel encrypted end to end, and streams each side's progress to its outcome. Your press is the consent, so no card is raised. A failed move leaves the sandbox where it was, and the old computer keeps a stopped copy for 7 days. Moving the sandbox that answers the call ends the stream at the handover. An evacuation plan also checks the available disk space. The evacuation moves the selected sandboxes one at a time.",
+    },
+    {
+        name: "sandboxBackups",
+        shelf: "daemon",
+        label: "Sandbox backups",
+        summary: "Back up sandboxes to a drive and restore them on another computer",
+        description:
+            "Back up a computer's sandboxes to a folder, list the backups it holds, and restore a sandbox from one. A passphrase-protected recovery kit carries the keys to another computer. The remaining routes control daily backups and delete a sandbox's backup from the computer's own disk.",
     },
 ];
 

@@ -141,10 +141,10 @@ const streamVerdict = async (response: Response, output: Schema): Promise<Verdic
     return answered(frame, frames);
 };
 
-const refusalVerdict = (body: unknown): Verdict =>
-    typeof body === `object` && body !== null && `error` in body && typeof body.error === `string`
+const refusalVerdict = (body: unknown, prefix = ``): Verdict =>
+    typeof body === `object` && body !== null && `error` in body && typeof body.error === `string` && body.error.startsWith(prefix)
         ? { kind: `refused` }
-        : { kind: `failed`, why: `a 403 without the daemon's { error } body: ${JSON.stringify(body)}` };
+        : { kind: `failed`, why: `unexpected refusal: ${JSON.stringify(body)}` };
 
 const verdictOf = async (response: Response, output: Schema): Promise<Verdict> => {
     if (response.status === 403) {
@@ -171,7 +171,12 @@ const verdictFor = async (contract: Contract, daemon: Daemon["daemon"], name: st
         return { kind: `failed`, why: `not a procedure the contract declares` };
     }
     const request = requestFor(contract, route, input);
-    return verdictOf(await daemon(request, new URL(request.url)), output);
+    const response = await daemon(request, new URL(request.url));
+    // The recording has no embedded repository, so this sample checks the route's refusal.
+    if (name === `git.stopTracking` && response.status === 400) {
+        return refusalVerdict(await response.json(), `not an embedded repository's gitlink: `);
+    }
+    return verdictOf(response, output);
 };
 
 const main = async (): Promise<number> => {

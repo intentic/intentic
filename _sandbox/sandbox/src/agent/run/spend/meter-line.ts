@@ -89,7 +89,7 @@ export class MeterLine {
             const model = apiModel(message.message.model);
             this.spent.set(model, (this.spent.get(model) ?? 0) + (added === undefined ? 0 : weightedTokens(added)));
         } else if (message.type === "result") {
-            this.learn(message.modelUsage);
+            this.learn(message.modelUsage ?? {});
         }
     }
 
