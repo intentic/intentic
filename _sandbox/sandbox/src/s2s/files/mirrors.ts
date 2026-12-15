@@ -1,4 +1,4 @@
-import { serialLock, startPeriodic } from "@intentic/base/async";
+import { type Periodic, serialLock, startPeriodic } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { S2sMirrorStatus } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
@@ -16,8 +16,8 @@ import { MIRRORS_DIR } from "./mirror-tree.js";
  *   every unfenced turn here and those files are that person's alone to read (else `held-back`, and its tools reach the
  *   files by call). A contact that stops qualifying has its mirror emptied (mirror-sync.ts clearMirror) and forgotten.
  * - A mirror syncs at boot, when the contact's terms change, a second after it says its files moved (`files.changed`),
- *   right after this sandbox changed them through it, when asked (`sync_files`), and on a sweep: every ten minutes after
- *   a sync that did not finish, every hour otherwise, so a notice lost on the way costs at most an hour.
+ *   right after this sandbox changed them through it, when asked (`sync_files`), and on a sweep while shares exist:
+ *   every ten minutes after a sync that did not finish, every hour otherwise, so a lost notice costs at most an hour.
  * - One sync runs at a time across every contact; asks for a contact already waiting its turn join that wait. */
 
 const HINT_DEBOUNCE_MS = 1000;
@@ -46,7 +46,7 @@ export interface ContactMirrors {
     readonly request: (contactId: string) => void;
     // The contacts moved: each is weighed against its mirror a second from now.
     readonly reconcile: () => void;
-    // Reads the records, syncs every mirror once and starts the sweep; answers the stop.
+    // Reads the records and syncs every mirror once; answers the stop.
     readonly start: () => () => void;
 }
 
@@ -110,8 +110,8 @@ const keep = async (book: Book, record: MirrorRecord): Promise<void> => {
 const forget = async (book: Book, contactId: string, held: MirrorRecord): Promise<void> => {
     const dir = dirNameOf(held);
     const reverted = dir === undefined ? 0 : await clearMirror(book.deps, dir, held.files);
-    book.records.delete(contactId);
     await book.deps.store.remove(contactId);
+    book.records.delete(contactId);
     book.deps.changed();
     book.deps.logger.info({ contact: contactId, reverted }, "contact: a mirror of shared files removed");
 };
@@ -162,6 +162,7 @@ const runOnce = async (book: Book, contactId: string): Promise<boolean> => {
         if (held !== undefined) {
             await forget(book, contactId, held);
         }
+        book.triedAt.delete(contactId);
         return false;
     }
     if (wanted === "held-back") {
@@ -176,34 +177,42 @@ const runOnce = async (book: Book, contactId: string): Promise<boolean> => {
     return synced.again;
 };
 
-// Every contact against its mirror: queues the ones new, changed in terms, or gone.
-const weigh = async (book: Book, enqueue: (contactId: string) => void): Promise<void> => {
+// Every contact against its mirror: queues the ones new, changed in terms, or gone and reports whether a sweep is needed.
+const weigh = async (book: Book, enqueue: (contactId: string) => Promise<void>, boot: boolean): Promise<boolean> => {
     await book.load();
     const rows = await book.deps.contacts().list();
+    // Include a first sync still in flight. Its record may land after the contact's share was withdrawn.
+    const withdrawn = new Set([...book.records.keys(), ...book.triedAt.keys()]);
+    let hasShares = false;
     for (const row of rows) {
-        const held = book.records.get(row.id);
         const wanted = await wantsOf(book.deps, row);
+        if (wanted === undefined) {
+            continue;
+        }
+        hasShares = true;
+        withdrawn.delete(row.id);
+        const held = book.records.get(row.id);
         const kept = held === undefined ? undefined : held.status.state === "held-back" ? "held-back" : "mirror";
-        if (wanted !== kept || (wanted !== undefined && !sameGrant(held, row))) {
-            enqueue(row.id);
+        if (boot || wanted !== kept || !sameGrant(held, row)) {
+            void enqueue(row.id);
         }
     }
-    const ids = new Set(rows.map((row) => row.id));
-    for (const contactId of book.records.keys()) {
-        if (!ids.has(contactId)) {
-            enqueue(contactId);
-        }
+    const cleanup = [...withdrawn].map(enqueue);
+    if (hasShares) {
+        return true;
     }
+    // Once the last share is gone, keep a sweep only if its cleanup still needs a retry.
+    await Promise.all(cleanup);
+    return book.records.size > 0 || book.triedAt.size > 0;
 };
 
 // The sweep: every mirror not tried lately, sooner after one that did not finish.
-const sweep = async (book: Book, enqueue: (contactId: string) => void): Promise<void> => {
-    await weigh(book, enqueue);
+const sweep = (book: Book, enqueue: (contactId: string) => Promise<void>): void => {
     const now = book.deps.now();
     for (const [contactId, record] of book.records) {
         const every = ["unreachable", "failed", "syncing"].includes(record.status.state) ? SOON_MS : LATER_MS;
         if (record.status.state !== "held-back" && now - (book.triedAt.get(contactId) ?? 0) >= every) {
-            enqueue(contactId);
+            void enqueue(contactId);
         }
     }
 };
@@ -233,15 +242,37 @@ const syncQueue = (book: Book): ((contactId: string) => Promise<void>) => {
 export const createContactMirrors = (deps: ContactMirrorsDeps): ContactMirrors => {
     const book = bookOf(deps);
     const queue = syncQueue(book);
-    const enqueue = (contactId: string): void => {
-        void queue(contactId);
-    };
     const hints = new Map<string, NodeJS.Timeout>();
     let reconciling: NodeJS.Timeout | undefined;
+    let sweeping: Periodic | undefined;
+    let started = false;
+    const enqueue = (contactId: string): Promise<void> => (started ? queue(contactId) : Promise.resolve());
     const quietly = (work: Promise<void>): void => {
         void work.catch((error: Error) => deps.logger.warn({ err: error }, "contact: weighing the mirrors of shared files failed"));
     };
     const later = (ms: number, run: () => void): NodeJS.Timeout => setTimeout(run, ms).unref();
+    const weighOne = serialLock();
+    const refresh = (at: "boot" | "change" | "sweep"): Promise<void> =>
+        weighOne(async () => {
+            if (!started) {
+                return;
+            }
+            const needed = await weigh(book, enqueue, at === "boot");
+            if (!started || !needed) {
+                sweeping?.dispose();
+                sweeping = undefined;
+                return;
+            }
+            // allow(product-polling): an unfinished mirror or a lost notice has no event when the sharing sandbox comes back.
+            sweeping ??= startPeriodic({
+                everyMs: SWEEP_MS,
+                run: () => refresh("sweep"),
+                onError: (error) => deps.logger.warn({ err: error }, "contact: weighing the mirrors of shared files failed"),
+            });
+            if (at === "sweep") {
+                sweep(book, enqueue);
+            }
+        });
     return {
         status: (contactId) => book.records.get(contactId)?.status,
         sync: async (contactId) => {
@@ -254,31 +285,22 @@ export const createContactMirrors = (deps: ContactMirrorsDeps): ContactMirrors =
                 contactId,
                 later(HINT_DEBOUNCE_MS, () => {
                     hints.delete(contactId);
-                    enqueue(contactId);
+                    void queue(contactId);
                 }),
             );
         },
         reconcile: () => {
             clearTimeout(reconciling);
-            reconciling = later(RECONCILE_DEBOUNCE_MS, () => quietly(weigh(book, enqueue)));
+            reconciling = later(RECONCILE_DEBOUNCE_MS, () => quietly(refresh("change")));
         },
         start: () => {
             // At boot every mirror syncs once: a notice sent while this sandbox was down is caught up here.
-            quietly(
-                book.load().then(async () => {
-                    for (const row of await deps.contacts().list()) {
-                        if ((await wantsOf(deps, row)) !== undefined) {
-                            enqueue(row.id);
-                        }
-                    }
-                    await weigh(book, enqueue);
-                }),
-            );
-            // allow(product-polling): the one way back for a mirror whose notice was lost, or whose sandbox did not answer
-            // when it came: nothing on this side moves when the other sandbox comes back.
-            const sweeping = startPeriodic({ warmupMs: SWEEP_MS, everyMs: SWEEP_MS, run: async () => sweep(book, enqueue), onError: (error) => deps.logger.warn({ err: error }, "contact: weighing the mirrors of shared files failed") });
+            started = true;
+            quietly(refresh("boot"));
             return () => {
-                sweeping.dispose();
+                started = false;
+                sweeping?.dispose();
+                sweeping = undefined;
                 clearTimeout(reconciling);
                 for (const hint of hints.values()) {
                     clearTimeout(hint);

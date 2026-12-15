@@ -1,10 +1,8 @@
-import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { writeFileAtomic } from "@intentic/base/fs";
-import { undefinedIfMissing } from "@intentic/base/errors";
 import { S2sFileSha256Schema, S2sFilesGrantSchema, S2sMirrorStatusSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
+import { openDirectory } from "../../store/open-document.js";
 
 /* WHAT THIS SANDBOX REMEMBERS OF EACH MIRROR (2026-12-14), the mirroring side: one file per contact, on the history
  * volume, never in the mirror itself (where an agent could change it). It holds where the mirror is, the grant it was
@@ -47,33 +45,16 @@ export interface MirrorStore {
     readonly remove: (contactId: string) => Promise<void>;
 }
 
-// A contact's id (S2sRefSchema) never holds a slash, so it names one file in the directory.
-const fileOf = (dir: string, contactId: string): string => join(dir, `${encodeURIComponent(contactId)}.json`);
-
-const parsed = (text: string): MirrorRecord | undefined => {
-    try {
-        const result = MirrorRecordSchema.safeParse(JSON.parse(text));
-        return result.success ? result.data : undefined;
-    } catch {
-        // allow(silent-catch): a record that is not JSON is read as none; the next sync rebuilds it from the disk
-        return undefined;
-    }
-};
+// Match the existing filenames: S2sRefSchema ids as encoded by encodeURIComponent (the colon becomes %3A).
+const MIRROR_ENTRY_ID = /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]|%3A){0,99}$/u;
 
 export const fileMirrorStore = (historyRoot: string): MirrorStore => {
-    const dir = join(historyRoot, s2sMirrorsDocument.path);
+    const records = openDirectory(s2sMirrorsDocument, join(historyRoot, s2sMirrorsDocument.path), MIRROR_ENTRY_ID);
     return {
-        list: async () => {
-            const names = (await readdir(dir).catch(undefinedIfMissing)) ?? [];
-            const records = await Promise.all(
-                names.filter((name) => name.endsWith(".json")).map(async (name) => {
-                    const text = await readFile(join(dir, name), "utf8").catch(undefinedIfMissing);
-                    return text === undefined ? undefined : parsed(text);
-                }),
-            );
-            return records.filter((record): record is MirrorRecord => record !== undefined);
+        list: async () => (await records.list()).entries.map(({ id: _id, ...record }) => record),
+        put: async (record) => records.write(encodeURIComponent(record.contact), record),
+        remove: async (contactId) => {
+            await records.remove(encodeURIComponent(contactId));
         },
-        put: async (record) => writeFileAtomic(fileOf(dir, record.contact), JSON.stringify(record)),
-        remove: async (contactId) => rm(fileOf(dir, contactId), { force: true }),
     };
 };

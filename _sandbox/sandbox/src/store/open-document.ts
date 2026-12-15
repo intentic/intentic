@@ -187,13 +187,13 @@ export const openIdList = <D extends AnyDocument<"entries", false>>(
 };
 
 // A document stored as a directory of one file per entry.
-export const openDirectory = <D extends AnyDocument<Granularity, true>>(spec: D, dir: string): JsonDir<DocumentUnit<D>> => {
+export const openDirectory = <D extends AnyDocument<Granularity, true>>(spec: D, dir: string, entryId?: RegExp): JsonDir<DocumentUnit<D>> => {
     if (!spec.directory) {
         throw layoutError(spec, "a directory");
     }
     // SAFETY: each file is one unit, parsed by the document's own schema.
     const parse: Parameters<typeof jsonDir<DocumentUnit<D>>>[1] = (raw) => spec.schema.safeParse(raw).data as DocumentUnit<D> | undefined;
-    return jsonDir<DocumentUnit<D>>(dir, parse, spec);
+    return jsonDir<DocumentUnit<D>>(dir, parse, spec, entryId);
 };
 
 // When a ledger gives up its oldest lines. Every ledger names one, so whether it may lose history is said where it is

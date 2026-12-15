@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
-import { S2sContactSchema, S2sPairingAnswerSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sContactSchema, S2sGrantsSchema, S2sPairingAnswerSchema, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Caller } from "../../auth/auth.js";
 import { createWorkspaceTrash } from "../../workspace/files/trash/workspace-trash.js";
 import { createTextSearch } from "../../workspace/text-search.js";
@@ -10,7 +13,7 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 import { filesCallHandlers } from "../files/files-calls.js";
 import { createFilesHints } from "../files/files-hints.js";
 import { fileHashes } from "../files/files-listing.js";
-import { fileMirrorStore } from "../files/mirror-store.js";
+import { type MirrorRecord, fileMirrorStore } from "../files/mirror-store.js";
 import { createContactMirrors } from "../files/mirrors.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
@@ -175,4 +178,86 @@ describe("a sandbox's shared folders", () => {
         expect(await mirrors.sync(row.id)).toMatchObject({ state: "refused", files: 0 });
         expect(existsSync(copy)).toBe(false);
     });
+});
+
+test("the document store reads existing encoded mirror files and keeps their format when updating them", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mirror-records-"));
+    try {
+        const contact = `old:${"a".repeat(64)}.peer`;
+        const record: MirrorRecord = { contact, files: {}, status: { state: "held-back", files: 0, bytes: 0 } };
+        const path = `s2s/mirrors/${encodeURIComponent(contact)}.json`;
+        put(root, path, JSON.stringify(record));
+        put(root, "s2s/mirrors/broken.json", "{");
+        const store = fileMirrorStore(root);
+        expect(await store.list()).toEqual([record]);
+
+        const updated: MirrorRecord = { ...record, status: { ...record.status, state: "failed" } };
+        await store.put(updated);
+        expect(JSON.parse(readFileSync(join(root, path), "utf8"))).toEqual(updated);
+        await store.remove(contact);
+        expect(await store.list()).toEqual([]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("the mirror retries an unreachable share, and keeps no sweep before the grant or after withdrawal", async () => {
+    jest.useFakeTimers();
+    const row = unstubbed<ContactRow>("sharing contact", {
+        id: "sharing-peer",
+        name: "Sharing peer",
+        state: "accepted",
+        scope: { kind: "sandbox" },
+        theirGrants: S2sGrantsSchema.parse({ files: { folders: ["docs"] } }),
+    });
+    let rows: ContactRow[] = [];
+    const unreachable = { ok: false as const, status: 503, message: "unreachable" };
+    const call = jest.fn(async () => unreachable);
+    const mirrors = createContactMirrors({
+        root: "/unused",
+        store: { list: async () => [], put: async () => undefined, remove: async () => undefined },
+        contacts: () => ({ list: async () => rows, get: async (id) => rows.find((contact) => contact.id === id) }),
+        ownerEmail: async () => undefined,
+        now: Date.now,
+        call,
+        trash: async () => undefined,
+        logger: quiet,
+        changed: () => undefined,
+    });
+    const stop = mirrors.start();
+    try {
+        await advanceTimersByTimeAsync(0);
+        expect(jest.getTimerCount()).toBe(0);
+
+        rows = [row];
+        mirrors.reconcile();
+        await advanceTimersByTimeAsync(1_000);
+        expect(call).toHaveBeenCalledTimes(1);
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(call).toHaveBeenCalledTimes(2);
+
+        rows = [];
+        mirrors.reconcile();
+        await advanceTimersByTimeAsync(1_000);
+        expect(mirrors.status(row.id)).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(0);
+
+        const firstSync = Promise.withResolvers<typeof unreachable>();
+        call.mockImplementationOnce(() => firstSync.promise);
+        rows = [row];
+        mirrors.reconcile();
+        await advanceTimersByTimeAsync(1_000);
+        expect(call).toHaveBeenCalledTimes(3);
+
+        rows = [];
+        mirrors.reconcile();
+        await advanceTimersByTimeAsync(1_000);
+        firstSync.resolve(unreachable);
+        await advanceTimersByTimeAsync(0);
+        expect(mirrors.status(row.id)).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(0);
+    } finally {
+        stop();
+        jest.useRealTimers();
+    }
 });

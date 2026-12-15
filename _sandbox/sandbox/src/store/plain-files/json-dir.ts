@@ -34,7 +34,7 @@ export interface JsonDir<T> {
     readonly setAside: (id: string) => Promise<void>;
 }
 
-export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, document?: DocumentSpec): JsonDir<T> => {
+export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, document?: DocumentSpec, entryId = ENTRY_ID): JsonDir<T> => {
     const entryPath = (id: string): string => join(dir, `${id}.json`);
     // Raw JSON as today's shape: the document's conversions, when it has any, before any schema sees it.
     // Each file one document, so its conversions apply to the file as a whole.
@@ -63,7 +63,7 @@ export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, 
     };
 
     const read = async (id: string): Promise<(T & { id: string }) | undefined> => {
-        if (!ENTRY_ID.test(id)) {
+        if (!entryId.test(id)) {
             return undefined;
         }
         const path = entryPath(id);
@@ -83,7 +83,7 @@ export const jsonDir = <T>(dir: string, parse: (raw: unknown) => T | undefined, 
             // Filters to `.json` so an in-progress `.<id>.json.<pid>.<n>.tmp` write is never read as a malformed entry.
             for (const name of names.filter((candidate) => candidate.endsWith(".json"))) {
                 const id = name.slice(0, -".json".length);
-                if (!ENTRY_ID.test(id)) {
+                if (!entryId.test(id)) {
                     invalid.push(name);
                     continue;
                 }
