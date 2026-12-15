@@ -103,7 +103,16 @@ const unmultiplexedBase = (): string | undefined => {
         ? base
         : undefined;
 };
-driveStreamMux(unmultiplexedBase);
+// Started by the app's boot (main.ts), never on import: the watch reads the active sandbox at once, and a module that
+// is only imported (a suite whose useSandbox stands in for part of it, an import cycle) has none to read yet.
+// allow(module-state): the one window's one driver
+let drivingMux = false;
+export const startStreamMux = (): void => {
+    if (!drivingMux) {
+        drivingMux = true;
+        driveStreamMux(unmultiplexedBase);
+    }
+};
 setStreamCapacity((stream) =>
     carriesStreams(daemonBase.value) ? Number.POSITIVE_INFINITY : streamPermits(activeKind(), measuredProtocol(daemonBase.value), stream),
 );

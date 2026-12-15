@@ -33,6 +33,7 @@ import { markBoot } from "./app/perf/boot";
 import { watchStalledQueries } from "./app/perf/queryStalls";
 import { startRequestRateReports } from "./app/perf/requestRate";
 import { takeCarriedCount } from "./client/transport/muxCarrier";
+import { startStreamMux } from "./client/endpoint/useEndpoint";
 import { windowLabel } from "./lib/windows/windowRole";
 import { onScreen } from "./workbench/window/onScreen";
 import { shareQueriesAcrossWindows, siblingWindows } from "./lib/windows/siblingQueries";
@@ -161,6 +162,9 @@ watchStalledQueries(queryClient);
 // A read this window and another editor window both show is fetched by one of them (lib/windows/siblingQueries.ts); before
 // mount, so the first reads already go through it.
 shareQueriesAcrossWindows(queryClient, () => activeSandboxId.value);
+// Where the browser speaks HTTP/1.1 to the daemon, its streams and calls ride one WebSocket (client/transport/muxCarrier.ts);
+// before mount, so the first reads already can.
+startStreamMux();
 // How many daemon calls this window makes and for what, labelled with which window it is (requestRate.ts), and how many
 // of them rode the window's socket rather than HTTP/1.1 (client/transport/muxCarrier.ts), where it holds one.
 // A period ends when the window goes out of sight, so a hidden window says it on the way out instead of a quarter hour in.
