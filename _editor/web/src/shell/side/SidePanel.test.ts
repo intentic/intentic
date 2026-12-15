@@ -314,14 +314,14 @@ it(`draws a shared view's tabs as one body, never moved or rebuilt, handed the i
     expect(bodies()[1]?.textContent).toBe(`body 2`);
 });
 
-it(`offers Keep open on the peek alone, and keeps it`, async () => {
+it(`keeps the peek on a double-click of its tab, with no Keep open press in the bar`, async () => {
     openBeside(`stub`, { n: 1 });
     const host = await mount();
 
-    button(host, `Keep Open`)?.click();
+    expect(button(host, `Keep Open`)).toBeNull();
+    host.querySelector(`[role="tab"]`)?.dispatchEvent(new MouseEvent(`dblclick`, { bubbles: true }));
     await settle();
     expect(panel.peek.value).toBeNull();
-    expect(button(host, `Keep Open`)).toBeNull();
 });
 
 it(`moves a thing into its home section and closes its tab`, async () => {
@@ -366,12 +366,19 @@ it(`fills the middle with what was opened beside the chat, and splits to bring t
     expect(aside()?.style.gridColumn).toBe(`workspace-start / side-end`);
     expect(tabs()?.classList.contains(`flex-1`)).toBe(true);
 
+    expect(button(host, `Fill middle`)).toBeNull();
     button(host, `Show beside`)?.click();
     await settle();
     expect(panel.split.value).toBe(true);
     expect(aside()?.style.gridArea).toBe(`side`);
     expect(tabs()?.classList.contains(`flex-1`)).toBe(false);
     expect(tabs()?.style.flex).toContain(`0 1`);
+
+    // The press names, and draws, what it does next: split, it fills the middle again.
+    expect(button(host, `Show beside`)).toBeNull();
+    button(host, `Fill middle`)?.click();
+    await settle();
+    expect(panel.split.value).toBe(false);
 
     // The last tab gone, the next thing opened fills again.
     closeAllTabs();

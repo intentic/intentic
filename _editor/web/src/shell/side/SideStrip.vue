@@ -6,7 +6,7 @@ import type { SideViewLabel } from "../../workbench/side/sideViews";
 
 // The side panel's strip: one tab per thing opened beside, in the workspace file strip's idiom (FileTabs.vue) so the two
 // read as one habit. Presentational: the panel owns the list and answers every gesture. The peek draws italic until
-// kept, by the double-click or the panel's Keep open.
+// kept, by the double-click or its menu's Keep open.
 
 export interface SideStripItem {
     readonly id: string;

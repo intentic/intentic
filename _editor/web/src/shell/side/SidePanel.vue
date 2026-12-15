@@ -409,11 +409,9 @@ onBeforeUnmount(() => {
                     :class="tab.id === shownSideActive ? `flex` : `hidden`"
                 ></div>
                 <SideBarActions
-                    :keepable="activeTab !== undefined && activeTab.id === panel.peek.value"
                     :fills="beside ? fills : undefined"
                     :home="activeTab === undefined ? undefined : activeHome?.label"
                     :tuckable="!floating"
-                    @keep="activeTab && keepTab(activeTab.id)"
                     @split="setSplit(fills)"
                     @home="activeTab && openHome(activeTab)"
                     @tuck="tuckAway"
