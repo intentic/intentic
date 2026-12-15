@@ -12569,17 +12569,16 @@
             },
             "posture": {
                 "group": "When agents stop for you",
+                "title": "Default for every step below",
                 "comfort": {
                     "title": "Comfort",
-                    "note": "Agents never wait for you. After reading outside content, the few risky steps wait for your yes while work goes on."
+                    "note": "Work continues; only a few risky steps queue for your yes."
                 },
                 "secure": {
                     "title": "Secure",
                     "note": "Agents ask you before each step listed below."
                 },
-                "allFollow": "Every answer below matches {posture}.",
                 "differ": "{count} of {total} answers below differ from {posture}.",
-                "queued": "A step set to Queue waits for your yes in the chat that queued it and on its agent's card on the board, for as long as it takes.",
                 "unreadable": "The guardrails could not be read, so everything answers as Secure until you save a change here.",
                 "older": "This sandbox runs a version from before guardrails. Update it to set them here."
             },

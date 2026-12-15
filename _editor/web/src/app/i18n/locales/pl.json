@@ -11880,17 +11880,16 @@
             },
             "posture": {
                 "group": "Kiedy agenci czekają na ciebie",
+                "title": "Domyślnie dla każdego kroku poniżej",
                 "comfort": {
                     "title": "Wygoda",
-                    "note": "Agenci nigdy na ciebie nie czekają. Po treściach z zewnątrz kilka ryzykownych kroków czeka na twoją zgodę, a praca idzie dalej."
+                    "note": "Praca idzie dalej; tylko kilka ryzykownych kroków czeka na twoją zgodę."
                 },
                 "secure": {
                     "title": "Bezpieczny",
                     "note": "Agenci pytają cię przed każdym krokiem z listy poniżej."
                 },
-                "allFollow": "Wszystkie odpowiedzi poniżej zgadzają się z trybem {posture}.",
                 "differ": "{count} z {total} odpowiedzi poniżej różni się od trybu {posture}.",
-                "queued": "Krok ustawiony na Odłóż czeka na twoją zgodę w czacie, który go odłożył, i na karcie jego agenta na tablicy, tak długo, jak trzeba.",
                 "unreadable": "Nie udało się odczytać bezpieczników, więc wszystko działa jak w trybie Bezpieczny, dopóki nie zapiszesz tu zmiany.",
                 "older": "Ten sandbox działa na wersji sprzed bezpieczników. Zaktualizuj go, by ustawić je tutaj."
             },

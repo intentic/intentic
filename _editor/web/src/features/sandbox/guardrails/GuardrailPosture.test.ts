@@ -1,5 +1,6 @@
-// The one switch over every guardrail: a press on the other posture saves it, the line under it counts what answers
-// otherwise, and a reader who may not change the guardrails reads which posture it is without being able to flip it.
+// The one choice over every guardrail, a row like every other setting on the page: a press on the other posture saves it
+// and its line becomes the row's description, the line under it counts what answers otherwise, and a reader who may not
+// change the guardrails reads which posture it is without a control to flip it.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
 import { createApp, h, nextTick } from "vue";
@@ -17,11 +18,19 @@ const mount = () => {
     const app = createApp({ render: () => h(GuardrailPosture) });
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
     app.mount(el);
-    const radio = (posture: string): HTMLButtonElement => {
-        const found = el.querySelector<HTMLButtonElement>(`[role="radio"][data-choice="${posture}"]`);
+    const row = (): HTMLElement => {
+        const found = el.querySelector<HTMLElement>(`[data-guardrails-posture]`);
         if (found === null) {
-            throw new Error(`no ${posture} choice`);
+            throw new Error(`no posture row`);
+        }
+        return found;
+    };
+    const pill = (word: string): HTMLButtonElement => {
+        const found = [...row().querySelectorAll<HTMLButtonElement>(`[role="tab"]`)].find((tab) => tab.textContent?.trim() === word);
+        if (found === undefined) {
+            throw new Error(`no ${word} pill`);
         }
         return found;
     };
@@ -29,7 +38,7 @@ const mount = () => {
         app.unmount();
         el.remove();
     };
-    return { el, radio, done };
+    return { el, row, pill, done };
 };
 
 beforeEach(() => {
@@ -38,17 +47,19 @@ beforeEach(() => {
     guardrails.writes.length = 0;
 });
 
-it(`saves Secure when it is pressed, and says every answer matches it`, async () => {
-    const { el, radio, done } = mount();
-    expect(radio(`comfort`).getAttribute(`aria-checked`)).toBe(`true`);
-    expect(el.querySelector(`[data-guardrails-differ]`)?.textContent).toContain(`Every answer below matches Comfort.`);
+it(`saves Secure when it is pressed and says what it means, without summarising answers that simply follow it`, async () => {
+    const { el, row, pill, done } = mount();
+    expect(pill(`Comfort`).getAttribute(`aria-selected`)).toBe(`true`);
+    expect(row().textContent).toContain(`Work continues; only a few risky steps queue for your yes.`);
+    expect(el.querySelector(`[data-guardrails-differ]`)).toBeNull();
 
-    radio(`secure`).click();
+    pill(`Secure`).click();
     await nextTick();
 
     expect(guardrails.writes).toEqual([{ kind: `posture`, posture: `secure` }]);
-    expect(radio(`secure`).getAttribute(`aria-checked`)).toBe(`true`);
-    expect(el.querySelector(`[data-guardrails-differ]`)?.textContent).toContain(`Every answer below matches Secure.`);
+    expect(pill(`Secure`).getAttribute(`aria-selected`)).toBe(`true`);
+    expect(row().textContent).toContain(`Agents ask you before each step listed below.`);
+    expect(el.querySelector(`[data-guardrails-differ]`)).toBeNull();
     done();
 });
 
@@ -59,32 +70,16 @@ it(`counts the use cases set apart from the posture`, () => {
     done();
 });
 
-it(`writes nothing for a press on the posture already chosen, or from a reader who may not change it`, async () => {
-    const { radio, done } = mount();
-    radio(`comfort`).click();
+it(`writes nothing for a press on the posture already chosen, and gives a reader who may not change it no control`, async () => {
+    const { pill, done } = mount();
+    pill(`Comfort`).click();
     await nextTick();
     expect(guardrails.writes).toEqual([]);
     done();
 
     guardrails.canSet.value = false;
     const reader = mount();
-    expect(reader.radio(`secure`).disabled).toBe(true);
-    reader.radio(`secure`).click();
-    await nextTick();
-    expect(guardrails.writes).toEqual([]);
+    expect(reader.row().querySelector(`[role="tab"]`)).toBeNull();
+    expect(reader.row().textContent).toContain(`Comfort`);
     reader.done();
-});
-
-it(`says where a queued step waits while something queues, and not where nothing does`, () => {
-    const comfort = mount();
-    expect(comfort.el.querySelector(`[data-guardrails-queued]`)?.textContent?.trim()).toBe(
-        `A step set to Queue waits for your yes in the chat that queued it and on its agent's card on the board, for as long as it takes.`,
-    );
-    comfort.done();
-
-    // Secure queues only acting as you: set to Ask, nothing queues.
-    guardrails.document.value = { posture: `secure`, useCases: { "outward.actions": `ask` }, items: {}, paymentCapUsd: `10` };
-    const secure = mount();
-    expect(secure.el.querySelector(`[data-guardrails-queued]`)).toBeNull();
-    secure.done();
 });

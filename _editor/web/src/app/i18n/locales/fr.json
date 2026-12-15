@@ -12569,17 +12569,16 @@
             },
             "posture": {
                 "group": "Quand les agents t'attendent",
+                "title": "Par défaut pour chaque étape ci-dessous",
                 "comfort": {
                     "title": "Confort",
-                    "note": "Les agents ne t'attendent jamais. Après un contenu extérieur, les rares étapes risquées attendent ton accord pendant que le travail continue."
+                    "note": "Le travail continue ; seules quelques étapes risquées attendent ton accord."
                 },
                 "secure": {
                     "title": "Sécurisé",
                     "note": "Les agents te demandent avant chaque étape listée ci-dessous."
                 },
-                "allFollow": "Toutes les réponses ci-dessous correspondent à {posture}.",
                 "differ": "{count} réponses sur {total} ci-dessous diffèrent de {posture}.",
-                "queued": "Une étape réglée sur Mettre en attente attend ton accord dans le chat qui l'a mise en attente et sur la carte de son agent dans le tableau, aussi longtemps qu'il faut.",
                 "unreadable": "Impossible de lire les garde-fous : tout répond en Sécurisé jusqu'à ce que tu enregistres un changement ici.",
                 "older": "Ce sandbox tourne sur une version antérieure aux garde-fous. Mets-le à jour pour les régler ici."
             },

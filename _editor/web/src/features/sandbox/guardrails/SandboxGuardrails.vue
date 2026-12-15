@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
+import { Await, RowGroup, SkeletonRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { groupTitle } from "../../../models/sandbox/guardrails/guardrailWords";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
@@ -30,18 +30,11 @@ const { loaded: settingsRead } = useSandboxSettings();
     <!-- The page draws the sandbox's guardrails and settings: never their defaults standing in for a read that has not
          answered or failed. The guardrails read joins this region by itself. -->
     <Await :of="settingsRead" imprint="sandbox.guardrails">
-        <!-- The first screen as it lands: the posture's two choices, then the first group's rows, each titled, described
-             and with a control at its end. The groups' titles never change, so they are drawn for real. -->
+        <!-- The first screen as it lands: the posture's row, then the first group's rows, each titled, described and with
+             a control at its end. The groups' titles never change, so they are drawn for real. -->
         <template #fallback>
             <div role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)" class="@container flex flex-col gap-6">
-                <RowGroup :label="t(`sandbox.guardrails.posture.group`)">
-                    <RowNote variant="block"><span class="grid grid-cols-1 gap-3 @lg:grid-cols-2" aria-hidden="true">
-                        <span v-for="index in 2" :key="index" class="flex flex-col gap-2">
-                            <span class="skeleton block h-4 w-24" />
-                            <span class="skeleton block h-3 w-11/12" />
-                        </span>
-                    </span></RowNote>
-                </RowGroup>
+                <RowGroup :label="t(`sandbox.guardrails.posture.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
                 <RowGroup :label="groupTitle(`sandbox`)"><SkeletonRows :rows="3" description control /></RowGroup>
             </div>
         </template>

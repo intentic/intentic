@@ -12569,17 +12569,16 @@
             },
             "posture": {
                 "group": "Wann Agenten auf dich warten",
+                "title": "Standard für jeden Schritt unten",
                 "comfort": {
                     "title": "Komfort",
-                    "note": "Agenten warten nie auf dich. Nach Inhalten von außen warten die wenigen riskanten Schritte auf dein Ja, während die Arbeit weitergeht."
+                    "note": "Die Arbeit geht weiter; nur wenige riskante Schritte warten auf dein Ja."
                 },
                 "secure": {
                     "title": "Sicher",
                     "note": "Agenten fragen dich vor jedem der unten genannten Schritte."
                 },
-                "allFollow": "Alle Antworten unten entsprechen {posture}.",
                 "differ": "{count} von {total} Antworten unten weichen von {posture} ab.",
-                "queued": "Ein Schritt auf Zurückstellen wartet auf dein Ja im Chat, der ihn zurückgestellt hat, und auf der Karte seines Agenten im Board, so lange es dauert.",
                 "unreadable": "Die Leitplanken ließen sich nicht lesen, also gilt überall Sicher, bis du hier etwas änderst.",
                 "older": "Diese Sandbox läuft mit einer Version von vor den Leitplanken. Aktualisiere sie, um sie hier einzustellen."
             },

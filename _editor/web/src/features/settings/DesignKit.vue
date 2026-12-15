@@ -144,8 +144,8 @@ const SEGMENTS = [{ label: `All`, value: `all`, badge: 12 }, { label: `Mine`, va
 // A badge of 0 draws no chip, so only Tools wears one.
 const PARTS = [`Jobs`, `Instructions`, `Tools`, `Finishing`].map((label) => ({ label, value: label, badge: label === `Tools` ? 3 : 0 }));
 const part = ref(`Jobs`);
-const posture = ref(`comfort`);
-const POSTURES = [{ value: `comfort`, title: `Comfort`, note: `Nothing waits.` }, { value: `secure`, title: `Secure`, note: `Each use case asks.` }];
+const posture = ref(`full`);
+const POSTURES = [{ value: `full`, title: `Full control`, note: `Agents do what the work needs.` }, { value: `observe`, title: `Observe`, note: `Agents only look.` }];
 const picked = ref<string | undefined>(`sonnet`);
 const query = ref(``);
 const denseQuery = ref(`needle`);
@@ -861,8 +861,8 @@ const pickedTier = ref(`collaborator`);
                         <SegmentedControl v-model="segment" :options="SEGMENTS" />
                         <SegmentedControl v-model="part" variant="underline" :options="PARTS" />
                         <SegmentedControl v-model="part" size="xs" variant="underline" class="min-h-8 rounded-t-md bg-card px-3" :options="PARTS" />
-                        <span class="ui-field-label">ChoiceRows · the answer a surface is about, each with its line of meaning: never pills</span>
-                        <ChoiceRows v-model="posture" :options="POSTURES" label="Guardrails" />
+                        <span class="ui-field-label">ChoiceRows · the answer a card or dialog is about, each with its line of meaning (on a settings page: pills in a row)</span>
+                        <ChoiceRows v-model="posture" :options="POSTURES" label="What its agents may do" />
                     </div>
                     <div class="flex flex-col gap-1">
                         <span class="ui-field-label">ui.emptyState</span>

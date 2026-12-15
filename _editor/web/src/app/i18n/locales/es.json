@@ -12569,17 +12569,16 @@
             },
             "posture": {
                 "group": "Cuándo te esperan los agentes",
+                "title": "Predeterminado para cada paso de abajo",
                 "comfort": {
                     "title": "Comodidad",
-                    "note": "Los agentes nunca te esperan. Tras leer contenido de fuera, los pocos pasos arriesgados esperan tu sí mientras el trabajo sigue."
+                    "note": "El trabajo sigue; solo unos pocos pasos arriesgados esperan tu sí."
                 },
                 "secure": {
                     "title": "Seguro",
                     "note": "Los agentes te preguntan antes de cada paso de la lista."
                 },
-                "allFollow": "Todas las respuestas de abajo coinciden con {posture}.",
                 "differ": "{count} de {total} respuestas de abajo difieren de {posture}.",
-                "queued": "Un paso en Dejar en cola espera tu sí en el chat que lo dejó en cola y en la tarjeta de su agente en el tablero, el tiempo que haga falta.",
                 "unreadable": "No se pudieron leer las salvaguardas, así que todo responde como Seguro hasta que guardes un cambio aquí.",
                 "older": "Este sandbox usa una versión anterior a las salvaguardas. Actualízalo para ajustarlas aquí."
             },
