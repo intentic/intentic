@@ -9686,7 +9686,31 @@
                 "steps": "Les étapes du déplacement",
                 "route": "De {from} vers {to}"
             },
-            "runsOnMove": "Déplacer vers un autre ordinateur"
+            "runsOnMove": "Déplacer vers un autre ordinateur",
+            "evacuate": {
+                "moveAllTo": "Tout déplacer vers…",
+                "pickerTitle": "Tout déplacer de {from} vers…",
+                "fitsFree": "Ça tient · {free} libres",
+                "title": "Déplacer toutes les sandboxes de {from} vers {to}",
+                "reading": "Lecture de ce que chacune demande…",
+                "hold": "Ensemble, elles occupent {total} ; {to} a {free} libres.",
+                "holdUnknown": "Ensemble, elles occupent {total} ; {to} n'a pas dit combien de place il a.",
+                "noRoom": "Ensemble, elles occupent {total} et {to} a {free} libres, un dixième restant en réserve : elles ne tiennent pas. Libérez de la place sur {to}, ou déplacez-les une à une.",
+                "noneCan": "Aucune ne peut aller vers {to}.",
+                "stays": "reste : {why}",
+                "staysShort": "reste",
+                "selfLast": "en dernier · cette page se reconnecte d'elle-même",
+                "moveAll": "Tout déplacer",
+                "which": "Sandboxes",
+                "what": "Déplacement de toutes les sandboxes de {from} vers {to}",
+                "failed": "Impossible de déplacer les sandboxes de {from}",
+                "ended": "{moved} sandbox déplacée vers {to} | {moved} sandboxes déplacées vers {to}",
+                "starting": "Début des déplacements vers {to}",
+                "moving": "Déplacement de {at} sur {count} vers {to}",
+                "movedOne": "Déplacée",
+                "waiting": "En attente de son tour",
+                "notMoved": "Non déplacée"
+            }
         },
         "planLimitsPanel": {
             "account": "Compte",
@@ -10014,7 +10038,12 @@
             "detail": "Ce bac à sable tourne dans le cloud et rien sur cet ordinateur n'en détient une copie. La synchronisation bureau garde ici un dossier aligné sur lui, pour que le travail survive à tout ce qui peut arriver à la machine.",
             "heading": "Ce travail n'existe qu'à un seul endroit",
             "turnOnSync": "Configurer la synchronisation bureau",
-            "whatSyncDoes": "Associe cet ordinateur au bac à sable et miroite un dossier dans les deux sens."
+            "whatSyncDoes": "Associe cet ordinateur au bac à sable et miroite un dossier dans les deux sens.",
+            "backups": "Sauvegardes",
+            "never": "Cette sandbox n'a jamais été sauvegardée sur {name}.",
+            "stale": "Cette sandbox a été sauvegardée pour la dernière fois {ago}.",
+            "dailyOff": "Les sauvegardes quotidiennes sont désactivées sur {name}.",
+            "openBackups": "Ouvrir les sauvegardes de {name}"
         },
         "syncCopyRow": {
             "synced": "Synchronisé avec votre ordinateur",
@@ -14196,6 +14225,102 @@
                 "sample": "Sites d’exemple.",
                 "signIns": "Garde vos connexions : aucun site n’est à eux tant que vous ne l’ajoutez pas",
                 "notAWall": "Demande aux outils des agents, ce n’est pas un mur : ils s’exécutent dans le même sandbox"
+            }
+        },
+        "deviceBackups": {
+            "heading": "Sauvegardes",
+            "never": "Jamais sauvegardé",
+            "unknown": "Non signalé",
+            "backedUp": "Sauvegardé {ago}",
+            "empty": "Aucune sandbox à sauvegarder sur {name}.",
+            "offline": "{name} est hors ligne : rien ici ne s'exécute avant son retour.",
+            "noDoor": "{name} ne peut pas sauvegarder de sandboxes.",
+            "folderOn": "Dossier sur {name}",
+            "warn": {
+                "never": "{names} n'a jamais été sauvegardée. | {names} n'ont jamais été sauvegardées.",
+                "stale": "{names} n'a pas été sauvegardée depuis plus de 3 jours. | {names} n'ont pas été sauvegardées depuis plus de 3 jours.",
+                "dailyOff": "Les sauvegardes quotidiennes sont désactivées."
+            },
+            "daily": {
+                "title": "Sauvegardes quotidiennes",
+                "on": "Chaque sandbox une fois par jour, chiffrée",
+                "off": "Désactivées : aucune sandbox ici n'est sauvegardée d'elle-même",
+                "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}"
+            },
+            "phase": {
+                "backingUp": "Sauvegarde en cours",
+                "opening": "Ouverture de sa sauvegarde",
+                "image": "Récupération de son image",
+                "volumes": "Création de ses volumes",
+                "files": "Restauration de ses fichiers",
+                "creating": "Démarrage",
+                "tunnel": "En attente de réponse de son adresse"
+            },
+            "state": {
+                "done": "Terminé",
+                "failed": "Échec : {why}",
+                "skipped": "Ignorée : {why}",
+                "waiting": "En attente de son tour"
+            },
+            "run": {
+                "backingUp": "Sauvegarde des sandboxes de {name}",
+                "backupFailed": "Impossible de sauvegarder les sandboxes de {name}",
+                "backedUp": "{done} sur {total} sauvegardées dans {folder}",
+                "doing": "Sauvegarde ses sandboxes",
+                "restoring": "Restauration de sandboxes sur {name}",
+                "restoreFailed": "Impossible de restaurer des sandboxes sur {name}",
+                "restored": "{done} sur {total} restaurées sur {name}",
+                "restoringHere": "Restaure des sandboxes",
+                "lost": "La restauration s'est terminée sans dire comment elle s'est passée.",
+                "goingTo": "Sauvegarde dans {folder} · {at} sur {total}",
+                "goingFrom": "Restauration depuis {folder} · {at} sur {total}",
+                "endedTo": "{done} sur {total} sauvegardées dans {folder}",
+                "endedFrom": "{done} sur {total} restaurées depuis {folder}"
+            },
+            "toFolder": {
+                "open": "Sauvegarder dans un dossier…",
+                "title": "Sauvegarder dans un dossier",
+                "lead": "La {count} sandbox de {name}, chiffrée, dans un dossier de cet ordinateur : un disque USB ou un partage réseau. | Les {count} sandboxes de {name}, chiffrées, dans un dossier de cet ordinateur : un disque USB ou un partage réseau.",
+                "kitNeeded": "Pour les ouvrir sur une installation neuve, il faut aussi le kit de récupération.",
+                "start": "Sauvegarder"
+            },
+            "kit": {
+                "open": "Enregistrer le kit de récupération…",
+                "title": "Enregistrer le kit de récupération",
+                "lead": "Toutes les clés de sauvegarde de {name}, scellées par une phrase secrète de votre choix, dans un seul fichier.",
+                "passphrase": "Phrase secrète",
+                "again": "Phrase secrète, à nouveau",
+                "mismatch": "Les deux ne correspondent pas.",
+                "strength": {
+                    "short": "Trop courte : au moins {min} caractères",
+                    "weak": "Faible : quelques mots de plus la rendent bien plus dure à deviner",
+                    "fair": "Correcte",
+                    "strong": "Solide"
+                },
+                "keepApart": "Gardez le kit et sa phrase secrète hors de {name}, et séparés l'un de l'autre.",
+                "save": "Enregistrer le kit",
+                "failed": "Impossible de créer le kit de récupération de {name}",
+                "saved": "Kit de récupération enregistré sous {file}"
+            },
+            "restore": {
+                "open": "Restaurer depuis un dossier…",
+                "title": "Restaurer depuis un dossier",
+                "lead": "Des sandboxes sauvegardées dans un dossier de {name}, recréées ici telles qu'elles étaient.",
+                "look": "Examiner",
+                "readFailed": "Impossible de lire le dossier sur {name}",
+                "found": "Dans {folder}",
+                "none": "Aucune sauvegarde de sandbox dans ce dossier.",
+                "taken": "Sauvegardée {ago}",
+                "takenSize": "Sauvegardée {ago} · {size}",
+                "here": "déjà sur {name}",
+                "noKey": "Sa clé n'est pas encore sur {name} : ouvrez le kit de récupération ci-dessous.",
+                "openKit": "Ouvrir un kit de récupération",
+                "chooseKit": "Choisir le fichier du kit…",
+                "openIt": "Ouvrir le kit",
+                "kitFailed": "Impossible d'ouvrir le kit de récupération",
+                "kitOpened": "{count} clé est maintenant sur cet ordinateur. | {count} clés sont maintenant sur cet ordinateur.",
+                "kitConflicts": "{count} clé est maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle. | {count} clés sont maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle.",
+                "start": "Restaurer {count} sandbox | Restaurer {count} sandboxes"
             }
         }
     },

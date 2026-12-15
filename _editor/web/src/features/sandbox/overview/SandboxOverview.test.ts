@@ -10,6 +10,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { type App, computed, createApp, defineComponent, h, nextTick, type PropType, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { hostedLane, hostedMachine, hostedPlanState, spentHours } from "../../../testing/hostedPlan";
+import { BACKUP_MACHINES } from "./backup/backupMachines";
 
 // Stubs the sandbox's other surfaces (version, workspace tree, availability) so only the identity block mounts.
 const active = ref<SandboxSummary | undefined>(undefined);
@@ -126,6 +127,8 @@ const mount = (sandbox: SandboxSummary): HTMLElement => {
     // The Resources form is a PrimeVue dialog and reads the plugin's config while rendering.
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient: new QueryClient() });
+    // No computer of the owner's backs this sandbox up, so the backup warning stays undrawn; pinned in deviceBackups.test.ts.
+    app.provide(BACKUP_MACHINES, { rows: computed(() => []), ownSlug: computed(() => undefined), readAt: computed(() => 0) });
     app.mount(el);
     return el;
 };

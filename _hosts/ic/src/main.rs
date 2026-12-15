@@ -919,18 +919,57 @@ enum SandboxCommand {
     },
     /// Back up the sandbox's /work and /history, encrypted and with its at-rest key sealed inside, to this device's own
     /// disk outside Docker, or to the repository `--repo` keeps for it
+    #[command(group = ArgGroup::new("which").args(["slug", "all"]))]
     Backup {
         /// The sandbox to back up (omit when this device runs exactly one)
         slug: Option<String>,
         /// Where this sandbox's backups go from now on, this run and every later one: an absolute folder (a NAS share,
         /// another disk) or a restic URL (sftp:, s3:, rest:, b2:, azure:, gs:, swift:); `default` goes back to this
         /// device's disk. Credentials come from the environment (RESTIC_*, AWS_*, B2_*, AZURE_*), never from ic
-        #[arg(long)]
+        #[arg(long, conflicts_with = "to")]
         repo: Option<String>,
+        /// A one-off backup onto a drive: into <folder>/intentic-backups/<slug>, which must exist, leaving where the
+        /// daily backups go as it is
+        #[arg(long, conflicts_with = "auto")]
+        to: Option<std::path::PathBuf>,
+        /// With --to: every sandbox this side keeps, running or stopped, one after another
+        #[arg(long, requires = "to")]
+        all: bool,
         /// Unattended mode (the machine agent's daily tick): skip when a backup ran within a day, the disk is
         /// short, or a swap is in flight
         #[arg(long)]
         auto: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The drive backups a folder holds (`backup --to`), and whether this device holds the key of each (read-only)
+    #[command(name = "backups-in")]
+    BackupsIn {
+        /// The folder the drive backups were made into
+        folder: std::path::PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The recovery kit: every backup and at-rest key on this device, sealed under a passphrase read from stdin
+    #[command(name = "backup-kit")]
+    BackupKit {
+        /// Where to write the kit; `-` prints it as one line
+        #[arg(long)]
+        out: String,
+        /// Read the passphrase (at least 12 characters) from stdin's first line; the only way it is given
+        #[arg(long = "passphrase-stdin", required = true)]
+        passphrase_stdin: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Open a recovery kit: its keys written into this device's keys folder, never over a different key
+    #[command(name = "backup-kit-open")]
+    BackupKitOpen {
+        /// The kit file, or `-` for stdin (then the passphrase is stdin's first line and the kit the rest)
+        kit: String,
+        /// Read the passphrase from stdin's first line; the only way it is given
+        #[arg(long = "passphrase-stdin", required = true)]
+        passphrase_stdin: bool,
         #[arg(long)]
         json: bool,
     },
@@ -942,7 +981,7 @@ enum SandboxCommand {
         json: bool,
     },
     /// Restore a backup: into a folder to look through, or into a sandbox's own volumes
-    #[command(name = "backup-restore", group = ArgGroup::new("where").required(true).args(["to", "into"]))]
+    #[command(name = "backup-restore", group = ArgGroup::new("where").required(true).args(["to", "into", "create"]))]
     BackupRestore {
         /// The sandbox whose backups to restore from
         slug: String,
@@ -962,6 +1001,12 @@ enum SandboxCommand {
         /// The backup key (restic password file) that opens it, when this device holds none for the sandbox
         #[arg(long = "key-file")]
         key_file: Option<std::path::PathBuf>,
+        /// Make the sandbox here from the definition its backup carries, as itself (its identity, connections and
+        /// keys), where it does not exist: for a fresh computer, nothing set up first
+        #[arg(long)]
+        create: bool,
+        #[arg(long)]
+        json: bool,
         /// Skip the confirmation (scripts)
         #[arg(short = 'y', long = "yes")]
         yes: bool,
@@ -1633,10 +1678,25 @@ fn execute(mut cli: Cli) -> i32 {
             }),
             SandboxCommand::Backup {
                 slug,
+                to: Some(folder),
+                all,
+                json,
+                ..
+            } => sandbox::backup_drive::run_to(slug, all, folder, json),
+            SandboxCommand::Backup {
+                slug,
                 repo,
                 auto,
                 json,
+                ..
             } => sandbox::backup::run(slug, repo, auto, json),
+            SandboxCommand::BackupsIn { folder, json } => {
+                sandbox::backup_drive::list_in(folder, json)
+            }
+            SandboxCommand::BackupKit { out, json, .. } => sandbox::backup_kit::make(out, json),
+            SandboxCommand::BackupKitOpen { kit, json, .. } => {
+                sandbox::backup_kit::open_into_keys(kit, json)
+            }
             SandboxCommand::Backups { slug, json } => sandbox::backup::list(slug, json),
             SandboxCommand::BackupRestore {
                 slug,
@@ -1646,7 +1706,11 @@ fn execute(mut cli: Cli) -> i32 {
                 yes,
                 repo,
                 key_file,
-            } => sandbox::backup::restore(slug, snapshot, to, into, yes, repo, key_file),
+                create,
+                json,
+            } => sandbox::backup::restore(
+                slug, snapshot, to, into, yes, repo, key_file, create, json,
+            ),
             SandboxCommand::Tidy {
                 dry_run,
                 json,
@@ -2086,6 +2150,7 @@ fn allowed_during_a_move(command: &Command) -> bool {
             command,
             SandboxCommand::Versions { .. }
                 | SandboxCommand::Backups { .. }
+                | SandboxCommand::BackupsIn { .. }
                 | SandboxCommand::Logs { .. }
                 | SandboxCommand::Inspect { .. }
                 | SandboxCommand::Doctor { .. }
@@ -3927,6 +3992,100 @@ mod tests {
         assert!(
             parse(&["sandbox", "update", "abc", "--to", "1.0.0"]).is_err(),
             "--to is a rollback's alone"
+        );
+    }
+
+    #[test]
+    fn a_drive_backup_its_kit_and_a_restore_that_creates_parse() {
+        assert!(matches!(
+            parse(&["sandbox", "backup", "--all", "--to", "/mnt/usb", "--json"]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::Backup {
+                    slug: None,
+                    all: true,
+                    to: Some(_),
+                    ..
+                })
+            })
+        ));
+        assert!(
+            parse(&["sandbox", "backup", "abc", "--to", "/mnt/usb", "--repo", "/x"]).is_err(),
+            "--to is not --repo"
+        );
+        assert!(
+            parse(&["sandbox", "backup", "abc", "--all", "--to", "/mnt/usb"]).is_err(),
+            "a slug or --all"
+        );
+        assert!(
+            parse(&["sandbox", "backup", "--all"]).is_err(),
+            "--all is a drive backup's"
+        );
+        assert!(
+            parse(&["sandbox", "backup", "abc", "--to", "/mnt/usb", "--auto"]).is_err(),
+            "a drive backup is a person's"
+        );
+        assert!(matches!(
+            parse(&["sandbox", "backups-in", "/mnt/usb", "--json"]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::BackupsIn { json: true, .. })
+            })
+        ));
+        assert!(matches!(
+            parse(&["sandbox", "backup-kit", "--out", "-", "--passphrase-stdin"]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::BackupKit { .. })
+            })
+        ));
+        assert!(
+            parse(&["sandbox", "backup-kit", "--out", "-"]).is_err(),
+            "the passphrase comes on stdin, said"
+        );
+        assert!(matches!(
+            parse(&[
+                "sandbox",
+                "backup-kit-open",
+                "-",
+                "--passphrase-stdin",
+                "--json"
+            ]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::BackupKitOpen { json: true, .. })
+            })
+        ));
+        assert!(matches!(
+            parse(&[
+                "sandbox",
+                "backup-restore",
+                "abc",
+                "--snapshot",
+                "latest",
+                "--repo",
+                "/mnt/usb/intentic-backups/abc/repo",
+                "--create",
+                "-y",
+                "--json"
+            ]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::BackupRestore {
+                    create: true,
+                    json: true,
+                    ..
+                })
+            })
+        ));
+        assert!(
+            parse(&[
+                "sandbox",
+                "backup-restore",
+                "abc",
+                "--snapshot",
+                "latest",
+                "--create",
+                "--into",
+                "x"
+            ])
+            .is_err(),
+            "one place to restore to"
         );
     }
 

@@ -9686,7 +9686,31 @@
                 "steps": "Los pasos de la mudanza",
                 "route": "De {from} a {to}"
             },
-            "runsOnMove": "Mover a otro ordenador"
+            "runsOnMove": "Mover a otro ordenador",
+            "evacuate": {
+                "moveAllTo": "Mover todo a…",
+                "pickerTitle": "Mover todo de {from} a…",
+                "fitsFree": "Cabe · {free} libres",
+                "title": "Mover todos los sandboxes de {from} a {to}",
+                "reading": "Leyendo lo que necesita cada uno…",
+                "hold": "Juntos ocupan {total}; {to} tiene {free} libres.",
+                "holdUnknown": "Juntos ocupan {total}; {to} no dijo cuánto espacio tiene.",
+                "noRoom": "Juntos ocupan {total} y {to} tiene {free} libres, guardando una décima parte: no caben. Libera espacio en {to} o muévelos de uno en uno.",
+                "noneCan": "Ninguno puede ir a {to}.",
+                "stays": "se queda: {why}",
+                "staysShort": "se queda",
+                "selfLast": "el último · esta página se reconecta sola",
+                "moveAll": "Mover todo",
+                "which": "Sandboxes",
+                "what": "Moviendo todos los sandboxes de {from} a {to}",
+                "failed": "No se pudieron sacar los sandboxes de {from}",
+                "ended": "{moved} sandbox movido a {to} | {moved} sandboxes movidos a {to}",
+                "starting": "Empezando a mover a {to}",
+                "moving": "Moviendo {at} de {count} a {to}",
+                "movedOne": "Movido",
+                "waiting": "Esperando su turno",
+                "notMoved": "No movido"
+            }
         },
         "planLimitsPanel": {
             "account": "Cuenta",
@@ -10014,7 +10038,12 @@
             "detail": "Este sandbox se ejecuta en la nube y nada en este ordenador guarda una copia de sus archivos. La sincronización de escritorio mantiene aquí una carpeta a la par, para que el trabajo sobreviva a lo que le pase a la máquina.",
             "heading": "Este trabajo está en un solo lugar",
             "turnOnSync": "Configurar la sincronización de escritorio",
-            "whatSyncDoes": "Empareja este ordenador con el sandbox y refleja una carpeta en ambos sentidos."
+            "whatSyncDoes": "Empareja este ordenador con el sandbox y refleja una carpeta en ambos sentidos.",
+            "backups": "Copias de seguridad",
+            "never": "Este sandbox nunca ha tenido copia de seguridad en {name}.",
+            "stale": "La última copia de este sandbox es de {ago}.",
+            "dailyOff": "Las copias diarias están desactivadas en {name}.",
+            "openBackups": "Abrir las copias de {name}"
         },
         "syncCopyRow": {
             "synced": "Sincronizado con tu ordenador",
@@ -14196,6 +14225,102 @@
                 "sample": "Sitios de ejemplo.",
                 "signIns": "Guarda tus sesiones: ningún sitio es suyo hasta que lo añades",
                 "notAWall": "Pide permiso a las herramientas de los agentes, no es un muro: se ejecutan en el mismo sandbox"
+            }
+        },
+        "deviceBackups": {
+            "heading": "Copias de seguridad",
+            "never": "Sin copia de seguridad",
+            "unknown": "Sin datos",
+            "backedUp": "Copia {ago}",
+            "empty": "No hay sandboxes en {name} que copiar.",
+            "offline": "{name} está desconectado: nada de esto se ejecuta hasta que vuelva.",
+            "noDoor": "{name} no puede hacer copias de sandboxes.",
+            "folderOn": "Carpeta en {name}",
+            "warn": {
+                "never": "{names} nunca tiene copia de seguridad. | {names} nunca tienen copia de seguridad.",
+                "stale": "{names} lleva más de 3 días sin copia de seguridad. | {names} llevan más de 3 días sin copia de seguridad.",
+                "dailyOff": "Las copias diarias están desactivadas."
+            },
+            "daily": {
+                "title": "Copias diarias",
+                "on": "Cada sandbox una vez al día, cifrada",
+                "off": "Desactivadas: ningún sandbox de aquí se copia solo",
+                "failed": "No se pudieron cambiar las copias diarias de {name}"
+            },
+            "phase": {
+                "backingUp": "Copiando",
+                "opening": "Abriendo su copia",
+                "image": "Obteniendo su imagen",
+                "volumes": "Creando sus volúmenes",
+                "files": "Restaurando sus archivos",
+                "creating": "Iniciándolo",
+                "tunnel": "Esperando a que su dirección responda"
+            },
+            "state": {
+                "done": "Hecho",
+                "failed": "Falló: {why}",
+                "skipped": "Omitido: {why}",
+                "waiting": "Esperando su turno"
+            },
+            "run": {
+                "backingUp": "Copiando los sandboxes de {name}",
+                "backupFailed": "No se pudieron copiar los sandboxes de {name}",
+                "backedUp": "Copiados {done} de {total} en {folder}",
+                "doing": "Copiando sus sandboxes",
+                "restoring": "Restaurando sandboxes en {name}",
+                "restoreFailed": "No se pudieron restaurar sandboxes en {name}",
+                "restored": "Restaurados {done} de {total} en {name}",
+                "restoringHere": "Restaurando sandboxes",
+                "lost": "La restauración terminó sin decir cómo fue.",
+                "goingTo": "Copiando en {folder} · {at} de {total}",
+                "goingFrom": "Restaurando desde {folder} · {at} de {total}",
+                "endedTo": "Copiados {done} de {total} en {folder}",
+                "endedFrom": "Restaurados {done} de {total} desde {folder}"
+            },
+            "toFolder": {
+                "open": "Copiar en una carpeta…",
+                "title": "Copiar en una carpeta",
+                "lead": "El {count} sandbox de {name}, cifrado, en una carpeta de ese equipo: un disco USB o una carpeta de red. | Los {count} sandboxes de {name}, cifrados, en una carpeta de ese equipo: un disco USB o una carpeta de red.",
+                "kitNeeded": "Para abrirlas en una instalación nueva también hace falta el kit de recuperación.",
+                "start": "Copiar"
+            },
+            "kit": {
+                "open": "Guardar kit de recuperación…",
+                "title": "Guardar kit de recuperación",
+                "lead": "Todas las claves de copia de {name}, selladas con una frase de contraseña que eliges, en un solo archivo.",
+                "passphrase": "Frase de contraseña",
+                "again": "Repite la frase de contraseña",
+                "mismatch": "Las dos no coinciden.",
+                "strength": {
+                    "short": "Demasiado corta: al menos {min} caracteres",
+                    "weak": "Débil: unas palabras más la hacen mucho más difícil de adivinar",
+                    "fair": "Aceptable",
+                    "strong": "Fuerte"
+                },
+                "keepApart": "Guarda el kit y su frase de contraseña fuera de {name}, y separados entre sí.",
+                "save": "Guardar kit",
+                "failed": "No se pudo crear el kit de recuperación de {name}",
+                "saved": "Kit de recuperación guardado como {file}"
+            },
+            "restore": {
+                "open": "Restaurar desde una carpeta…",
+                "title": "Restaurar desde una carpeta",
+                "lead": "Sandboxes copiados en una carpeta de {name}, creados aquí de nuevo tal como eran.",
+                "look": "Buscar",
+                "readFailed": "No se pudo leer la carpeta en {name}",
+                "found": "En {folder}",
+                "none": "No hay copias de sandboxes en esta carpeta.",
+                "taken": "Copia {ago}",
+                "takenSize": "Copia {ago} · {size}",
+                "here": "ya está en {name}",
+                "noKey": "Su clave aún no está en {name}: abre el kit de recuperación más abajo.",
+                "openKit": "Abrir un kit de recuperación",
+                "chooseKit": "Elegir archivo del kit…",
+                "openIt": "Abrir kit",
+                "kitFailed": "No se pudo abrir el kit de recuperación",
+                "kitOpened": "Ahora hay {count} clave en este equipo. | Ahora hay {count} claves en este equipo.",
+                "kitConflicts": "Ahora hay {count} clave en este equipo. Ya había otra clave para {names} y se dejó como estaba. | Ahora hay {count} claves en este equipo. Ya había otra clave para {names} y se dejó como estaba.",
+                "start": "Restaurar {count} sandbox | Restaurar {count} sandboxes"
             }
         }
     },

@@ -69,6 +69,16 @@ pub fn run(args: OutArgs) -> Result<()> {
 /// What would move. `measure` sizes the volumes, reads the reach probe and looks for the recipe that makes the image
 /// (minutes on a big sandbox); without it the plan is only what the stream is checked against.
 pub fn build_plan(slug: &str, measure: bool, log: &Log) -> Result<(Plan, Value)> {
+    plan_with(slug, measure, measure, log)
+}
+
+/// The plan a backup carries as the sandbox's definition (from_backup.rs): no volume measured (the backup reads them
+/// anyway), but the recipe found, since a restore far from any registry makes the image from it.
+pub fn plan_for_backup(slug: &str, log: &Log) -> Result<(Plan, Value)> {
+    plan_with(slug, false, true, log)
+}
+
+fn plan_with(slug: &str, measure: bool, recipe_wanted: bool, log: &Log) -> Result<(Plan, Value)> {
     let on = here_target();
     let container = container_of(slug);
     if !docker::container_exists(&container) {
@@ -106,7 +116,7 @@ pub fn build_plan(slug: &str, measure: bool, log: &Log) -> Result<(Plan, Value)>
     } else {
         moves::repo_digest(&on, &image)
     };
-    let recipe = if measure && image != base_image && image_digest.is_none() {
+    let recipe = if recipe_wanted && image != base_image && image_digest.is_none() {
         find_recipe(&container, slug, &image, &base_image, log)
     } else {
         None

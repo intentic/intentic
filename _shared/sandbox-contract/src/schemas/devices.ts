@@ -1,5 +1,6 @@
 // What one of the user's own machines is running.
 import { z } from "zod";
+import { DEVICE_BACKUP_OP_NAMES, DeviceLastBackupSchema, DeviceSandboxBackupSchema } from "./device-backups.js";
 import {
     SandboxResourcesAskSchema,
     SandboxResourcesSchema,
@@ -87,6 +88,7 @@ export const DeviceSandboxSchema = z.object({
     // from an older ic.
     runnerOf: z.object({ url: z.string(), name: z.string().nullable().optional() }).nullable().optional(),
     usage: DeviceSandboxUsageSchema.optional(), // (2026-12-09) what it actually uses (device-move.ts)
+    lastBackup: DeviceLastBackupSchema.nullable().optional(), // (2026-12-15) its newest full backup (device-backups.ts)
 });
 export type DeviceSandbox = z.infer<typeof DeviceSandboxSchema>;
 // One operation on one sandbox, streamed as lines ending in a `result` or `error` frame. `prepare` builds the pending
@@ -131,6 +133,7 @@ export const DeviceSandboxOpSchema = z.enum([
     "move-prepare",
     "move-out",
     "move-in",
+    ...DEVICE_BACKUP_OP_NAMES, // (2026-12-15) backups onto a drive and back (device-backups.ts)
 ]);
 export type DeviceSandboxOp = z.infer<typeof DeviceSandboxOpSchema>;
 // STRICT, like every input a device is sent: an agent rejects a field it does not know instead of dropping it and doing
@@ -178,6 +181,7 @@ export const DeviceSandboxFlowSchema = z.strictObject({
     overlayHash: z.string().optional(),
     // The three move ops only, daemon-filled (DeviceSandboxMoveSchema).
     move: DeviceSandboxMoveSchema.optional(),
+    backup: DeviceSandboxBackupSchema.optional(), // the backup ops only (device-backups.ts)
 });
 export type DeviceSandboxFlow = z.infer<typeof DeviceSandboxFlowSchema>;
 // The `ic` argv for the shape and power ops, the one place any caller spells them: the machine agent runs it and the

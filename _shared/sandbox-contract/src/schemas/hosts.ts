@@ -142,6 +142,9 @@ export const DeviceFactsSchema = z.object({
     // there is one): where a sandbox moved here would land, so the placement board can say whether it fits before the
     // drop. Absent from an agent older than the field, and where no engine answered.
     disk: z.object({ path: z.string(), freeBytes: z.number().nonnegative(), totalBytes: z.number().nonnegative() }).optional(),
+    // (2026-12-15) Whether this agent's daily backup round is on (machine.json `sandboxBackups`, on unless turned off):
+    // the editor's Backups section shows it and warns while it is off. Absent from an agent older than the field.
+    sandboxBackups: z.boolean().optional(),
     // (2026-12-09) The GPUs the engine can hand a container (`--gpus`), by the vendor's own name and, when it says, their
     // memory. An empty list is "looked, none"; absent is "did not say" (an older agent, no engine).
     gpus: z.array(z.object({ name: z.string(), memoryBytes: z.number().nonnegative().optional() })).optional(),
@@ -342,6 +345,11 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-09) The `apply` op: an approved environment put into the running sandbox without a restart (`ic sandbox
     // apply <slug> <hash>`), advertised when the ic the agent drives says it (_hosts/ic/src/sandbox/live_apply).
     "live-apply",
+    // (2026-12-15) The backup ops onto a drive (`backup-to`, `backups-in`, `backup-kit`, `backup-kit-open`,
+    // `set-daily-backups`) and `lastBackup` on sandbox rows: an ic that says it (ic's sandbox/backup_drive.rs).
+    "backup-drive",
+    // (2026-12-15) `restore-create`: a sandbox made from the definition its backup carries, as itself.
+    "restore-create",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";

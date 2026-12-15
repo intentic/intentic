@@ -116,9 +116,13 @@ const idleIgnored = (ends: readonly Linked[]): string =>
     "the sandbox stops as soon as the copy starts and is offline for the whole of it.";
 
 // A background run's lines as a stream: the run goes on to its end whether or not anyone still reads, and the stream
-// ends when it does. A run that throws ends in an `error` line, never a broken stream.
-async function* linesOf(run: (push: (line: SandboxMoveLine) => void) => Promise<void>): AsyncGenerator<SandboxMoveLine> {
-    const queued: SandboxMoveLine[] = [];
+// ends when it does. A run that throws ends in an `error` line, never a broken stream. Shared by every editor stream
+// whose run must outlive the page (a move, emptying a computer, a backup onto a drive: evacuate.ts, sandbox-backups.ts).
+export async function* backgroundLines<T>(
+    run: (push: (line: T) => void) => Promise<void>,
+    failed: (message: string) => T,
+): AsyncGenerator<T> {
+    const queued: T[] = [];
     let wake: (() => void) | undefined;
     let ended = false;
     const nudge = (): void => {
@@ -126,12 +130,12 @@ async function* linesOf(run: (push: (line: SandboxMoveLine) => void) => Promise<
         wake = undefined;
         pending?.();
     };
-    const push = (line: SandboxMoveLine): void => {
+    const push = (line: T): void => {
         queued.push(line);
         nudge();
     };
     void run(push)
-        .catch((error: Error) => push({ kind: "error", message: errorMessage(error) }))
+        .catch((error: Error) => push(failed(errorMessage(error))))
         .finally(() => {
             ended = true;
             nudge();
@@ -155,7 +159,7 @@ async function* linesOf(run: (push: (line: SandboxMoveLine) => void) => Promise<
  * move of this sandbox ends after `handover` with neither. One move per sandbox: a second press while one runs is
  * refused. */
 export const startEditorMove = (deps: MoveGateDeps, input: SandboxMoveStart): AsyncGenerator<SandboxMoveLine> =>
-    linesOf(async (push) => {
+    backgroundLines<SandboxMoveLine>(async (push) => {
         const resolved = await resolveMove(deps, { name: input.slug, to: input.to }, "allow");
         if (isRefusal(resolved)) {
             push({ kind: "error", message: resolved.message });
@@ -200,4 +204,4 @@ export const startEditorMove = (deps: MoveGateDeps, input: SandboxMoveStart): As
         } finally {
             held.release();
         }
-    });
+    }, (message) => ({ kind: "error", message }));

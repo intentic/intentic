@@ -22,6 +22,12 @@ export const boardViewOf = (value: LocationQueryValue | LocationQueryValue[] | u
 
 export const deviceRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key } });
 
+/** The Backups section's anchor on a machine's page (features/sandbox/devices/backups/DeviceBackups.vue). */
+export const BACKUPS_ANCHOR = `backups`;
+
+/** One machine's page at its Backups section, which brings itself into view. */
+export const backupsRoute = (key: string): RouteLocationRaw => ({ path: here(page.devices()), query: { device: key }, hash: `#${BACKUPS_ANCHOR}` });
+
 /** One machine's screen, full page: the machine, the connection whose screen it is, and the monitor when one was picked. */
 export const screenRoute = (key: string, connection: string, monitor?: string): RouteLocationRaw => ({
     path: here(page.devices()),

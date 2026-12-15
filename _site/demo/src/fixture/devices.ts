@@ -70,6 +70,9 @@ const TIB = 1024 * GIB;
 // What carrying a sandbox between computers needs of each (schemas/hosts.ts): the move itself, its post-quantum channel,
 // and the warm copy while it runs. Every computer here moves warm but the small server, whose older agent moves cold.
 const MOVES = [`sandbox-move`, `sandbox-move-pq`, `sandbox-move-warm`] as const;
+// An agent that backs its sandboxes up onto a drive, keeps a recovery kit, and makes one again from its backup: what the
+// computer page's Backups section is offered by (daemon/backups/sandboxBackups.handler.ts).
+const BACKUPS = [`backup-drive`, `restore-create`] as const;
 // The PC's facts the placement board weighs a move by: its graphics card, the disk Docker keeps its data on, and its power
 // plan, which sleeps after half an hour on mains power, so work left on it overnight stops.
 const ADA_PC_ROOM: Pick<NonNullable<Device[`facts`]>, `gpus` | `disk`> = {
@@ -117,6 +120,24 @@ interface DemoMove {
 const demoMoves = new Map<string, DemoMove>();
 const KEEP_MS = 7 * 24 * HOUR;
 export const moveDemoSandbox = (slug: string, move: DemoMove): void => void demoMoves.set(slug, move);
+
+// What the page's backups did (daemon/backups/sandboxBackups.handler.ts): each computer's daily round as its switch left
+// it (by card), each sandbox's newest backup onto a folder, the sandboxes a recovery kit gave keys for, and the ones
+// brought back from a folder, which their computer then lists.
+export interface DemoBackup {
+    readonly at: number;
+    readonly repo: string;
+    readonly snapshot: string;
+}
+const demoDaily = new Map<string, boolean>();
+const demoBackups = new Map<string, DemoBackup>();
+const demoKeysOpened = new Set<string>();
+const demoRestored = new Map<string, { readonly card: string; readonly box: Listed }>();
+export const setDemoDailyBackups = (card: string, on: boolean): void => void demoDaily.set(card, on);
+export const backUpDemoSandbox = (slug: string, backup: DemoBackup): void => void demoBackups.set(slug, backup);
+export const openDemoKeys = (slugs: readonly string[]): void => slugs.forEach((slug) => demoKeysOpened.add(slug));
+export const demoKeyOpened = (slug: string): boolean => demoKeysOpened.has(slug);
+export const restoreDemoSandbox = (card: string, box: Listed): void => void demoRestored.set(box.slug, { card, box });
 
 type Listed = NonNullable<Device[`sandboxes`]>[number];
 type KeptCopy = NonNullable<Device[`movedAway`]>[number];
@@ -295,6 +316,48 @@ const SANDBOXES: NonNullable<Device[`sandboxes`]> = [
     },
 ];
 
+// Each sandbox's newest backup before the page did any: the PC's taken daily onto its own disk (the stopped billing-api
+// not since it last ran, docs-site none since it moved here), the build server's mostly old or never, its daily round
+// being off. Null is "this computer has taken none".
+const DAY = 24 * HOUR;
+const SEEDED_BACKUPS = new Map<string, { readonly ago: number; readonly repo: string } | null>([
+    [`sandbox`, { ago: 20 * HOUR, repo: `C:\\Users\\ada\\.intentic\\backups\\sandbox\\repo` }],
+    [`billing-api`, { ago: 5 * DAY, repo: `C:\\Users\\ada\\.intentic\\backups\\billing-api\\repo` }],
+    [`docs-site`, null],
+    [`load-test`, { ago: 26 * HOUR, repo: `E:\\intentic-backups` }],
+    [`ci-runner-1`, { ago: 9 * DAY, repo: `/home/ci/.intentic/backups/ci-runner-1/repo` }],
+    [`ci-runner-2`, null],
+    [`ml-eval`, { ago: 2 * DAY, repo: `/mnt/nas/intentic-backups` }],
+    [`nightly-e2e`, null],
+    [`staging-api`, { ago: 30 * HOUR, repo: `/home/ci/.intentic/backups/staging-api/repo` }],
+]);
+
+// Each sandbox's last backup as an agent with `backup-drive` lists it, and the sandboxes restored onto its computer
+// beside the rest. An older agent says nothing of backups, as a real one does.
+const withBackups = (devices: Device[], now: number): Device[] =>
+    devices.map((device) => {
+        if (device.facts?.features?.includes(`backup-drive`) !== true || device.sandboxes === undefined) {
+            return device;
+        }
+        const card = device.card ?? device.key;
+        const restored = [...demoRestored.values()].filter((entry) => entry.card === card).map((entry) => entry.box);
+        const listed = [...device.sandboxes.filter((box) => !demoRestored.has(box.slug)), ...restored];
+        return {
+            ...device,
+            sandboxes: listed.map((box) => {
+                const taken = demoBackups.get(box.slug);
+                if (taken !== undefined) {
+                    return { ...box, lastBackup: { at: taken.at, repo: taken.repo, snapshot: taken.snapshot } };
+                }
+                if (box.lastBackup !== undefined) {
+                    return box;
+                }
+                const seeded = SEEDED_BACKUPS.get(box.slug);
+                return { ...box, lastBackup: seeded === undefined || seeded === null ? null : { at: now - seeded.ago, repo: seeded.repo } };
+            }),
+        };
+    });
+
 // The containers as the page last left them.
 const sandboxes = (): NonNullable<Device[`sandboxes`]> =>
     SANDBOXES.filter((box) => !demoState.removed.has(box.slug)).map((box) => ({ ...box, running: demoState.running.get(box.slug) ?? box.running }));
@@ -303,7 +366,7 @@ const sandboxes = (): NonNullable<Device[`sandboxes`]> =>
 // asleep are left off, and the Mac's stopped sync agent (the board's amber edge) is running: states to explore rather
 // than a fleet at rest.
 export const demoDevices = (now: number): Device[] => {
-    const devices = withMoves(allDevices(now));
+    const devices = withBackups(withMoves(allDevices(now)), now);
     return demoQuiet() ? quietFleet(devices) : devices;
 };
 
@@ -372,7 +435,8 @@ const allDevices = (now: number): Device[] => [
             engine: ENGINE,
             links: demoLinks(now),
             // `live-apply`: an approved change that only adds steps goes into the running sandbox (the Environment card's Apply now).
-            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES],
+            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES, ...BACKUPS],
+            sandboxBackups: demoDaily.get(`ada-pc`) ?? true,
             reach: demoDeviceReach(),
             ...ADA_PC_ROOM,
             power: adaPcPower(now),
@@ -412,7 +476,8 @@ const allDevices = (now: number): Device[] => [
             roots: [`/home/ada`],
             wsl: { distro: `archlinux` },
             engine: ENGINE,
-            features: [`egress`, `remote`, `live-apply`, ...MOVES],
+            features: [`egress`, `remote`, `live-apply`, ...MOVES, ...BACKUPS],
+            sandboxBackups: demoDaily.get(`ada-pc`) ?? true,
             ...ADA_PC_ROOM,
         },
         manages: true,
@@ -467,7 +532,9 @@ const allDevices = (now: number): Device[] => [
             engine: { memoryBytes: 128 * GIB, cpus: 32 },
             // Big, always on (a power reading with nothing that would stop it), and no graphics card: where a sandbox
             // goes to keep working at night, and where one asking for a GPU is told of the PC's.
-            features: [...MOVES],
+            // Its daily backups turned off: the Backups section's warning, and the switch to turn them back on.
+            features: [...MOVES, ...BACKUPS],
+            sandboxBackups: demoDaily.get(`build-box`) ?? false,
             gpus: [],
             disk: { path: `/var/lib/docker`, freeBytes: 1.4 * TIB, totalBytes: 2 * TIB },
             power: { at: now - HOUR, utcOffsetMinutes: 60, findings: [] },

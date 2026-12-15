@@ -9686,7 +9686,31 @@
                 "steps": "The move's steps",
                 "route": "From {from} to {to}"
             },
-            "runsOnMove": "Move to another computer"
+            "runsOnMove": "Move to another computer",
+            "evacuate": {
+                "moveAllTo": "Move all to…",
+                "pickerTitle": "Move all from {from} to…",
+                "fitsFree": "Fits · {free} free",
+                "title": "Move every sandbox from {from} to {to}",
+                "reading": "Reading what each one takes…",
+                "hold": "Together they hold {total}; {to} has {free} free.",
+                "holdUnknown": "Together they hold {total}; {to} didn't say how much room it has.",
+                "noRoom": "Together they hold {total} and {to} has {free} free, with a tenth kept spare: they don't fit. Free room on {to}, or move them one at a time.",
+                "noneCan": "None of them can go to {to}.",
+                "stays": "stays: {why}",
+                "staysShort": "stays",
+                "selfLast": "last · this page reconnects by itself",
+                "moveAll": "Move all",
+                "which": "Sandboxes",
+                "what": "Moving every sandbox from {from} to {to}",
+                "failed": "Couldn't move the sandboxes off {from}",
+                "ended": "Moved {moved} sandbox to {to} | Moved {moved} sandboxes to {to}",
+                "starting": "Starting the moves to {to}",
+                "moving": "Moving {at} of {count} to {to}",
+                "movedOne": "Moved",
+                "waiting": "Waiting its turn",
+                "notMoved": "Not moved"
+            }
         },
         "planLimitsPanel": {
             "account": "Account",
@@ -10014,7 +10038,12 @@
             "detail": "This sandbox runs in the cloud and nothing on this computer holds a copy of its files. Desktop sync keeps a folder here in step with it, so the work survives anything that happens to the machine.",
             "heading": "This work is in one place only",
             "turnOnSync": "Set up desktop sync",
-            "whatSyncDoes": "Pairs this computer with the sandbox and mirrors a folder both ways."
+            "whatSyncDoes": "Pairs this computer with the sandbox and mirrors a folder both ways.",
+            "backups": "Backups",
+            "never": "This sandbox has never been backed up on {name}.",
+            "stale": "This sandbox was last backed up {ago}.",
+            "dailyOff": "Daily backups are off on {name}.",
+            "openBackups": "Open {name}'s backups"
         },
         "syncCopyRow": {
             "synced": "Synced to your computer",
@@ -14196,6 +14225,102 @@
                 "sample": "Sample sites.",
                 "signIns": "Keeps your sign-ins: no site is theirs until you add it",
                 "notAWall": "Asks agents’ tools, not a wall: they run in the same sandbox"
+            }
+        },
+        "deviceBackups": {
+            "heading": "Backups",
+            "never": "Never backed up",
+            "unknown": "Not reported",
+            "backedUp": "Backed up {ago}",
+            "empty": "No sandboxes on {name} to back up.",
+            "offline": "{name} is offline: nothing here runs until it's back.",
+            "noDoor": "{name} can't back up sandboxes.",
+            "folderOn": "Folder on {name}",
+            "warn": {
+                "never": "{names} has never been backed up. | {names} have never been backed up.",
+                "stale": "{names} hasn't been backed up for over 3 days. | {names} haven't been backed up for over 3 days.",
+                "dailyOff": "Daily backups are off."
+            },
+            "daily": {
+                "title": "Daily backups",
+                "on": "Each sandbox once a day, encrypted",
+                "off": "Off: no sandbox here is backed up by itself",
+                "failed": "Couldn't change {name}'s daily backups"
+            },
+            "phase": {
+                "backingUp": "Backing up",
+                "opening": "Opening its backup",
+                "image": "Getting its image",
+                "volumes": "Making its volumes",
+                "files": "Restoring its files",
+                "creating": "Starting it",
+                "tunnel": "Waiting for its address to answer"
+            },
+            "state": {
+                "done": "Done",
+                "failed": "Failed: {why}",
+                "skipped": "Skipped: {why}",
+                "waiting": "Waiting its turn"
+            },
+            "run": {
+                "backingUp": "Backing up the sandboxes on {name}",
+                "backupFailed": "Couldn't back up the sandboxes on {name}",
+                "backedUp": "Backed up {done} of {total} into {folder}",
+                "doing": "Backing up its sandboxes",
+                "restoring": "Restoring sandboxes on {name}",
+                "restoreFailed": "Couldn't restore sandboxes on {name}",
+                "restored": "Restored {done} of {total} on {name}",
+                "restoringHere": "Restoring sandboxes",
+                "lost": "The restore ended without saying how it went.",
+                "goingTo": "Backing up into {folder} · {at} of {total}",
+                "goingFrom": "Restoring from {folder} · {at} of {total}",
+                "endedTo": "Backed up {done} of {total} into {folder}",
+                "endedFrom": "Restored {done} of {total} from {folder}"
+            },
+            "toFolder": {
+                "open": "Back up to a folder…",
+                "title": "Back up to a folder",
+                "lead": "The {count} sandbox on {name}, encrypted, into a folder there: a USB drive or a network share. | All {count} sandboxes on {name}, encrypted, into a folder there: a USB drive or a network share.",
+                "kitNeeded": "Opening them on a fresh install also takes the recovery kit.",
+                "start": "Back up"
+            },
+            "kit": {
+                "open": "Save recovery kit…",
+                "title": "Save recovery kit",
+                "lead": "Every backup key on {name}, sealed under a passphrase you choose, in one file.",
+                "passphrase": "Passphrase",
+                "again": "Passphrase again",
+                "mismatch": "The two don't match.",
+                "strength": {
+                    "short": "Too short: at least {min} characters",
+                    "weak": "Weak: a few more words make it far harder to guess",
+                    "fair": "Fair",
+                    "strong": "Strong"
+                },
+                "keepApart": "Keep the kit and its passphrase off {name}, and apart from each other.",
+                "save": "Save kit",
+                "failed": "Couldn't make {name}'s recovery kit",
+                "saved": "Recovery kit saved as {file}"
+            },
+            "restore": {
+                "open": "Restore from a folder…",
+                "title": "Restore from a folder",
+                "lead": "Sandboxes backed up into a folder on {name}, made here again as themselves.",
+                "look": "Look",
+                "readFailed": "Couldn't read the folder on {name}",
+                "found": "In {folder}",
+                "none": "No sandbox backups in this folder.",
+                "taken": "Backed up {ago}",
+                "takenSize": "Backed up {ago} · {size}",
+                "here": "already on {name}",
+                "noKey": "Its key isn't on {name} yet: open the recovery kit below.",
+                "openKit": "Open a recovery kit",
+                "chooseKit": "Choose kit file…",
+                "openIt": "Open kit",
+                "kitFailed": "Couldn't open the recovery kit",
+                "kitOpened": "{count} key is on this computer now. | {count} keys are on this computer now.",
+                "kitConflicts": "{count} key is on this computer now. A different key was already here for {names}, and was left as it is. | {count} keys are on this computer now. A different key was already here for {names}, and was left as it is.",
+                "start": "Restore {count} sandbox | Restore {count} sandboxes"
             }
         }
     },

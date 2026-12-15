@@ -1,6 +1,14 @@
 import { procedure } from "../protocol/route-meta.js";
 import { streamOf } from "../protocol/routes.js";
-import { SandboxMoveAskSchema, SandboxMoveLineSchema, SandboxMovePlanAnswerSchema, SandboxMoveStartSchema } from "../schemas/device-move.js";
+import {
+    SandboxEvacuateAskSchema,
+    SandboxEvacuateLineSchema,
+    SandboxEvacuatePlanSchema,
+    SandboxMoveAskSchema,
+    SandboxMoveLineSchema,
+    SandboxMovePlanAnswerSchema,
+    SandboxMoveStartSchema,
+} from "../schemas/device-move.js";
 
 // (2026-12-09) MOVING A SANDBOX BETWEEN TWO OF YOUR COMPUTERS FROM THE EDITOR (schemas/device-move.ts): the plan the
 // placement board and a sandbox's "Move to…" show before the press (`plan`), then the move itself (`start`). The CLI's `sandboxes move` reaches the same gate through its own route, behind
@@ -30,4 +38,25 @@ export const sandboxMovesContract = {
         })
         .input(SandboxMoveStartSchema)
         .output(streamOf(SandboxMoveLineSchema)),
+    // (2026-12-15) Every sandbox off one computer: before an OS reinstall, a disk swap, retiring it.
+    evacuatePlan: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/sandbox-moves/evacuate/plan",
+            summary: "What moving every sandbox off a computer would take",
+            description:
+                "Reads, without stopping anything, each sandbox's move plan from one of your computers to another, what they hold together and whether the target has the room. A sandbox that cannot go says why, in the same words a single move does.",
+        })
+        .input(SandboxEvacuateAskSchema)
+        .output(SandboxEvacuatePlanSchema),
+    evacuate: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/sandbox-moves/evacuate",
+            summary: "Move every sandbox off a computer",
+            description:
+                "Moves the sandboxes on one of your computers to another, one at a time, each exactly as a single move does: whole, encrypted end to end, a stopped copy kept on the old computer for 7 days. One that fails stays where it was and the rest go on. Refused when the target does not have the room. The sandbox answering this call goes last, and its move ends the stream at the handover.",
+        })
+        .input(SandboxEvacuateAskSchema)
+        .output(streamOf(SandboxEvacuateLineSchema)),
 };

@@ -44,6 +44,7 @@ import {
 } from "../keyring/relay.js";
 import { machineReport } from "../sync/report.js";
 import { runAgentOp } from "./tools/agent.js";
+import { backupFlow, isBackupOp } from "./tools/backup/sandbox-backup.js";
 import { moveSandbox } from "./tools/move/sandbox-move.js";
 import {
     createSandbox,
@@ -203,7 +204,31 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
     "move-in":
         ({ slug, move }, scopes) =>
         (onLine) =>
-            moveSandbox("move-in", { slug, move }, scopes, onLine),
+            moveSandbox("move-in", { slug, move }, scopes, onLine),    // Backups onto a drive and back, and the daily round's switch (tools/backup/sandbox-backup.ts).
+    "backup-to":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("backup-to", { slug, backup }, scopes, onLine),
+    "backups-in":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("backups-in", { slug, backup }, scopes, onLine),
+    "backup-kit":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("backup-kit", { slug, backup }, scopes, onLine),
+    "backup-kit-open":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("backup-kit-open", { slug, backup }, scopes, onLine),
+    "set-daily-backups":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("set-daily-backups", { slug, backup }, scopes, onLine),
+    "restore-create":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("restore-create", { slug, backup }, scopes, onLine),
 };
 
 // The flow an order asks for. `to` belongs to a rollback alone, and the egress fields to `set-egress`: an order carrying
@@ -217,6 +242,11 @@ const flowFor: FlowFor = (input, scopes, via) => {
     if ((input.egress !== undefined || input.egressProof !== undefined || input.egressOwnerKeys !== undefined) && input.op !== "set-egress") {
         return () => {
             throw new ORPCError("BAD_REQUEST", { message: `An egress policy, its proof and the owner's passkeys belong to set-egress, not ${input.op}.` });
+        };
+    }
+    if (input.backup !== undefined && !isBackupOp(input.op)) {
+        return () => {
+            throw new ORPCError("BAD_REQUEST", { message: `"backup" belongs to the backup ops, not ${input.op}.` });
         };
     }
     if (input.move !== undefined && input.op !== "move-prepare" && input.op !== "move-out" && input.op !== "move-in") {

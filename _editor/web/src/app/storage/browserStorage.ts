@@ -92,6 +92,9 @@ export const justSetUpKey = sandboxKeys(`intentic.justSetUp.`);
 export const capacityRailKey = sandboxKeys(`intentic.capacityRail.`);
 // The board's last roster heard, per sandbox, painted before the stream answers (models/fleet/useAgents-registry.ts).
 export const rosterKey = sandboxKeys(`intentic.roster.`);
+// The folder a computer's sandboxes were last backed up into or restored from, per computer key: where its restore after a
+// reinstall looks first (features/sandbox/devices/backups/useDeviceBackups.ts).
+export const backupFolderKey = accountKeys(`intentic.backupFolder.`);
 // The terminals on the owner's connected computers this browser has open as tabs, per sandbox (models/terminal/deviceTerminals.ts).
 export const deviceTerminalsKey = sandboxKeys(`intentic.deviceTerminals.`);
 // The terminals of conversations that run on a runner this browser has open as tabs, per sandbox (models/terminal/runnerTerminals.ts).

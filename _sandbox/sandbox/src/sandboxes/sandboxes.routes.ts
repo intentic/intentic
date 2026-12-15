@@ -27,7 +27,7 @@ const filled = (value: unknown): string | undefined => (typeof value === "string
 
 // Read fresh per call, so connecting or re-connecting the capability applies to the very next command rather than to
 // the next boot.
-const fleetEntry = async (services: Services): Promise<FleetConfig | undefined> => {
+export const fleetEntry = async (services: Services): Promise<FleetConfig | undefined> => {
     const entry = (await services.capabilities.list()).find((capability) => capability.kind === "fleet");
     return entry?.kind === "fleet" ? entry.config : undefined;
 };

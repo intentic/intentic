@@ -9223,7 +9223,12 @@
             "detail": "Ten sandbox działa w chmurze, a na tym komputerze nie ma kopii jego plików. Synchronizacja z pulpitem utrzymuje tutejszy folder w zgodzie z nim, więc praca przetrwa wszystko, co stanie się z maszyną.",
             "heading": "Ta praca istnieje tylko w jednym miejscu",
             "turnOnSync": "Skonfiguruj synchronizację z pulpitem",
-            "whatSyncDoes": "Paruje ten komputer z sandboxem i odzwierciedla folder w obie strony."
+            "whatSyncDoes": "Paruje ten komputer z sandboxem i odzwierciedla folder w obie strony.",
+            "backups": "Kopie zapasowe",
+            "never": "Ten sandbox nigdy nie miał kopii zapasowej na {name}.",
+            "stale": "Ostatnia kopia tego sandboxa: {ago}.",
+            "dailyOff": "Codzienne kopie są wyłączone na {name}.",
+            "openBackups": "Otwórz kopie na {name}"
         },
         "syncCopyRow": {
             "synced": "Synchronizowane z twoim komputerem",
@@ -10433,7 +10438,31 @@
                 "steps": "Kroki przenoszenia",
                 "route": "Z {from} na {to}"
             },
-            "runsOnMove": "Przenieś na inny komputer"
+            "runsOnMove": "Przenieś na inny komputer",
+            "evacuate": {
+                "moveAllTo": "Przenieś wszystkie na…",
+                "pickerTitle": "Przenieś wszystkie z {from} na…",
+                "fitsFree": "Zmieści się · {free} wolne",
+                "title": "Przenieś wszystkie sandboxy z {from} na {to}",
+                "reading": "Sprawdzanie, czego potrzebuje każdy…",
+                "hold": "Razem zajmują {total}; {to} ma {free} wolnego miejsca.",
+                "holdUnknown": "Razem zajmują {total}; {to} nie podał, ile ma miejsca.",
+                "noRoom": "Razem zajmują {total}, a {to} ma {free} wolnego miejsca, z dziesiątą częścią w zapasie: nie zmieszczą się. Zwolnij miejsce na {to} albo przenoś je po jednym.",
+                "noneCan": "Żaden nie może trafić na {to}.",
+                "stays": "zostaje: {why}",
+                "staysShort": "zostaje",
+                "selfLast": "na końcu · ta strona połączy się sama",
+                "moveAll": "Przenieś wszystkie",
+                "which": "Sandboxy",
+                "what": "Przenoszenie wszystkich sandboxów z {from} na {to}",
+                "failed": "Nie udało się przenieść sandboxów z {from}",
+                "ended": "Przeniesiono {moved} sandbox na {to} | Przeniesiono {moved} sandboxy na {to} | Przeniesiono {moved} sandboxów na {to}",
+                "starting": "Początek przenosin na {to}",
+                "moving": "Przenoszenie {at} z {count} na {to}",
+                "movedOne": "Przeniesiony",
+                "waiting": "Czeka na swoją kolej",
+                "notMoved": "Nieprzeniesiony"
+            }
         },
         "driftReport": {
             "areas": {
@@ -13472,6 +13501,102 @@
                 "sample": "Przykładowe witryny.",
                 "signIns": "Trzyma twoje logowania: żadna witryna nie jest ich, dopóki jej nie dodasz",
                 "notAWall": "Pyta narzędzia agentów, to nie mur: działają w tym samym sandboksie"
+            }
+        },
+        "deviceBackups": {
+            "heading": "Kopie zapasowe",
+            "never": "Bez kopii zapasowej",
+            "unknown": "Brak danych",
+            "backedUp": "Kopia {ago}",
+            "empty": "Na {name} nie ma sandboxów do skopiowania.",
+            "offline": "{name} jest offline: nic tu nie ruszy, dopóki nie wróci.",
+            "noDoor": "{name} nie może robić kopii sandboxów.",
+            "folderOn": "Folder na {name}",
+            "warn": {
+                "never": "{names} nie ma żadnej kopii zapasowej. | {names} nie mają żadnej kopii zapasowej. | {names} nie mają żadnej kopii zapasowej.",
+                "stale": "{names} nie ma kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni.",
+                "dailyOff": "Codzienne kopie są wyłączone."
+            },
+            "daily": {
+                "title": "Codzienne kopie",
+                "on": "Każdy sandbox raz dziennie, zaszyfrowany",
+                "off": "Wyłączone: żaden sandbox tutaj nie kopiuje się sam",
+                "failed": "Nie udało się zmienić codziennych kopii na {name}"
+            },
+            "phase": {
+                "backingUp": "Kopiowanie",
+                "opening": "Otwieranie kopii",
+                "image": "Pobieranie obrazu",
+                "volumes": "Tworzenie wolumenów",
+                "files": "Przywracanie plików",
+                "creating": "Uruchamianie",
+                "tunnel": "Czekanie, aż adres odpowie"
+            },
+            "state": {
+                "done": "Gotowe",
+                "failed": "Nie udało się: {why}",
+                "skipped": "Pominięty: {why}",
+                "waiting": "Czeka na swoją kolej"
+            },
+            "run": {
+                "backingUp": "Kopiowanie sandboxów z {name}",
+                "backupFailed": "Nie udało się skopiować sandboxów z {name}",
+                "backedUp": "Skopiowano {done} z {total} do {folder}",
+                "doing": "Kopiowanie sandboxów",
+                "restoring": "Przywracanie sandboxów na {name}",
+                "restoreFailed": "Nie udało się przywrócić sandboxów na {name}",
+                "restored": "Przywrócono {done} z {total} na {name}",
+                "restoringHere": "Przywracanie sandboxów",
+                "lost": "Przywracanie skończyło się bez informacji, jak poszło.",
+                "goingTo": "Kopiowanie do {folder} · {at} z {total}",
+                "goingFrom": "Przywracanie z {folder} · {at} z {total}",
+                "endedTo": "Skopiowano {done} z {total} do {folder}",
+                "endedFrom": "Przywrócono {done} z {total} z {folder}"
+            },
+            "toFolder": {
+                "open": "Kopia do folderu…",
+                "title": "Kopia do folderu",
+                "lead": "{count} sandbox z {name}, zaszyfrowany, do folderu na tym komputerze: dysku USB albo udziału sieciowego. | Wszystkie {count} sandboxy z {name}, zaszyfrowane, do folderu na tym komputerze: dysku USB albo udziału sieciowego. | Wszystkie {count} sandboxów z {name}, zaszyfrowane, do folderu na tym komputerze: dysku USB albo udziału sieciowego.",
+                "kitNeeded": "Do otwarcia ich na świeżej instalacji potrzebny jest też zestaw odzyskiwania.",
+                "start": "Skopiuj"
+            },
+            "kit": {
+                "open": "Zapisz zestaw odzyskiwania…",
+                "title": "Zapisz zestaw odzyskiwania",
+                "lead": "Wszystkie klucze kopii z {name}, zapieczętowane wybranym przez ciebie hasłem, w jednym pliku.",
+                "passphrase": "Hasło",
+                "again": "Powtórz hasło",
+                "mismatch": "Hasła się nie zgadzają.",
+                "strength": {
+                    "short": "Za krótkie: co najmniej {min} znaków",
+                    "weak": "Słabe: kilka słów więcej i dużo trudniej je zgadnąć",
+                    "fair": "Przyzwoite",
+                    "strong": "Mocne"
+                },
+                "keepApart": "Trzymaj zestaw i jego hasło poza {name}, i osobno od siebie.",
+                "save": "Zapisz zestaw",
+                "failed": "Nie udało się utworzyć zestawu odzyskiwania dla {name}",
+                "saved": "Zestaw odzyskiwania zapisany jako {file}"
+            },
+            "restore": {
+                "open": "Przywróć z folderu…",
+                "title": "Przywróć z folderu",
+                "lead": "Sandboxy skopiowane do folderu na {name}, odtworzone tu jako one same.",
+                "look": "Sprawdź",
+                "readFailed": "Nie udało się odczytać folderu na {name}",
+                "found": "W {folder}",
+                "none": "W tym folderze nie ma kopii sandboxów.",
+                "taken": "Kopia {ago}",
+                "takenSize": "Kopia {ago} · {size}",
+                "here": "już jest na {name}",
+                "noKey": "Jego klucza nie ma jeszcze na {name}: otwórz zestaw odzyskiwania poniżej.",
+                "openKit": "Otwórz zestaw odzyskiwania",
+                "chooseKit": "Wybierz plik zestawu…",
+                "openIt": "Otwórz zestaw",
+                "kitFailed": "Nie udało się otworzyć zestawu odzyskiwania",
+                "kitOpened": "{count} klucz jest teraz na tym komputerze. | {count} klucze są teraz na tym komputerze. | {count} kluczy jest teraz na tym komputerze.",
+                "kitConflicts": "{count} klucz jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} klucze są teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} kluczy jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian.",
+                "start": "Przywróć {count} sandbox | Przywróć {count} sandboxy | Przywróć {count} sandboxów"
             }
         }
     },

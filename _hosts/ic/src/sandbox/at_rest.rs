@@ -398,7 +398,7 @@ pub fn key_id_of(content: &[u8]) -> Option<String> {
 }
 
 /// Standard base64 with padding, the one spelling `keyFromFile` accepts besides raw and hex. Pure.
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_decode(text: &str) -> Option<Vec<u8>> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let body = text.trim_end_matches('=');
     if !text.len().is_multiple_of(4) || text.len() - body.len() > 2 {

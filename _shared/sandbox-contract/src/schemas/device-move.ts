@@ -132,6 +132,41 @@ export const SandboxMoveLineSchema = z.discriminatedUnion("kind", [
 ]);
 export type SandboxMoveLine = z.infer<typeof SandboxMoveLineSchema>;
 
+// (2026-12-15) EMPTYING A COMPUTER: every sandbox on `from` moved to `to`, one after another (`slugs` narrows it). The
+// plan is each one's own move plan, what they hold together, and the room the target's engine has for it.
+export const SandboxEvacuateAskSchema = z.strictObject({
+    from: z.string().min(1),
+    to: z.string().min(1),
+    slugs: z.array(z.string().min(1)).max(200).optional(),
+});
+export type SandboxEvacuateAsk = z.infer<typeof SandboxEvacuateAskSchema>;
+
+export const SandboxEvacuatePlanSchema = z.object({
+    from: z.object({ hostId: z.string(), name: z.string() }),
+    to: z.object({ hostId: z.string(), name: z.string() }),
+    sandboxes: z.array(z.object({ slug: z.string(), label: z.string(), plan: SandboxMovePlanAnswerSchema })),
+    // The bytes of the sandboxes that can go; the target engine's free bytes when it said them.
+    totalBytes: z.number().nonnegative(),
+    freeBytes: z.number().nonnegative().optional(),
+    // False only when the target said its room and the total does not fit in it (with a tenth kept free).
+    fits: z.boolean(),
+});
+export type SandboxEvacuatePlan = z.infer<typeof SandboxEvacuatePlanSchema>;
+
+// One line of emptying a computer: which sandbox goes now, a line of its own move, and the summary at the end. The
+// sandbox serving the page goes last, and its move ends the stream at its handover, with no summary.
+export const SandboxEvacuateLineSchema = z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("sandbox"), slug: z.string(), label: z.string(), index: z.number().int().nonnegative(), count: z.number().int().positive() }),
+    z.object({ kind: z.literal("move"), slug: z.string(), line: SandboxMoveLineSchema }),
+    z.object({
+        kind: z.literal("done"),
+        moved: z.array(z.string()),
+        failed: z.array(z.object({ slug: z.string(), message: z.string() })),
+    }),
+    z.object({ kind: z.literal("error"), message: z.string() }),
+]);
+export type SandboxEvacuateLine = z.infer<typeof SandboxEvacuateLineSchema>;
+
 // (2026-12-09) What a sandbox actually uses (`DeviceSandbox.usage`), as distinct from the share it may use (`resources`):
 // memory in use now (the container's own cgroup reading), and the bytes its volumes hold on disk, which is what a move
 // would copy. Measured by ic and cached between listings, since sizing volumes is slow; absent from an older ic and

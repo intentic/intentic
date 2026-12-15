@@ -7,10 +7,11 @@ import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { heldHostDevices, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { planEditorMove, startEditorMove } from "./editor-move.js";
+import { evacuate, planEvacuation } from "./evacuate.js";
 import { type MoveGateDeps, moveLedger } from "./move-gate.js";
 import { relayThroughTunnels } from "./move-relay.js";
 
-/* `sandboxMoves.plan` and `sandboxMoves.start`: the editor's move between two of the owner's computers (editor-move.ts).
+/* `sandboxMoves.plan` and `sandboxMoves.start`, and emptying a computer with `evacuatePlan` / `evacuate` (evacuate.ts): the editor's move between two of the owner's computers (editor-move.ts).
 Floored as `system.manageDeviceSandbox` is, the door they would otherwise drive the two computers through: a sandbox
 maintainer, never an agent's token, which reaches the move only through `sandboxes move` and its card. */
 
@@ -40,6 +41,15 @@ export const createSandboxMovesRoutes = (services: Services) => {
             await requireMaintainer(services, context.headers, REFUSAL);
             noteAudit({ target: input.slug, details: { to: input.to } });
             yield* startEditorMove(gate, input);
+        }),
+        evacuatePlan: i.evacuatePlan.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            return await planEvacuation(gate, input);
+        }),
+        evacuate: i.evacuate.handler(async function* ({ input, context }) {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.from, details: { to: input.to, slugs: input.slugs ?? "all" } });
+            yield* evacuate(gate, input);
         }),
     };
 };

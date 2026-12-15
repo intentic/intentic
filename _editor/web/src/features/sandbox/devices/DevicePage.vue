@@ -37,6 +37,7 @@ import DeviceRemote from "./remote/DeviceRemote.vue";
 import DeviceSenses from "./DeviceSenses.vue";
 import DeviceUpdateProgress from "./runners/DeviceUpdateProgress.vue";
 import SandboxBatchBar from "./batch/SandboxBatchBar.vue";
+import DeviceBackups from "./backups/DeviceBackups.vue";
 import SyncSwitchMenu from "./sync/SyncSwitchMenu.vue";
 import { boardRoute, cardRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { canSetShape } from "../../../models/sandbox/devices/shapeFlow";
@@ -566,6 +567,10 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 </DeviceDetail>
             </div>
         </Section>
+
+        <!-- Its sandboxes' backups, the daily round's switch, and the three acts of a reinstall (backups/DeviceBackups.vue);
+             drawn only where its agent backs up. -->
+        <DeviceBackups :machine="machine" :read-at="readAt" />
 
         <!-- What this sandbox keeps here, as opposed to what the person does: runners it can hand a conversation to.
              One group for the PC, not one per door — one Docker engine serves every door, and drawing it per

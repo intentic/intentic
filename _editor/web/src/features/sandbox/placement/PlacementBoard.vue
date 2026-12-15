@@ -27,12 +27,15 @@ import {
     seatOf,
     takes,
 } from "../../../models/sandbox/devices/placement/devicePlacement";
+import EvacuateStrip from "./EvacuateStrip.vue";
 import MovePicker from "./MovePicker.vue";
 import MoveStrip from "./MoveStrip.vue";
 import PlacementCard from "./PlacementCard.vue";
 import PlacementColumn from "./PlacementColumn.vue";
 import { usePlacementDrag } from "./usePlacementDrag";
 import { type MoveAsk, useSandboxMove } from "./useSandboxMove";
+import { useEvacuation } from "./useEvacuation";
+import { evacuable, evacuationTargets } from "../../../models/sandbox/devices/placement/evacuation";
 
 // THE DEVICES VIEW'S SECOND FACE (2026-12-09): which computer runs which sandbox, and a sandbox carried to the computer
 // that suits it by dragging its card there. Each computer that can take a sandbox is a column (devicePlacement.ts), the one
@@ -40,7 +43,8 @@ import { type MoveAsk, useSandboxMove } from "./useSandboxMove";
 // every column say whether it would fit and show its room after the move; a drop, a "Move to…" pick or a "Move back"
 // never moves anything, it stages the move, drawn as an outline in the target and the card faded where it stands, for
 // the strip under the columns to say what will happen and run on "Move it" (useSandboxMove.ts). A running move is said on
-// its card, and once it lands the re-read devices put the card in its new column.
+// its card, and once it lands the re-read devices put the card in its new column. A column's "Move all to…" stages every
+// sandbox on it for another computer the same way (useEvacuation.ts), said on its own strip in the same place.
 
 const t = useT();
 
@@ -53,6 +57,8 @@ const { rows, ownSlug, readAt } = defineProps<{
 
 const placement = computed(() => placementOf(rows, ownSlug, readAt));
 const move = useSandboxMove();
+// Every sandbox off one computer ("Move all to…"): its staged plan and its runs.
+const evacuation = useEvacuation();
 
 // The account's own picture for each sandbox, by the slug its address carries.
 const { sandboxes: account } = useSandbox();
@@ -67,12 +73,14 @@ const stageTo = (slug: string, to: string): void => {
     if (seat === undefined || target === undefined || !takes(moveVerdict(seat.sandbox, seat.column, target))) {
         return;
     }
+    evacuation.cancel();
     move.stage({ slug, name: seat.sandbox.name, running: seat.sandbox.running, from: endOf(seat.column), to: endOf(target) });
 };
 
 const drag = usePlacementDrag({ drop: stageTo });
 const grab = (event: PointerEvent, slug: string, card: HTMLElement): void => {
     move.cancel();
+    evacuation.cancel();
     drag.begin(event, slug, card);
 };
 
@@ -144,21 +152,56 @@ watch(
         }
     },
 );
+const evacuateStrip = useTemplateRef<HTMLElement>(`evacuateStrip`);
+watch(
+    () => [evacuation.staged.value, evacuation.plan.value?.state] as const,
+    async ([ask]) => {
+        if (ask !== undefined) {
+            await nextTick();
+            evacuateStrip.value?.scrollIntoView({ block: `nearest` });
+        }
+    },
+);
 
-// "Move to…": one picker for the board, opened from whichever card asked.
-const picking = shallowRef<{ readonly slug: string; readonly anchor: HTMLElement } | undefined>(undefined);
+// "Move to…": one picker for the board, opened from whichever card asked, or from a column for "Move all to…".
+const picking = shallowRef<{ readonly slug?: string; readonly column?: string; readonly anchor: HTMLElement } | undefined>(undefined);
 const pickerOpen = ref(false);
-const pickingSeat = computed(() => (picking.value === undefined ? undefined : seatOf(placement.value, picking.value.slug)));
-const targets = computed<MoveTarget[]>(() => (pickingSeat.value === undefined ? [] : moveTargets(placement.value, pickingSeat.value.sandbox, pickingSeat.value.column)));
+const pickingSeat = computed(() => (picking.value?.slug === undefined ? undefined : seatOf(placement.value, picking.value.slug)));
+const pickingColumn = computed(() => (picking.value?.column === undefined ? undefined : placement.value.columns.find((column) => column.key === picking.value?.column)));
+const targets = computed<MoveTarget[]>(() => {
+    if (pickingColumn.value !== undefined) {
+        return evacuationTargets(placement.value, pickingColumn.value);
+    }
+    return pickingSeat.value === undefined ? [] : moveTargets(placement.value, pickingSeat.value.sandbox, pickingSeat.value.column);
+});
+const pickerHeader = computed(() => (pickingColumn.value === undefined ? undefined : t(`sandbox.placement.evacuate.pickerTitle`, { from: pickingColumn.value.label })));
 const openPicker = (slug: string, anchor: HTMLElement): void => {
     picking.value = { slug, anchor };
     pickerOpen.value = true;
 };
 const picked = (target: MoveTarget): void => {
-    if (picking.value !== undefined) {
+    const from = pickingColumn.value;
+    if (from !== undefined && target.column !== undefined) {
+        move.cancel();
+        evacuation.stage({ from: endOf(from), to: endOf(target.column), sandboxes: from.sandboxes });
+        return;
+    }
+    if (picking.value?.slug !== undefined) {
         stageTo(picking.value.slug, target.key);
     }
 };
+
+// "Move all to…" (useEvacuation.ts): every sandbox on a column for another computer, staged on its own strip.
+const openEvacuation = (column: Column, anchor: HTMLElement): void => {
+    move.cancel();
+    evacuation.cancel();
+    picking.value = { column: column.key, anchor };
+    pickerOpen.value = true;
+};
+// A column whose sandboxes are already on their way offers it no second time.
+const evacuating = (column: Column): boolean => evacuation.runFrom(column.key)?.state === `running`;
+const legOf = (slug: string) => move.runOf(slug);
+const hostOf = (slug: string): string | undefined => seatOf(placement.value, slug)?.column.hostId;
 
 // A computer that takes no sandbox, as its line under the columns: why, and the press that fixes it.
 const foldedWhy = (computer: FoldedComputer): string => {
@@ -196,6 +239,9 @@ const foldedFix = (computer: FoldedComputer): string =>
                     :memory="changeOf(column, `memory`)"
                     :disk="changeOf(column, `disk`)"
                     :note="noteOf(column)"
+                    :evacuable="evacuable(placement, column)"
+                    :evacuating="evacuating(column)"
+                    @move-all="(anchor) => openEvacuation(column, anchor)"
                 >
                     <PlacementCard
                         v-if="staged?.to === column.key"
@@ -234,6 +280,25 @@ const foldedFix = (computer: FoldedComputer): string =>
             />
         </div>
 
+        <div v-if="evacuation.staged.value && evacuation.plan.value" ref="evacuateStrip" class="scroll-mb-4">
+            <EvacuateStrip
+                :ask="evacuation.staged.value"
+                :plan="evacuation.plan.value"
+                :leg-of="legOf"
+                :host-of="hostOf"
+                @cancel="evacuation.cancel"
+                @confirm="evacuation.confirm"
+            />
+        </div>
+        <EvacuateStrip
+            v-for="run in evacuation.runs.value"
+            :key="run.key"
+            :run="run"
+            :leg-of="legOf"
+            :host-of="hostOf"
+            @dismiss="evacuation.dismiss(run.progress?.key ?? ``)"
+        />
+
         <!-- The computers that take no sandbox: a line each, not an empty column, with the one press that changes that. -->
         <ul v-if="placement.folded.length > 0" class="flex flex-col gap-1.5 px-1" :aria-label="t(`sandbox.placement.elsewhere`)">
             <li v-for="computer in placement.folded" :key="computer.key" class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -244,7 +309,14 @@ const foldedFix = (computer: FoldedComputer): string =>
             </li>
         </ul>
 
-        <MovePicker v-model="pickerOpen" :anchor="picking?.anchor" :name="pickingSeat?.sandbox.name ?? ``" :targets="targets" @pick="picked" />
+        <MovePicker
+            v-model="pickerOpen"
+            :anchor="picking?.anchor"
+            :name="pickingSeat?.sandbox.name ?? ``"
+            :header="pickerHeader"
+            :targets="targets"
+            @pick="picked"
+        />
 
         <!-- The card in the air: the card itself, so the drag reads as carrying it; `pointer-events-none` keeps the hit test
              on the column underneath. -->

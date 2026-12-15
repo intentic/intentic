@@ -1,3 +1,4 @@
+import { DEVICE_BACKUP_OPS } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import { type DeviceFeature, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
@@ -60,6 +61,19 @@ const FEATURE_GATES: readonly {
         refusal: (id) =>
             `The agent on "${id}", or the ic it drives, is too old to move a sandbox over the post-quantum channel, the only one a current ic speaks. Nothing was changed. Update that device's agent, then try again.`,
     },
+    {
+        // (2026-12-15) Backups onto a drive, the recovery kit and the daily round's switch (ic's backup_drive.rs).
+        asks: (input) => DEVICE_BACKUP_OPS.has(input.op),
+        feature: "backup-drive",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to back sandboxes up onto a drive. Nothing was changed. Update that device's agent, then try again.`,
+    },
+    {
+        asks: (input) => input.op === "restore-create",
+        feature: "restore-create",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to bring a sandbox back from its backup as itself. Nothing was changed. Update that device's agent, then try again.`,
+    },
 ];
 
 export const refuseUnsupported = (id: string, facts: Parameters<typeof deviceSupports>[0], input: DeviceSandboxFlow): void => {
@@ -75,4 +89,8 @@ of a relayed move. Each side's ic bounds its own stalls (ten minutes with no byt
 is only a hang bound. */
 const MOVE_FLOW_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const isMoveOp = (op: DeviceSandboxFlow["op"]): boolean => op === "move-prepare" || op === "move-out" || op === "move-in";
-export const flowTimeoutMs = (op: DeviceSandboxFlow["op"], otherwise: number): number => (isMoveOp(op) ? MOVE_FLOW_TIMEOUT_MS : otherwise);
+// (2026-12-15) A first backup of a large sandbox onto a USB disk, or its restore back, takes hours the same way; ic
+// bounds its own restic run (twelve hours).
+const isLongBackupOp = (op: DeviceSandboxFlow["op"]): boolean => op === "backup-to" || op === "restore-create";
+export const flowTimeoutMs = (op: DeviceSandboxFlow["op"], otherwise: number): number =>
+    isMoveOp(op) || isLongBackupOp(op) ? MOVE_FLOW_TIMEOUT_MS : otherwise;

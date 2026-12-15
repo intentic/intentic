@@ -1967,7 +1967,15 @@ flowchart LR
   maintainer-floored like `system.manageDeviceSandbox`): no card, since the press is the consent; a plan answering
   warm/base/self and an offline estimate, a refusal naming the computer's switch or update that fixes it; `whenIdle`
   passed only between two `sandbox-move-warm` computers; and it may move this very sandbox, direct only (the relay stops
-  with it), saying `handover` before the source stops it. `links/` hands tasks to them and
+  with it), saying `handover` before the source stops it. (2026-12-15) `sandboxMoves.evacuatePlan`/`evacuate`
+  (`evacuate.ts`) empty a computer: each sandbox through that same editor move, one at a time, the page's own last,
+  refused before anything stops when what they hold does not fit the target's engine with a tenth kept free, a failed
+  one left where it was while the rest go on. `sandboxBackups.*` (`sandbox-backups.ts`, same floor) is a computer's
+  Backups section: `toFolder` backs its sandboxes up onto a drive one after another (`backup-to` per sandbox, run to its
+  end whether or not the page still reads), `inFolder` lists what a folder holds, `kit`/`openKit` make and open the
+  recovery kit of its keys, `daily` sets its daily round, and `restore` makes a sandbox there from its drive backup as
+  itself, refused while that sandbox runs on another connected computer or answered the platform in the last ten
+  minutes. `links/` hands tasks to them and
   takes tasks from them over owner-made links (docs/architecture/links.md); `hosts/` holds the owner's own computers,
   desktop sync included.
 - Each subsystem declares its part of `Services` beside its code (`auth/auth-slice.ts`,

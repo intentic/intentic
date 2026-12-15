@@ -119,6 +119,19 @@ flowchart LR
   between computers whose `ic` both advertise `sandbox-move-pq`, which keeps rule 5 by refusing an old peer outright.
 - **Falcon and stateful hash signatures were rejected**: Falcon is a structured lattice too, and XMSS or LMS break
   when a state is reused, as a restored backup would.
+- **A backup carries the sandbox's definition, and the recovery kit carries the keys** (2026-12-15,
+  [`backup_seal.rs`](../../_hosts/ic/src/sandbox/backup_seal.rs),
+  [`backup_kit.rs`](../../_hosts/ic/src/sandbox/backup_kit.rs)). So that a backup on a drive brings a sandbox back as
+  itself on a fresh computer, each full snapshot holds its definition (its container's inspect, connect credentials
+  included, its plan and channel record) sealed exactly as the at-rest key already is, HKDF-SHA256 over the backup
+  password into AES-256-GCM, under its own info string (`intentic-backup-definition-v1`) so neither seal opens as the
+  other. Nothing new is trusted: the backup password already reads every file the sandbox holds. What cannot ride in
+  the backup is the backup password itself, so `ic sandbox backup-kit` seals every key in `~/.intentic/keys` into one
+  `ickit/1` file under a passphrase the person types: Argon2id (64 MiB, t = 3, p = 1, a 16-byte random salt), because a
+  typed passphrase needs a memory-hard stretch and PBKDF2 is not one, into AES-256-GCM with a random nonce and the whole
+  header (format, parameters, salt, nonce) as additional data. A passphrase under 12 characters is refused, and a kit
+  asking for more than four times ic's own parameters is not run. Symmetric throughout: a passphrase has no public key
+  to encapsulate to, and AES-256 holds against a quantum adversary as rule 5 asks.
 - **A shared link's copy is sealed with `ishare/1`, a symmetric suite** (2026-12-14,
   [`ishare.ts`](../../_shared/sandbox-contract/src/protocol/crypto/ishare.ts)). The copy the platform keeps behind a
   shared link has to open for a recipient who holds no key of their own, a client opening a PDF on a phone, so nothing

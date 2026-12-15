@@ -42,6 +42,8 @@ const RESTIC_IMAGE: &str =
 const AUTO_EVERY: Duration = Duration::from_secs(20 * 60 * 60);
 /// A backup of a large workspace takes a while the first time; past this something is wrong.
 const LIMIT: Duration = Duration::from_secs(3 * 60 * 60);
+/// A one-off backup onto a drive (backup_drive.rs): a USB disk reads and writes slower than this machine's own.
+const DRIVE_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// Where a consistent copy of the conversation database is taken while the daemon runs (see `stage_database`).
 const STAGED_DB: &str = "/history/.ic/backup/conversations.db";
@@ -117,7 +119,7 @@ fn random_hex() -> Result<String> {
 
 /// The sandbox's backup key, made once and kept readable by this user alone. Losing it loses the backups, so it is
 /// named when it is made; it never enters the repository it opens.
-fn ensure_key(slug: &str) -> Result<PathBuf> {
+pub(crate) fn ensure_key(slug: &str) -> Result<PathBuf> {
     let path = key_path(slug);
     if path.exists() {
         return Ok(path);
@@ -290,8 +292,47 @@ and `ic sandbox backups` reads a repository that does not exist). A bare number,
 move, is a stamp of this machine's own disk. */
 
 /// The marker's body. Pure.
+#[cfg(test)]
 fn last_full_body(at: u64, location: &Location) -> String {
-    json!({ "at": at, "repo": location.spelled() }).to_string()
+    last_full_body_of(at, location, None)
+}
+
+/// The marker's body, naming the snapshot when there is one (2026-12-15, read by `lastBackup` in the listing). Pure.
+fn last_full_body_of(at: u64, location: &Location, snapshot: Option<&str>) -> String {
+    let mut body = json!({ "at": at, "repo": location.spelled() });
+    if let Some(snapshot) = snapshot {
+        body["snapshot"] = json!(snapshot);
+    }
+    body.to_string()
+}
+
+/// Where a one-off backup onto a drive is stamped (backup_drive.rs), apart from the daily marker it must never move.
+pub(crate) fn last_drive_path(slug: &str) -> PathBuf {
+    backups_dir(slug).join("last-drive-backup")
+}
+
+/// `{at, repo, snapshot}` of a marker's body, None when it names no moment. Pure.
+fn last_backup_of(text: &str, local: &std::path::Path) -> Option<Value> {
+    let text = text.trim();
+    if let Ok(at) = text.parse::<u64>() {
+        return Some(json!({ "at": at, "repo": local.to_string_lossy(), "snapshot": null }));
+    }
+    let value: Value = serde_json::from_str(text).ok()?;
+    let at = value["at"].as_u64()?;
+    Some(
+        json!({ "at": at, "repo": value["repo"], "snapshot": value.get("snapshot").cloned().unwrap_or(Value::Null) }),
+    )
+}
+
+/// This side's last full backup of a sandbox, daily or onto a drive, whichever is newer: the listing's `lastBackup`.
+/// Null when this side has taken none.
+pub fn last_backup(slug: &str) -> Value {
+    [last_path(slug), last_drive_path(slug)]
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .filter_map(|text| last_backup_of(&text, &repo_dir(slug)))
+        .max_by_key(|value| value["at"].as_u64().unwrap_or(0))
+        .unwrap_or(Value::Null)
 }
 
 /// When the marker says a full backup last finished into `location`; None when it names another. Pure.
@@ -360,6 +401,26 @@ fn restic_run(
     log: &Log,
     writes: Writes,
 ) -> Result<docker::Bounded> {
+    let (name, args) = restic_args(slug, repo, mounts, script, writes)?;
+    log.line(&crate::logfile::command_for_log("docker", &args));
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ran = docker::capture_bounded(&refs, LIMIT)?;
+    log.line(&ran.stdout);
+    log.line(&ran.stderr);
+    if ran.timed_out {
+        docker::quiet(&["rm", "-f", &name]);
+    }
+    Ok(ran)
+}
+
+/// The worker's name and its whole `docker run` line.
+fn restic_args(
+    slug: &str,
+    repo: &Repo,
+    mounts: &[String],
+    script: &str,
+    writes: Writes,
+) -> Result<(String, Vec<String>)> {
     // Never made here, and never left for docker to make (a bind of a missing folder creates it): a folder that is
     // missing is a drive that is not mounted (backup_target.rs). ic's own is made before this.
     if let Location::Folder(path) = &repo.location {
@@ -419,29 +480,27 @@ fn restic_run(
         .map(|ids| format!(" ; status=$?; chown -R {ids} /repo; exit $status"))
         .unwrap_or_default();
     let full_script = format!("{ssh}{script}{chown}");
-    let mut args: Vec<&str> = vec!["run"];
-    args.extend(labels.iter().map(String::as_str));
-    args.extend_from_slice(&["--rm", "--name", &name]);
-    args.extend(setup.iter().map(String::as_str));
-    args.extend_from_slice(&["-e", "RESTIC_PASSWORD_FILE=/key", "-v", &key_mount]);
+    let mut args: Vec<String> = vec!["run".into()];
+    args.extend(labels.iter().cloned());
+    args.extend(["--rm".into(), "--name".into(), name.clone()]);
+    args.extend(setup);
+    args.extend([
+        "-e".into(),
+        "RESTIC_PASSWORD_FILE=/key".into(),
+        "-v".into(),
+        key_mount,
+    ]);
     for mount in mounts {
-        args.extend_from_slice(&["-v", mount]);
+        args.extend(["-v".into(), mount.clone()]);
     }
-    args.extend_from_slice(&["--entrypoint", "sh", RESTIC_IMAGE, "-c", &full_script]);
-    log.line(&crate::logfile::command_for_log(
-        "docker",
-        &args
-            .iter()
-            .map(|arg| (*arg).to_string())
-            .collect::<Vec<_>>(),
-    ));
-    let ran = docker::capture_bounded(&args, LIMIT)?;
-    log.line(&ran.stdout);
-    log.line(&ran.stderr);
-    if ran.timed_out {
-        docker::quiet(&["rm", "-f", &name]);
-    }
-    Ok(ran)
+    args.extend([
+        "--entrypoint".into(),
+        "sh".into(),
+        RESTIC_IMAGE.into(),
+        "-c".into(),
+        full_script,
+    ]);
+    Ok((name, args))
 }
 
 /// Single-quoted for the image's shell.
@@ -458,6 +517,8 @@ pub fn backup_script(
     database_staged: bool,
     reason: &str,
     sealed: Option<&str>,
+    carries_definition: bool,
+    progress: bool,
 ) -> String {
     let mut excludes: Vec<&str> = ALWAYS_EXCLUDED.to_vec();
     if scope == Scope::State {
@@ -489,10 +550,14 @@ pub fn backup_script(
             ),
             format!(" {}", backup_seal::SEALED_DIR),
         ),
+        None if carries_definition => (String::new(), format!(" {}", backup_seal::SEALED_DIR)),
         None => (String::new(), String::new()),
     };
+    // Without --quiet restic's JSON says where it is (a status line at RESTIC_PROGRESS_FPS), read for a drive backup's
+    // progress (backup_drive.rs); the daily run keeps quiet.
+    let quiet = if progress { "" } else { " --quiet" };
     format!(
-        "{stage_key}restic backup --json --quiet --host {} --tag intentic --tag {} --exclude-caches{exclude_args} {paths}{key_path}",
+        "{stage_key}restic backup --json{quiet} --host {} --tag intentic --tag {} --exclude-caches{exclude_args} {paths}{key_path}",
         quoted(slug),
         quoted(reason),
     )
@@ -603,6 +668,37 @@ fn open_repository(slug: &str, repo: &Repo, log: &Log) -> Result<()> {
     Ok(())
 }
 
+/// Old snapshots of this sandbox forgotten and pruned: the last three, a week of dailies and a month of weeklies kept.
+pub(crate) fn forget_old(slug: &str, repo: &Repo, log: &Log) {
+    let _ = restic(
+        slug,
+        repo,
+        &[],
+        &format!("restic forget --host {} --keep-last 3 --keep-daily 7 --keep-weekly 4 --prune >/dev/null", quoted(slug)),
+        log,
+    );
+}
+
+/// A one-off drive repository opened, or made where the folder holds none (backup_drive.rs). Nothing is recorded: it
+/// is never the daily target. A repository there that this sandbox's key does not open is refused, never made over.
+pub(crate) fn open_one_off(slug: &str, repo: &Repo, log: &Log) -> Result<()> {
+    let ran = restic(
+        slug,
+        repo,
+        &[],
+        "if [ -f /repo/config ]; then restic cat config >/dev/null; else restic init >/dev/null; fi",
+        log,
+    )?;
+    if ran.timed_out || ran.code != Some(0) {
+        bail!(
+            "the repository in {} does not open with {slug}'s backup key here (it was made with another one: open the recovery kit that holds it with `ic sandbox backup-kit-open`), or restic could not make one there. restic's log is {}.",
+            repo.location.spelled(),
+            log.path.display()
+        );
+    }
+    Ok(())
+}
+
 /// Why a folder repository this sandbox has backed up into is not there now, if it is not: what a run that would only
 /// read it, or skip it, says rather than "no backups yet".
 fn folder_gone(slug: &str, location: &Location) -> Option<String> {
@@ -622,46 +718,30 @@ fn folder_gone(slug: &str, location: &Location) -> Option<String> {
     })
 }
 
+/// What one backup run wrote: its snapshot, the bytes it read (restic's summary), and the container it was taken of
+/// (empty when the sandbox has only its volumes here).
+pub(crate) struct Taken {
+    pub snapshot: String,
+    pub bytes: Option<u64>,
+    pub container: String,
+}
+
 /// Take a backup into `location`. Returns the snapshot id. The caller holds the sandbox's lock.
 fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<String> {
-    let (work, history) = sources(slug);
-    let (Some(work), Some(history)) = (work, history) else {
+    if sources(slug).0.is_none() || sources(slug).1.is_none() {
         bail!("{slug} has no workspace and history volumes on this machine to back up.");
-    };
+    }
     let log = Log::create_named("backup", &format!("backup-{slug}"))?;
-    let container = [container_of(slug), parked_of(slug)]
-        .into_iter()
-        .find(|name| docker::container_exists(name))
-        .unwrap_or_default();
     let repo = Repo {
         location,
         key: ensure_key(slug)?,
     };
     open_repository(slug, &repo, &log)?;
-    let sealed = sealed_key(slug, &container, &repo, &log);
-    let staged = !container.is_empty() && stage_database(&container);
-    let mounts = vec![
-        format!("{work}:/src/work:ro"),
-        format!("{history}:/src/history:ro"),
-    ];
-    let ran = restic(
-        slug,
-        &repo,
-        &mounts,
-        &backup_script(slug, scope, staged, reason, sealed.as_deref()),
-        &log,
-    )?;
-    if staged {
-        docker::exec_ok(&container, &["rm", "-f", STAGED_DB]);
-    }
-    if ran.timed_out || ran.code != Some(0) {
-        bail!(
-            "the backup of {slug} did not finish{}. Log: {}",
-            if ran.timed_out { " in time" } else { "" },
-            log.path.display()
-        );
-    }
-    let snapshot = snapshot_of(&ran.stdout).unwrap_or_else(|| "saved".to_string());
+    let Taken {
+        snapshot,
+        container,
+        ..
+    } = take_into(slug, scope, reason, &repo, &log, None)?;
     // Said on the sandbox's own volume, where every side reads it: tidy on another side removes its own stale copy of
     // this sandbox once this, the keeping side's, is newer than it (tidy.rs).
     if !container.is_empty() {
@@ -672,17 +752,189 @@ fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<St
         );
     }
     if scope == Scope::Full {
-        let _ = std::fs::write(last_path(slug), last_full_body(now_ms(), &repo.location));
-        // Old snapshots go on the full, daily run only: a quick pre-update backup never waits on a prune.
-        let _ = restic(
-            slug,
-            &repo,
-            &[],
-            &format!("restic forget --host {} --keep-last 3 --keep-daily 7 --keep-weekly 4 --prune >/dev/null", quoted(slug)),
-            &log,
+        let _ = std::fs::write(
+            last_path(slug),
+            last_full_body_of(now_ms(), &repo.location, Some(&snapshot)),
         );
+        // Old snapshots go on the full, daily run only: a quick pre-update backup never waits on a prune.
+        forget_old(slug, &repo, &log);
     }
     Ok(snapshot)
+}
+
+/// One backup of the sandbox's volumes into an opened repository: its at-rest key and its definition sealed into the
+/// snapshot (backup_seal.rs), the conversation database staged consistently. `progress`, when given, is handed restic's
+/// status lines as they come (a drive backup's), and the run is then streamed rather than captured.
+pub(crate) fn take_into(
+    slug: &str,
+    scope: Scope,
+    reason: &str,
+    repo: &Repo,
+    log: &Log,
+    progress: Option<&mut dyn FnMut(&Value)>,
+) -> Result<Taken> {
+    let (work, history) = sources(slug);
+    let (Some(work), Some(history)) = (work, history) else {
+        bail!("{slug} has no workspace and history volumes on this machine to back up.");
+    };
+    let container = [container_of(slug), parked_of(slug)]
+        .into_iter()
+        .find(|name| docker::container_exists(name))
+        .unwrap_or_default();
+    let sealed = sealed_key(slug, &container, repo, log);
+    let definition = (scope == Scope::Full)
+        .then(|| sealed_definition(slug, repo, log))
+        .flatten();
+    let staged = !container.is_empty() && stage_database(&container);
+    let mut mounts = vec![
+        format!("{work}:/src/work:ro"),
+        format!("{history}:/src/history:ro"),
+    ];
+    if let Some(file) = &definition {
+        mounts.push(docker::bind_spec(
+            file,
+            &format!("{}:ro", backup_seal::DEFINITION_FILE),
+        )?);
+    }
+    let streamed = progress.is_some();
+    let script = backup_script(
+        slug,
+        scope,
+        staged,
+        reason,
+        sealed.as_deref(),
+        definition.is_some(),
+        streamed,
+    );
+    let ran = match progress {
+        Some(progress) => restic_streamed(slug, repo, &mounts, &script, log, progress),
+        None => restic(slug, repo, &mounts, &script, log),
+    };
+    if let Some(file) = &definition {
+        let _ = std::fs::remove_file(file);
+    }
+    if staged {
+        docker::exec_ok(&container, &["rm", "-f", STAGED_DB]);
+    }
+    let ran = ran?;
+    if ran.timed_out || ran.code != Some(0) {
+        bail!(
+            "the backup of {slug} did not finish{}. Log: {}",
+            if ran.timed_out { " in time" } else { "" },
+            log.path.display()
+        );
+    }
+    Ok(Taken {
+        snapshot: snapshot_of(&ran.stdout).unwrap_or_else(|| "saved".to_string()),
+        bytes: bytes_of(&ran.stdout),
+        container,
+    })
+}
+
+/// The bytes restic's JSON summary says the backup read.
+fn bytes_of(stdout: &str) -> Option<u64> {
+    stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line["message_type"] == "summary")
+        .and_then(|summary| summary["total_bytes_processed"].as_u64())
+}
+
+/// The sandbox's definition (device_move/from_backup.rs) sealed under the backup password, in a file under this
+/// sandbox's backups folder (a path the engine can bind, as it binds the repository) for the worker to mount at
+/// DEFINITION_FILE. None, said in the log, when it cannot be read: the backup still goes, restorable with `--into`.
+fn sealed_definition(slug: &str, repo: &Repo, log: &Log) -> Option<PathBuf> {
+    let definition = crate::sandbox::device_move::from_backup::definition_of(slug, log)?;
+    let password = std::fs::read(&repo.key).ok()?;
+    let sealed =
+        match backup_seal::seal_definition(backup_seal::password_of(&password), &definition) {
+            Ok(sealed) => sealed,
+            Err(Fail(why)) => {
+                log.line(&format!(
+                    "the sandbox's definition was not sealed into this backup: {why}"
+                ));
+                return None;
+            }
+        };
+    let file = backups_dir(slug).join(format!("definition-{}.sealed.json", now_ms()));
+    std::fs::create_dir_all(backups_dir(slug)).ok()?;
+    std::fs::write(&file, sealed.to_string()).ok()?;
+    Some(file)
+}
+
+/// [`restic`] with its output read as it comes: each JSON status line handed to `progress` (and kept out of the log, a
+/// multi-hour backup's worth of them), the rest kept as the run's stdout. The deadline is a drive's: a first backup of a
+/// large workspace onto a USB disk takes hours, past it the worker is removed.
+fn restic_streamed(
+    slug: &str,
+    repo: &Repo,
+    mounts: &[String],
+    script: &str,
+    log: &Log,
+    progress: &mut dyn FnMut(&Value),
+) -> Result<docker::Bounded> {
+    use std::io::BufRead;
+    let (name, mut args) = restic_args(slug, repo, mounts, script, Writes::Yes)?;
+    // One status line every two seconds: restic's JSON default is sixty a second.
+    args.splice(
+        1..1,
+        ["-e".to_string(), "RESTIC_PROGRESS_FPS=0.5".to_string()],
+    );
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    log.line(&crate::logfile::command_for_log("docker", &args));
+    let mut command = docker::command(&refs);
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|err| Fail(format!("could not run docker: {err}")))?;
+    let stderr = child.stderr.take().expect("stderr was piped");
+    let err_reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut std::io::BufReader::new(stderr), &mut text);
+        text
+    });
+    let (done, deadline) = std::sync::mpsc::channel::<()>();
+    let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watchdog = {
+        let (name, timed_out) = (name.clone(), timed_out.clone());
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                deadline.recv_timeout(DRIVE_LIMIT)
+            {
+                timed_out.store(true, std::sync::atomic::Ordering::SeqCst);
+                docker::quiet(&["rm", "-f", &name]);
+            }
+        })
+    };
+    let mut stdout = String::new();
+    for line in std::io::BufReader::new(child.stdout.take().expect("stdout was piped"))
+        .lines()
+        .map_while(std::result::Result::ok)
+    {
+        match serde_json::from_str::<Value>(&line) {
+            Ok(status) if status["message_type"] == "status" => progress(&status),
+            _ => {
+                stdout.push_str(&line);
+                stdout.push('\n');
+            }
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|err| Fail(format!("docker did not finish: {err}")))?;
+    let _ = done.send(());
+    let _ = watchdog.join();
+    let stderr = err_reader.join().unwrap_or_default();
+    log.line(&stdout);
+    log.line(&stderr);
+    Ok(docker::Bounded {
+        code: status.code(),
+        timed_out: timed_out.load(std::sync::atomic::Ordering::SeqCst),
+        stdout,
+        stderr,
+    })
 }
 
 /// The at-rest key the sandbox's stores are encrypted with, sealed under the backup password: the file its container
@@ -1154,6 +1406,7 @@ pub fn list(slug: Option<String>, as_json: bool) -> Result<()> {
 /// it, and started again), which is how a sandbox whose volumes were lost is brought back into a new one. The
 /// repository is the one saved for `<slug>` on this machine unless `--repo` names another, and `--key-file` its
 /// password file when this machine holds none for `<slug>`: a repository copied from another machine, a NAS, a bucket.
+#[allow(clippy::too_many_arguments)] // one per flag of `backup-restore`, each read once
 pub fn restore(
     from: String,
     snapshot: String,
@@ -1162,6 +1415,8 @@ pub fn restore(
     yes: bool,
     repo: Option<String>,
     key_file: Option<PathBuf>,
+    create: bool,
+    as_json: bool,
 ) -> Result<()> {
     docker::require_daemon()?;
     let from = backup_source(from, &held_here(), into.as_deref());
@@ -1244,6 +1499,33 @@ pub fn restore(
             Ok(())
         }
         (None, Some(into)) => restore_into(&from, &repo, &snapshot, &into, yes, &log),
+        (None, None) if create => {
+            let said = |result: &str, reason: Option<&str>| {
+                if as_json {
+                    let mut line = json!({ "slug": from, "result": result });
+                    if let Some(reason) = reason {
+                        line["reason"] = json!(reason);
+                    }
+                    // allow(terminal-output): the --json answer's last line, read by the machine agent.
+                    println!("{line}");
+                }
+            };
+            match restore_create(&from, &repo, &snapshot, as_json, &log) {
+                Ok(label) => {
+                    said("done", None);
+                    if !as_json {
+                        crate::ui::done(&format!(
+                            "{from} is back on {label} from snapshot {snapshot}, as itself: the platform makes this computer its host."
+                        ));
+                    }
+                    Ok(())
+                }
+                Err(Fail(reason)) => {
+                    said("failed", Some(&reason));
+                    Err(Fail(reason))
+                }
+            }
+        }
         _ => bail!(
             "{}",
             crate::ui::explain(
@@ -1293,6 +1575,117 @@ fn carried_script(snapshot: &str) -> String {
         dir = quoted(backup_seal::SEALED_DIR),
         path = quoted(&format!("\"path\":\"{}\"", backup_seal::SEALED_FILE)),
         file = quoted(backup_seal::SEALED_FILE),
+    )
+}
+
+const NO_DEFINITION: &str = "ic:no-definition";
+
+/// The restic lines that print the sealed definition a snapshot carries, or NO_DEFINITION when it carries none (one from
+/// before definitions travelled, or of a sandbox that had no live container). Pure.
+fn definition_script(snapshot: &str) -> String {
+    format!(
+        "restic ls --json {snap} {dir} > /tmp/ls || exit $?; if grep -q {path} /tmp/ls; then restic dump --quiet {snap} {file}; else echo {NO_DEFINITION}; fi",
+        snap = quoted(snapshot),
+        dir = quoted(backup_seal::SEALED_DIR),
+        path = quoted(&format!("\"path\":\"{}\"", backup_seal::DEFINITION_FILE)),
+        file = quoted(backup_seal::DEFINITION_FILE),
+    )
+}
+
+/// `backup-restore --create`: the sandbox made on this computer from the definition its snapshot carries
+/// (device_move/from_backup.rs), its files restored into the volumes made for it, its at-rest and backup keys placed.
+/// Returns this computer's label.
+fn restore_create(
+    from: &str,
+    repo: &Repo,
+    snapshot: &str,
+    as_json: bool,
+    log: &Log,
+) -> Result<String> {
+    let phase = |word: &str| {
+        if as_json {
+            // allow(terminal-output): a --json progress line the machine agent passes on.
+            println!("{}", json!({ "slug": from, "phase": word }));
+        } else {
+            crate::ui::act(&format!("{from}: {word}"));
+        }
+    };
+    phase("opening");
+    let ran = restic(from, repo, &[], &definition_script(snapshot), log)?;
+    if ran.timed_out || ran.code != Some(0) {
+        bail!(
+            "snapshot {snapshot} of {from} could not be read. restic's log is {}.",
+            log.path.display()
+        );
+    }
+    let out = ran.stdout.trim();
+    if out == NO_DEFINITION {
+        bail!(
+            "snapshot {snapshot} of {from} carries no definition of the sandbox (it predates them, or the sandbox had no live container then), so it cannot be made from it: set up a sandbox and restore into it with --into <sandbox>."
+        );
+    }
+    let sealed: Value = serde_json::from_str(out).map_err(|_| {
+        Fail(format!(
+            "the definition in snapshot {snapshot} of {from} does not read."
+        ))
+    })?;
+    let password = std::fs::read(&repo.key)
+        .map_err(|err| Fail(format!("could not read {}: {err}", repo.key.display())))?;
+    let definition = crate::sandbox::device_move::from_backup::parse(
+        &backup_seal::unseal_definition(backup_seal::password_of(&password), &sealed)?,
+    )?;
+    if definition.plan.slug != from {
+        bail!(
+            "snapshot {snapshot} holds {}, not {from}; nothing was made.",
+            definition.plan.slug
+        );
+    }
+    let at_rest_key = carried_key(repo, from, snapshot, log)?.map(|carried| carried.content);
+    if at_rest_key.is_none() && definition.plan.key_id.is_some() {
+        crate::ui::warn(&format!(
+            "snapshot {snapshot} carries no at-rest key, so {from}'s stored credentials will not open: connect them again after."
+        ));
+    }
+    let stats = restic(
+        from,
+        repo,
+        &[],
+        &format!(
+            "restic stats --json --mode restore-size {}",
+            quoted(snapshot)
+        ),
+        log,
+    )?;
+    let bytes = serde_json::from_str::<Value>(stats.stdout.trim())
+        .ok()
+        .and_then(|stats| stats["total_size"].as_u64());
+    let mut fill = |volumes: &[(String, String)]| -> Result<()> {
+        let mounts: Vec<String> = volumes
+            .iter()
+            .map(|(name, destination)| format!("{name}:/src{destination}"))
+            .collect();
+        let script = format!(
+            "restic restore {} --exclude {} --target / && if [ -f {STAGED_DB_SRC} ]; then rm -f /src/history/conversations.db-wal /src/history/conversations.db-shm && mv {STAGED_DB_SRC} /src/history/conversations.db; fi",
+            quoted(snapshot),
+            quoted(backup_seal::SEALED_DIR),
+        );
+        let ran = restic(from, repo, &mounts, &script, log)?;
+        if ran.timed_out || ran.code != Some(0) {
+            bail!(
+                "the files did not restore. restic's log is {}.",
+                log.path.display()
+            );
+        }
+        Ok(())
+    };
+    crate::sandbox::device_move::from_backup::create(
+        definition,
+        bytes,
+        at_rest_key,
+        Some(password),
+        &phase,
+        &mut fill,
+        log,
     )
 }
 
@@ -1524,7 +1917,7 @@ mod tests {
 
     #[test]
     fn a_full_backup_covers_both_volumes_and_leaves_out_what_regrows() {
-        let script = backup_script("abc", Scope::Full, true, "daily", None);
+        let script = backup_script("abc", Scope::Full, true, "daily", None, false, false);
         assert!(script.ends_with(" /src/work /src/history"), "{script}");
         assert!(
             script.contains("--host 'abc' --tag intentic --tag 'daily'"),
@@ -1586,7 +1979,7 @@ mod tests {
 
     #[test]
     fn the_quick_backup_before_a_swap_takes_the_state_an_update_converts() {
-        let script = backup_script("abc", Scope::State, false, "pre-update", None);
+        let script = backup_script("abc", Scope::State, false, "pre-update", None, false, false);
         assert!(
             script.ends_with(" /src/work/.intentic /src/history"),
             "{script}"
@@ -1602,7 +1995,15 @@ mod tests {
     #[test]
     fn the_sealed_at_rest_key_rides_in_the_same_snapshot_only_when_there_is_one() {
         let sealed = r#"{"v":1,"keyId":"0123456789abcdef","nonce":"00","ciphertext":"11"}"#;
-        let script = backup_script("abc", Scope::Full, false, "daily", Some(sealed));
+        let script = backup_script(
+            "abc",
+            Scope::Full,
+            false,
+            "daily",
+            Some(sealed),
+            false,
+            false,
+        );
         assert!(
             script.contains(&format!(
                 "mkdir -p /src/ic && printf '%s' {} > /src/ic/at-rest-key.sealed.json && restic backup",
@@ -1614,12 +2015,20 @@ mod tests {
             script.ends_with(" /src/work /src/history /src/ic"),
             "{script}"
         );
-        let state = backup_script("abc", Scope::State, false, "pre-update", Some(sealed));
+        let state = backup_script(
+            "abc",
+            Scope::State,
+            false,
+            "pre-update",
+            Some(sealed),
+            false,
+            false,
+        );
         assert!(
             state.ends_with(" /src/work/.intentic /src/history /src/ic"),
             "{state}"
         );
-        let off = backup_script("abc", Scope::Full, false, "daily", None);
+        let off = backup_script("abc", Scope::Full, false, "daily", None, false, false);
         assert!(!off.contains("/src/ic"), "{off}");
     }
 

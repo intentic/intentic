@@ -33,6 +33,7 @@ import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
+import { createSandboxBackupsRoutes } from "./sandboxes/sandbox-backups.routes.js";
 import { createSandboxMovesRoutes } from "./sandboxes/sandbox-moves.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
@@ -174,6 +175,7 @@ const storageRoutes = (services: Services) => {
 const computerRoutes = (services: Services) => ({
     appState: createAppStateRoutes(services),
     sandboxMoves: createSandboxMovesRoutes(services),
+    sandboxBackups: createSandboxBackupsRoutes(services),
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),
     audio: createAudioRoutes(services),

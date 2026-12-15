@@ -1,6 +1,8 @@
 pub mod at_rest;
 pub mod attention;
 pub mod backup;
+pub mod backup_drive;
+pub mod backup_kit;
 pub mod backup_repo;
 pub mod backup_seal;
 pub mod backup_target;

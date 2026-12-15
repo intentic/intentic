@@ -9686,7 +9686,31 @@
                 "steps": "Die Schritte des Umzugs",
                 "route": "Von {from} nach {to}"
             },
-            "runsOnMove": "Auf einen anderen Computer umziehen"
+            "runsOnMove": "Auf einen anderen Computer umziehen",
+            "evacuate": {
+                "moveAllTo": "Alle umziehen nach…",
+                "pickerTitle": "Alle von {from} umziehen nach…",
+                "fitsFree": "Passt · {free} frei",
+                "title": "Alle Sandboxes von {from} nach {to} umziehen",
+                "reading": "Lese, was jede braucht…",
+                "hold": "Zusammen belegen sie {total}; {to} hat {free} frei.",
+                "holdUnknown": "Zusammen belegen sie {total}; {to} hat nicht gesagt, wie viel Platz es hat.",
+                "noRoom": "Zusammen belegen sie {total} und {to} hat {free} frei, ein Zehntel bleibt in Reserve: Sie passen nicht. Schaffe Platz auf {to} oder ziehe sie einzeln um.",
+                "noneCan": "Keine davon kann nach {to}.",
+                "stays": "bleibt: {why}",
+                "staysShort": "bleibt",
+                "selfLast": "zuletzt · diese Seite verbindet sich von selbst neu",
+                "moveAll": "Alle umziehen",
+                "which": "Sandboxes",
+                "what": "Alle Sandboxes ziehen von {from} nach {to} um",
+                "failed": "Die Sandboxes ließen sich nicht von {from} umziehen",
+                "ended": "{moved} Sandbox nach {to} umgezogen | {moved} Sandboxes nach {to} umgezogen",
+                "starting": "Umzüge nach {to} beginnen",
+                "moving": "{at} von {count} zieht nach {to} um",
+                "movedOne": "Umgezogen",
+                "waiting": "Wartet, bis sie dran ist",
+                "notMoved": "Nicht umgezogen"
+            }
         },
         "planLimitsPanel": {
             "account": "Konto",
@@ -10014,7 +10038,12 @@
             "detail": "Diese Sandbox läuft in der Cloud, und auf diesem Computer liegt keine Kopie ihrer Dateien. Desktop-Sync hält hier einen Ordner mit ihr im Gleichschritt, damit die Arbeit alles überlebt, was der Maschine zustößt.",
             "heading": "Diese Arbeit liegt nur an einem Ort",
             "turnOnSync": "Desktop-Sync einrichten",
-            "whatSyncDoes": "Verbindet diesen Computer mit der Sandbox und spiegelt einen Ordner in beide Richtungen."
+            "whatSyncDoes": "Verbindet diesen Computer mit der Sandbox und spiegelt einen Ordner in beide Richtungen.",
+            "backups": "Backups",
+            "never": "Diese Sandbox wurde auf {name} nie gesichert.",
+            "stale": "Diese Sandbox wurde zuletzt {ago} gesichert.",
+            "dailyOff": "Tägliche Backups sind auf {name} aus.",
+            "openBackups": "Backups von {name} öffnen"
         },
         "syncCopyRow": {
             "synced": "Mit deinem Computer synchronisiert",
@@ -14196,6 +14225,102 @@
                 "sample": "Beispiel-Websites.",
                 "signIns": "Behält deine Anmeldungen: keine Website gehört ihnen, bis du sie hinzufügst",
                 "notAWall": "Fragt die Werkzeuge der Agenten, keine Mauer: sie laufen in derselben Sandbox"
+            }
+        },
+        "deviceBackups": {
+            "heading": "Backups",
+            "never": "Nie gesichert",
+            "unknown": "Nicht gemeldet",
+            "backedUp": "Gesichert {ago}",
+            "empty": "Auf {name} gibt es keine Sandboxes zu sichern.",
+            "offline": "{name} ist offline: Hier läuft nichts, bis er wieder da ist.",
+            "noDoor": "{name} kann keine Sandboxes sichern.",
+            "folderOn": "Ordner auf {name}",
+            "warn": {
+                "never": "{names} wurde nie gesichert. | {names} wurden nie gesichert.",
+                "stale": "{names} wurde seit über 3 Tagen nicht gesichert. | {names} wurden seit über 3 Tagen nicht gesichert.",
+                "dailyOff": "Tägliche Backups sind aus."
+            },
+            "daily": {
+                "title": "Tägliche Backups",
+                "on": "Jede Sandbox einmal am Tag, verschlüsselt",
+                "off": "Aus: Keine Sandbox hier wird von selbst gesichert",
+                "failed": "Die täglichen Backups von {name} ließen sich nicht ändern"
+            },
+            "phase": {
+                "backingUp": "Wird gesichert",
+                "opening": "Backup wird geöffnet",
+                "image": "Image wird geholt",
+                "volumes": "Volumes werden angelegt",
+                "files": "Dateien werden wiederhergestellt",
+                "creating": "Wird gestartet",
+                "tunnel": "Warten, bis seine Adresse antwortet"
+            },
+            "state": {
+                "done": "Fertig",
+                "failed": "Fehlgeschlagen: {why}",
+                "skipped": "Übersprungen: {why}",
+                "waiting": "Wartet, bis sie dran ist"
+            },
+            "run": {
+                "backingUp": "Sandboxes auf {name} werden gesichert",
+                "backupFailed": "Die Sandboxes auf {name} ließen sich nicht sichern",
+                "backedUp": "{done} von {total} nach {folder} gesichert",
+                "doing": "Sichert seine Sandboxes",
+                "restoring": "Sandboxes werden auf {name} wiederhergestellt",
+                "restoreFailed": "Sandboxes ließen sich auf {name} nicht wiederherstellen",
+                "restored": "{done} von {total} auf {name} wiederhergestellt",
+                "restoringHere": "Stellt Sandboxes wieder her",
+                "lost": "Die Wiederherstellung endete, ohne zu sagen, wie sie lief.",
+                "goingTo": "Sichern nach {folder} · {at} von {total}",
+                "goingFrom": "Wiederherstellen aus {folder} · {at} von {total}",
+                "endedTo": "{done} von {total} nach {folder} gesichert",
+                "endedFrom": "{done} von {total} aus {folder} wiederhergestellt"
+            },
+            "toFolder": {
+                "open": "In einen Ordner sichern…",
+                "title": "In einen Ordner sichern",
+                "lead": "Die {count} Sandbox auf {name}, verschlüsselt, in einen Ordner dort: ein USB-Laufwerk oder eine Netzwerkfreigabe. | Alle {count} Sandboxes auf {name}, verschlüsselt, in einen Ordner dort: ein USB-Laufwerk oder eine Netzwerkfreigabe.",
+                "kitNeeded": "Um sie auf einer frischen Installation zu öffnen, brauchst du auch das Wiederherstellungs-Kit.",
+                "start": "Sichern"
+            },
+            "kit": {
+                "open": "Wiederherstellungs-Kit speichern…",
+                "title": "Wiederherstellungs-Kit speichern",
+                "lead": "Alle Backup-Schlüssel auf {name}, versiegelt mit einer Passphrase deiner Wahl, in einer Datei.",
+                "passphrase": "Passphrase",
+                "again": "Passphrase wiederholen",
+                "mismatch": "Die beiden stimmen nicht überein.",
+                "strength": {
+                    "short": "Zu kurz: mindestens {min} Zeichen",
+                    "weak": "Schwach: Ein paar Wörter mehr machen sie viel schwerer zu erraten",
+                    "fair": "Brauchbar",
+                    "strong": "Stark"
+                },
+                "keepApart": "Bewahre das Kit und seine Passphrase außerhalb von {name} auf, und getrennt voneinander.",
+                "save": "Kit speichern",
+                "failed": "Das Wiederherstellungs-Kit von {name} ließ sich nicht erstellen",
+                "saved": "Wiederherstellungs-Kit als {file} gespeichert"
+            },
+            "restore": {
+                "open": "Aus einem Ordner wiederherstellen…",
+                "title": "Aus einem Ordner wiederherstellen",
+                "lead": "Sandboxes, die in einen Ordner auf {name} gesichert wurden, hier wieder so angelegt, wie sie waren.",
+                "look": "Ansehen",
+                "readFailed": "Der Ordner auf {name} ließ sich nicht lesen",
+                "found": "In {folder}",
+                "none": "In diesem Ordner liegen keine Sandbox-Backups.",
+                "taken": "Gesichert {ago}",
+                "takenSize": "Gesichert {ago} · {size}",
+                "here": "schon auf {name}",
+                "noKey": "Sein Schlüssel ist noch nicht auf {name}: Öffne unten das Wiederherstellungs-Kit.",
+                "openKit": "Wiederherstellungs-Kit öffnen",
+                "chooseKit": "Kit-Datei wählen…",
+                "openIt": "Kit öffnen",
+                "kitFailed": "Das Wiederherstellungs-Kit ließ sich nicht öffnen",
+                "kitOpened": "{count} Schlüssel ist jetzt auf diesem Computer. | {count} Schlüssel sind jetzt auf diesem Computer.",
+                "kitConflicts": "{count} Schlüssel ist jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert. | {count} Schlüssel sind jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert.",
+                "start": "{count} Sandbox wiederherstellen | {count} Sandboxes wiederherstellen"
             }
         }
     },

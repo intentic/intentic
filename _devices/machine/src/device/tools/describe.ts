@@ -30,6 +30,8 @@ import { type LinkReading, readLinkStates, unreachableIn } from "../config.js";
 import { rootsOf, rootsText } from "../policy.js";
 import { shellFor } from "./shell.js";
 import { listDistros, WINDOWS_SIDE, wslEnvironment } from "../../environments/wsl.js";
+import { errorMessage } from "@intentic/base/errors";
+import { readMachineConfig } from "../../environments/machine.js";
 import { machineId } from "../../machine-id.js";
 import { deviceFeatures, icOutOfDate, icOverrides, type InstalledIc, installedIc } from "./ic-binary.js";
 import { sharedReading } from "./listing/ic-readings.js";
@@ -236,14 +238,26 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     if (adminRuns !== undefined) {
         facts.adminRuns = adminRuns;
     }
-    return withHostReadings(facts, settings, wslMemoryFacts());
+    return withHostReadings(facts, settings, wslMemoryFacts(), await dailyBackupsOn(log));
 };
+
+// (2026-12-15) The daily backup round's switch (sandbox-rounds/auto-backup.ts), for the editor's Backups section; unsaid
+// when machine.json does not read, which `log` hears.
+const dailyBackupsOn = (log: (message: string) => void): Promise<boolean | undefined> =>
+    readMachineConfig().then(
+        (config) => config.sandboxBackups !== false,
+        (error: unknown) => {
+            log(`machine.json did not read, so whether daily backups are on is not said: ${errorMessage(error)}`);
+            return undefined;
+        },
+    );
 
 // What the computer's own settings say of it, where they were read.
 const withHostReadings = (
     facts: DeviceFacts,
     settings: Awaited<ReturnType<typeof hostSettingsFacts>>,
     wslMemory: DeviceFacts["wslMemory"],
+    dailyBackups: boolean | undefined,
 ): DeviceFacts => {
     if (settings?.reach !== undefined) {
         facts.reach = settings.reach;
@@ -258,6 +272,9 @@ const withHostReadings = (
     // Windows' own side's resident agent alone, once it has read .wslconfig.
     if (wslMemory !== undefined) {
         facts.wslMemory = wslMemory;
+    }
+    if (dailyBackups !== undefined) {
+        facts.sandboxBackups = dailyBackups;
     }
     return facts;
 };

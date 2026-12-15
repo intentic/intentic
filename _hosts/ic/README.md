@@ -434,6 +434,31 @@ flowchart LR
   The machine agent runs it daily (`--auto`) for every sandbox, a stopped one included, which `--auto` skips once it has been backed up since it stopped (2026-12-15: the agent took running ones only, so a sandbox asleep at its daily round was never backed up); every swap takes a quick one of the state an update converts first.
   `backups` lists them and names the repository, and `backup-restore` puts one into a folder or back into a sandbox's
   volumes.
+  - **Onto a drive** (2026-12-15, `backup_drive.rs`). `ic sandbox backup <slug> --to <folder>` (or `--all`, every
+    sandbox this side keeps, running or stopped) takes a one-off backup into `<folder>/intentic-backups/<slug>/repo`,
+    opened with the sandbox's usual backup key, beside an index `sandbox.json` (slug, name, platform id, side, ic
+    version, snapshot, size; no secret). It never becomes the daily target and never moves the daily marker: the
+    copy that leaves the computer, for an OS reinstall or a dead disk. The folder must exist. `--json` prints restic's
+    progress every two seconds (`{slug, phase: "backing-up", percent, bytesDone, bytesTotal}`), a result per sandbox
+    and, with `--all`, a summary line. `ic sandbox backups-in <folder>` lists what a drive holds, with whether this
+    device holds each one's key (`keyHere`) and a sandbox of that slug (`sandboxHere`). `ic sandbox list --json` rows
+    carry `lastBackup` (`{at, repo, snapshot}` of this side's newest full backup, daily or onto a drive, else null).
+  - **The recovery kit** (2026-12-15, `backup_kit.rs`). `ic sandbox backup-kit --out <file|-> --passphrase-stdin` seals
+    every key in `~/.intentic/keys` (each sandbox's backup and at-rest key, the shared at-rest keys) with each
+    sandbox's name and saved repository into one `ickit/1` file under a passphrase of at least 12 characters (Argon2id,
+    AES-256-GCM; docs/architecture/cryptography.md). Keep it off the computer being wiped and apart from the drive.
+    `ic sandbox backup-kit-open <file|-> --passphrase-stdin` writes its keys back (with `-`, the passphrase is stdin's
+    first line and the kit the rest), never over a different key already there, and answers `imported`, `same` and
+    `conflicts`.
+  - **As itself, onto a fresh computer** (2026-12-15, `device_move/from_backup.rs`). Every full backup also carries the
+    sandbox's definition, what a move's manifest carries (its plan, its container's inspect with its env and connect
+    credentials, its channel record), sealed like the at-rest key under its own HKDF info as
+    `/src/ic/definition.sealed.json`. `ic sandbox backup-restore <slug> --snapshot latest --repo <repo> --create`
+    makes the sandbox from it where it does not exist, the way `move-in` makes an arriving one: image pulled or built
+    from its recipe, volumes made and filled from the snapshot, keys placed, the takeover marker set so the platform
+    makes this computer its host, started and its tunnel waited for; a failure takes away what it made. A snapshot
+    from before definitions travelled refuses and points at `--into`. After an OS reinstall: install Intentic, open
+    the kit, then `backup-restore … --repo <drive>/intentic-backups/<slug>/repo --create` per sandbox.
   - **Self-contained** (2026-11-11). Every snapshot also holds the sandbox's at-rest key, sealed under a key derived from
     the backup key (HKDF-SHA256, AES-256-GCM; `backup_seal.rs`), as `/src/ic/at-rest-key.sealed.json` in the same
     snapshot (`restic dump <id> /src/ic/at-rest-key.sealed.json` shows it). The repository and its backup key are all a

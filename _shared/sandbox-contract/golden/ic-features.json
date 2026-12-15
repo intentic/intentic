@@ -10,6 +10,8 @@
     "sandbox-move",
     "sandbox-move-pq",
     "sandbox-move-warm",
-    "live-apply"
+    "live-apply",
+    "backup-drive",
+    "restore-create"
   ]
 }

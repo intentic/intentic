@@ -276,6 +276,24 @@ fn listing(
     Value::Array(sandboxes)
 }
 
+/// (2026-12-15) Each row with `lastBackup`, this side's last full backup of it, daily or onto a drive (backup.rs
+/// `last_backup`): what the editor's Backups section and its warnings read. Null when this side has taken none.
+fn with_last_backup(listing: Value, last: &dyn Fn(&str) -> Value) -> Value {
+    let Value::Array(rows) = listing else {
+        return listing;
+    };
+    Value::Array(
+        rows.into_iter()
+            .map(|mut row| {
+                if let Some(slug) = row["slug"].as_str().map(str::to_string) {
+                    row["lastBackup"] = last(&slug);
+                }
+                row
+            })
+            .collect(),
+    )
+}
+
 /// (2026-10-27) Each row this side keeps, with its `egress` status (sandbox/egress): what its record holds, the
 /// machine's baseline and what ic last did, read without asking the engine. Left off a row another side keeps (its
 /// policy is that side's) and one docker would not inspect, as the contract says.
@@ -523,6 +541,7 @@ pub fn list_json() -> Result<()> {
         .filter_map(|row| row["container"].as_str().map(str::to_string))
         .collect();
     let listed = with_egress(listed, &inspected, &records);
+    let listed = with_last_backup(listed, &crate::sandbox::backup::last_backup);
     let running: Vec<String> = listed
         .as_array()
         .into_iter()
@@ -668,6 +687,20 @@ mod tests {
         assert_eq!(listed[0]["slug"], "work");
         assert_eq!(listed[0]["parked"], true);
         assert_eq!(listed[0]["running"], false);
+    }
+
+    #[test]
+    fn every_row_says_its_last_backup_or_null() {
+        let listed = json!([{ "slug": "a" }, { "slug": "b" }]);
+        let rows = with_last_backup(listed, &|slug| {
+            if slug == "a" {
+                json!({ "at": 1, "repo": "/r", "snapshot": "s" })
+            } else {
+                Value::Null
+            }
+        });
+        assert_eq!(rows[0]["lastBackup"]["snapshot"], "s");
+        assert_eq!(rows[1]["lastBackup"], Value::Null);
     }
 
     #[test]

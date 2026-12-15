@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BrandMark, Icon, toneDot, toneFill, toneInk } from "@intentic/ui";
+import { BrandMark, Icon, toneDot, toneFill, toneInk, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { machineMark, machineVerdict } from "../../../models/sandbox/devices/deviceRows";
@@ -23,6 +23,8 @@ const {
     memory = {},
     disk = {},
     note,
+    evacuable = false,
+    evacuating = false,
 } = defineProps<{
     column: PlacementColumn;
     readAt: number;
@@ -34,7 +36,17 @@ const {
     disk?: MeterChange;
     /** A hint about the whole computer, said once here rather than on each card (devicePlacement.ts `nightHint`). */
     note?: string | undefined;
+    /** Offers "Move all to…" (evacuation.ts `evacuable`), held while its sandboxes are already on their way. */
+    evacuable?: boolean;
+    evacuating?: boolean;
 }>();
+
+const emit = defineEmits<{ moveAll: [anchor: HTMLElement] }>();
+const moveAll = (event: MouseEvent): void => {
+    if (event.currentTarget instanceof HTMLElement) {
+        emit(`moveAll`, event.currentTarget);
+    }
+};
 
 const mark = computed(() => machineMark(column.machine));
 const state = computed(() => machineVerdict(column.machine, readAt));
@@ -74,6 +86,17 @@ const frame = computed(() => {
                 <span v-if="facts.length > 0" class="truncate text-xs text-muted">{{ facts.join(` · `) }}</span>
                 <span class="sr-only">{{ state.word }}</span>
             </div>
+            <!-- Every sandbox off this computer, before a reinstall or retiring it: repeated on every column, so quiet. -->
+            <button
+                v-if="evacuable"
+                type="button"
+                :class="ui.textButton({ tone: `quiet` }, `shrink-0`)"
+                :disabled="evacuating"
+                aria-haspopup="menu"
+                @click="moveAll"
+            >
+                {{ t(`sandbox.placement.evacuate.moveAllTo`) }}
+            </button>
         </header>
 
         <!-- The verdict, while a card is weighed: one line in its tone, in the place every column keeps it. -->

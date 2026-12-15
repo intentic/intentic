@@ -16,6 +16,7 @@ pub mod arrival;
 #[cfg(all(test, unix))]
 mod channel_tests;
 pub mod delta;
+pub mod from_backup;
 pub mod idle;
 mod into;
 mod out;

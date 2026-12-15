@@ -54,9 +54,14 @@ pub fn password_of(file: &[u8]) -> &[u8] {
 }
 
 fn sealing_key(password: &[u8]) -> aead::LessSafeKey {
+    sealing_key_for(password, SEAL_INFO)
+}
+
+fn sealing_key_for(password: &[u8], info: &[u8]) -> aead::LessSafeKey {
     let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &[]).extract(password);
+    let info = [info];
     let okm = prk
-        .expand(&[SEAL_INFO], &aead::AES_256_GCM)
+        .expand(&info, &aead::AES_256_GCM)
         .expect("32 bytes is within HKDF-SHA256's output");
     aead::LessSafeKey::new(okm.into())
 }
@@ -98,6 +103,63 @@ pub fn seal(password: &[u8], key_content: &[u8]) -> Result<Value> {
         "nonce": hex(&nonce),
         "ciphertext": hex(&sealed),
     }))
+}
+
+/* THE SANDBOX'S DEFINITION TRAVELS INSIDE THE BACKUP TOO (2026-12-15).
+
+What a move's manifest carries for the target to make the sandbox (device_move/from_backup.rs: its plan, its container's
+inspect, env and connect credentials included, and its channel record) rides in every full backup as
+`/src/ic/definition.sealed.json`, so a backup restores onto a computer where the sandbox never was, as itself
+(`backup-restore --create`). Sealed exactly as the at-rest key is, under its own HKDF info so neither seal opens as
+the other, with a fixed label as the additional data. Nothing new is trusted: the backup password already reads every
+file the sandbox holds. */
+pub const DEFINITION_FILE: &str = "/src/ic/definition.sealed.json";
+const DEFINITION_INFO: &[u8] = b"intentic-backup-definition-v1";
+const DEFINITION_AAD: &[u8] = b"intentic-definition";
+
+/// The definition's JSON sealed under the backup password.
+pub fn seal_definition(password: &[u8], definition: &[u8]) -> Result<Value> {
+    let mut nonce = [0u8; NONCE_LEN];
+    getrandom::fill(&mut nonce)
+        .map_err(|err| Fail(format!("the operating system gave no random bytes ({err})")))?;
+    let mut sealed = definition.to_vec();
+    sealing_key_for(password, DEFINITION_INFO)
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(DEFINITION_AAD),
+            &mut sealed,
+        )
+        .map_err(|_| Fail("the sandbox's definition could not be sealed".to_string()))?;
+    Ok(json!({ "v": VERSION, "nonce": hex(&nonce), "ciphertext": hex(&sealed) }))
+}
+
+/// The definition's JSON out of its sealed form; refused for another password, an edited file or an unknown version.
+pub fn unseal_definition(password: &[u8], sealed: &Value) -> Result<Vec<u8>> {
+    if sealed["v"].as_u64() != Some(VERSION) {
+        bail!("the sandbox's definition in this backup is of a version this ic does not read; update ic");
+    }
+    let (Some(nonce), Some(mut data)) = (
+        sealed["nonce"].as_str().and_then(unhex),
+        sealed["ciphertext"].as_str().and_then(unhex),
+    ) else {
+        bail!("the sandbox's definition in this backup is not whole");
+    };
+    let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce.as_slice()) else {
+        bail!("the sandbox's definition in this backup is not whole");
+    };
+    let open = sealing_key_for(password, DEFINITION_INFO)
+        .open_in_place(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(DEFINITION_AAD),
+            &mut data,
+        )
+        .map_err(|_| {
+            Fail(
+                "the sandbox's definition in this backup does not open with this backup key"
+                    .to_string(),
+            )
+        })?;
+    Ok(open.to_vec())
 }
 
 /// The at-rest key out of its sealed form. Refused for another password, an edited file, or a version this ic does not
@@ -238,6 +300,21 @@ mod tests {
         let mut later = sealed;
         later["v"] = json!(2);
         assert!(unseal(b"right", &later).unwrap_err().0.contains("version"));
+    }
+
+    #[test]
+    fn a_definition_opens_with_the_backup_password_only_and_never_as_a_key() {
+        let definition = br#"{"v":1,"plan":{},"inspect":{"Config":{"Env":["CONNECT_TOKEN=x"]}}}"#;
+        let sealed = seal_definition(b"pw", definition).unwrap();
+        assert_eq!(
+            unseal_definition(b"pw", &sealed).unwrap(),
+            definition.to_vec()
+        );
+        assert!(unseal_definition(b"other", &sealed).is_err());
+        // Its own HKDF info: the at-rest key's opener refuses it even with the right password.
+        let as_key = json!({"v": VERSION, "keyId": "x", "nonce": sealed["nonce"], "ciphertext": sealed["ciphertext"]});
+        assert!(unseal(b"pw", &as_key).is_err());
+        assert!(!sealed.to_string().contains("CONNECT_TOKEN"));
     }
 
     #[test]

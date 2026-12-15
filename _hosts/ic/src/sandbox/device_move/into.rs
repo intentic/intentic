@@ -226,7 +226,7 @@ type Kept = Option<(moves::Moved, BaseOffer)>;
 /// Every check and download that can happen while the source still runs. Answers whether the image must ride the
 /// stream after all, and the kept copy offered as the base. `fresh_nix`: the Nix store will not arrive, so its bytes need
 /// no room here.
-fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, Kept)> {
+pub(super) fn prepare(plan: &Plan, fresh_nix: bool, log: &Log) -> Result<(bool, Kept)> {
     let slug = &plan.slug;
     let on = here_target();
     for name in [container_of(slug), parked_of(slug)] {
@@ -683,7 +683,7 @@ impl Hands for DockerHands<'_> {
     }
 }
 
-fn helper_image(plan: &Plan) -> Result<String> {
+pub(super) fn helper_image(plan: &Plan) -> Result<String> {
     [&plan.image, &plan.base_image]
         .into_iter()
         .find(|image| docker::image_exists(image))
@@ -727,7 +727,7 @@ pub fn tar_in_args(name: &str, volume: &str, docker_data: bool, helper: &str) ->
 }
 
 /// The volume, with the labels it had there and this side named where the source's was.
-fn create_volume(
+pub(super) fn create_volume(
     on: &Target,
     volume: &str,
     given: &std::collections::BTreeMap<String, String>,
@@ -809,7 +809,7 @@ fn place_key(move_id: &str, path: &Path, bytes: &[u8], what: &str) -> Result<boo
     Ok(false)
 }
 
-fn make(
+pub(super) fn make(
     move_id: &str,
     plan: &Plan,
     carried: &Carried,
@@ -944,7 +944,7 @@ fn compose_up(dir: &PathBuf, log: &Log) -> Result<()> {
 }
 
 /// Wait for the started sandbox's own reach probe to say its tunnel is up, as it said on the source.
-fn wait_tunnel(slug: &str, container: &str) -> Result<()> {
+pub(super) fn wait_tunnel(slug: &str, container: &str) -> Result<()> {
     say(slug, "waiting-tunnel", json!({}));
     let started = Instant::now();
     // allow(product-polling): the sandbox's reach probe writes its state inside the container and tells nobody; read every few seconds until it says reachable, bounded by TUNNEL_WAIT.

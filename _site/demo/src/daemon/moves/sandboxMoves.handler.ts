@@ -1,5 +1,12 @@
 import { Frames } from "@intentic/contract-serve";
-import type { SandboxMoveLine, SandboxMovePlanAnswer, SandboxMoveStart } from "@intentic/sandbox-contract/schemas/device-move";
+import type {
+    SandboxEvacuateAsk,
+    SandboxEvacuateLine,
+    SandboxEvacuatePlan,
+    SandboxMoveLine,
+    SandboxMovePlanAnswer,
+    SandboxMoveStart,
+} from "@intentic/sandbox-contract/schemas/device-move";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { demoDevices, moveDemoSandbox } from "../../fixture/devices";
 import { selfMoveFails } from "../../mode";
@@ -195,7 +202,148 @@ const moveOf = (start: SandboxMoveStart): Frames<SandboxMoveLine> =>
         return () => clearInterval(timer);
     });
 
+// EMPTYING A COMPUTER (evacuatePlan / evacuate), as the daemon's sandboxes/evacuate.ts does it: every sandbox it keeps
+// (or the ones asked), each moved as the single move above streams it, one after another and waiting until idle, the
+// page's own last. One that cannot go is named and the rest go on; the page's own ends the stream at its handover.
+const KEEP_FREE = 0.1;
+
+const fitsIn = (total: number, free: number | undefined): boolean => free === undefined || total <= free * (1 - KEEP_FREE);
+
+// What the daemon moves when none are named: the computer's own, never a runner nor one another side keeps.
+const evacuationOrder = (from: Device, slugs: readonly string[] | undefined): string[] => {
+    const chosen =
+        slugs ??
+        (from.sandboxes ?? [])
+            .filter((box) => box.keptElsewhere === undefined && (box.runnerOf ?? undefined) === undefined && !box.slug.startsWith(`runner-`))
+            .map((box) => box.slug);
+    return [...chosen.filter((slug) => slug !== SELF), ...chosen.filter((slug) => slug === SELF)];
+};
+
+const labelOf = (from: Device, slug: string): string => from.sandboxes?.find((box) => box.slug === slug)?.name ?? slug;
+
+type Ends = { readonly ok: true; readonly from: Device; readonly to: Device; readonly devices: Device[] } | { readonly ok: false; readonly message: string };
+
+const endsOf = (ask: SandboxEvacuateAsk): Ends => {
+    const devices = demoDevices(Date.now());
+    const from = devices.find((device) => device.hostId === ask.from);
+    const to = devices.find((device) => device.hostId === ask.to);
+    if (from === undefined || to === undefined) {
+        return { ok: false, message: `No connected computer is "${from === undefined ? ask.from : ask.to}".` };
+    }
+    return { ok: true, from, to, devices };
+};
+
+const evacuationPlanOf = (ask: SandboxEvacuateAsk): SandboxEvacuatePlan => {
+    const ends = endsOf(ask);
+    if (!ends.ok) {
+        throw new Error(ends.message);
+    }
+    const sandboxes = evacuationOrder(ends.from, ask.slugs).map((slug) => ({ slug, label: labelOf(ends.from, slug), plan: planOf(slug, ask.to) }));
+    const totalBytes = sandboxes.reduce((sum, each) => sum + (each.plan.ok ? each.plan.bytes : 0), 0);
+    const freeBytes = ends.to.facts?.disk?.freeBytes;
+    const plan: SandboxEvacuatePlan = {
+        from: { hostId: ask.from, name: nameOf(ends.devices, ends.from) },
+        to: { hostId: ask.to, name: nameOf(ends.devices, ends.to) },
+        sandboxes,
+        totalBytes,
+        fits: fitsIn(totalBytes, freeBytes),
+    };
+    if (freeBytes !== undefined) {
+        plan.freeBytes = freeBytes;
+    }
+    return plan;
+};
+
+// One sandbox's part of the stream: its move's lines, then its verdict, made in the fleet as it lands. The page's own
+// stops at the handover, where the daemon goes down with it.
+const legOf = (slug: string, index: number, count: number, from: Device, target: Device): (() => SandboxEvacuateLine)[] => {
+    const to = target.hostId ?? target.key;
+    const plan = planOf(slug, to);
+    const said = (line: SandboxEvacuateLine) => () => line;
+    const opening = said({ kind: `sandbox`, slug, label: labelOf(from, slug), index, count });
+    if (!plan.ok) {
+        return [opening, said({ kind: `move`, slug, line: { kind: `error`, message: plan.message } })];
+    }
+    const lines = linesOf(plan, { slug, to, whenIdle: true }).map((line) => said({ kind: `move`, slug, line }));
+    if (plan.self) {
+        return [opening, ...lines];
+    }
+    const landed = (): SandboxEvacuateLine => {
+        moveDemoSandbox(slug, { from: cardOf(from), to: cardOf(target), at: Date.now() });
+        return { kind: `move`, slug, line: { kind: `result`, message: `Moved ${plan.label} to ${plan.to.name}. ${plan.from.name} keeps a stopped copy for 7 days.`, to } };
+    };
+    return [opening, ...lines, landed];
+};
+
+interface Tally {
+    readonly moved: string[];
+    readonly failed: { slug: string; message: string }[];
+}
+
+type Arrived = Extract<Ends, { ok: true }>;
+
+// A line of the run counted: a sandbox moved or failed, or the page's own handed over, after which the daemon serving the
+// page goes quiet (outage.ts) and lands on the target, or with `?move=fails` stays where it was. True at the handover.
+const counted = (tally: Tally, line: SandboxEvacuateLine, ends: Arrived): boolean => {
+    if (line.kind !== `move`) {
+        return false;
+    }
+    if (line.line.kind === `result`) {
+        tally.moved.push(line.slug);
+    } else if (line.line.kind === `error`) {
+        tally.failed.push({ slug: line.slug, message: line.line.message });
+    }
+    if (line.line.kind !== `progress` || line.line.step !== `handover`) {
+        return false;
+    }
+    const plan = planOf(line.slug, ends.to.hostId ?? ends.to.key);
+    quietForMove(plan.ok ? (plan.offlineMs ?? START_MS) : START_MS);
+    if (!selfMoveFails) {
+        moveDemoSandbox(line.slug, { from: cardOf(ends.from), to: cardOf(ends.to), at: Date.now() });
+    }
+    return true;
+};
+
+// Refused before anything moves when what the sandboxes already said they hold does not fit the target's room.
+const roomRefusal = (ends: Arrived, order: readonly string[]): string | undefined => {
+    const known = order.reduce((sum, slug) => sum + (ends.from.sandboxes?.find((box) => box.slug === slug)?.usage?.diskBytes ?? 0), 0);
+    if (fitsIn(known, ends.to.facts?.disk?.freeBytes)) {
+        return undefined;
+    }
+    const name = nameOf(ends.devices, ends.to);
+    return `${name} hasn't the room for these sandboxes. Nothing was moved. Move fewer of them, or free room on ${name} first.`;
+};
+
+const evacuationOf = (ask: SandboxEvacuateAsk): Frames<SandboxEvacuateLine> =>
+    new Frames((sink) => {
+        const ends = endsOf(ask);
+        const order = ends.ok ? evacuationOrder(ends.from, ask.slugs) : [];
+        const refusal = ends.ok ? roomRefusal(ends, order) : ends.message;
+        if (!ends.ok || refusal !== undefined) {
+            sink.emit({ kind: `error`, message: refusal ?? `` });
+            sink.close();
+            return () => undefined;
+        }
+        const steps = order.flatMap((slug, index) => legOf(slug, index, order.length, ends.from, ends.to));
+        const tally: Tally = { moved: [], failed: [] };
+        let at = 0;
+        const timer = setInterval(() => {
+            const next = steps[at];
+            at += 1;
+            const line: SandboxEvacuateLine = next === undefined ? { kind: `done`, moved: tally.moved, failed: tally.failed } : next();
+            sink.emit(line);
+            // The page's own handover ends the stream with no summary, as the daemon goes down with it.
+            if (next === undefined || counted(tally, line, ends)) {
+                clearInterval(timer);
+                sink.close();
+            }
+        }, STEP_MS);
+        return () => clearInterval(timer);
+    });
+
 export const sandboxMovesDoors = {
     plan: ({ slug, to }) => planOf(slug, to),
     start: (input) => moveOf(input),
+    evacuatePlan: (input) => evacuationPlanOf(input),
+    evacuate: (input) => evacuationOf(input),
 } satisfies Doors<`sandboxMoves`>;
