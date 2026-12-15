@@ -45,9 +45,10 @@ const repoWith = (runId: string) => {
     return { root, ref };
 };
 
-const commandsFor = (root: string): RunningCommands => {
+const commandsFor = (root: string, framesBudgetBytes?: number): RunningCommands => {
     const offloadRoot = mkdtempSync(join(tmpdir(), "relay-runner-"));
-    return createRunnerCommands({ offloadRoot, gitUrl: () => root, gitEnv: process.env, queue: async (line) => line, trees: createTreePool(offloadRoot, 1) });
+    const deps = { offloadRoot, gitUrl: () => root, gitEnv: process.env, queue: async (line: string) => line, trees: createTreePool(offloadRoot, 1) };
+    return createRunnerCommands(framesBudgetBytes === undefined ? deps : { ...deps, framesBudgetBytes });
 };
 
 const lineOf = (runId: string, ref: string, command: string, extra: Partial<RunnerCommand> = {}): RunnerCommand => ({
@@ -69,13 +70,27 @@ const notHere = (): never => {
 };
 
 // A runner at the end of a real oRPC socket, serving the offload procedures from `commands`. Just before the first frame
-// `dieAt` names, the socket is dropped under the stream (the run carries on in `commands`) and `redial` runs; `calls` is
-// every procedure asked, with what it was asked.
-const runnerAt = async (commands: RunningCommands, options: { dieAt?: (frame: RunnerCommandFrame) => boolean; redial?: () => void } = {}) => {
+// `dieAt` names, or `cutAfterMs` into a stream whatever it carried, the socket is dropped under the stream (the run
+// carries on in `commands`) and `redial` runs; `calls` is every procedure asked, with what it was asked.
+const runnerAt = async (commands: RunningCommands, options: { dieAt?: (frame: RunnerCommandFrame) => boolean; cutAfterMs?: number; redial?: () => void } = {}) => {
     const calls: string[] = [];
     const sent: RunnerCommandStart[] = [];
     let died = false;
+    const cut = (): void => {
+        if (!died) {
+            died = true;
+            void link.drop().then(() => options.redial?.());
+        }
+    };
     const dying = async function* (frames: AsyncIterable<RunnerCommandFrame>): AsyncGenerator<RunnerCommandFrame> {
+        const timer = options.cutAfterMs === undefined ? undefined : setTimeout(cut, options.cutAfterMs);
+        try {
+            yield* dieAt(frames);
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const dieAt = async function* (frames: AsyncIterable<RunnerCommandFrame>): AsyncGenerator<RunnerCommandFrame> {
         for await (const frame of frames) {
             if (!died && options.dieAt?.(frame) === true) {
                 died = true;
@@ -134,10 +149,10 @@ const relayed = async (
     hub: ReturnType<typeof parent>["hub"],
     client: RunnerClient,
     command: RunnerCommand,
-    options: { signal?: AbortSignal; giveUpAfterMs?: number } = {},
+    options: { signal?: AbortSignal; giveUpAfterMs?: number; quickDropMs?: number } = {},
 ): Promise<OffloadFrame[]> => {
     const frames: OffloadFrame[] = [];
-    const context = { hub, logger: pino({ level: "silent" }), runnerId: "rog", name: "omen", signal: options.signal, giveUpAfterMs: options.giveUpAfterMs };
+    const context = { hub, logger: pino({ level: "silent" }), runnerId: "rog", name: "omen", signal: options.signal, giveUpAfterMs: options.giveUpAfterMs, quickDropMs: options.quickDropMs };
     for await (const frame of relayCommand(context, client, command)) {
         frames.push(frame);
     }
@@ -223,16 +238,13 @@ test("a runner that never comes back ends the run when the wait runs out, and a 
     expect(exitOf(gone)).toMatchObject({ code: 1, ran: true });
     expect(exitOf(gone).failure).toMatch(/its runner has not come back in .*, so this run stops waiting for it/u);
 
-    // The caller's stop while the runner is away is owed to it, and the line there stops once it dials back in.
+    // The caller's stop while the runner is away is owed to it, and the line there stops once it dials back in: the run,
+    // which nobody reads again, goes with its tree as it ends (unstopped, it would sleep on, then wait for its parent).
     stopRemoteCommand(hub, "rog", "run-relay-004");
     const back = await runnerAt(commands);
     dial(back.client);
     await waitFor(() => expect(back.calls()).toContain("cancelCommand"), SETTLES);
-    const rest: RunnerCommandFrame[] = [];
-    for await (const frame of commands.attach({ runId: "run-relay-004", after: 0 }) ?? []) {
-        rest.push(frame);
-    }
-    expect(rest.at(-1)).toMatchObject({ kind: "exit", failure: "stopped: cancelled" });
+    await waitFor(() => expect(commands.attach({ runId: "run-relay-004", after: 0 })).toBeUndefined(), SETTLES);
 });
 
 test("a stop pressed while the runner is away ends the wait at once, as a stopped run", async () => {
@@ -251,6 +263,50 @@ test("a stop pressed while the runner is away ends the wait at once, as a stoppe
     const frames = await relayed(hub, first.client, lineOf("run-relay-005", ref, "echo line1; sleep 0.2; echo line2; sleep 30"), { signal: stop.signal });
     expect(exitOf(frames)).toMatchObject({ code: 143 });
     expect(exitOf(frames).failure).toMatch(/^stopped while the link to omen was down/u);
+});
+
+// The runner lets a run's oldest frames go past its budget and stands one frame in for them; the parent counted that frame
+// as one, so after output past the budget piled up during one drop, the next drop read on from too early: lines came
+// twice, and an output's pieces were appended twice and failed its sha256.
+test("output past the runner's budget during a drop is skipped once, and a second drop reads on from where the parent really is", async () => {
+    const { root, ref } = repoWith("run-relay-007");
+    const commands = commandsFor(root, 64 * 1024);
+    const { hub, dial } = parent();
+    const third = await runnerAt(commands);
+    const second = await runnerAt(commands, { dieAt: (frame) => frame.kind === "output" && frame.text.includes("middle-mark"), redial: () => dial(third.client) });
+    // Back only once the filler is far past the budget.
+    const first = await runnerAt(commands, { dieAt: (frame) => frame.kind === "output" && frame.text.includes("begin-mark"), redial: () => setTimeout(() => dial(second.client), 600) });
+    dial(first.client);
+    const filler = Array.from({ length: 2_000 }, (_, index) => `filler-${String(index).padStart(4, "0")} ${"0".repeat(200)}\n`).join("");
+    const line = `echo begin-mark; for i in $(seq 0 1999); do printf 'filler-%04d %0200d\\n' $i 0; done; sleep 1.5; echo middle-mark; sleep 0.3; echo tail-mark; exit 3`;
+    const frames = await relayed(hub, first.client, lineOf("run-relay-007", ref, line));
+    const stdout = stdoutOf(frames);
+    expect(statuses(frames).some((text) => text.includes("too many to keep on the runner"))).toBe(true);
+    // What came is the run's output from some point on, each piece once, through the second drop to the end.
+    expect(stdout.endsWith("middle-mark\ntail-mark\n")).toBe(true);
+    expect(`begin-mark\n${filler}middle-mark\ntail-mark\n`.endsWith(stdout)).toBe(true);
+    expect(exitOf(frames)).toMatchObject({ code: 3, ran: true });
+    expect(third.calls()[0]).toMatch(/^attachCommand:\d+$/u);
+});
+
+// A long silent stretch (a compile printing nothing for minutes) spanning several drops: each stream died empty, and the
+// sixth such drop ended a run still running there as a runner that "keeps dropping this run's stream as soon as it is
+// opened".
+test("a silent run read through more drops than the empty re-attach limit, each long after its stream opened, still ends with its real exit", async () => {
+    const { root, ref } = repoWith("run-relay-008");
+    const commands = commandsFor(root);
+    const { hub, dial } = parent();
+    const last = await runnerAt(commands);
+    let next = last;
+    for (let index = 0; index < 9; index += 1) {
+        const following = next;
+        next = await runnerAt(commands, { cutAfterMs: 200, redial: () => dial(following.client) });
+    }
+    dial(next.client);
+    const frames = await relayed(hub, next.client, lineOf("run-relay-008", ref, "echo begin; sleep 3.5; echo end; exit 5"), { quickDropMs: 100 });
+    expect(stdoutOf(frames)).toBe("begin\nend\n");
+    expect(exitOf(frames)).toMatchObject({ code: 5, ran: true });
+    expect(statuses(frames).filter((text) => text.startsWith("lost the link to omen")).length).toBeGreaterThan(6);
 });
 
 // A runner whose hello does not name `held-commands` loses the run with its socket, as every run did before: the relay

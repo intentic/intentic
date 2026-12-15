@@ -78,6 +78,9 @@ export interface WaitToolDeps {
     // The text an answer is handed over in, from its JSON: its reports bounded to fit one tool result
     // (report-bound.ts fitWaitAnswer); absent, the JSON as it is.
     readonly answerText?: (json: string) => string;
+    // How long a name that matches nothing yet is given to appear before the wait answers it unknown (wait-targets.ts);
+    // absent, its few seconds.
+    readonly appearMs?: number;
 }
 
 // A wait on several children as one (work-wait.ts waitForChildren): `targets`, or every live child for "all".
@@ -136,7 +139,7 @@ const waitOnOne = async (
     if (asked.pattern !== undefined && (name === undefined || backgroundJobOf(deps.conversations, conversationId, name) === undefined)) {
         return { outcome: "refused", note: PATTERN_ON_ONE_COMMAND };
     }
-    const target = await waitTargetOf(deps.conversations, conversationId, name, deps.signal);
+    const target = await waitTargetOf(deps.conversations, conversationId, name, deps.signal, deps.appearMs);
     if (target === undefined) {
         return { outcome: "unknown-target", note: NO_TARGET };
     }
@@ -188,7 +191,7 @@ export const waitTool = (deps: WaitToolDeps) =>
             if (asked.pattern !== undefined) {
                 return asText(JSON.stringify({ outcome: "refused", note: PATTERN_ON_ONE_COMMAND }));
             }
-            const targets = await waitTargetsOf(deps.conversations, deps.conversationId, args.targets, deps.signal);
+            const targets = await waitTargetsOf(deps.conversations, deps.conversationId, args.targets, deps.signal, deps.appearMs);
             return told(JSON.stringify(await waitOnMany(deps, deps.conversationId, targets, timeoutMs)));
         },
         // Moves only which endings this conversation was told, marked as a wait settles, so parallel waits never share one.

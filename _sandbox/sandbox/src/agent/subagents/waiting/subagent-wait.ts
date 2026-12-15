@@ -56,6 +56,8 @@ export interface SubagentWaitDeps {
     // The words that started this turn, which a spawn's `quoteTask` appends to a child's prompt word for word; absent
     // where the turn has none to quote (a runner's forwarded call), and such a spawn is refused.
     readonly task?: string | undefined;
+    // How long `wait` gives a name that matches nothing yet to appear (wait-targets.ts); absent, its few seconds.
+    readonly appearMs?: number;
 }
 
 // The text a wait's answer is handed over in: bounded here, or whole for a caller that bounds it where its reader can
@@ -428,6 +430,7 @@ const subagentWaitTool = (deps: SubagentWaitDeps): ServerTool =>
         signal: deps.signal,
         lookups: lookupsOf(deps),
         ...opt("answerText", answerTextOf(deps)),
+        ...opt("appearMs", deps.appearMs),
     });
 
 // What the mount may do with the server's tools: hand some elsewhere, given a `wait` of this turn's on a signal of its own.

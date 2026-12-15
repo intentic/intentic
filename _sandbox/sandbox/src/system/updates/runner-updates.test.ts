@@ -205,6 +205,11 @@ describe("a runner being updated takes no new work", () => {
     test("not past the machine refusing the update, nor past an answer that nothing newer was there", async () => {
         for (const answer of [
             [{ kind: "error", message: "low disk" }],
+            // The machine's own words for it (swapResult), and ic's that an older machine passed on as they were.
+            [
+                { kind: "line", text: "no newer sandbox image is available yet — your sandbox is already on the latest :stable it can pull." },
+                { kind: "result", message: 'Sandbox "runner-omen-runner" is already up to date. Nothing was restarted.' },
+            ],
             [{ kind: "result", message: "no newer sandbox image is available yet — your sandbox is already on the latest :stable it can pull." }],
         ] satisfies DeviceFlowLine[][]) {
             const h = harness();

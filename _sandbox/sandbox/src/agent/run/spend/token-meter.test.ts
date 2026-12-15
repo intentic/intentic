@@ -1,4 +1,4 @@
-import { beginPulse, endPulse, turnPulseOf } from "../turn/turn-pulse.js";
+import { beginPulse, endPulse, resetTurnPulses, turnPulseOf } from "../turn/turn-pulse.js";
 import { weightedTokens } from "./burn-weight.js";
 import { accountTokensBetween, meterTokens, meterTurnTotal, providerTokensBetween, resetTokenMeter, turnRate, turnSpend } from "./token-meter.js";
 
@@ -17,7 +17,11 @@ const pulseOf = (conversationId: string): NonNullable<ReturnType<typeof turnPuls
     return pulse;
 };
 
-afterEach(() => resetTokenMeter());
+// The turns these tests begin are left running; dropped here, so a later suite counting what runs counts only its own.
+afterEach(() => {
+    resetTokenMeter();
+    resetTurnPulses();
+});
 
 describe("the live token meter", () => {
     it("weighs the four kinds by their price ratios", () => {

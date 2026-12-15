@@ -127,10 +127,12 @@ const split = [
         a settings call.
     </p>
     <p>
-        The parent's Nix profile (<code>environment nix</code>) is neither image nor overlay. A runner builds its own from the workspace's
-        declaration in <code>.intentic/config/nix/</code> on main, once it runs with a Nix volume of its own, and reports which packages
-        its profile has. While it lacks one of the parent's, its card shows a <strong>Nix profile</strong> drift line and no child, heavy
-        command or new session is placed there automatically. A child named onto it is refused with what it lacks.
+        The parent's Nix profile (<code>environment nix</code>) is neither image nor overlay. A runner keeps its own in a Nix volume of its
+        own and builds it from the workspace's declaration in <code>.intentic/config/nix/</code> on main: in the background after a sync
+        brings a declaration naming a package its profile lacks, so a package the parent adds reaches the runner with its next turn.
+        It reports which packages its profile has. While it lacks one of the parent's, its card shows a <strong>Nix profile</strong> drift
+        line and no child, heavy command or new session is placed there automatically. A child named onto it is refused with what it
+        lacks. The rebuild's log is <code>/history/logs/environment-nix-restore.log</code> on the runner.
     </p>
 
     <h2>Credentials and capabilities</h2>

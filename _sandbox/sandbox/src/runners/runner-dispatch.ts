@@ -201,6 +201,27 @@ export const syncRepos = async (services: Pick<DispatchServices, "agentWorktrees
     return repos;
 };
 
+// The commit a ref of the parent's repo is at, undefined when it cannot be read (a branch not made yet).
+const tipOf = (dir: string, ref: string): Promise<string | undefined> =>
+    defaultGit(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then(
+        (out) => out.stdout.trim() || undefined,
+        () => undefined,
+    );
+
+// A pull with the commits the parent's main lines and the turn's branch are at as it asks (RunnerSync `mainTip`,
+// `branchTip`): a runner whose copy reads them already skips those fetches, two per repo on every turn otherwise. Read
+// as each pull goes, never kept: a carried turn's second pull finds the branch its first push moved.
+const withTips = async (services: Pick<DispatchServices, "agentWorktrees">, sync: RunnerSync): Promise<RunnerSync> => ({
+    ...sync,
+    repos: await Promise.all(
+        sync.repos.map(async (entry) => {
+            const dir = services.agentWorktrees.mainDir(entry.repo);
+            const [mainTip, branchTip] = await Promise.all([tipOf(dir, `refs/heads/${entry.mainBranch}`), tipOf(dir, `refs/heads/${sync.branch}`)]);
+            return { ...entry, ...opt("mainTip", mainTip), ...opt("branchTip", branchTip) };
+        }),
+    ),
+});
+
 // Chips and mentions alike: the runner resolves no path of the parent's, so everything the prompt points at ships as
 // bytes (runner-files.ts).
 // An attachment escaping the workspace is left behind (the turn names it; nothing of it crosses).
@@ -395,7 +416,7 @@ async function* prepareRunner(at: {
         yield* await line.follow();
     }
     const live = services.runnerHub.client(runnerId) ?? client;
-    const pulled = await drainSync(services, await live.syncWorkspace(sync("pull")));
+    const pulled = await drainSync(services, await live.syncWorkspace(await withTips(services, sync("pull"))));
     yield* workFrames(pulled.works, runnerId);
     if (pulled.failure !== undefined) {
         // Said so whoever placed it can act: the runner's copy is the runner's to repair, and the same task runs here
@@ -412,7 +433,9 @@ async function* prepareRunner(at: {
 
 // The turn as it goes on after the runner let go of it: never reached, the same turn again; cut by a restart, the
 // restart's note and the request again in the session it ran in, without the brief or the files the session already
-// read (a fresh one gets both again). Built anew either way, since a followed child's base may have moved since.
+// read (a fresh one gets both again). Only a session this dispatch heard the turn open (`reached`) has read them: a
+// conversation's earlier session the runner was cut before reaching never saw this turn's files, so they go again.
+// Built anew either way, since a followed child's base may have moved since.
 const carriedTurn = async (
     services: DispatchServices,
     at: {
@@ -421,14 +444,15 @@ const carriedTurn = async (
         readonly child: (() => Promise<DispatchedChild>) | undefined;
         readonly letGo: RunnerLetGo;
         readonly sessionId: string | undefined;
+        readonly reached: boolean;
     },
 ): Promise<RunnerTurn> => {
-    const { input, branch, child, letGo, sessionId } = at;
+    const { input, branch, child, letGo, sessionId, reached } = at;
     if (letGo.kind === "unsent") {
         return runnerTurnOf(services, input, branch, child);
     }
     const turn = await runnerTurnOf(services, { ...input, prompt: carriedPrompt(input.prompt), ...opt("sessionId", sessionId) }, branch, child);
-    if (sessionId === undefined) {
+    if (sessionId === undefined || !reached) {
         return turn;
     }
     const { childNote: _read, attachments: _seen, ...rest } = turn;
@@ -451,11 +475,14 @@ async function* runCarryingOn(
 ): AsyncGenerator<AgentEvent> {
     const { services, runnerId, context, worktree, applied, sync } = at;
     const { input, child, signal } = turnOf;
-    // The session the turn last said it runs in, which a turn the runner's restart cut goes on in.
+    // The session the turn last said it runs in, which a turn the runner's restart cut goes on in, and whether it said so
+    // in this dispatch (the session then read this turn's brief and files).
     let sessionId = input.sessionId;
+    let reached = false;
     const followed: RelayFrame = (event) => {
         if (event.kind === "session") {
             sessionId = event.sessionId;
+            reached = true;
         }
         return turnOf.live(event);
     };
@@ -480,7 +507,7 @@ async function* runCarryingOn(
         yield* workFrames(await deliverBranch(services, runnerId, sync("push"), worktree, applied), runnerId);
         yield carriedNotice(runnerId, letGo, carried + 1);
         client = yield* prepareRunner({ ...at, client: end.client ?? client });
-        turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId });
+        turn = client === undefined ? undefined : await carriedTurn(services, { input, branch: worktree.branch, child, letGo, sessionId, reached });
     }
     yield { kind: "done" };
 }

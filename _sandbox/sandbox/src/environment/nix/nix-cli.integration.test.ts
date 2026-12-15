@@ -258,6 +258,21 @@ describe("environment nix", () => {
         expect(nix("restore").stdout).toContain("nothing to rebuild");
     });
 
+    it("rebuilds a profile behind its declaration, as a runner's is after a pull brings its parent's", () => {
+        nix("add", "ripgrep");
+        const declared = join(config(), "nix/packages.nix");
+        const withRipgrep = packages();
+        writeFileSync(declared, withRipgrep.replace(/^(\s*)ripgrep$/m, "$1ripgrep\n$1jq"));
+        expect(existsSync(profileBin("jq"))).toBe(false);
+        const restored = nix("restore");
+        expect(restored.status).toBe(0);
+        expect(restored.stdout).toContain("The profile is generation 2");
+        expect(existsSync(profileBin("jq"))).toBe(true);
+        // One it carries beyond the declaration is no reason.
+        writeFileSync(declared, withRipgrep.replace(/^(\s*)ripgrep$/m, "$1jq"));
+        expect(nix("restore").stdout).toContain("nothing to rebuild");
+    });
+
     it("rebuilds at boot in the background, logging it, and starts nothing when the profile is there", async () => {
         declare("ripgrep");
         const booted = nix("boot");

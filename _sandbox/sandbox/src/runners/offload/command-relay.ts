@@ -26,6 +26,11 @@ const ASK_MS = 15_000;
 // A few in a row is a runner that answers and then drops every stream it is handed: give up rather than spin.
 const MAX_EMPTY_REATTACHES = 5;
 
+// Only a stream that died this soon after it opened, with nothing on it, counts toward MAX_EMPTY_REATTACHES. One open
+// longer was a silent stretch of the line (a long compile prints nothing for minutes) cut by a drop like any other, and
+// counting those ended a run still running there after its sixth drop.
+const QUICK_DROP_MS = 5_000;
+
 // A run stopped while its runner was away ends as one stopped there does (128 + SIGTERM).
 const STOPPED_CODE = 143;
 
@@ -42,6 +47,8 @@ export interface CommandRelayContext {
     readonly signal: AbortSignal | undefined;
     // RUNNER_COMMAND_GONE_MS unless a test says.
     readonly giveUpAfterMs?: number | undefined;
+    // QUICK_DROP_MS unless a test says.
+    readonly quickDropMs?: number | undefined;
 }
 
 type Reattached = { readonly end: OffloadFrame } | { readonly client: RunnerClient; readonly stream: AsyncIterable<RunnerCommandFrame> };
@@ -100,6 +107,11 @@ async function* reattach(context: CommandRelayContext, previous: RunnerClient, r
             continue;
         }
         if (attempt === "gone") {
+            // A stopped run nobody follows is let go as it ends (held-commands.ts cancel): one stopped before the drop
+            // can be over before the runner is back.
+            if (context.signal?.aborted === true) {
+                return { end: ending(context, runId, received, `stopped; the link to ${name} dropped as the command stopped there`, STOPPED_CODE) };
+            }
             return {
                 end: ending(
                     context,
@@ -117,6 +129,52 @@ async function* reattach(context: CommandRelayContext, previous: RunnerClient, r
     }
 }
 
+// How many of the run's frames one stands for: the frame standing for those the runner let go counts as all of them
+// (held-commands.ts droppedStatus). Counted as one, the next re-attach read on from too early, replaying output lines
+// and appending file pieces the parent already had.
+const framesIn = (frame: RunnerCommandFrame): number => (frame.kind === "status" && frame.skipped !== undefined ? frame.skipped : 1);
+
+// What one stream brought: how many of the run's frames, whether the last was the exit, and whether it died empty as soon
+// as it opened (QUICK_DROP_MS).
+interface Drained {
+    readonly frames: number;
+    readonly exited: boolean;
+    readonly droppedAtOnce: boolean;
+}
+
+// One stream's frames, until it brings the exit, ends or dies; a death is logged, not thrown, since the run is read on
+// from wherever the runner is next.
+async function* drain(context: CommandRelayContext, runId: string, stream: AsyncIterable<RunnerCommandFrame> | undefined): AsyncGenerator<OffloadFrame, Drained> {
+    const openedAt = Date.now();
+    let frames = 0;
+    try {
+        for await (const frame of stream ?? []) {
+            frames += framesIn(frame);
+            yield frame;
+            if (frame.kind === "exit") {
+                return { frames, exited: true, droppedAtOnce: false };
+            }
+        }
+    } catch (error) {
+        context.logger.info({ reason: errorMessage(error), runner: context.runnerId, runId, frames }, "offload: the run's stream dropped");
+    }
+    return { frames, exited: false, droppedAtOnce: frames === 0 && Date.now() - openedAt < (context.quickDropMs ?? QUICK_DROP_MS) };
+}
+
+// The run's first stream, or undefined when its socket died as it opened (read on from like any later drop).
+const openRun = async (context: CommandRelayContext, client: RunnerClient, command: RunnerCommand): Promise<AsyncIterable<RunnerCommandFrame> | undefined> => {
+    try {
+        return await client.runCommand({ ...command, reattach: true });
+    } catch (error) {
+        // An answer is the runner's own (it predates offloading, or refused the line); only a dead socket is read on from.
+        if (error instanceof ORPCError) {
+            throw error;
+        }
+        context.logger.info({ reason: errorMessage(error), runner: context.runnerId, runId: command.runId }, "offload: the run's stream would not open");
+        return undefined;
+    }
+};
+
 /**
  * The run's frames from `client`, as the runner sends them, then, whenever the stream dies short of the exit, from
  * wherever the runner reads on; a run the runner no longer gives ends in an exit (or a refusal, before any of it came)
@@ -129,34 +187,18 @@ export async function* relayCommand(context: CommandRelayContext, client: Runner
     }
     const { runId } = command;
     let current = client;
-    let stream: AsyncIterable<RunnerCommandFrame> | undefined;
-    try {
-        stream = await current.runCommand({ ...command, reattach: true });
-    } catch (error) {
-        // An answer is the runner's own (it predates offloading, or refused the line); only a dead socket is read on from.
-        if (error instanceof ORPCError) {
-            throw error;
-        }
-        context.logger.info({ reason: errorMessage(error), runner: context.runnerId, runId }, "offload: the run's stream would not open");
-    }
+    let stream = await openRun(context, current, command);
     let received = 0;
     let empty = 0;
     for (;;) {
-        const before = received;
-        try {
-            for await (const frame of stream ?? []) {
-                received += 1;
-                yield frame;
-                if (frame.kind === "exit") {
-                    // allow(silent-catch): an ack only gives the run's tree back sooner; the runner lets a run nobody follows go by itself
-                    void current.ackCommand({ runId }).catch(() => undefined);
-                    return;
-                }
-            }
-        } catch (error) {
-            context.logger.info({ reason: errorMessage(error), runner: context.runnerId, runId, received }, "offload: the run's stream dropped");
+        const drained = yield* drain(context, runId, stream);
+        received += drained.frames;
+        if (drained.exited) {
+            // allow(silent-catch): an ack only gives the run's tree back sooner; the runner lets a run nobody follows go by itself
+            void current.ackCommand({ runId }).catch(() => undefined);
+            return;
         }
-        empty = received === before ? empty + 1 : 0;
+        empty = drained.droppedAtOnce ? empty + 1 : 0;
         if (empty > MAX_EMPTY_REATTACHES) {
             yield ending(context, runId, received, `${context.name}'s runner keeps dropping this run's stream as soon as it is opened, so this run stops following it`);
             return;

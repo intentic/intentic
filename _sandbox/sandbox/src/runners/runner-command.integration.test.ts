@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { offloadRef, type RunnerCommand, type RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { gunzipSync } from "node:zlib";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
+import { COMMAND_UNFOLLOWED_MS } from "./offload/held-commands.js";
 import { createTreePool, treeSlotPath } from "./offload/offload-trees.js";
 import { createRunnerCommands, offloadTreeOf } from "./runner-command.js";
 
@@ -40,11 +41,18 @@ const parent = (): { readonly root: string; readonly ref: string } => {
     return { root, ref };
 };
 
-const commands = (root: string, trees = 1) => {
+const commands = (root: string, trees = 1, unfollowedMs = COMMAND_UNFOLLOWED_MS) => {
     const offloadRoot = mkdtempSync(join(tmpdir(), "offload-runner-"));
     return {
         offloadRoot,
-        runner: createRunnerCommands({ offloadRoot, gitUrl: () => root, gitEnv: process.env, queue: async (line) => line, trees: createTreePool(offloadRoot, trees) }),
+        runner: createRunnerCommands({
+            offloadRoot,
+            gitUrl: () => root,
+            gitEnv: process.env,
+            queue: async (line) => line,
+            trees: createTreePool(offloadRoot, trees),
+            unfollowedMs,
+        }),
     };
 };
 
@@ -178,6 +186,44 @@ describe("an offloaded line", () => {
         // The pool's one tree comes back once what the line left is read: the next line runs in it.
         const next = await all(runner.run(input(ref, "echo next", { runId: "run-0000000f" })));
         expect(exitOf(next).code).toBe(0);
+    });
+
+    // The caller of offload-run gone (a second Ctrl-C, its turn interrupted), the parent stops the run and lets its stream
+    // go, so the ack its exit waits for never comes: it held its tree for the whole fifteen-minute wait for a parent, and
+    // every other line of the repo queued behind it.
+    test("stopped by its parent, gives its tree back as it ends with no ack: at once when nobody follows it, at the exit when someone still reads it", async () => {
+        const { root, ref } = parent();
+        const { runner } = commands(root);
+        const sleeper = `sleep ${String(9_000 + Math.floor(Math.random() * 1_000))}`;
+        for await (const frame of runner.run({ ...input(ref, sleeper, { runId: "run-00000011" }), reattach: true })) {
+            if (frame.kind === "status" && frame.text.startsWith("running")) {
+                break;
+            }
+        }
+        runner.cancel("run-00000011");
+        await waitFor(() => expect(runner.attach({ runId: "run-00000011", after: 0 })).toBeUndefined(), SETTLES);
+
+        const followed: RunnerCommandFrame[] = [];
+        for await (const frame of runner.run({ ...input(ref, sleeper, { runId: "run-00000012" }), reattach: true })) {
+            followed.push(frame);
+            if (frame.kind === "status" && frame.text.startsWith("running")) {
+                runner.cancel("run-00000012");
+            }
+        }
+        expect(exitOf(followed).failure).toBe("stopped: cancelled");
+        await waitFor(() => expect(runner.attach({ runId: "run-00000012", after: 0 })).toBeUndefined(), SETTLES);
+    });
+
+    // oRPC's server can return a stream it never iterates (its request already aborted, a send on a closed socket): the
+    // run had no follower to leave, so nothing started the wait for one, and it was held until the runner restarted.
+    test("whose stream is never read is stopped and let go once nobody has followed it for the wait", async () => {
+        const { root, ref } = parent();
+        const { runner } = commands(root, 1, 500);
+        const sleeper = `sleep ${String(10_000 + Math.floor(Math.random() * 1_000))}`;
+        void runner.run({ ...input(ref, `(${sleeper} &); ${sleeper}`, { runId: "run-00000013" }), reattach: true });
+        await waitFor(() => expect(runner.attach({ runId: "run-00000013", after: 0 })).toBeUndefined(), SETTLES);
+        expect(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => line === sleeper)).toEqual([]);
+        expect(exitOf(await all(runner.run(input(ref, "echo next", { runId: "run-00000014" })))).code).toBe(0);
     });
 
     test("says why when the snapshot cannot be fetched, and runs nothing", async () => {

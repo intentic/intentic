@@ -2,7 +2,7 @@ import { type ServiceFacts, serviceStates } from "@intentic/sandbox-contract/mod
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
-import { beginPulse, endPulse } from "../turn/turn-pulse.js";
+import { beginPulse, endPulse, resetTurnPulses } from "../turn/turn-pulse.js";
 import { budgetHeldWords, budgetPlacedWords, forecastWords } from "./budget-words.js";
 import { claimBudget, dropClaim, forecastBudget, pickAccount, type PlanAccount, type PlannerDeps, PROBE_PATIENCE_MS, resetBudgetPlanner } from "./budget-planner.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
@@ -57,8 +57,11 @@ const deps = (settings: Record<string, unknown> = {}): PlannerDeps => ({
 const running = (conversationId: string, account: string): void =>
     beginPulse({ conversationId, turnId: `t-${conversationId}`, provider: "claude", harness: "native", model: "claude-opus-5-5", account, startedAt: NOW - 5 * 60_000 });
 
+// The plan counts every turn running on the provider, so it starts from the three running here and none another suite
+// left behind in this process's pulse registry.
 beforeEach(() => {
     resetBudgetPlanner();
+    resetTurnPulses();
     running("ci-fix", "radarsu");
     running("noble-sable", "radarsu");
     running("brave-vale", "artur");

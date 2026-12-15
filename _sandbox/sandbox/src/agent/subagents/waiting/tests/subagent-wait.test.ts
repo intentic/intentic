@@ -383,12 +383,15 @@ test("a spawn without more answers its one child as it always did", async () => 
     expect(reply.result?.content?.map((block) => JSON.parse(block.text) as unknown)).toEqual([{ ok: true, child: "sub-one", note: spawnedNote("sub-one") }]);
 });
 
+// A wait on a name its conversation has no child or command under, answered without the few seconds a child launched a
+// moment ago is given to appear (wait-targets.ts): these tests are about what the tool's schema takes, not that grace.
+const waitServerOnNothing = (): McpSdkServerConfigWithInstance =>
+    subagentWaitServer({ conversationId: "parent", conversations: memoryFleet().conversations, signal: new AbortController().signal, appearMs: 0 });
+
 // `target` was required although the description says `targets` replaces it, so `{targets: [...]}` failed input validation
 // before the tool ran (26 failed calls in 25 conversations, 2026-10-16..10-26).
 test("wait takes `targets` alone, and says what to name when given neither", async () => {
-    const call = await connect(
-        subagentWaitServer({ conversationId: "parent", conversations: memoryFleet().conversations, signal: new AbortController().signal }),
-    );
+    const call = await connect(waitServerOnNothing());
     const many = await call("tools/call", { name: "wait", arguments: { targets: ["kid-a", "kid-b"], timeoutSeconds: 5 } });
     expect(many.error).toBeUndefined();
     // SAFETY: the tool answers one JSON text block; `unknown` only narrows JSON.parse's `any` for toMatchObject to compare.
@@ -403,9 +406,7 @@ test("wait takes `targets` alone, and says what to name when given neither", asy
 
 test("wait accepts a one-second request and clamps it instead of rejecting its schema", async () => {
     const timers = jest.spyOn(globalThis, "setTimeout");
-    const call = await connect(subagentWaitServer({
-        conversationId: "parent", conversations: memoryFleet().conversations, signal: new AbortController().signal,
-    }));
+    const call = await connect(waitServerOnNothing());
     const reply = await call("tools/call", { name: "wait", arguments: { target: "missing", timeoutSeconds: 1 } });
     expect(timers.mock.calls.map((args) => args[1])).toContain(5_000);
     timers.mockRestore();
@@ -416,9 +417,7 @@ test("wait accepts a one-second request and clamps it instead of rejecting its s
 
 test("wait accepts a timeout over its ceiling and clamps it instead of rejecting its schema", async () => {
     const timers = jest.spyOn(globalThis, "setTimeout");
-    const call = await connect(subagentWaitServer({
-        conversationId: "parent", conversations: memoryFleet().conversations, signal: new AbortController().signal,
-    }));
+    const call = await connect(waitServerOnNothing());
     const reply = await call("tools/call", { name: "wait", arguments: { target: "missing", timeoutSeconds: 3_600 } });
     expect(reply.error).toBeUndefined();
     expect(timers.mock.calls.map((args) => args[1])).toContain(1_800_000);

@@ -75,6 +75,9 @@ export interface RunnerCommandDeps {
     readonly trees?: TreePool;
     // How long a run nobody follows waits for its parent (held-commands.ts COMMAND_UNFOLLOWED_MS unless a test says).
     readonly unfollowedMs?: number;
+    // How much of a run's output it keeps for a parent to read on (held-commands.ts COMMAND_FRAMES_BUDGET_BYTES unless a
+    // test says).
+    readonly framesBudgetBytes?: number;
 }
 
 const gitIn = async (deps: RunnerCommandDeps, cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<string> => {
@@ -196,6 +199,7 @@ export interface RunningCommands {
     readonly attach: (input: RunnerCommandAttach, signal?: AbortSignal) => AsyncGenerator<RunnerCommandFrame> | undefined;
     // The parent has the held run's exit.
     readonly ack: (runId: string) => void;
+    // Stops the run; its tree goes back as it ends, unless someone still reads it, then once they read its exit.
     readonly cancel: (runId: string) => void;
 }
 
@@ -376,6 +380,7 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
                 }
             },
             deps.unfollowedMs,
+            deps.framesBudgetBytes,
         );
         held.set(input.runId, command);
         const timer = setTimeout(() => command.controller.abort(new Error("timed out")), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -392,6 +397,6 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
         run,
         attach: (input, signal) => held.get(input.runId)?.follow(input.after, signal),
         ack: (runId) => held.get(runId)?.ack(),
-        cancel: (runId) => held.get(runId)?.controller.abort(new Error("cancelled")),
+        cancel: (runId) => held.get(runId)?.cancel(new Error("cancelled")),
     };
 };

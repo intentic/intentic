@@ -640,6 +640,11 @@ const main = async () => {
         runHere(refused ?? `${target.name} ended the run without an exit`);
         return;
     }
+    // A stop before the line started there (waiting for a tree, fetching the snapshot) ends it, not runs it here.
+    if (stopped && (exit.ran === false || (exit.code === QUEUE_SKIPPED && exit.patchBase64 === undefined))) {
+        say(`stopped before it started on ${target.name}; not run here either`);
+        process.exit(143);
+    }
     if (exit.ran === false) {
         runHere(`${target.name} could not start it (${String(exit.failure ?? "no reason given").split("\n")[0]})`);
         return;

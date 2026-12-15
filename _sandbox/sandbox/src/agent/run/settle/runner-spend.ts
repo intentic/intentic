@@ -1,5 +1,9 @@
+import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { z } from "zod";
 import { opt } from "../../../opt.js";
+import { cacheFile } from "../../../store/open-document.js";
+import type { JsonFile } from "../../../store/json-file.js";
 import type { UsageFrame } from "../turn/turn-usage.js";
 
 /* WHAT A RUNNER TURN SPENT UP TO WHERE IT WAS CUT (2026-12-15). A Claude Code turn reports its spend in the usage frame of
@@ -17,8 +21,11 @@ import type { UsageFrame } from "../turn/turn-usage.js";
    as soon as the next stream starts, the earlier one being over. A turn the parent stopped following can finish on the
    runner and come home with the next dispatch, its result then accounting for what was already booked here: what was
    booked of each stream is remembered, and a later usage frame for that stream goes on less what was booked of it (its
-   cost stands whole, since nothing booked carried one). Remembered in memory for as long as the runner keeps a turn's
-   frames: a turn that finishes after this sandbox restarted is counted whole, its booked tokens twice. */
+   cost stands whole, since nothing booked carried one). Remembered for as long as the runner keeps a turn's frames, and
+   on disk (openRunnerSpend), since the common way to lose a relay is this sandbox restarting: every runner link drops
+   with it, each relayed turn books what it owes as its dispatch unwinds, and the runner finishes the turn and hands its
+   result to the dispatch after the restart, whose usage frame would otherwise count the booked tokens twice. A cache
+   file: one this build cannot read only costs that netting, never a turn. */
 
 type SpendFrame = Extract<AgentEvent, { kind: "spend" }>;
 
@@ -64,6 +71,22 @@ interface Booked {
 
 const booked = new Map<string, Booked>();
 
+const TokensSchema = z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() });
+const BookedFileSchema = z.array(z.tuple([z.string(), z.object({ tokens: TokensSchema, through: TokensSchema, at: z.number() })]));
+type BookedFile = z.infer<typeof BookedFileSchema>;
+
+// The file the book is kept in once openRunnerSpend named it, and the load that fills the book from it.
+let file: JsonFile<BookedFile> | undefined;
+let loaded: Promise<void> | undefined;
+
+// The book as it stands, written after each change; oldest first, as the map holds it. A write that fails costs only
+// the netting of a turn that finishes after a restart, so it is not waited on.
+const save = (): void => {
+    const entries: BookedFile = [...booked];
+    // allow(silent-catch): the book stays right in memory; only a restart before the next write would miss this change.
+    void file?.update(() => entries).catch(() => undefined);
+};
+
 const keep = (stream: string, entry: Booked): void => {
     booked.delete(stream);
     booked.set(stream, entry);
@@ -73,10 +96,46 @@ const keep = (stream: string, entry: Booked): void => {
         }
         booked.delete(key);
     }
+    save();
 };
 
-/** Forgets every stream booked so far; for tests. */
-export const resetRunnerSpend = (): void => booked.clear();
+const settle = (stream: string): void => {
+    if (booked.delete(stream)) {
+        save();
+    }
+};
+
+/**
+ * The book kept under `historyRoot`, read into memory once: what earlier runs of this sandbox booked and no usage frame
+ * accounted for yet, past what BOOKED_KEPT_MS keeps. Awaited before a relay's first frame is passed.
+ */
+export const openRunnerSpend = (historyRoot: string, now: () => number = Date.now): Promise<void> => {
+    if (loaded !== undefined) {
+        return loaded;
+    }
+    const opened = cacheFile<BookedFile>(join(historyRoot, "runner-spend-booked.json"), {
+        parse: (raw) => BookedFileSchema.safeParse(raw).data,
+        fallback: () => [],
+        mode: 0o600,
+    });
+    file = opened;
+    loaded = opened.read().then((entries) => {
+        const at = now();
+        for (const [stream, entry] of entries) {
+            if (!booked.has(stream) && at - entry.at < BOOKED_KEPT_MS) {
+                booked.set(stream, entry);
+            }
+        }
+    });
+    return loaded;
+};
+
+/** Forgets every stream booked so far, and the file it was kept in; for tests. */
+export const resetRunnerSpend = (): void => {
+    booked.clear();
+    file = undefined;
+    loaded = undefined;
+};
 
 // One stream as this dispatch has it: the most its `spend` frames said, and how much of that is on the books (by a usage
 // frame, or booked as owed here or by an earlier dispatch).
@@ -154,7 +213,7 @@ export const runnerSpend = (account: () => string | undefined, now: () => number
         if (prior === undefined) {
             return frame;
         }
-        booked.delete(stream);
+        settle(stream);
         const minus = (value: number | undefined, by: number): number | undefined => (value === undefined ? undefined : less(value, by));
         return {
             ...frame,

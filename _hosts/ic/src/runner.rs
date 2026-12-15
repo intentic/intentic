@@ -100,6 +100,17 @@ pub(crate) fn verified_overlay(
     })
 }
 
+/// The run contract's extra mounts for a fresh runner: the at-rest key when there is one, and the runner's own Nix store
+/// at /nix (sandbox/nix_store.rs), which connect.rs and every recreate already mount. A runner made without it had no
+/// /nix until its first update, so it could not build the parent's Nix profile and a child needing a Nix-only toolchain
+/// failed there with "command not found" (2026-12-14, three children on omen-runner). Pure.
+fn run_mounts(key: Option<String>, slug: &str) -> String {
+    key.into_iter()
+        .chain(std::iter::once(sandbox::nix_store::mount(slug)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn up(args: Up) -> Result<()> {
     let Up {
         parent_url,
@@ -221,7 +232,7 @@ pub fn up(args: Up) -> Result<()> {
     }
     let env_pairs = nul_frame(&pairs);
     sandbox::at_rest::prepare(&key, &slug, None, true)?;
-    let mounts = key.mount()?;
+    let mounts = run_mounts(key.mount()?, &slug);
     let definition_b64 = definition
         .as_deref()
         .map(|content| base64(content.as_bytes()));
@@ -233,7 +244,7 @@ pub fn up(args: Up) -> Result<()> {
         previous_image: None,
         environment_hash: env_hash.as_deref(),
         runtime: (!runtime_lines.is_empty()).then_some(runtime_lines.as_str()),
-        mounts: mounts.as_deref(),
+        mounts: Some(mounts.as_str()),
         dns: None,
         definition_b64: definition_b64.as_deref(),
     };
@@ -257,7 +268,8 @@ pub fn up(args: Up) -> Result<()> {
     // Nothing else creates it on this machine: a runner's slug never goes through the connect flow.
     sandbox::ensure_network(&slug)?;
     // Its volumes too, labelled like a sandbox's; a launch that never starts leaves none of the ones it made.
-    let made = sandbox::connect::make_volumes(&slug);
+    let mut made = sandbox::connect::make_volumes(&slug);
+    made.extend(sandbox::nix_store::make(&slug));
     ui::step("starting-sandbox", &format!("starting runner {name}…"));
     log.section(&format!("docker run {run_image}"));
     match docker::run_argv(&argv, &log) {
@@ -354,6 +366,16 @@ fn already_gone(slug: &str, live: Option<&[String]>, leftovers: impl FnOnce() ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_runner_mounts_its_own_nix_store_beside_the_key() {
+        let nix = sandbox::nix_store::mount("runner-omen");
+        assert_eq!(run_mounts(None, "runner-omen"), nix);
+        assert_eq!(
+            run_mounts(Some("/keys/k:/run/key:ro".to_string()), "runner-omen"),
+            format!("/keys/k:/run/key:ro\n{nix}")
+        );
+    }
 
     // Without these a runner reads its free disk off the engine's growing disk, never the drive under it.
     #[test]

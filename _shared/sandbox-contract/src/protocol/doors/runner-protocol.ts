@@ -345,6 +345,10 @@ export const RunnerSyncSchema = z.object({
             // "" for the workspace root itself; every other repo sits at its root-relative dir.
             dir: z.string(),
             mainBranch: z.string().min(1),
+            // A pull's: the commits the parent's main line and the turn's branch are at as it asks. A runner whose copy of
+            // either already reads that commit skips its fetch; absent (an older parent, a branch not made yet), it fetches.
+            mainTip: z.string().regex(/^[0-9a-f]{40,64}$/u).optional(),
+            branchTip: z.string().regex(/^[0-9a-f]{40,64}$/u).optional(),
         }),
     ),
 });
@@ -530,7 +534,13 @@ export type RunnerFileFrame = z.infer<typeof RunnerFileFrameSchema>;
 // as it comes, the output files asked for, and last its end: the exit, every file it changed as a binary git patch
 // against the snapshot, and the exported files, base64.
 export const RunnerCommandFrameSchema = z.union([
-    z.object({ kind: z.literal("status"), text: z.string() }),
+    z.object({
+        kind: z.literal("status"),
+        text: z.string(),
+        // On the one frame a runner sends for frames it had to let go (held-commands.ts): how many it stands for, which
+        // a parent counting frames to read on from after a drop counts it as.
+        skipped: z.number().int().positive().optional(),
+    }),
     z.object({ kind: z.literal("output"), stream: z.enum(["stdout", "stderr"]), text: z.string() }),
     RunnerFileFrameSchema,
     z.object({

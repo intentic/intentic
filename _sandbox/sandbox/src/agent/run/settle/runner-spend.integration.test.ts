@@ -1,5 +1,9 @@
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { resetRunnerSpend, runnerSpend } from "./runner-spend.js";
+import { waitFor } from "@intentic/testing/bun";
+import { openRunnerSpend, resetRunnerSpend, runnerSpend } from "./runner-spend.js";
 
 afterEach(() => resetRunnerSpend());
 
@@ -85,6 +89,35 @@ describe("what a runner's streams counted, booked once", () => {
 
         const result: AgentEvent = { kind: "usage", stream: "s1", inputTokens: 18, outputTokens: 650 };
         expect(usages(relay([spent("s1", 18, 650), result, { kind: "done" }]))).toStrictEqual([{ kind: "usage", stream: "s1", inputTokens: 3, outputTokens: 150 }]);
+    });
+
+    it("nets a result that comes home after this sandbox restarted off what the dispatch before the restart booked", async () => {
+        const history = mkdtempSync(join(tmpdir(), "runner-spend-"));
+        const kept = join(history, "runner-spend-booked.json");
+        await openRunnerSpend(history);
+        // The restart drops the link: the dispatch unwinds and books what it saw.
+        relay([spent("s1", 12, 300), { kind: "done" }]);
+        await waitFor(() => expect(existsSync(kept)).toBe(true));
+
+        // This sandbox again, with nothing in memory and the file as it was left.
+        resetRunnerSpend();
+        await openRunnerSpend(history);
+        const result: AgentEvent = { kind: "usage", stream: "s1", inputTokens: 20, outputTokens: 700 };
+        expect(usages(relay([spent("s1", 20, 700), result, { kind: "done" }]))).toStrictEqual([{ kind: "usage", stream: "s1", inputTokens: 8, outputTokens: 400 }]);
+        // Accounted for, so out of the file too.
+        await waitFor(() => expect(JSON.parse(readFileSync(kept, "utf8"))).toStrictEqual([]));
+    });
+
+    it("leaves what was booked longer ago than the runner keeps a turn out of the book it reads back", async () => {
+        const history = mkdtempSync(join(tmpdir(), "runner-spend-"));
+        await openRunnerSpend(history);
+        relay([spent("s1", 12, 300), { kind: "done" }]);
+        await waitFor(() => expect(existsSync(join(history, "runner-spend-booked.json"))).toBe(true));
+
+        resetRunnerSpend();
+        await openRunnerSpend(history, () => Date.now() + 26 * 60 * 60_000);
+        const result: AgentEvent = { kind: "usage", stream: "s1", inputTokens: 20, outputTokens: 700 };
+        expect(usages(relay([result]))).toStrictEqual([result]);
     });
 
     it("leaves frames with no stream alone and owes nothing where no stream counted", () => {

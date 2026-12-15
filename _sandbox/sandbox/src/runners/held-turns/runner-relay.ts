@@ -277,13 +277,25 @@ async function* reattach(
     }
 }
 
-const opened = async (context: RelayContext, open: () => Promise<AsyncIterable<AgentEvent>>): Promise<AsyncIterable<AgentEvent> | undefined> => {
+// A stream that would not open, or died, on an answer of the runner's own (an ORPCError: a refused input, a handler that
+// threw) rather than a socket that went: the runner was reached and said no, so there is nothing to pick back up.
+type Refused = { readonly refused: ORPCError<string, unknown> };
+
+const opened = async (context: RelayContext, open: () => Promise<AsyncIterable<AgentEvent>>): Promise<AsyncIterable<AgentEvent> | Refused | undefined> => {
     try {
         return await open();
     } catch (error) {
         context.logger.warn({ err: error, id: context.conversationId }, "runner dispatch: the turn's stream would not open");
-        return undefined;
+        return error instanceof ORPCError ? { refused: error } : undefined;
     }
+};
+
+const isRefused = (stream: AsyncIterable<AgentEvent> | Refused | undefined): stream is Refused => stream !== undefined && "refused" in stream;
+
+// What a turn the runner refused ends on: its own reason, never "the link dropped" nor a send again.
+const refusedTurn = (context: RelayContext, refused: ORPCError<string, unknown>): AgentEvent => {
+    context.logger.warn({ id: context.conversationId, runner: context.runnerId, code: refused.code, reason: refused.message }, "runner dispatch: the runner refused the turn");
+    return { kind: "error", message: `The runner "${context.runnerId}" refused this turn: ${refused.message}` };
 };
 
 // What a relay does with each frame before it goes on: the frames relayed for it (none drops it), once whatever it waits
@@ -291,19 +303,22 @@ const opened = async (context: RelayContext, open: () => Promise<AsyncIterable<A
 export type RelayFrame = (event: AgentEvent) => readonly AgentEvent[] | Promise<readonly AgentEvent[]>;
 
 // One stream's frames, relayed until it ends or dies; a death is logged, not thrown, since the caller reads on elsewhere.
+// Returns what it died of, for a first stream the runner refused before its first frame.
 async function* drain(
     context: RelayContext,
     stream: AsyncIterable<AgentEvent> | undefined,
     seen: { readonly cursor: RelayCursor; readonly client: RunnerClient },
     frame: RelayFrame,
-): AsyncGenerator<AgentEvent> {
+): AsyncGenerator<AgentEvent, unknown> {
     try {
         for await (const event of stream ?? []) {
             seen.cursor.saw(event, seen.client);
             yield* await frame(event);
         }
+        return undefined;
     } catch (error) {
         context.logger.info({ reason: errorMessage(error), id: context.conversationId }, "runner dispatch: the turn's stream dropped");
+        return error;
     }
 }
 
@@ -329,11 +344,23 @@ export async function* relayTurn(
 ): AsyncGenerator<AgentEvent, RelayEnd> {
     const cursor = new RelayCursor(context.conversationId, first.received ?? 0);
     let client = first.client;
-    let stream = await opened(context, () => first.open(client));
+    const firstOpened = await opened(context, () => first.open(client));
+    if (isRefused(firstOpened)) {
+        yield refusedTurn(context, firstOpened.refused);
+        return { outcome: "lost", client };
+    }
+    let stream: AsyncIterable<AgentEvent> | undefined = firstOpened;
+    let firstStream = true;
     let empty = 0;
     for (;;) {
         const before = cursor.received;
-        yield* drain(context, stream, { cursor, client }, frame);
+        const died = yield* drain(context, stream, { cursor, client }, frame);
+        // The runner's own answer before the turn's first frame: refused, as when it would not open at all.
+        if (firstStream && cursor.received === 0 && died instanceof ORPCError) {
+            yield refusedTurn(context, died);
+            return { outcome: "lost", client };
+        }
+        firstStream = false;
         empty = cursor.received === before ? empty + 1 : 0;
         const next = afterStream(context, cursor, client, empty);
         if (next !== "reattach") {

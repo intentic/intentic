@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,12 @@ const daemon = async (root: string, ready: boolean): Promise<{ readonly port: nu
                     res.end(JSON.stringify(ready ? { runner: "r1", name: "omen", ready } : { runner: "r1", name: "omen", ready, why: "omen is offline" }));
                     return;
                 }
+                // Only offload-run's own POST is a run: anything else on this port (a port watcher's `GET /` finds every new
+                // listener) is not, and parsing its empty body failed the suite now and then.
+                if (req.method !== "POST" || req.url !== "/offload/runs") {
+                    res.writeHead(404).end();
+                    return;
+                }
                 const input = JSON.parse(body) as RunnerCommand;
                 asked.push(input);
                 res.writeHead(200, { "content-type": "text/event-stream" });
@@ -66,6 +72,46 @@ const daemon = async (root: string, ready: boolean): Promise<{ readonly port: nu
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     return { port: (server.address() as AddressInfo).port, asked };
+};
+
+// A daemon whose runner has every tree busy: the run waits there until offload-run's stop reaches it, and then ends as a
+// line that never started (ran: false), which offload-run otherwise runs here.
+const stalledDaemon = async (): Promise<number> => {
+    let cancelled: () => void = () => undefined;
+    const cancel = new Promise<void>((resolve) => {
+        cancelled = resolve;
+    });
+    const said = (res: ServerResponse, frame: OffloadFrame): void => void res.write(`event: message\ndata: ${JSON.stringify(frame)}\n\n`);
+    const answer = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+        if (req.method === "GET" && req.url?.startsWith("/offload/runners/") === true) {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ runner: "r1", name: "omen", ready: true }));
+            return;
+        }
+        if (req.url?.endsWith("/cancel") === true) {
+            cancelled();
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end("{}");
+            return;
+        }
+        if (req.method !== "POST" || req.url !== "/offload/runs") {
+            res.writeHead(404).end();
+            return;
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        said(res, { kind: "status", text: "every offload tree of root is busy; waiting for one" });
+        await cancel;
+        said(res, { kind: "exit", code: 143, ran: false, failure: "stopped before it started", files: {} });
+        res.end();
+    };
+    const server = createServer((req, res) => {
+        req.resume();
+        req.on("end", () => void answer(req, res));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    // SAFETY: a server listening on a TCP port answers address() with an AddressInfo, never a pipe's string or null.
+    return (server.address() as AddressInfo).port;
 };
 
 const offloadRun = (cwd: string, port: number, args: readonly string[], env: Record<string, string> = {}) =>
@@ -140,6 +186,29 @@ describe("offload-run", () => {
         expect(ran.stderr).toContain("omen is offline; running it here");
         expect(existsSync(marker)).toBe(true);
         expect(asked).toEqual([]);
+    });
+
+    test("stopped before its line started there, ends stopped and runs nothing here either", async () => {
+        const root = repo();
+        const port = await stalledDaemon();
+        const token = join(mkdtempSync(join(tmpdir(), "offload-run-token-")), "agent.token");
+        writeFileSync(token, "test-token\n");
+        const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [OFFLOAD_RUN, "--to", "r1", "--", "bash", "-c", "touch ran-here"], {
+            cwd: root,
+            env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: token, WORKSPACE_ROOT: root, INTENTIC_AGENT_SESSION: "" },
+        });
+        let stderr = "";
+        child.stderr.on("data", (chunk: Buffer) => {
+            stderr += chunk.toString();
+            // Once: a second stop is offload-run's "stop now", which exits without waiting for the runner's answer.
+            if (!child.killed && stderr.includes("waiting for one")) {
+                child.kill("SIGTERM");
+            }
+        });
+        const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+        expect(stderr).toContain("not run here either");
+        expect(code).toBe(143);
+        expect(existsSync(join(root, "ran-here"))).toBe(false);
     });
 
     test("brings back what it was asked for whole: an ignored binary in the repository and a directory under /tmp", async () => {

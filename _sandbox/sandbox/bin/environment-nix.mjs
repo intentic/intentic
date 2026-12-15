@@ -331,10 +331,13 @@ const refuseDetached = (place = storePlace()) => (place.kind === "detached" ? di
 // Why the profile must be built again from the declaration, undefined when it need not: the store is a cache of the
 // workspace's declaration, so a store that arrived empty (a move that left it behind, a volume made again) or holding
 // another processor's binaries (a move between an x86 computer and an ARM one) is rebuilt rather than left without the
-// tools the declaration names.
+// tools the declaration names. So is a profile behind its declaration: a runner's (src/environment/nix/nix-catch-up.ts), whose
+// declaration arrives by a pull from its parent after it booted, and moves on whenever the parent adds a package. Only
+// a declared attribute missing from the profile counts; one the profile carries beyond the declaration is harmless.
 const restoreReason = (config) => {
     const path = join(definitionDir(config), "packages.nix");
-    if (!existsSync(path) || !declaresSomething(readFileSync(path, "utf8")) || !storeAvailable()) {
+    const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+    if (text === undefined || !declaresSomething(text) || !storeAvailable()) {
         return undefined;
     }
     if (foreignStore()) {
@@ -342,6 +345,11 @@ const restoreReason = (config) => {
     }
     if (currentGeneration() === undefined || !existsSync(PROFILE)) {
         return "the store holds no profile for the packages it declares";
+    }
+    const carried = carriedPackages(PROFILE);
+    const lacking = carried === undefined ? [] : (declaredPackages(text) ?? []).filter((attr) => !carried.includes(attr));
+    if (lacking.length > 0) {
+        return `the profile lacks ${lacking.join(", ")}, which the declaration names`;
     }
     return undefined;
 };

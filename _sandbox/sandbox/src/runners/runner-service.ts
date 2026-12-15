@@ -24,6 +24,7 @@ import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
 import { machineFacts } from "./machine-facts.js";
+import { createNixCatchUp } from "../environment/nix/nix-catch-up.js";
 import { holdTurnGrowth, type TurnGrowthDeps } from "./held-turns/turn-growth.js";
 import { forParent } from "./held-turns/parent-frames.js";
 import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
@@ -146,11 +147,14 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
         yield* stillRunning();
         return;
     }
-    // A path resolving outside the workspace is an attempt, not an attachment; the whole turn is refused.
-    await materializeFiles(services.workspace.root, input.attachments);
     // Read as the turn is planned (child-preamble.ts, harness-servers.ts): this runner has no record of the child.
     fileDispatchedChild(services.conversations, input);
+    // Held before anything is awaited: a parent whose stream died here asks `heldTurn` next, and a turn not held yet reads
+    // as one that never arrived, which it sends again (runner-relay.ts `unsent`) while this one runs too.
     const followed = services.remoteTurns.start(input.conversationId, async function* (signal) {
+        // A path resolving outside the workspace is an attempt, not an attachment: the whole turn is refused, said in the
+        // turn as its failure (remote-turns.ts pump), so the parent ends it on the runner's reason.
+        await materializeFiles(services.workspace.root, input.attachments);
         // What its checkout is promised stands until the turn's builds are measured in it (turn-growth.ts).
         const grown = holdTurnGrowth(turnGrowthDeps(services), input.conversationId);
         try {
@@ -172,9 +176,22 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
 // A pull resets the conversation's checkout, so it waits for the turn still working in it; the parent collects that turn
 // first (runner-dispatch.ts), and anything else it never received is kept before the reset (runner-sync.ts). A push
 // waits for a turn that said `done` to finish unwinding, and once delivered the turn is let go.
-export const syncHeld = (remoteTurns: Pick<RemoteTurns, "held" | "settle" | "delivered">, deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync): AsyncGenerator<RunnerSyncLine> => {
+// `afterPull` runs once a pull has landed the parent's main here: the Nix profile catching up with the declaration it
+// brought (environment/nix/nix-catch-up.ts). It must not hold the pull, which the turn waits on.
+export const syncHeld = (
+    remoteTurns: Pick<RemoteTurns, "held" | "settle" | "delivered">,
+    deps: RunnerSyncDeps,
+    identity: RunnerIdentity,
+    input: RunnerSync,
+    afterPull: () => Promise<void> = async () => {},
+): AsyncGenerator<RunnerSyncLine> => {
     if (input.op === "pull") {
-        return remoteTurns.held(input.conversationId).state === "live" ? refusedPull() : narrated((onLine) => syncFromParent(deps, identity, input, onLine));
+        return remoteTurns.held(input.conversationId).state === "live"
+            ? refusedPull()
+            : narrated(async (onLine) => {
+                  await syncFromParent(deps, identity, input, onLine);
+                  void afterPull();
+              });
     }
     return narrated(async (onLine) => {
         await remoteTurns.settle(input.conversationId);
@@ -267,13 +284,14 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
     const presentation = filePresentationStore(services.config.historyRoot);
 
     const live = runnerLiveDeps(services, stops);
+    const nixCatchUp = createNixCatchUp({ workspaceRoot: services.workspace.root });
 
     const os = implement(runnerContract);
     return os.router({
         // Measured on every ask, by the same ruler the parent measures itself with, so its fleet advice compares like with like.
         describe: os.describe.handler(async () => await machineFacts(services.workspace.root, { budget: services.resources })),
         ping: os.ping.handler(() => ({ ok: true })),
-        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync)),
+        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync, nixCatchUp)),
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
         attachTurn: os.attachTurn.handler(({ input }) => followHeld(remoteTurns, input)),
         heldTurn: os.heldTurn.handler(({ input }) => remoteTurns.held(input.conversationId)),

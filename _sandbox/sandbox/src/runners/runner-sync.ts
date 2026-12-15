@@ -400,11 +400,18 @@ export const pushToParent = (
 const pullFromParent = (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, say: SyncSay): Promise<void> =>
     eachRepo(input.repos, (repo) => pullRepo(deps, identity, input, repo, say));
 
-const pullRepo = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, { repo, dir, mainBranch }: RunnerSync["repos"][number], say: SyncSay): Promise<void> => {
+// Whether this copy's parking ref already reads the commit the parent said its ref is at: then a fetch would bring
+// nothing, and costs a round trip and a git process on each side (two per repo, every turn; 2026-12-15 audit).
+const alreadyAt = async (identity: RunnerIdentity, cwd: string, ref: string, tip: string | undefined): Promise<boolean> =>
+    tip !== undefined && (await revParse(identity, cwd, ref)) === tip;
+
+const pullRepo = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: RunnerSync, { repo, dir, mainBranch, mainTip, branchTip }: RunnerSync["repos"][number], say: SyncSay): Promise<void> => {
     const workingDir = await ensureRepo(deps, identity, repo, dir);
     const url = runnerGitUrl(identity.parentUrl, repo);
-    say(`${repo}: fetching from the parent…`);
-    await git(identity, workingDir, ["fetch", "--no-tags", url, `+refs/heads/${mainBranch}:${PARENT_MAIN_REF}`]);
+    if (!(await alreadyAt(identity, workingDir, PARENT_MAIN_REF, mainTip))) {
+        say(`${repo}: fetching from the parent…`);
+        await git(identity, workingDir, ["fetch", "--no-tags", url, `+refs/heads/${mainBranch}:${PARENT_MAIN_REF}`]);
+    }
     const putBack = await setAsideLocalEdits(identity, workingDir, (kept) => say(`${repo}: kept uncommitted edits in the runner's copy under ${kept} before syncing`));
     const putBackOwn = await setAsideOwnUntracked(identity, workingDir);
     // Moves this mirror onto the parent's own branch name, converging rather than growing a second history.
@@ -416,14 +423,16 @@ const pullRepo = async (deps: RunnerSyncDeps, identity: RunnerIdentity, input: R
     }
     // Tolerates a branch the parent hasn't created yet: this repo just starts at main instead of failing. Any other
     // failure fails the sync, since the parent hard-resets onto what comes back and main lacks the earlier turns.
-    const fetched = await git(identity, workingDir, ["fetch", "--no-tags", url, `+refs/heads/${input.branch}:${PARENT_TURN_REF}`])
-        .then(() => true)
-        .catch(async (error: unknown) => {
-            if (await parentLacks(identity, workingDir, url, `refs/heads/${input.branch}`)) {
-                return false;
-            }
-            throw error;
-        });
+    const fetchTurn = (): Promise<boolean> =>
+        git(identity, workingDir, ["fetch", "--no-tags", url, `+refs/heads/${input.branch}:${PARENT_TURN_REF}`])
+            .then(() => true)
+            .catch(async (error: unknown) => {
+                if (await parentLacks(identity, workingDir, url, `refs/heads/${input.branch}`)) {
+                    return false;
+                }
+                throw error;
+            });
+    const fetched = (await alreadyAt(identity, workingDir, PARENT_TURN_REF, branchTip)) || (await fetchTurn());
     if (!fetched) {
         say(`${repo}: the parent has no ${input.branch} yet, starting it at ${mainBranch}`);
         await sendRescuesHome(identity, workingDir, url, repo, input.conversationId, say);

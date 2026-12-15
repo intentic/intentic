@@ -17,7 +17,7 @@ import type { DispatchServices } from "../../../runners/runner-dispatch.js";
 import { dispatchToRunner } from "../placement/runner-child-note.js";
 import { recordFrame, settleAnswered, type TurnActivity, turnActivity } from "../frames/frame-effects.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
-import { runnerSpend } from "./runner-spend.js";
+import { openRunnerSpend, runnerSpend } from "./runner-spend.js";
 import { performSettlement } from "./settle-turn.js";
 import { type MirrorEdits, mirrorEdits } from "./mirror-edits.js";
 import { SETTLE_MAX_AGE_MS, type SettlementPlan, settleProvenTurn } from "./turn-settlement.js";
@@ -106,6 +106,7 @@ async function* settledOnParent(
     let ran = false;
     // What the runner's streams counted that no usage frame accounted for, which a turn cut short goes on with (runner-spend.ts).
     const spend = runnerSpend(() => account);
+    await openRunnerSpend(services.config.historyRoot);
     const attribution = () => ({ ...opt("account", account), ...opt("actor", input.actor) });
     // Stamped per row: the account is known only once the runner's first attributed frame says it.
     const record = (row: TurnActivity): void =>

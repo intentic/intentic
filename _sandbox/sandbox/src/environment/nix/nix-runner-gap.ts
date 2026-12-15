@@ -4,8 +4,9 @@ import { nixProfilePackages } from "./nix-profile.js";
 
 /* NO WORK NOBODY PLACED GOES TO A RUNNER WITHOUT THIS SANDBOX'S NIX PACKAGES (2026-12-15). A runner is built from this
    sandbox's image and approved overlay (hosts/flows/runner-up-flow.ts), and parity compares those two. The Nix profile
-   (`environment nix`, environment/nix/nix-profile.ts) is neither: its store is a volume of the container's own, which
-   `ic runner up` does not mount and a recreate mounts empty, to be built again at boot from the workspace's declaration.
+   (`environment nix`, environment/nix/nix-profile.ts) is neither: its store is a volume of the container's own (which
+   `ic runner up` did not mount before 2026-12-15) that a recreate mounts empty, built from the workspace's declaration
+   after a pull brings one the profile is behind (nix-catch-up.ts).
    On shinobi-society the parent moved its image blocks, Rust among them, into its profile on 12-13. On 12-14 its runner
    on omen was updated at 18:15 and came back with the overlay that no longer carried them and with no /nix, reading
    "current" since its overlay now matched. Three subagents placed there at 19:10 met `cargo: command not found`, were

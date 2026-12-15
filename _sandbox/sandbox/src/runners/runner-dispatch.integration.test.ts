@@ -106,6 +106,8 @@ const runnerAt = async (
         media?: Readonly<Record<string, readonly (Buffer | undefined)[]>>;
         // The lines a sync says before its outcome, by op.
         syncLines?: Partial<Record<"pull" | "push", readonly RunnerSyncLine[]>>;
+        // What its runTurn answers instead of running the turn: the runner's own refusal.
+        refuse?: string;
     } = {},
 ) => {
     const calls: string[] = [];
@@ -142,6 +144,9 @@ const runnerAt = async (
         runTurn: os.runTurn.handler(({ input }) => {
             calls.push("runTurn");
             received.push(input);
+            if (options.refuse !== undefined) {
+                throw new ORPCError("BAD_REQUEST", { message: options.refuse });
+            }
             return dying(turns.start(input.conversationId, scriptedTurn(script)) ?? (async function* () {})());
         }),
         syncWorkspace: os.syncWorkspace.handler(async ({ input }) => {
@@ -256,11 +261,17 @@ const parent = (workspaceRoot = "/nowhere", historyRoot = "/nowhere", said: Runn
     return { services, dial, leave: () => dial(undefined) };
 };
 
-const dispatched = async (services: DispatchServices, signal?: AbortSignal, child?: () => Promise<DispatchedChild>): Promise<AgentEvent[]> => {
+const dispatched = async (
+    services: DispatchServices,
+    signal?: AbortSignal,
+    child?: () => Promise<DispatchedChild>,
+    // A follow-up turn's own: the conversation's session so far.
+    sessionId?: string,
+): Promise<AgentEvent[]> => {
     const frames: AgentEvent[] = [];
     for await (const event of dispatchRemoteTurn(
         services,
-        { conversationId: "c1", prompt: "do the thing", agent: "claude", harness: "native", placement: { kind: "runner", id: "rog" } },
+        { conversationId: "c1", prompt: "do the thing", agent: "claude", harness: "native", placement: { kind: "runner", id: "rog" }, ...opt("sessionId", sessionId) },
         "rog",
         worktree,
         signal,
@@ -437,6 +448,32 @@ test("a turn the link dropped before it reached the runner is sent again as it w
     expect(errors(frames)).toEqual([]);
     expect(noticesOf(frames).some((text) => text.includes("dropped as this turn was sent"))).toBe(true);
     expect(second.received().map((turn) => turn.prompt)).toEqual(["do the thing"]);
+});
+
+test("a follow-up turn cut before its session said it opened goes on in the conversation's session with its brief again", async () => {
+    const { services, dial, leave } = parent();
+    const second = await runnerAt(createRemoteTurns(), [delta("again"), done]);
+    const first = await runnerAt(createRemoteTurns(), [delta("a"), delta("b"), done], { dieAfter: 1, redial: () => dial(second.client) });
+    dial(first.client);
+    const frames = await dispatched(services, undefined, async () => ({ note: { title: "You are a subagent", text: "brief" } }), "s-0");
+    leave();
+    expect(work(frames)).toEqual(["a", "again"]);
+    const [carried] = second.received();
+    expect(carried?.sessionId).toBe("s-0");
+    // That session never read this turn's brief: the runner was cut before the turn said it reached it.
+    expect(carried?.childNote).toEqual({ title: "You are a subagent", text: "brief" });
+});
+
+test("a turn the runner refuses ends on the runner's reason, and is not sent again as one the link dropped", async () => {
+    const { services, dial, leave } = parent();
+    const runner = await runnerAt(createRemoteTurns(), [delta("never"), done], { refuse: "an attachment resolves outside the workspace" });
+    dial(runner.client);
+    const frames = await dispatched(services);
+    leave();
+    expect(errors(frames)).toEqual([expect.stringContaining("an attachment resolves outside the workspace")]);
+    expect(runner.received()).toHaveLength(1);
+    expect(noticesOf(frames).some((text) => text.includes("dropped as this turn was sent"))).toBe(false);
+    expect(frames.at(-1)).toEqual(done);
 });
 
 test("a turn stopped while its runner was away is not carried on when the runner comes back without it", async () => {

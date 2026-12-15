@@ -99,6 +99,31 @@ const freshRunner = (): { workspaceRoot: string; historyRoot: string; worktrees:
     worktrees: worktreesStub,
 });
 
+// The parent says where its lines are as it asks (RunnerSync mainTip, branchTip): two fetches per repo per turn otherwise.
+test("a pull whose tips the runner's copy already reads fetches nothing, and one whose main moved fetches it", async () => {
+    const runner = freshRunner();
+    const tips = async () => [{ repo: "root", dir: "", mainBranch, mainTip: await git(parentWork, ["rev-parse", mainBranch]), branchTip: await git(parentWork, ["rev-parse", "agent/conv1"]) }];
+    await syncFromParent(runner, identity, { ...sync("pull"), repos: await tips() }, () => undefined);
+
+    // Nothing reaches the git door: a token it would refuse goes through, and nothing is said of a fetch.
+    const said: string[] = [];
+    await syncFromParent(runner, { ...identity, token: "not-it" }, { ...sync("pull"), repos: await tips() }, (line) => said.push(line));
+    expect(said.some((line) => line.includes("fetching from the parent"))).toBe(false);
+    expect(said).toContain("root: up to date");
+
+    await writeFile(join(parentWork, "moved.md"), "main moved on\n");
+    await git(parentWork, ["add", "moved.md"]);
+    await git(parentWork, ["commit", "-m", "moved"]);
+    try {
+        const moved = await tips();
+        await syncFromParent(runner, identity, { ...sync("pull"), repos: moved }, () => undefined);
+        expect(await git(runner.workspaceRoot, ["rev-parse", "HEAD"])).toBe(moved[0]?.mainTip ?? "");
+        expect(existsSync(join(runner.workspaceRoot, "moved.md"))).toBe(true);
+    } finally {
+        await git(parentWork, ["reset", "--hard", "HEAD~1"]);
+    }
+});
+
 test("a conversation branch the parent has not created yet starts at main", async () => {
     const said: string[] = [];
     await syncFromParent(freshRunner(), identity, { ...sync("pull"), branch: "agent/not-yet" }, (line) => said.push(line));

@@ -113,5 +113,11 @@ export const waitTargetOf = async (actors: Actors, conversationId: string, name:
     name === undefined ? undefined : targetNamed(actors, conversationId, name, signal, appearMs);
 
 /** `targetNamed` over a call's `targets`, looked for together; undefined stays undefined ("all"). */
-export const waitTargetsOf = async (actors: Actors, conversationId: string, names: readonly string[] | undefined, signal?: AbortSignal): Promise<readonly string[] | undefined> =>
-    names === undefined ? undefined : Promise.all(names.map((name) => targetNamed(actors, conversationId, name, signal)));
+export const waitTargetsOf = async (
+    actors: Actors,
+    conversationId: string,
+    names: readonly string[] | undefined,
+    signal?: AbortSignal,
+    appearMs?: number,
+): Promise<readonly string[] | undefined> =>
+    names === undefined ? undefined : Promise.all(names.map((name) => targetNamed(actors, conversationId, name, signal, appearMs)));

@@ -1,7 +1,10 @@
 /* FRAMES A RUNNER KEEPS FOR WHOEVER READS THEM, IN ORDER, AS OFTEN AS IT TAKES: what it holds of a turn (remote-turns.ts)
    and of an offloaded line (offload/held-commands.ts), each made whether or not a parent listens. Frame N is the Nth
    ever appended, counting from zero, so a parent that saw N of them reads on from the next one on any socket. Past the
-   budget the oldest are let go; a reader starting before them gets the frame `dropped` makes for the gap first. */
+   budget the oldest are let go; a reader starting before them gets the frame `dropped` makes for the gap first, which
+   stands for all `count` of them: a reader counting what it has, to read on from after a drop, counts it as `count`,
+   so the frame has to carry it (held-commands.ts `skipped`). Counted as one, the next read starts too early and
+   replays frames the reader already has. */
 
 const sizeOf = <T>(frame: T): number => {
     try {
@@ -29,7 +32,7 @@ export class HeldFrames<T> {
 
     constructor(
         private readonly budgetBytes: number,
-        // The frame standing for `count` frames let go before the first kept one.
+        // The frame standing for `count` frames let go before the first kept one, saying how many for a reader to count.
         private readonly dropped: (count: number) => T,
     ) {}
 

@@ -14,7 +14,9 @@ import { type OutputPlan, planFrames } from "./runner-outputs.js";
    (runnerContract.attachCommand) and says when it has the exit (ackCommand), which is when the tree goes back. A run
    nobody follows for COMMAND_UNFOLLOWED_MS is stopped and its tree given back: its parent stopped waiting long before.
    A run sent without `reattach`, by a parent that cannot pick it back up, is let go as its exit is sent, and stopped
-   the moment its one stream dies, since nobody will read it again. */
+   the moment its one stream dies, since nobody will read it again; so is one its parent stopped (cancel), which no
+   parent picks back up either: its caller went away, so the ack its exit waited for never comes, and its tree used to
+   sit out COMMAND_UNFOLLOWED_MS with every other line waiting for it. */
 
 // Past this, a run's oldest frames are let go; far above a build's output, it only bounds a runaway one.
 const COMMAND_FRAMES_BUDGET_BYTES = 32 * 1024 * 1024;
@@ -34,15 +36,18 @@ export interface CommandEnding {
 // Read afresh at each use: a socket can go between two of them.
 const aborted = (signal: AbortSignal | undefined): boolean => signal?.aborted === true;
 
+// Stands for the `count` frames let go (`skipped`), which the parent adds to its count (command-relay.ts): counted as one,
+// its next re-attach read on from too early and replayed output, and file pieces, it already had.
 const droppedStatus = (count: number): RunnerCommandFrame => ({
     kind: "status",
     text: `${String(count)} earlier pieces of this run's output were too many to keep on the runner, so what follows starts after them`,
+    skipped: count,
 });
 
 export class HeldCommand {
     // Stops the line: a cancel, its timeout, or nobody following it any more.
     readonly controller = new AbortController();
-    private readonly frames = new HeldFrames<RunnerCommandFrame>(COMMAND_FRAMES_BUDGET_BYTES, droppedStatus);
+    private readonly frames: HeldFrames<RunnerCommandFrame>;
     private ending: CommandEnding | undefined;
     private followers = 0;
     // The parent has the exit, or (without `reattach`) its one stream was read past it.
@@ -52,12 +57,20 @@ export class HeldCommand {
     private released: Promise<void> | undefined;
 
     constructor(
-        // RunnerCommandStart `reattach`: the parent picks the run back up after a drop and acks its end.
-        private readonly reattach: boolean,
+        // RunnerCommandStart `reattach`: the parent picks the run back up after a drop and acks its end. Cleared by a
+        // cancel: a stopped run is picked back up by nobody.
+        private reattach: boolean,
         // Gives back the run's tree and scratch; called once, after the line is done and nobody needs what it left.
         private readonly release: () => Promise<void>,
         private readonly unfollowedMs: number = COMMAND_UNFOLLOWED_MS,
-    ) {}
+        framesBudgetBytes: number = COMMAND_FRAMES_BUDGET_BYTES,
+    ) {
+        this.frames = new HeldFrames(framesBudgetBytes, droppedStatus);
+        // Counted from now, not from a first follower leaving: a stream oRPC never iterates (its socket went, or its
+        // request was already aborted, before the first frame was asked for) never joins, and would hold the run until
+        // the runner restarts.
+        this.awaitFollower();
+    }
 
     // One of the line's frames as it comes (a status, its output).
     readonly push = (frame: RunnerCommandFrame): void => this.frames.append(frame);
@@ -74,6 +87,16 @@ export class HeldCommand {
         if (this.ending !== undefined) {
             this.collected = true;
             void this.settle();
+        }
+    }
+
+    // The parent stopped the run: the line stops, and the run is one nobody picks back up. Let go as it ends once nobody
+    // follows it, or by a follower still reading as it reads the exit.
+    cancel(reason: Error): void {
+        this.reattach = false;
+        this.controller.abort(reason);
+        if (this.followers === 0) {
+            this.abandon();
         }
     }
 
@@ -135,11 +158,17 @@ export class HeldCommand {
             this.abandon();
             return;
         }
+        this.awaitFollower();
+    }
+
+    private awaitFollower(): void {
+        clearTimeout(this.unfollowed);
         this.unfollowed = setTimeout(() => this.abandon(), this.unfollowedMs);
         this.unfollowed.unref();
     }
 
     private abandon(): void {
+        clearTimeout(this.unfollowed);
         this.abandoned = true;
         this.controller.abort(new Error("nobody follows it any more"));
         void this.settle();

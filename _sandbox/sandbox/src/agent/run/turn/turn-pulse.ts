@@ -164,3 +164,9 @@ export const endPulse = (conversationId: string | undefined, turnId: string, now
     pulses.set(pulse.conversationId, ended);
     return ended;
 };
+
+/** Every turn's record dropped: a suite's clean slate. */
+export const resetTurnPulses = (): void => {
+    pulses.clear();
+    causes.clear();
+};

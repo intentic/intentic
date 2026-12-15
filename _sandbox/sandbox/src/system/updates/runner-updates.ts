@@ -40,8 +40,9 @@ const RUNNER_UPDATE_EVERY_MS = 10 * 60_000;
 // How long a runner whose update went ahead is kept from new work for it to dial back on a new socket: the machine has
 // recreated its container by the time the update ends, and a runner's daemon boots and dials in well within this.
 export const RUNNER_BACK_MS = 5 * 60_000;
-// What the machine's update answers when the channel has nothing newer: its container was left as it was.
-const NOTHING_NEWER = /no newer sandbox image/iu;
+// What the machine's update answers when the channel has nothing newer: its container was left as it was. The machine
+// says it in its own words (_devices/machine sandboxes.ts swapResult); ic's own line is the one an older machine passed on.
+const NOTHING_NEWER = /nothing was restarted|no newer sandbox image/iu;
 // After an update that left the runner behind: an hour, then longer, up to a day.
 const RETRY_MS = [60 * 60_000, 3 * 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_000] as const;
 
