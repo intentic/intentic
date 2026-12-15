@@ -333,7 +333,7 @@ const landedFor = (tile: TileKey): string | undefined =>
         : landedLine(landedLabel(landed.value), activeSandbox.value?.name);
 // What a sign-in's landing said about itself (who, replaced or new, a tab opened for it); none for a key or a local model.
 const arrival = ref<{ readonly who?: string; readonly refreshed: boolean; readonly tab: boolean } | undefined>(undefined);
-// The provider card's own arrival (ConnectLanded.vue): what connected, where, who, and which tab is now free to close.
+// The provider panel's own arrival (ConnectLanded.vue): what connected, who, and which tab is now free to close.
 const landedCardFor = (tile: TileKey): LandedCard | undefined => {
     const provider = landed.value;
     if (provider === undefined || tileOf(provider, keyedBeside) !== tile) {
@@ -342,7 +342,6 @@ const landedCardFor = (tile: TileKey): LandedCard | undefined => {
     const facts = arrival.value;
     return {
         label: landedLabel(provider),
-        sandbox: activeSandbox.value?.name,
         who: facts?.who,
         refreshed: facts?.refreshed,
         tab: facts?.tab === true ? providerSpec(provider)?.destination : undefined,

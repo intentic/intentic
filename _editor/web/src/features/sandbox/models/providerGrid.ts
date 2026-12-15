@@ -115,11 +115,10 @@ export const linkArrival = (
     return tile === undefined ? undefined : { tile, signIn: isProviderTile(provider) && !ready(provider) };
 };
 
-// What the card of what just connected says (ConnectLanded.vue): what it is, the sandbox it went to, who signed in, whether
-// it replaced an account already here, and the provider's site whose tab the reader may now close.
+// What the row of what just connected says (ConnectLanded.vue): what it is, who signed in, whether it replaced an account
+// already here, and the provider's site whose tab the reader may now close.
 export interface LandedCard {
     readonly label: string;
-    readonly sandbox?: string | undefined;
     readonly who?: string | undefined;
     readonly refreshed?: boolean | undefined;
     readonly tab?: string | undefined;

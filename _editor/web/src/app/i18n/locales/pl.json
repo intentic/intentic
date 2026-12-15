@@ -6339,8 +6339,6 @@
         "landed": {
             "title": "Połączono {provider}",
             "refreshedTitle": "{provider} zalogowano ponownie",
-            "readyIn": "Czaty w „{sandbox}” mogą już z niego korzystać",
-            "readyHere": "Czaty w tym sandboksie mogą już z niego korzystać",
             "closeTab": "Możesz zamknąć kartę {destination}."
         },
         "preflight": {

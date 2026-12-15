@@ -40,6 +40,7 @@ import type { SignInFailureKind } from "../../../models/conversations/run/signIn
 import ConnectAttempt from "./ConnectAttempt.vue";
 import ConnectLanded from "./ConnectLanded.vue";
 import ConnectPreflight from "./ConnectPreflight.vue";
+import HeightGlide from "./HeightGlide.vue";
 import type { LandedCard } from "./providerGrid";
 import { accountOffLine } from "./accountOff";
 import { useAccountVerification } from "./useAccountVerification";
@@ -418,10 +419,34 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             </Button>
         </template>
 
-        <!-- The one thing that just happened here, with the one next move. Keyed by the landing, so a second one arrives again. -->
-        <RowNote v-if="landed" :key="`${landed.label}:${landed.who ?? ``}`" variant="block">
-            <ConnectLanded :landing="landed" :chat-label="chatLabel" @chat="emit(`chat`)" />
-        </RowNote>
+        <!-- The sign-in takes the place of the press that started it, first under the header, its own button (Open Google)
+             right below where Add stood: at the foot of the list it opened a screen away from the press, after every row.
+             What it connected then takes the sign-in's place, as the list's first row with the one next move (keyed by the
+             landing, so a second one arrives again). One box holds both and eases between their heights: the steps went in
+             one frame and the rows under them jumped up by the difference. -->
+        <HeightGlide v-if="attempt || landed">
+            <RowNote v-if="attempt" variant="block">
+                <ConnectAttempt
+                    ref="attemptBlock"
+                    :provider="provider"
+                    :phase="attempt.phase"
+                    :kind="attempt.kind"
+                    :problem="attempt.problem"
+                    :failure="attempt.failure"
+                    :finishing="finishing"
+                    @cancel="emit(`cancel`)"
+                    @retry="emit(`retry`)"
+                    @dismiss="emit(`dismiss`)"
+                />
+            </RowNote>
+            <ConnectLanded
+                v-else-if="landed"
+                :key="`${landed.label}:${landed.who ?? ``}`"
+                :landing="landed"
+                :chat-label="chatLabel"
+                @chat="emit(`chat`)"
+            />
+        </HeightGlide>
 
         <RowNote v-if="notice" variant="block">
             <Notice :of="notice" size="sm" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="emit(`dismissNotice`)" />
@@ -444,25 +469,8 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
             </div>
         </RowNote>
 
-        <!-- The sign-in takes the place of the press that started it: first under the header, its own button (Open Google)
-             right below where Add stood. At the foot of the list it opened a screen away from the press, after every row. -->
-        <RowNote v-if="attempt" variant="block">
-            <ConnectAttempt
-                ref="attemptBlock"
-                :provider="provider"
-                :phase="attempt.phase"
-                :kind="attempt.kind"
-                :problem="attempt.problem"
-                :failure="attempt.failure"
-                :finishing="finishing"
-                @cancel="emit(`cancel`)"
-                @retry="emit(`retry`)"
-                @dismiss="emit(`dismiss`)"
-            />
-        </RowNote>
-
         <!-- One sign-in at a time: said before the press that would end the other one, with the way back to it. -->
-        <RowNote v-else-if="otherLive" variant="note" icon="info-circle">
+        <RowNote v-if="attempt === undefined && otherLive" variant="note" icon="info-circle">
             <span>{{ t(`connect.providerPanel.otherLive`, { other: otherName, provider: providerName }) }}</span>
             <button type="button" :class="ui.textButton(`ml-2`)" @click="emit(`show`, otherLive)">
                 {{ t(`connect.providerPanel.showOther`, { other: otherName }) }}

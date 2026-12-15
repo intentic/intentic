@@ -6339,8 +6339,6 @@
         "landed": {
             "title": "{provider} connecté",
             "refreshedTitle": "{provider} reconnecté",
-            "readyIn": "Les chats de « {sandbox} » peuvent l'utiliser",
-            "readyHere": "Les chats de ce sandbox peuvent l'utiliser",
             "closeTab": "Vous pouvez fermer l'onglet {destination}."
         },
         "preflight": {

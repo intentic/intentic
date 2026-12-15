@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { Button } from "@intentic/ui";
+import { basePx, Button, Row, toneFill, tonePlate } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { lessMotion } from "@intentic/ui/motion";
-import { toneWash } from "@intentic/ui/tone";
-import { computed, onMounted, useTemplateRef } from "vue";
+import { computed } from "vue";
 import type { LandedCard } from "./providerGrid";
 
-// WHAT JUST CONNECTED HERE, as an arrival rather than a line of text: a tick drawn in, the panel's row washed in the
-// success tone for a moment, who signed in and where it can now be used, and the one next move. A sign-in that sent the
-// reader to the provider's page also says that page is now free to close: it is left open behind this one, and nothing
-// else told them they were done with it.
+// WHAT JUST CONNECTED HERE, said as the first row of the list it joined: a tick in the column where the accounts' meters
+// stand, the name where theirs start, who signed in beside it as each account says its own, and the one next move where
+// their Disconnect sits. A sign-in that sent the reader to the provider's page says on the line under it that the page is
+// free to close: it is left open behind this one, and nothing else told them they were done with it.
+// 2026-12-15: it was a card of its own, a 40px disc beside three stacked lines in three sizes, a fourth line loose under
+// the button, nothing in line with the rows below, and a success wash played over the box before its words had faded in.
+// The owner sent it back on layout and type. The sandbox it went to is not said: this page is that sandbox's settings.
 
 const t = useT();
 
@@ -23,37 +24,34 @@ const emit = defineEmits<{ chat: [] }>();
 const title = computed(() =>
     landing.refreshed ? t(`connect.landed.refreshedTitle`, { provider: landing.label }) : t(`connect.landed.title`, { provider: landing.label }),
 );
-const where = computed(() =>
-    landing.sandbox === undefined || landing.sandbox === `` ? t(`connect.landed.readyHere`) : t(`connect.landed.readyIn`, { sandbox: landing.sandbox }),
-);
-
-// The moment of arrival, washed in and out once on the row this sits in; still under the reduced-motion choice.
-const root = useTemplateRef<HTMLElement>(`root`);
-onMounted(() => {
-    const row = root.value?.parentElement;
-    if (row == null || !(`animate` in row) || lessMotion()) {
-        return;
-    }
-    row.animate(
-        [{ backgroundColor: `color-mix(in oklab, var(--color-success) 16%, transparent)` }, { backgroundColor: `transparent` }],
-        { duration: 1600, easing: `cubic-bezier(0.22, 1, 0.36, 1)` },
-    );
-});
+const tabLine = computed(() => (landing.tab === undefined ? undefined : t(`connect.landed.closeTab`, { destination: landing.tab })));
 </script>
 
 <template>
-    <div ref="root" class="ui-enter flex flex-col gap-3" role="status">
-        <div class="flex flex-wrap items-center gap-3">
-            <span :class="toneWash(`success`, `flex size-10 shrink-0 items-center justify-center rounded-full text-base`)">
-                <Icon name="check" class="motion-safe:animate-[ui-check-in_320ms_cubic-bezier(0.2,0.9,0.3,1.25)_120ms_both]" />
+    <!-- Tinted as a whole and arriving as a whole: the tint, the words and the press rise in on one clock, and the tick lands last. -->
+    <Row :class="toneFill(`success`, `soft`, `ui-enter`)" role="status">
+        <template #lead="{ mark }">
+            <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }">
+                <!-- The one solid mark on the list: every other row leads with a meter or a dot. -->
+                <span :class="tonePlate(`success`, `flex size-5 items-center justify-center rounded-full`)">
+                    <Icon name="check" class="text-2xs motion-safe:animate-[ui-check-in_320ms_cubic-bezier(0.2,0.9,0.3,1.25)_160ms_both]" />
+                </span>
             </span>
-            <div class="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-                <p class="text-sm font-medium text-content">{{ title }}</p>
-                <p v-if="landing.who" class="truncate text-xs text-content">{{ landing.who }}</p>
-                <p class="text-xs text-muted">{{ where }}</p>
-            </div>
+        </template>
+        <!-- The name and its note are set as an account row sets them (ConnectionRow.vue), so the two read as one list. -->
+        <template #title>
+            <span class="flex h-5 min-w-0 items-center gap-x-2.5">
+                <span class="min-w-0 truncate border border-transparent px-1">{{ title }}</span>
+                <span v-if="landing.who" v-tooltip.overflow="landing.who" class="min-w-0 flex-1 truncate text-2xs font-normal text-subtle">
+                    {{ landing.who }}
+                </span>
+            </span>
+        </template>
+        <template v-if="tabLine" #description>
+            <span class="block truncate px-[calc(0.25rem+1px)]">{{ tabLine }}</span>
+        </template>
+        <template #control>
             <Button tier="accent" size="small" :label="chatLabel ?? t(`connect.connect.startChatting`)" @click="emit(`chat`)" />
-        </div>
-        <p v-if="landing.tab" class="text-2xs text-muted">{{ t(`connect.landed.closeTab`, { destination: landing.tab }) }}</p>
-    </div>
+        </template>
+    </Row>
 </template>

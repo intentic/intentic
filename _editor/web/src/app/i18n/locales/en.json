@@ -6339,8 +6339,6 @@
         "landed": {
             "title": "{provider} connected",
             "refreshedTitle": "{provider} signed in again",
-            "readyIn": "Chats in \"{sandbox}\" can use it now",
-            "readyHere": "Chats in this sandbox can use it now",
             "closeTab": "You can close the {destination} tab."
         },
         "preflight": {
