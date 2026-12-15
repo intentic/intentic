@@ -11,12 +11,18 @@ import { type CardWords, finalReplyOf, type SpokenCard, spokenCardOf } from "./v
 // the reply's own opening), and a turn that stops on a card puts the card to the person, whose next words answer it
 // rather than queue behind it. The mic rests while the voice speaks, so the speakers are not heard as the person; with
 // `interrupt` on it stays open instead, and talking over the voice stops it.
+//
+// NEVER OVER THE PERSON (2026-12-15): a turn that ends while the person is already saying the next thing to the agent
+// (the wake listener caught its name) waits for them to finish. Said at once, the mic went deaf mid-sentence and the
+// request it was hearing was thrown away, with the screen glowing "listening" one moment and blank the next.
 
 /** The slice of the composer's voice this drives. */
 export interface TalkingVoice {
     readonly on: ComputedRef<boolean>;
     readonly speaking: Ref<boolean>;
     readonly rest: (deaf: boolean) => void;
+    /** The person is mid-sentence to the agent: what it has to say waits until they are done. */
+    readonly listening?: Ref<boolean>;
 }
 
 export interface VoiceTalkPane {
@@ -63,19 +69,31 @@ export const useVoiceTalk = (pane: VoiceTalkPane): VoiceTalk => {
     // Keys this pane started, so it rests only for its own voice, not a reply read aloud by a press elsewhere.
     const mine = (key: string | undefined): boolean => key !== undefined && key.startsWith(`talk:${pane.conversationId()}:`);
 
+    // What waits for the person to finish; only the latest, as saying something new stops what was being said anyway.
+    let held: (() => void) | undefined;
+    const listening = (): boolean => pane.voice.listening?.value === true;
+
     const speak = (key: string, text: string, as: `plain` | `reply`): void => {
         if (said.has(key)) {
             return;
         }
         said.add(key);
-        void player.say(text, {
-            key: `talk:${pane.conversationId()}:${key}`,
-            as,
-            lang: navigator.language,
-            conversationId: pane.conversationId(),
-            asked: as === `reply` ? lastAsked(pane.messages.value) : undefined,
-        });
+        const asked = as === `reply` ? lastAsked(pane.messages.value) : undefined;
+        const say = (): void =>
+            void player.say(text, { key: `talk:${pane.conversationId()}:${key}`, as, lang: navigator.language, conversationId: pane.conversationId(), asked });
+        if (listening()) {
+            held = say;
+            return;
+        }
+        say();
     };
+    watch(listening, (now) => {
+        const say = held;
+        if (!now && say !== undefined) {
+            held = undefined;
+            say();
+        }
+    });
 
     // A finished turn, while the mic is armed: its reply, said short.
     watch(pane.streaming, (now, before) => {
@@ -112,6 +130,7 @@ export const useVoiceTalk = (pane: VoiceTalkPane): VoiceTalk => {
         }
     });
     onBeforeUnmount(() => {
+        held = undefined;
         pane.voice.rest(false);
         if (mine(player.speaking.value)) {
             player.stop();

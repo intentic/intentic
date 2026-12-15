@@ -61,6 +61,7 @@ const mounted = (settings: Partial<VoiceSettings> = {}) => {
     const fake = fakePlayer();
     const on = ref(true);
     const talking = ref(false);
+    const listening = ref(false);
     const deaf: boolean[] = [];
     const messages = shallowRef<readonly ChatMessage[]>([]);
     const streaming = ref(false);
@@ -71,7 +72,7 @@ const mounted = (settings: Partial<VoiceSettings> = {}) => {
         defineComponent({
             setup() {
                 talk = useVoiceTalk({
-                    voice: { on: computed(() => on.value), speaking: talking, rest: (resting) => deaf.push(resting) },
+                    voice: { on: computed(() => on.value), speaking: talking, rest: (resting) => deaf.push(resting), listening },
                     messages,
                     streaming,
                     awaitingDecision,
@@ -89,7 +90,7 @@ const mounted = (settings: Partial<VoiceSettings> = {}) => {
         }),
     );
     app.mount(document.createElement(`div`));
-    return { talk, on, talking, deaf, messages, streaming, awaitingDecision, replies, app, ...fake };
+    return { talk, on, talking, listening, deaf, messages, streaming, awaitingDecision, replies, app, ...fake };
 };
 
 describe(`a finished turn while hands-free is on`, () => {
@@ -129,6 +130,39 @@ describe(`a finished turn while hands-free is on`, () => {
             await nextTick();
             expect(pane.said).toHaveLength(0);
         }
+    });
+});
+
+describe(`a turn that ends while the person is speaking to the agent`, () => {
+    it(`waits for them to finish, then says its reply`, async () => {
+        const pane = mounted();
+        pane.listening.value = true;
+        pane.streaming.value = true;
+        await nextTick();
+        pane.messages.value = [row({ role: `user`, text: `Fix login` }), row({ role: `assistant`, text: `Fixed.` })];
+        pane.streaming.value = false;
+        await nextTick();
+        // Said now, the mic would go deaf and lose the sentence being spoken.
+        expect(pane.said).toHaveLength(0);
+        expect(pane.deaf).not.toContain(true);
+        pane.listening.value = false;
+        await nextTick();
+        expect(pane.said.map((said) => said.text)).toEqual([`Fixed.`]);
+        expect(pane.said[0]?.options).toMatchObject({ as: `reply`, asked: `Fix login` });
+    });
+
+    it(`says nothing once the pane is gone`, async () => {
+        const pane = mounted();
+        pane.listening.value = true;
+        pane.messages.value = [row({ role: `user`, text: `Hi` }), row({ role: `assistant`, text: `Hello.` })];
+        pane.streaming.value = true;
+        await nextTick();
+        pane.streaming.value = false;
+        await nextTick();
+        pane.app.unmount();
+        pane.listening.value = false;
+        await nextTick();
+        expect(pane.said).toHaveLength(0);
     });
 });
 

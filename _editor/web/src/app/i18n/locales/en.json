@@ -5580,6 +5580,7 @@
             "instead": "{destination} instead",
             "cancel": "Cancel",
             "called": "Listening… say what you need",
+            "listening": "Listening…",
             "sentTo": "Sent: {destination}",
             "open": "Open",
             "notifyTitle": "{word} → {destination}",

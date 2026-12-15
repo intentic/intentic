@@ -6,7 +6,8 @@ import type { WakeListener } from "./useWakeListener";
 // Where listening stands, in the reader's words: one reading for the status bar's chip and the Voice settings, so the
 // two never say different things about the same microphone.
 
-export type WakeTone = `quiet` | `active` | `warning`;
+/** `active`: someone is talking within earshot; `addressed`: to the agent, by name (or while it waits for a request). */
+export type WakeTone = `quiet` | `active` | `addressed` | `warning`;
 
 export interface WakeStatus {
     readonly icon: IconName;
@@ -18,7 +19,7 @@ export interface WakeStatus {
     readonly press: `pause` | `resume` | `settings` | `none`;
 }
 
-type Reading = Pick<WakeListener, `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `word` | `speaking` | `hearing` | `micLabel`>;
+type Reading = Pick<WakeListener, `enabled` | `phase` | `mode` | `pausedUntil` | `error` | `word` | `speaking` | `hearing` | `addressed` | `micLabel`>;
 
 const failure = (listener: Reading): WakeStatus => {
     const word = listener.word.value;
@@ -57,11 +58,12 @@ export const wakeStatus = (listener: Reading, now: number): WakeStatus | undefin
         case `unsupported`:
             return failure(listener);
         case `listening`: {
+            const addressed = listener.addressed.value !== undefined || listener.mode.value === `called`;
             const busy = listener.speaking.value || listener.hearing.value > 0 || listener.mode.value !== `wake`;
             const label = listener.mode.value === `wake` ? word : t(`chat.wake.status.goOn`);
             const mic = listener.micLabel.value;
             const detail = mic === undefined ? t(`chat.wake.status.listeningDetail`, { word }) : t(`chat.wake.status.listeningWithDetail`, { word, mic });
-            return { icon: `microphone`, label, detail, tone: busy ? `active` : `quiet`, press: `pause` };
+            return { icon: `microphone`, label, detail, tone: addressed ? `addressed` : busy ? `active` : `quiet`, press: `pause` };
         }
     }
 };

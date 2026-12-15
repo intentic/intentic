@@ -1,5 +1,6 @@
 import type { SpeechLink, SpeechLinkEvents } from "./speechLink";
 import type { WakeMic } from "./wakeMic";
+import type { WakeSound } from "./wakeSounds";
 import type { WakeDeps, WakeRequest } from "./useWakeListener";
 
 // Pins the wake listener over a fake microphone and a fake wire: only a phrase that opens with the name becomes a
@@ -31,6 +32,7 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
     let held: (() => void) | undefined;
     const store = new Map<string, string>();
     let opened = 0;
+    const sounds: WakeSound[] = [];
     const mic: WakeMic = {
         label: `Microphone (HyperX QuadCast)`,
         running: () => running,
@@ -69,7 +71,7 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
         now: Date.now,
         lang: () => `pl-PL`,
         supported: () => true,
-        sound: () => {},
+        sound: (which) => sounds.push(which),
         onGesture: (listener) => {
             gestures.push(listener);
             return () => {};
@@ -95,6 +97,7 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
         quiet();
     };
     const final = (id: number, text: string): void => events?.final(id, text, 10);
+    const partial = (id: number, text: string): void => events?.partial(id, text);
     return {
         listener,
         ops,
@@ -104,6 +107,8 @@ const harness = (options: { readonly running?: boolean; readonly granted?: boole
         speak,
         quiet,
         final,
+        partial,
+        sounds,
         store,
         gestures,
         opened: () => opened,
@@ -314,4 +319,104 @@ test(`the microphone it opened is named, and picking another opens that one inst
     wake.listener.reopen();
     await settle();
     expect(wake.opened()).toBe(2);
+});
+
+const streamedOf = (ops: readonly Op[], id: number): number =>
+    ops.reduce((total, op) => total + (op.id === id && (op.kind === `begin` || op.kind === `audio`) ? op.samples : 0), 0);
+
+test(`a running guess that names the agent catches the phrase while it is spoken: claimed, said, and streamed whole with its words`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(1500);
+    expect(wake.listener.addressed.value).toBeUndefined();
+    wake.partial(0, `Leon, napraw`);
+    expect(wake.claims).toHaveLength(1);
+    expect(wake.sounds).toEqual([`heard`]);
+    expect(wake.listener.addressed.value).toEqual({ words: `napraw` });
+    // No longer a probe: it goes on streaming past where the probe would have ended.
+    wake.speak(4000);
+    expect(ended(wake.ops, 0)).toBeUndefined();
+    expect(streamedOf(wake.ops, 0)).toBeGreaterThan(PROBE);
+    wake.partial(0, `Leon, napraw build na mainie`);
+    expect(wake.listener.addressed.value).toEqual({ words: `napraw build na mainie` });
+    wake.quiet();
+    expect(ended(wake.ops, 0)).toBeGreaterThan(PROBE);
+    wake.final(0, `Leon, napraw build na mainie.`);
+    await settle();
+    // Heard in one piece: no second copy of it on the wire.
+    expect(begun(wake.ops)).toEqual([0]);
+    expect(wake.requests).toEqual([{ text: `napraw build na mainie.`, via: `wake` }]);
+    expect(wake.listener.addressed.value).toBeUndefined();
+});
+
+test(`a guess that named the agent, and a final that does not, lets go with the sound for words that went nowhere`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(1500);
+    wake.partial(0, `Leon`);
+    expect(wake.listener.addressed.value).toEqual({ words: `` });
+    wake.quiet();
+    wake.final(0, `Lyon is lovely in spring`);
+    await settle();
+    expect(wake.requests).toEqual([]);
+    expect(wake.listener.addressed.value).toBeUndefined();
+    expect(wake.sounds).toEqual([`heard`, `dropped`]);
+    expect(wake.listener.lastHeard.value).toMatchObject({ verdict: `talk` });
+});
+
+test(`a caught phrase another device of the same person holds is let go`, async () => {
+    const wake = harness({ granted: false });
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(1500);
+    wake.partial(0, `Leon, napraw`);
+    wake.quiet();
+    wake.final(0, `Leon, napraw build`);
+    await settle();
+    expect(wake.requests).toEqual([]);
+    expect(wake.listener.addressed.value).toBeUndefined();
+});
+
+test(`the name alone, caught early, waits for the request without saying it heard twice`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(1300);
+    wake.partial(0, `Leon`);
+    wake.quiet();
+    wake.final(0, `Leon.`);
+    await settle();
+    expect(wake.listener.mode.value).toBe(`called`);
+    expect(wake.sounds).toEqual([`heard`]);
+    expect(wake.requests).toEqual([]);
+});
+
+test(`a guess at talk catches nothing and claims nothing`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.speak(1500);
+    wake.partial(0, `I told Leon yesterday`);
+    expect(wake.listener.addressed.value).toBeUndefined();
+    expect(wake.claims).toEqual([]);
+    wake.speak(3000);
+    // Still a probe: nothing past its length went.
+    expect(streamedOf(wake.ops, 0)).toBe(PROBE);
+});
+
+test(`a phrase begun while a request is expected is spoken to the agent from its first sound, its guesses its words`, async () => {
+    const wake = harness();
+    wake.listener.setEnabled(true);
+    await settle();
+    wake.listener.follow(8000);
+    wake.speak(600);
+    expect(wake.listener.addressed.value).toEqual({ words: `` });
+    wake.partial(0, `i testy też`);
+    expect(wake.listener.addressed.value).toEqual({ words: `i testy też` });
+    wake.quiet();
+    wake.final(0, `i testy też`);
+    expect(wake.requests).toEqual([{ text: `i testy też`, via: `following` }]);
+    expect(wake.listener.addressed.value).toBeUndefined();
 });

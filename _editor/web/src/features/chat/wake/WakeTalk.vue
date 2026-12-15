@@ -23,6 +23,7 @@ useVoiceTalk({
         on: computed(() => props.listener.phase.value === `listening`),
         speaking: props.listener.speaking,
         rest: (deaf) => props.listener.rest(`talk`, deaf),
+        listening: computed(() => props.listener.addressed.value !== undefined),
     },
     messages: view.messages,
     streaming: view.streaming,

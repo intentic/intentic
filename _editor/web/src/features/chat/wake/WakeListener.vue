@@ -19,6 +19,7 @@ import { cardWords } from "../voice/useVoiceTalk";
 import { spokenCardOf } from "../voice/voiceCards";
 import { useWakeListener, WAKE_HOLD_MS } from "../../../models/voice/useWakeListener";
 import WakeCard from "./WakeCard.vue";
+import WakeGlow from "./WakeGlow.vue";
 import { type WakeConversation, WakeDelivery } from "./wakeDelivery";
 import { startWakeDesktop } from "./wakeDesktop";
 import { lastSaidAt } from "./wakeRoute";
@@ -154,6 +155,7 @@ const reveal = (id: string): void => {
 <template>
     <WakeTalk v-if="threadConversation !== undefined" :key="threadConversation.conversationId" :conversation="threadConversation" :listener="listener" />
     <Teleport to="body">
+        <WakeGlow :listener="listener" />
         <WakeCard :listener="listener" :delivery="delivery" @open="reveal" />
     </Teleport>
 </template>

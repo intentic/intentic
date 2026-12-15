@@ -75,8 +75,8 @@ export type SpeechTranscript = z.infer<typeof SpeechTranscriptSchema>;
 // 16 kHz mono s16le; `end` closes it, keeping its first `keep` samples (the trailing pause trimmed off); `drop`
 // abandons it. The daemon answers with `partial` text while the phrase is still being spoken, one `final` per ended
 // phrase, in order, and `status` whenever the model's readiness moves. The language is the socket's `lang` query;
-// `guesses=0` asks for finals alone, which the wake listener does: nobody reads a running guess at a room's talk, and
-// each one is a decode.
+// `guesses=0` asks for finals alone, for a listener that reads no running guess (each one is a decode). The wake
+// listener reads them: a guess at a phrase's first seconds is what names the agent while the person is still speaking.
 export const SpeechClientMessageSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("begin"), id: z.number() }),
     z.object({ type: z.literal("end"), id: z.number(), keep: z.number() }),

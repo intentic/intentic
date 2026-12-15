@@ -87,8 +87,8 @@ const DEFAULT_DEPS: SpeechLinkDeps = {
 // What goes out on the stream: the protocol's messages as JSON, and a phrase's audio as the bytes themselves.
 type StreamOut = SpeechClientMessage | ArrayBuffer;
 
-// What a stream's address asks: its language, finals alone for the wake listener, and Opus where both ends speak it.
-type StreamAsk = { lang: string; guesses?: `0`; codec?: `opus` };
+// What a stream's address asks: its language, and Opus where both ends speak it.
+type StreamAsk = { lang: string; codec?: `opus` };
 
 // How a stream socket's ops become its frames.
 interface Framer {
@@ -119,16 +119,9 @@ const pcmFramer = (send: (out: StreamOut) => void): Framer => ({
 });
 
 // The stream socket's address, and whether it asks for Opus: asked afresh on every dial, since the hello may change.
-const streamAddress = async (
-    deps: SpeechLinkDeps,
-    lang: string,
-    guesses: boolean,
-): Promise<{ readonly url: string | undefined; readonly opus: boolean }> => {
+const streamAddress = async (deps: SpeechLinkDeps, lang: string): Promise<{ readonly url: string | undefined; readonly opus: boolean }> => {
     const opus = await deps.opus();
     const asked: StreamAsk = { lang };
-    if (!guesses) {
-        asked.guesses = `0`;
-    }
     if (opus) {
         asked.codec = `opus`;
     }
@@ -341,16 +334,10 @@ const httpTransport = (lang: string, events: SpeechLinkEvents, deps: SpeechLinkD
     };
 };
 
-/** How the link is opened: `guesses: false` asks the daemon for finals alone (the wake listener, which reads no guess). */
-export interface SpeechLinkOptions {
-    readonly guesses?: boolean;
-}
-
 export const openSpeechLink = (
     lang: string,
     events: SpeechLinkEvents,
     overrides: Partial<SpeechLinkDeps> = {},
-    options: SpeechLinkOptions = {},
 ): SpeechLink => {
     const deps = { ...DEFAULT_DEPS, ...overrides };
     let state: LinkState = { kind: `dialling` };
@@ -399,7 +386,7 @@ export const openSpeechLink = (
     // The stream: the daemon hears, guesses and reports; this only frames what the segmenter says.
     const live = liveSocket<string, StreamOut>({
         mint: async () => {
-            const minted = await streamAddress(deps, lang, options.guesses !== false);
+            const minted = await streamAddress(deps, lang);
             opusSocket = minted.opus;
             return minted.url;
         },

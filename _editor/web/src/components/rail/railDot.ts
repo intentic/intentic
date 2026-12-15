@@ -10,6 +10,7 @@
 //   link ink, which some skins make the warm brown of a count's plate and of the warning
 // - fault: should answer and does not, red, so it is never read as something waiting for the reader
 // - recording: a computer of the owner's being heard, the light a camera or a microphone wears while it is on
+// - heard: the reader being heard by the agent now (its wake word caught), the accent the window's edge lights in, pulsing
 export const RAIL_DOT = {
     live: `bg-subtle`,
     busy: `bg-link motion-safe:animate-pulse`,
@@ -18,6 +19,7 @@ export const RAIL_DOT = {
     active: `bg-success motion-safe:animate-pulse`,
     fault: `bg-danger`,
     recording: `bg-danger`,
+    heard: `bg-primary-500 motion-safe:animate-pulse`,
 } as const;
 
 export type RailDot = keyof typeof RAIL_DOT;

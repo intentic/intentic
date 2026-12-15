@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { Button, Icon } from "@intentic/ui";
+import { Button, Icon, useMotion } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { CALLED_MS, type WakeListener } from "../../../models/voice/useWakeListener";
+import { meterShare } from "../../../models/voice/voiceAudio";
 import { GLANCE_MS, type WakeDelivery } from "./wakeDelivery";
 import { destinationLabel } from "./wakeWords";
 
-// The one card the wake listener draws, at the top of the window where an eye lifted from anything finds it: the words
-// it heard and where they are bound, for the moment before they go (send now, send them to the other place, or drop
-// them with Escape), or until the reader sends them when they send spoken words themselves; the name heard alone, while it waits for the request; and where the words went, for a moment after.
+// The one card the wake listener draws, at the top of the window where an eye lifted from anything finds it, in three
+// moments of one exchange:
+// - the reader speaking to the agent (the name caught, or said alone and waiting for the request): a pill with the voice
+//   it hears and the request's words as they are said, under the window's lit edge (WakeGlow.vue);
+// - the words it heard and where they are bound, for the moment before they go (send now, send them to the other place,
+//   or drop them with Escape), or until the reader sends them when they send spoken words themselves;
+// - where the words went, for a moment after.
 
 const t = useT();
 
@@ -18,10 +23,16 @@ const emit = defineEmits<{ open: [id: string] }>();
 
 const pending = computed(() => props.delivery.pending.value);
 const sent = computed(() => props.delivery.sent.value);
-const called = computed(() => pending.value === undefined && props.listener.mode.value === `called` && props.listener.modeUntil.value !== undefined);
+const addressed = computed(() => props.listener.addressed.value);
+const waitingForRequest = computed(() => props.listener.mode.value === `called` && props.listener.modeUntil.value !== undefined);
+const listening = computed(
+    () => pending.value === undefined && props.listener.phase.value === `listening` && (addressed.value !== undefined || waitingForRequest.value),
+);
+// The name said alone, nothing said since: the bar runs out on the moment it waits for the request.
+const counting = computed(() => listening.value && addressed.value === undefined && waitingForRequest.value);
 // Ticks only while a bar runs out under a card: the listener is mounted for the window's whole life, and a clock ten times
 // a second with nothing on screen kept waking the page for nothing.
-const now = useNow(() => (pending.value !== undefined && !waits.value) || called.value, 100);
+const now = useNow(() => (pending.value !== undefined && !waits.value) || counting.value, 100);
 
 const word = computed(() => props.listener.word.value);
 
@@ -31,6 +42,21 @@ const pendingLeft = computed(() => left(pending.value?.until, GLANCE_MS));
 // Waiting for the reader's Send rather than running out: no bar, and the press is the send itself, not a hurry.
 const waits = computed(() => pending.value !== undefined && pending.value.until === undefined);
 const calledLeft = computed(() => left(props.listener.modeUntil.value, CALLED_MS));
+
+// The words so far, their end where they run long: what is being said now is what the reader checks.
+const SHOWN_CHARS = 64;
+const words = computed(() => {
+    const said = addressed.value?.words ?? ``;
+    return said.length <= SHOWN_CHARS ? said : `…${said.slice(-SHOWN_CHARS).replace(/^\S*\s/u, ``)}`;
+});
+
+// The voice it hears, as five bars that rise with it; even and still where the reader asked for less motion.
+const { reduced } = useMotion();
+const BARS = [0.5, 0.8, 1, 0.75, 0.45];
+const bars = computed(() => {
+    const voice = reduced.value || !listening.value ? 0.4 : meterShare(props.listener.level.value);
+    return BARS.map((share) => Math.round(4 + voice * 12 * share));
+});
 
 const onKey = (event: KeyboardEvent): void => {
     if (event.key === `Escape` && pending.value !== undefined) {
@@ -46,6 +72,7 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
 <template>
     <div class="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3" aria-live="polite">
         <Transition
+            mode="out-in"
             enter-active-class="transition duration-150 ease-out"
             enter-from-class="-translate-y-2 opacity-0"
             leave-active-class="transition duration-150 ease-in"
@@ -83,14 +110,22 @@ onBeforeUnmount(() => window.removeEventListener(`keydown`, onKey, { capture: tr
             </section>
 
             <section
-                v-else-if="called"
+                v-else-if="listening"
                 role="status"
-                class="pointer-events-auto relative flex items-center gap-2 overflow-hidden rounded-full border border-line-strong bg-card px-3.5 py-2 text-xs text-content shadow-lg"
-                data-wake="called"
+                class="pointer-events-auto relative flex max-w-md min-w-0 items-center gap-2.5 overflow-hidden rounded-full border border-primary-500/50 bg-card py-2 pr-3.5 pl-3 text-sm text-content shadow-lg"
+                data-wake="listening"
             >
-                <Icon name="microphone" class="animate-pulse text-primary-500" />
-                {{ t(`chat.wake.called`, { word }) }}
-                <div class="absolute inset-x-0 bottom-0 h-0.5 bg-primary-500/70" :style="{ width: `${calledLeft * 100}%` }"></div>
+                <span class="flex h-4 shrink-0 items-center gap-0.5" aria-hidden="true">
+                    <span v-for="(height, index) in bars" :key="index" class="w-0.75 rounded-full bg-primary-500" :style="{ height: `${height}px` }"></span>
+                </span>
+                <span class="shrink-0 font-semibold text-primary-500">{{ word }}</span>
+                <span v-if="words === ``" class="min-w-0 truncate text-muted">{{
+                    addressed === undefined ? t(`chat.wake.called`, { word }) : t(`chat.wake.listening`)
+                }}</span>
+                <!-- Not announced word by word: the card that follows reads the whole request out once. -->
+                <span v-else class="min-w-0 truncate" aria-hidden="true">{{ words }}</span>
+                <span class="h-3.5 w-px shrink-0 bg-content motion-safe:animate-pulse" aria-hidden="true"></span>
+                <div v-if="counting" class="absolute inset-x-0 bottom-0 h-0.5 bg-primary-500/70" :style="{ width: `${calledLeft * 100}%` }"></div>
             </section>
 
             <!-- A chip floating over the page: the card's last word, and the way to the conversation it went to. -->

@@ -6,7 +6,7 @@ import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
 import { openSpeechLink, type SpeechLink, type SpeechLinkEvents } from "./speechLink";
 import { voiceUnsupported } from "./useVoiceInput";
 import { createSegmenter, type Segmenter } from "./voiceAudio";
-import { type HeardVerdict, PhraseGate, type WakeMode, type WakeRequest } from "./phraseGate";
+import { type Addressed, type HeardVerdict, PhraseGate, type WakeMode, type WakeRequest } from "./phraseGate";
 import { type OpenWakeMic, openWakeMic, type WakeMic } from "./wakeMic";
 import { playWakeSound, type WakeSound, wakeSoundMs } from "./wakeSounds";
 
@@ -15,7 +15,8 @@ export type { HeardVerdict, WakeMode, WakeRequest } from "./phraseGate";
 // LISTENING FOR THE AGENT'S NAME, on a device whose reader switched it on: the microphone stays open, the silence
 // segmenter (voiceAudio.ts) cuts what it hears into phrases, and only a phrase that opens with the wake word becomes a
 // request (phraseGate.ts). Hearing is this sandbox's own model, the one dictation uses, over the same live wire
-// (speechLink.ts), asked for finals alone. Nothing heard is kept.
+// (speechLink.ts), with its running guesses, which name the agent while the person is still speaking (`addressed`).
+// Nothing heard is kept.
 //
 // What a phrase means is decided when it opens, by the listener's mode:
 // - `wake`: listening for the name. "Leon, fix the build" is a request; "Leon" alone moves to `called`.
@@ -99,6 +100,8 @@ class Listener {
     readonly speaking = ref(false);
     /** Phrases sent and not heard back yet. */
     readonly hearing = ref(0);
+    /** The person is speaking to the agent now, and what they have said to it so far (phraseGate.ts). */
+    readonly addressed = shallowRef<Addressed>();
     /** The open microphone's name, as the browser gives it; undefined while none is open or it gives none. */
     readonly micLabel = ref<string>();
     readonly lastHeard = ref<LastHeard>();
@@ -140,12 +143,16 @@ class Listener {
                 }
             },
             called: this.called,
+            // Said while the person is still speaking: no rest, which would cut the very phrase it answers.
+            caught: () => deps.sound(`heard`),
+            missed: () => this.sound(`dropped`),
             heard: (text, verdict) => {
                 this.lastHeard.value = { text: text.trim(), verdict, at: deps.now() };
             },
             idle: this.idleLater,
             speaking: this.speaking,
             hearing: this.hearing,
+            addressed: this.addressed,
         });
     }
 
@@ -258,7 +265,7 @@ class Listener {
         clearTimeout(this.linkIdle);
         this.link ??= this.deps.openLink(this.deps.lang(), {
             status: () => {},
-            partial: () => {},
+            partial: (id, text) => this.gate.partial(id, text),
             final: (id, text) => this.gate.final(id, text),
             failed: (id, failure) => {
                 if (failure === `phrase`) {
@@ -310,11 +317,13 @@ class Listener {
         this.setMode(`wake`);
     }
 
-    private readonly called = (): void => {
+    // `announced`: a running guess already caught the name and said so (phraseGate.ts), so the sound is not played twice.
+    private readonly called = (announced = false): void => {
+        const promoted = this.gate.promote();
         // A request already being spoken is kept rather than cut by the sound's rest: it is the one just asked for.
-        if (this.gate.promote()) {
+        if (!announced && promoted) {
             this.deps.sound(`heard`);
-        } else {
+        } else if (!announced) {
             this.sound(`heard`);
         }
         this.setMode(`called`, CALLED_MS);
@@ -478,6 +487,7 @@ export type WakeListener = Pick<
     | `level`
     | `speaking`
     | `hearing`
+    | `addressed`
     | `micLabel`
     | `lastHeard`
     | `deaf`
@@ -540,7 +550,7 @@ const pageStorage = (): WakeDeps[`storage`] => {
 
 export const pageWakeDeps = (): WakeDeps => ({
     openMic: openWakeMic,
-    openLink: (lang, events) => openSpeechLink(lang, events, {}, { guesses: false }),
+    openLink: (lang, events) => openSpeechLink(lang, events),
     claim: (device, holdMs) =>
         sandboxRaw(`POST /speech/wake`, { input: { device, holdMs } }).then(
             ({ granted }) => granted,

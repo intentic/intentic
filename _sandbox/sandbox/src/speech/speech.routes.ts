@@ -128,8 +128,8 @@ interface Phrase {
     readonly samplesOf: (frame: Uint8Array) => Float32Array;
 }
 
-// What a stream's address asks: its language; `guesses=0`, finals alone (the wake listener's), so no decode is spent on a
-// running guess nobody reads; and `codec=opus`, asked only where the hello named it (voiceCodecs), under which each
+// What a stream's address asks: its language; `guesses=0`, finals alone (an editor's wake listener before it read them),
+// so no decode is spent on a running guess nobody reads; and `codec=opus`, asked only where the hello named it (voiceCodecs), under which each
 // binary frame is one 20 ms Opus packet for its phrase's own decoder rather than 16 kHz s16le.
 const streamAsks = (url: string) => {
     const asked = new URL(url).searchParams;
