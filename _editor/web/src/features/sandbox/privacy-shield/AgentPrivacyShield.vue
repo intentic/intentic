@@ -168,7 +168,7 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                                 @update:model-value="(next: PrivacyShieldMode) => write(`shield`, (current) => ({ ...current, mode: next }))"
                             />
                         </template>
-                        <template #below>
+                        <template v-if="modeNote || (running && status !== undefined)" #below>
                             <div class="flex flex-col gap-1.5 text-2xs text-muted">
                                 <p v-if="modeNote">{{ modeNote }}</p>
                                 <!-- What the shield has done so far, as plain counts; there is nothing to count while it is off. -->
