@@ -57,17 +57,24 @@ describe(`netd's tunnel reports`, () => {
             (first: unknown, second?: string): void => {
                 lines.push(typeof first === "string" ? [level, first, undefined] : [level, second ?? "", first]);
             };
-        const report = tunnelReports({ info: record("info"), warn: record("warn"), error: record("error") } as never, {
-            notifyIfAway: (notification) => {
-                pushed.push(notification);
-                return Promise.resolve({ delivered: 1, failed: 0 });
+        let cameUp = 0;
+        const report = tunnelReports(
+            { info: record("info"), warn: record("warn"), error: record("error") } as never,
+            {
+                notifyIfAway: (notification) => {
+                    pushed.push(notification);
+                    return Promise.resolve({ delivered: 1, failed: 0 });
+                },
+                withdraw: (notification) => {
+                    withdrawn.push(notification);
+                    return Promise.resolve({ delivered: 1, failed: 0 });
+                },
             },
-            withdraw: (notification) => {
-                withdrawn.push(notification);
-                return Promise.resolve({ delivered: 1, failed: 0 });
+            () => {
+                cameUp += 1;
             },
-        });
-        return { lines, pushed, withdrawn, report };
+        );
+        return { lines, pushed, withdrawn, report, cameUp: () => cameUp };
     };
     const dropped = (reason: string, refused?: TunnelReport["refused"]): TunnelReport => ({
         kind: "tunnel",
@@ -88,6 +95,19 @@ describe(`netd's tunnel reports`, () => {
             ["warn", "the ingress tunnel dropped", { reason: "no frame from the far end in 46s" }],
             ["warn", "the ingress tunnel dropped", { reason: "could not dial the edge: connection refused" }],
         ]);
+    });
+
+    // netd repeats the state to every hello; only the edge may make the reach reporter probe again.
+    it(`tells the reach reporter once per time the tunnel comes up, not on each repeat`, () => {
+        const { report, cameUp } = watch();
+        report(true, { kind: "tunnel", connected: true });
+        report(true, { kind: "tunnel", connected: true });
+        expect(cameUp()).toBe(1);
+        report(false, dropped("the edge refused the tunnel: 502 Bad Gateway"));
+        report(false, dropped("the edge refused the tunnel: 502 Bad Gateway"));
+        expect(cameUp()).toBe(1);
+        report(true, { kind: "tunnel", connected: true });
+        expect(cameUp()).toBe(2);
     });
 
     it(`raises one notification while another copy holds the tunnel, and replaces it once this one holds it again`, () => {

@@ -148,6 +148,78 @@ describe("createReachReporter", () => {
         expect(posted).toHaveLength(settled);
     });
 
+    /* 2026-12-15: the dev ingress crash-looped for longer than the give-up window. Once it was back the address answered,
+     * but the verdict stayed "unreachable, not retrying" and the editor kept its warning until the sandbox restarted. */
+    it("probes again when the tunnel comes up after it gave up, and reports the address reachable", async () => {
+        let answering = false;
+        stubGlobal("fetch", async () =>
+            answering ? new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }) : new Response("error code: 502", { status: 502 }),
+        );
+        const reporter = createReachReporter(config, logger, undefined, noCgroup);
+        reporter.start({ by: "tunnel" });
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(reporter.status()).toMatchObject({ state: "unreachable", retrying: false });
+
+        answering = true;
+        reporter.tunnelUp();
+        await settle();
+
+        expect(reporter.status().state).toBe("reachable");
+        expect(posted.slice(-2).map((post) => (post.body as { reach: string }).reach)).toEqual(["checking", "reachable"]);
+    });
+
+    it("probes at once when the tunnel comes up between misses, rather than at the end of the wait", async () => {
+        let answering = false;
+        const probe = jest.fn(async () =>
+            answering ? new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }) : new Response("nope", { status: 502 }),
+        );
+        stubGlobal("fetch", probe);
+        const reporter = createReachReporter(config, logger, undefined, noCgroup);
+        reporter.start({ by: "tunnel" });
+        await settle();
+        expect(reporter.status().state).toBe("unreachable");
+
+        answering = true;
+        reporter.tunnelUp();
+        await settle();
+
+        expect(probe).toHaveBeenCalledTimes(2);
+        expect(reporter.status().state).toBe("reachable");
+        // The superseded loop's wait ends with its signal and schedules nothing more.
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(probe).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves a proved, a pending, a refused or a stopped verdict alone when the tunnel comes up", async () => {
+        const probe = jest.fn(async () => new Response(JSON.stringify({ sandboxId: OWN_ID }), { status: 200 }));
+        stubGlobal("fetch", probe);
+        const proved = createReachReporter(config, logger, undefined, noCgroup);
+        proved.start({ by: "tunnel" });
+        await settle();
+        proved.tunnelUp();
+        await settle();
+        expect(probe).toHaveBeenCalledTimes(1);
+
+        const unstarted = createReachReporter(config, logger, undefined, noCgroup);
+        unstarted.tunnelUp();
+        const refused = createReachReporter(config, logger, undefined, noCgroup);
+        refused.start({ by: "loopback", reason: "no INGRESS_URL, so there is no edge to dial" });
+        refused.tunnelUp();
+        await settle();
+        expect(unstarted.status()).toEqual({ state: "off" });
+        expect(refused.status()).toMatchObject({ state: "unreachable", retrying: false });
+
+        stubGlobal("fetch", async () => new Response("nope", { status: 502 }));
+        const stopped = createReachReporter(config, logger, undefined, noCgroup);
+        stopped.start({ by: "tunnel" });
+        await settle();
+        stopped.stop();
+        stopped.tunnelUp();
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(stopped.status().state).toBe("unreachable");
+        expect(probe).toHaveBeenCalledTimes(1);
+    });
+
     /* WHAT A STOP LEAVES BEHIND. stop() used to clear only the timer between probes, so a stop that landed while the
      * "checking" post or a probe was in flight still probed, reported and scheduled the next probe after it. */
     it("probes nothing after a stop that lands while it is still saying it is checking", async () => {

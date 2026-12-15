@@ -46,6 +46,10 @@ export interface ReachReporter {
     readonly start: (posture: ReachPosture) => void;
     readonly stop: () => void;
     readonly status: () => ReachState;
+    /* NETD'S TUNNEL TO THE EDGE CAME UP, the one moment an unreachable verdict is known to be stale. Without it a fabric
+       down longer than the give-up window (a dev ingress crash-looping, an edge redeploy) left the "does not answer at its
+       public address" card standing after the address was answering again, until somebody restarted the sandbox. */
+    readonly tunnelUp: () => void;
 }
 
 const wording = (publicUrl: string) => ({
@@ -81,6 +85,21 @@ export const probeSelf = async (
     return { ok: true };
 };
 
+// Where boot stands, riding each report: absent until the tracker exists.
+const bootSnapshot = (tracker: BootTracker | undefined): { ready: boolean; step?: string; done: number; total: number } | undefined => {
+    const progress = tracker?.progress();
+    if (progress === undefined) {
+        return undefined;
+    }
+    const running = progress.steps.find((step) => step.state === "running");
+    return {
+        ready: progress.ready,
+        ...(running === undefined ? {} : { step: running.label }),
+        done: progress.steps.filter((step) => step.state === "done" || step.state === "failed").length,
+        total: progress.steps.length,
+    };
+};
+
 // `bootOf` is fetched at call time since the reporter and tracker are composed in the same literal (composition.ts); it
 // rides boot progress and CPU throttling onto the report, both optional and absent from an older daemon.
 export const createReachReporter = (
@@ -90,26 +109,14 @@ export const createReachReporter = (
     cgroup: () => Promise<CgroupReading> = () => readCgroup(),
 ): ReachReporter => {
     let status: ReachState = { state: "off" };
+    // Whether start() began probing and stop() has not ended it: only then may a tunnel coming up probe again.
+    let probing = false;
     let unsubscribeBoot: (() => void) | undefined;
     // From start() to stop(). A stop aborts the probe in flight and ends the wait between probes, and the loop reads it
     // after every step, so nothing is probed, reported or scheduled once it has happened.
     const watching = new Latest();
     const publicUrl = config.sandbox.publicUrl;
     const expectedId = sandboxIdFromToken(config.connectToken);
-
-    const bootSnapshot = (): { ready: boolean; step?: string; done: number; total: number } | undefined => {
-        const progress = bootOf()?.progress();
-        if (progress === undefined) {
-            return undefined;
-        }
-        const running = progress.steps.find((step) => step.state === "running");
-        return {
-            ready: progress.ready,
-            ...(running === undefined ? {} : { step: running.label }),
-            done: progress.steps.filter((step) => step.state === "done" || step.state === "failed").length,
-            total: progress.steps.length,
-        };
-    };
 
     // Best-effort by construction: a platform that can't be reached is the announce's problem to report, not this one's
     // to duplicate.
@@ -118,7 +125,7 @@ export const createReachReporter = (
         if (reach === "off") {
             return;
         }
-        const boot = bootSnapshot();
+        const boot = bootSnapshot(bootOf());
         const cpu = (await cgroup()).cpuThrottle;
         // Sent on every report: this is the only channel that still works when the tunnel itself is broken.
         // Read from the env the container was STARTED with: boot seals the grant out of process.env, and reading what is
@@ -197,10 +204,22 @@ export const createReachReporter = (
                 return;
             }
             status = { state: "checking", at: Date.now() };
+            probing = true;
             reportWhenConverged();
             void watch(watching.next());
         },
+        tunnelUp: () => {
+            // "checking" has a probe on its way and "reachable" is proved; only a standing miss is worth probing again,
+            // and at once, with a fresh give-up window, whether the loop is between probes or has already given up.
+            if (!probing || status.state !== "unreachable") {
+                return;
+            }
+            logger.info({ publicUrl }, "the tunnel is up again: probing the public address again");
+            status = { state: "checking", at: Date.now() };
+            void watch(watching.next());
+        },
         stop: () => {
+            probing = false;
             watching.abort();
             unsubscribeBoot?.();
             unsubscribeBoot = undefined;

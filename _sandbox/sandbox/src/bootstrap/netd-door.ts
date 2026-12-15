@@ -135,6 +135,8 @@ const heldAgainNotice = () => ({
 export const tunnelReports = (
     logger: Pick<Logger, "info" | "warn" | "error">,
     push: Pick<PushSender, "notifyIfAway" | "withdraw">,
+    // Called once per down-to-up edge: the reach reporter probes the public address again (reach-report.ts tunnelUp).
+    cameUp: () => void = () => {},
 ): ((connected: boolean, report: TunnelReport) => void) => {
     let up = false;
     let reason: string | undefined;
@@ -166,6 +168,7 @@ export const tunnelReports = (
             if (!up) {
                 logger.info("reachable: the ingress tunnel is registered");
             }
+            const edge = !up;
             if (elsewhere !== undefined) {
                 logger.info({ host: elsewhere }, "this copy of the sandbox holds its tunnel again");
                 void push.withdraw(heldAgainNotice());
@@ -174,6 +177,9 @@ export const tunnelReports = (
             reason = undefined;
             elsewhere = undefined;
             deleted = false;
+            if (edge) {
+                cameUp();
+            }
             return;
         }
         if (up || report.reason !== reason) {
@@ -414,7 +420,7 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
             }
         },
         // netd repeats where the tunnel stands to every Node that says hello; only a change is news.
-        onTunnel: tunnelReports(logger, services.pushSender),
+        onTunnel: tunnelReports(logger, services.pushSender, () => services.reach.tunnelUp()),
         // A password the person typed at a hidden prompt in an editor terminal: Passwords may keep it (terminal-capture.ts).
         onHiddenLine: ({ session, prompt, value }) => hiddenLines.entered(session, prompt, value),
         // Where the computers' uplinks stand, for remote access (hosts/remote/), which registers them with netd.
