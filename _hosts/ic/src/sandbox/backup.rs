@@ -871,7 +871,10 @@ pub fn auto_skip(
 /// When the sandbox's container stopped, while it is stopped: docker's `State.FinishedAt`. None while it runs, when there
 /// is no container, or when it never ran (docker's zero time), which all leave the daily rule alone.
 fn stopped_at(slug: &str) -> Option<u64> {
-    let state = docker::inspect(&container_of(slug), "{{.State.Running}}|{{.State.FinishedAt}}")?;
+    let state = docker::inspect(
+        &container_of(slug),
+        "{{.State.Running}}|{{.State.FinishedAt}}",
+    )?;
     let (running, finished) = state.trim().split_once('|')?;
     if running == "true" {
         return None;
@@ -1652,7 +1655,10 @@ mod tests {
         // Never backed up: stopped or not, it goes now.
         assert_eq!(auto_skip(None, now, false, false, Some(now - day)), None);
         // It ran after its last backup and has stopped since: one more.
-        assert_eq!(auto_skip(Some(now - 2 * day), now, false, false, Some(now - day)), None);
+        assert_eq!(
+            auto_skip(Some(now - 2 * day), now, false, false, Some(now - day)),
+            None
+        );
         // Within the day, the daily rule still holds.
         assert!(auto_skip(Some(now - 3_600_000), now, false, false, Some(now - 60_000)).is_some());
         // Backed up after it stopped: nothing changed, however long ago that was.

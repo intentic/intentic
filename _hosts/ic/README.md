@@ -1040,7 +1040,8 @@ flowchart LR
     pipe (36–40 against 284 MB/s on omen), so `ic engine start` keeps a relay running (`ic engine relay`,
     [src/engine/relay.rs](src/engine/relay.rs)) that serves the engine on `\\.\pipe\<distro>.<user>` and carries
     each connection to the TLS endpoint. `engine.json` names it (`pipe`), and ic, the desktop app and the machine agent
-    use it while it is there and TLS on TCP otherwise. See [engine/README.md](engine/README.md#its-named-pipe).
+    use it while a relay listens on it and TLS on TCP otherwise. A newer ic's relay joins the pipe beside the older
+    one, which listens until the newer one serves. See [engine/README.md](engine/README.md#its-named-pipe).
   - **WSL distros, and what they keep.** `ic engine wsl enable <distro>` makes the engine a WSL distro's Docker as
     Docker Desktop's integration does (its socket, its `/home` paths for bind mounts, `docker` with compose and
     buildx, a systemd unit that redoes it at every start; beside Docker Desktop's integration, a docker context instead

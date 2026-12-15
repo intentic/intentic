@@ -218,9 +218,20 @@ Docker's own pipes are, so a client's end of stdin reaches the engine. The relay
 (`~/.intentic/engine/relay/`), so the ic the machine agent updates is never locked, and a newer ic's start hands the
 pipe over to its own copy. An idle relay wakes for nothing: it waits on its next client and on a change notification for
 that folder, and `relay/current` is replaced by a rename, so a newer start or a stop reaches it at once (before
-2026-12-07 it read the file every five seconds). `engine.json` names the pipe (`pipe`); ic, the desktop app and the machine agent use it while
-it is there and the TLS endpoint otherwise (`intentic_docker_host::engine_pipe`), so a relay that is not running costs
-speed, not commands. `ic engine stop`, `hold` and `remove` end it; `ic engine status` shows it (`pipe`).
+2026-12-07 it read the file every five seconds). `engine.json` names the pipe (`pipe`); ic, the desktop app and the machine
+agent use it while a relay listens on it and the TLS endpoint otherwise (`intentic_docker_host::engine_pipe`), so a relay
+that is not running costs speed, not commands. `ic engine stop`, `hold` and `remove` end it; `ic engine status` shows it
+(`pipe`).
+
+The handover leaves no gap. A newer start names its copy in `relay/current` and starts it. The newer relay takes the
+pipe's name if it is free. Otherwise it adds an instance to the pipe that holds the name, provided that pipe is owned
+by this account (every relay's pipe names this account as its owner and lets in only it and SYSTEM). It then writes its
+name to `relay/serving`. The older relay keeps listening until then, and afterwards serves only the connections it
+already has. A stop (an empty `relay/current`) ends it at once. On 2026-12-15 the older relay stopped listening as soon
+as `relay/current` changed, and its connections kept the name for the whole ten minutes they may drain: a `docker
+events` stream never ends. The newer relay waited 20 seconds for the name and gave up. Clients counted the pipe as
+there, since its name existed, and every `docker` timed out for ten minutes against an engine that answered on TCP the
+whole time. Now a pipe whose every instance stays taken has nobody listening, and clients take TCP.
 
 Measured on omen the same evening, runs interleaved on a laptop busy with other work (1 GiB each):
 

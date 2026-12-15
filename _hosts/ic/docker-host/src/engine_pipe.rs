@@ -7,8 +7,8 @@
 //! because its CLI talks to a named pipe. So `ic` runs a relay (`ic engine relay`, its engine/relay.rs) that serves the
 //! engine on a pipe of its own and carries each connection to the TLS endpoint, and `engine.json` names it (`pipe`).
 //!
-//! The pipe is the fast way, never the only one: every client uses it only while it is there, and the TCP endpoint
-//! otherwise, so a relay that is not running costs speed and nothing else.
+//! The pipe is the fast way, never the only one: every client uses it only while a relay listens on it, and the TCP
+//! endpoint otherwise, so a relay that is not running costs speed and nothing else.
 
 /// The pipe's last path segment for `distro` and the Windows account `user`: a test engine's distro has a pipe of its
 /// own, and so does every account on a shared PC (pipe names are machine-wide). Anything but a letter, digit, dot,
@@ -60,20 +60,24 @@ pub fn choose<'a>(
     }
 }
 
-/// Whether a pipe of this path is served now, without connecting to it: `WaitNamedPipeW` answers at once when there is
-/// no such pipe, and when one of its instances is free; a pipe whose instances are all busy is still there.
+/// How long [`present`] waits for a free instance of a pipe whose instances are all taken. A relay makes its next
+/// instance the moment a client takes one, so a live relay's pipe is short of a free one for well under this.
+#[cfg(windows)]
+const FREE_WAIT_MS: u32 = 200;
+
+/// Whether a relay serves this pipe now, without connecting to it: one of its instances is free for a client, or is
+/// within FREE_WAIT_MS (`WaitNamedPipeW` answers at once when there is no such pipe, and when an instance is free).
+/// A pipe whose instances are all taken for longer has nobody listening: a replaced relay's connections draining, which
+/// keep the name for up to ten minutes. Before 2026-12-15 such a pipe counted as there, so every `docker` went to it,
+/// waited for an instance that never came, and timed out against an engine that answered on TCP the whole time.
 #[cfg(windows)]
 pub fn present(path: &str) -> bool {
     extern "system" {
         fn WaitNamedPipeW(name: *const u16, timeout_ms: u32) -> i32;
     }
-    const ERROR_FILE_NOT_FOUND: i32 = 2;
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; the call only reads it.
-    if unsafe { WaitNamedPipeW(wide.as_ptr(), 1) } != 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() != Some(ERROR_FILE_NOT_FOUND)
+    unsafe { WaitNamedPipeW(wide.as_ptr(), FREE_WAIT_MS) != 0 }
 }
 
 /// No named pipes off Windows: always the TCP endpoint.

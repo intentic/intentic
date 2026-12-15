@@ -1,7 +1,8 @@
 //! Optional message-mode pipe speeds Windows Docker I/O: one per distro/account, remote clients denied, only that account and SYSTEM allowed.
 //! Forward to the TLS endpoint with the account certificate only after client data; zero-length messages represent half-close.
 //! Run hashed ic copies so upgrades cannot replace a live relay; relay/current selects the serving copy and old copies drain connections.
-//! Stop/hold/remove clear that file. Clients use engine.json's pipe when present and fall back to TLS otherwise.
+//! A newer copy joins the pipe beside the older one, which listens until the newer names itself in relay/serving.
+//! Stop/hold/remove clear relay/current. Clients use engine.json's pipe while a relay listens on it and fall back to TLS otherwise.
 
 use std::ffi::c_void;
 use std::io::{self, BufRead, Read, Write};
@@ -24,8 +25,10 @@ use super::record::EngineRecord;
 const LOOK_EVERY_MS: u32 = 5_000;
 /// How long `ic engine start` waits for a relay it started to say it holds the pipe.
 const READY_WAIT: Duration = Duration::from_secs(10);
-/// How long a newer relay waits for an older one to let go of the pipe.
+/// How long a relay tries to claim the pipe, or to join the one this account already holds, before it gives up.
 const HANDOVER: Duration = Duration::from_secs(20);
+/// How many failed waits for a client in a row a relay takes, each on a fresh instance, before it gives the pipe up.
+const ACCEPT_TRIES: u32 = 3;
 /// How long a relay that has been replaced waits for its own connections before it ends anyway.
 const DRAIN: Duration = Duration::from_secs(600);
 /// Each direction's buffer, and the pipe's own buffers (advisory to Windows).
@@ -46,9 +49,14 @@ fn current_path() -> Option<PathBuf> {
 
 /// The copy of ic named as the one that serves, if any.
 fn current() -> Option<String> {
+    named().filter(|name| !name.is_empty())
+}
+
+/// `relay/current` as it reads now: empty after a stop, None while it cannot be read at all (a replacement that is not
+/// one rename, an antivirus holding it), which says nothing about who serves.
+fn named() -> Option<String> {
     let text = std::fs::read_to_string(current_path()?).ok()?;
-    let name = text.trim();
-    (!name.is_empty()).then(|| name.to_string())
+    Some(text.trim().to_string())
 }
 
 fn set_current(name: &str) -> Result<(), String> {
@@ -56,13 +64,30 @@ fn set_current(name: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         paths::ensure_dir(dir)?;
     }
-    write_current(&path, name).map_err(|error| format!("{}: {error}", path.display()))
+    write_name(&path, name).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-/// `relay/current` replaced by a rename rather than written in place: a rename is a change of name in the folder, which
-/// a relay's watch hears at once, where Windows may hold back a write-time change until its cache is flushed. A rename
-/// Windows refuses falls back to the write in place, which the watch hears too, if later.
-fn write_current(path: &Path, name: &str) -> io::Result<()> {
+/// `relay/serving`: the copy that last said it holds the pipe. Written by the relay itself once it does, which is what
+/// the relay it replaces waits for before it stops listening (see [`run`]).
+fn serving_path() -> Option<PathBuf> {
+    relay_dir().map(|dir| dir.join("serving"))
+}
+
+fn serving() -> Option<String> {
+    let text = std::fs::read_to_string(serving_path()?).ok()?;
+    let name = text.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+fn set_serving(name: &str) -> Result<(), String> {
+    let path = serving_path().ok_or("could not find this account's home folder.")?;
+    write_name(&path, name).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// `relay/current` or `relay/serving` replaced by a rename rather than written in place: a rename is a change of name in
+/// the folder, which a relay's watch hears at once, where Windows may hold back a write-time change until its cache is
+/// flushed. A rename Windows refuses falls back to the write in place, which the watch hears too, if later.
+fn write_name(path: &Path, name: &str) -> io::Result<()> {
     let staged = path.with_extension("new");
     std::fs::write(&staged, name)?;
     std::fs::rename(&staged, path).or_else(|_| {
@@ -103,14 +128,19 @@ pub fn ensure(record: &mut EngineRecord) -> Result<(), String> {
         .unwrap_or_default();
     let leaf = leaf(&record.distro);
     let path = format!(r"\\.\pipe\{leaf}");
-    let serving = current();
-    set_current(&name)?;
-    if serving.as_deref() != Some(name.as_str()) || !engine_pipe::present(&path) {
+    let named = current();
+    // Written only to change it: every relay wakes for each write.
+    if named.as_deref() != Some(name.as_str()) {
+        set_current(&name)?;
+    }
+    // Left alone only when this copy is the one named, said it serves, and a relay listens on the pipe: a pipe that is
+    // merely there may be an older relay's connections draining with nobody listening (2026-12-15).
+    let served = named.as_deref() == Some(name.as_str())
+        && serving().as_deref() == Some(name.as_str())
+        && engine_pipe::present(&path);
+    if !served {
         let said = spawn(&copy)?;
-        if !engine_pipe::present(&path) {
-            wait_ready(said, READY_WAIT);
-        }
-        if !engine_pipe::present(&path) {
+        if !wait_ready(said, READY_WAIT) {
             return Err(format!(
                 "the relay did not open {path} (see {})",
                 log_path().display()
@@ -138,7 +168,7 @@ pub fn ensure(record: &mut EngineRecord) -> Result<(), String> {
 pub fn stop() {
     if let Some(path) = current_path() {
         if path.exists() {
-            let _ = write_current(&path, "");
+            let _ = write_name(&path, "");
         }
     }
 }
@@ -178,15 +208,15 @@ fn private_copy(dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// Wait, at most `limit`, for the relay just started to say `serving` (it holds the pipe) or to end without it (it could
-/// not): its stdout is a pipe to this run, so either is heard as it happens.
-fn wait_ready(said: std::process::ChildStdout, limit: Duration) {
-    let (heard, hear) = std::sync::mpsc::channel::<()>();
+/// not): its stdout is a pipe to this run, so either is heard as it happens. True when it said `serving`.
+fn wait_ready(said: std::process::ChildStdout, limit: Duration) -> bool {
+    let (heard, hear) = std::sync::mpsc::channel::<bool>();
     std::thread::spawn(move || {
         let mut line = String::new();
         let _ = io::BufReader::new(said).read_line(&mut line);
-        let _ = heard.send(());
+        let _ = heard.send(line.trim() == "serving");
     });
-    let _ = hear.recv_timeout(limit);
+    hear.recv_timeout(limit).unwrap_or(false)
 }
 
 /// The relay started from `copy`, detached; its stdout comes back to this run, which reads its `serving` line.
@@ -226,68 +256,130 @@ pub fn run() -> Result<(), String> {
         })
         .unwrap_or_default();
     let still_mine = || current().as_deref() == Some(me.as_str());
+    let replaced = || replaced(&me, named().as_deref(), serving().as_deref());
     let path = format!(r"\\.\pipe\{}", leaf(&record.distro));
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let security = Security::this_account().map_err(|error| format!("pipe security: {error}"))?;
     // Made before anything reads `relay/current`, so no change after that read goes unheard.
     let watch = relay_dir().and_then(|dir| Watch::on(&dir));
 
-    // The first instance claims the name, which an older relay may hold for a few seconds more.
-    let deadline = Instant::now() + HANDOVER;
-    // allow(product-polling): the older relay lets go of the name once its connections are done, and Windows offers no wait on a pipe name coming free; bounded by HANDOVER.
-    let mut listening = loop {
-        match create_instance(&wide, true, &security) {
-            Ok(pipe) => break pipe,
-            Err(error) if Instant::now() < deadline && still_mine() => {
-                let _ = error;
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            Err(error) => {
-                log(&format!("{me}: could not claim {path}: {error}"));
-                return Err(format!("could not claim {path}: {error}"));
-            }
-        }
-    };
+    let claimed = claim(&wide, &security, &still_mine).map_err(|error| {
+        log(&format!("{me}: could not claim {path}: {error}"));
+        format!("could not claim {path}: {error}")
+    })?;
+    // What the relay this one replaces waits for before it stops listening.
+    if let Err(problem) = set_serving(&me) {
+        log(&format!(
+            "{me}: could not say it serves ({problem}); the relay before it keeps listening too"
+        ));
+    }
     log(&format!("{me}: serving {path} for 127.0.0.1:{port}"));
     // What `ic engine start` waits for (wait_ready): the pipe is ours. Nobody may be reading any more.
     let _ = writeln!(io::stdout(), "serving").and_then(|()| io::stdout().flush());
     let active = Arc::new(Active::default());
     let event = Event::new().map_err(|error| error.to_string())?;
-    loop {
-        match listening.accept(&event, watch.as_ref(), &|| !still_mine()) {
+    let mut listening = Some(claimed);
+    let mut failures = 0u32;
+    while let Some(pipe) = listening.take() {
+        match pipe.accept(&event, watch.as_ref(), &replaced) {
             Ok(true) => {
-                let next = create_instance(&wide, false, &security);
-                let connected = std::mem::replace(
-                    &mut listening,
-                    match next {
-                        Ok(next) => next,
-                        Err(error) => {
-                            log(&format!("{me}: could not open another instance: {error}"));
-                            return Err(error.to_string());
-                        }
-                    },
-                );
+                failures = 0;
+                // The next client's instance before this one is served. Without one, this client is still served and
+                // the relay ends after it: clients reach the TLS endpoint meanwhile, and the next start brings one back.
+                listening = create_instance(&wide, false, &security)
+                    .map_err(|error| {
+                        log(&format!("{me}: could not open another instance: {error}"));
+                    })
+                    .ok();
                 let config = config.clone();
                 let active = active.clone();
                 active.change(1);
                 std::thread::spawn(move || {
-                    serve(connected, &config, port);
+                    serve(pipe, &config, port);
                     active.change(-1);
                 });
             }
-            Ok(false) => break,
+            Ok(false) => {}
+            // One instance failing is not the pipe failing: this relay listens again on a fresh one, and gives the pipe
+            // up only when failures keep coming (before 2026-12-15 the first one ended it, while it was still the relay).
             Err(error) => {
+                failures += 1;
                 log(&format!("{me}: waiting for a client failed: {error}"));
-                break;
+                drop(pipe);
+                if failures < ACCEPT_TRIES {
+                    listening = create_instance(&wide, false, &security)
+                        .map_err(|error| {
+                            log(&format!("{me}: could not open another instance: {error}"));
+                        })
+                        .ok();
+                }
             }
         }
     }
-    drop(listening);
     log(&format!(
         "{me}: no longer the relay; ending once its connections are done"
     ));
     active.until_none(DRAIN);
     Ok(())
+}
+
+/// The pipe's name for this relay: its first instance, which nobody else can have made then; or, while another relay of
+/// this account holds the name (an older one listening until this one serves, or draining connections for up to DRAIN
+/// once it stopped), one more instance of that same pipe, kept only when the pipe is this account's ([`join`]). Tried
+/// until HANDOVER has passed, or `wanted` says a newer start or a stop came meanwhile.
+fn claim(name: &[u16], security: &Security, wanted: &dyn Fn() -> bool) -> io::Result<Pipe> {
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    let deadline = Instant::now() + HANDOVER;
+    // allow(product-polling): a name held by somebody else's pipe frees only when its last handle closes, and Windows offers no wait on that; bounded by HANDOVER.
+    loop {
+        let error = match create_instance(name, true, security) {
+            Ok(pipe) => return Ok(pipe),
+            // Refused as the first instance: the name is taken.
+            Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
+                match join(name, security) {
+                    Ok(pipe) => return Ok(pipe),
+                    Err(error) => error,
+                }
+            }
+            Err(error) => error,
+        };
+        if Instant::now() >= deadline || !wanted() {
+            return Err(error);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// One more instance of the pipe that holds the name, when that pipe is this account's: owned by it (or by SYSTEM or
+/// the Administrators, who could take it anyway). Every instance of a name shares the first one's security, so a pipe
+/// another account made, and let this one into, is left at once rather than served.
+fn join(name: &[u16], security: &Security) -> io::Result<Pipe> {
+    const SYSTEM: &str = "S-1-5-18";
+    const ADMINISTRATORS: &str = "S-1-5-32-544";
+    let pipe = create_instance(name, false, security)?;
+    let owner = pipe.owner()?;
+    if owner == security.sid || owner == SYSTEM || owner == ADMINISTRATORS {
+        return Ok(pipe);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("the pipe is held by another account ({owner})"),
+    ))
+}
+
+/// Whether the relay `me` stops listening, given `relay/current` (None while it cannot be read) and `relay/serving`:
+/// at once for a stop (an empty `relay/current`), and for a newer start only once the relay it started says it holds
+/// the pipe, so the pipe always has a relay listening; one that never manages to leaves `me` serving, and so does a
+/// `relay/current` it cannot read. Before 2026-12-15 a relay stopped listening the moment `relay/current` named
+/// another (or could not be read), the newer one could not take the name while the older one's connections (a `docker
+/// events` that never ends) drained, gave up after HANDOVER, and the pipe went unserved for the whole DRAIN. Pure.
+fn replaced(me: &str, current: Option<&str>, serving: Option<&str>) -> bool {
+    match current {
+        None => false,
+        Some("") => true,
+        Some(name) if name == me => false,
+        Some(name) => serving == Some(name),
+    }
 }
 
 /// How many clients this relay is serving, and a wake for the moment the last one is done.
@@ -724,6 +816,16 @@ extern "system" {
         needed: *mut u32,
     ) -> i32;
     fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
+    fn GetSecurityInfo(
+        handle: Handle,
+        object_type: u32,
+        info: u32,
+        owner: *mut *mut c_void,
+        group: *mut *mut c_void,
+        dacl: *mut *mut c_void,
+        sacl: *mut *mut c_void,
+        descriptor: *mut *mut c_void,
+    ) -> u32;
     fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
         sddl: *const u16,
         revision: u32,
@@ -831,15 +933,18 @@ impl Drop for Watch {
     }
 }
 
-/// The DACL every instance gets: this account and SYSTEM, nobody else.
+/// The security the pipe gets as its first instance is made: owned by this account (named, rather than the token's
+/// default owner, which is the Administrators group in an elevated run), and open to this account and SYSTEM, nobody
+/// else. `sid` is this account's, which [`join`] looks for as the owner of a pipe it would join.
 struct Security {
     attributes: SecurityAttributes,
+    sid: String,
 }
 
 impl Security {
     fn this_account() -> io::Result<Security> {
         let sid = account_sid()?;
-        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)")
+        let sddl: Vec<u16> = format!("O:{sid}D:P(A;;GA;;;{sid})(A;;GA;;;SY)")
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();
@@ -862,6 +967,7 @@ impl Security {
                 descriptor,
                 inherit: 0,
             },
+            sid,
         })
     }
 }
@@ -900,9 +1006,14 @@ fn account_sid() -> io::Result<String> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    let sid = info[0] as *mut c_void;
+    // `info` holds the SID the pointer names, alive for the call.
+    sid_text(info[0] as *mut c_void)
+}
+
+/// A SID as SDDL spells it (`S-1-5-21-…`). `sid` must point at a valid SID for the call.
+fn sid_text(sid: *mut c_void) -> io::Result<String> {
     let mut text: *mut u16 = std::ptr::null_mut();
-    // SAFETY: `sid` points into `info`, alive for the call; the string is freed with LocalFree below.
+    // SAFETY: the caller hands a valid SID; the string is freed with LocalFree below.
     if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -978,6 +1089,10 @@ impl Pipe {
         if unsafe { ConnectNamedPipe(self.0, &mut overlapped) } == 0 {
             match last_error() {
                 ERROR_PIPE_CONNECTED => return Ok(true),
+                // A client opened this instance and closed it again before it was waited on: a presence probe (the
+                // machine agent's existsSync opens the pipe) between this instance's making and this call. A client
+                // like any other, which serve() finds gone at its first read; before 2026-12-15 it ended the relay.
+                ERROR_NO_DATA => return Ok(true),
                 ERROR_IO_PENDING => {}
                 error => return Err(io::Error::from_raw_os_error(error)),
             }
@@ -1025,9 +1140,47 @@ impl Pipe {
                         return Ok(false);
                     }
                 }
-                _ => return Err(io::Error::last_os_error()),
+                _ => {
+                    let error = io::Error::last_os_error();
+                    // The connect is still pending on `overlapped`, which must not go away under it.
+                    give_up(&mut overlapped);
+                    return Err(error);
+                }
             }
         }
+    }
+
+    /// The pipe's owner, as SDDL spells a SID: one owner for every instance of a name, set as its first was made.
+    fn owner(&self) -> io::Result<String> {
+        const SE_KERNEL_OBJECT: u32 = 6;
+        const OWNER_SECURITY_INFORMATION: u32 = 0x0000_0001;
+        let mut owner: *mut c_void = std::ptr::null_mut();
+        let mut descriptor: *mut c_void = std::ptr::null_mut();
+        // SAFETY: a handle this value owns (a server end has READ_CONTROL); `owner` points into `descriptor`, which the
+        // call allocates and which is freed once below, after the owner has been read.
+        let status = unsafe {
+            GetSecurityInfo(
+                self.0,
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                &mut owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut descriptor,
+            )
+        };
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let text = if owner.is_null() {
+            Err(io::Error::other("the pipe has no owner"))
+        } else {
+            sid_text(owner)
+        };
+        // SAFETY: allocated by GetSecurityInfo above, freed once.
+        unsafe { LocalFree(descriptor) };
+        text
     }
 
     fn read(&self, event: &Event, buffer: &mut [u8]) -> io::Result<Got> {
@@ -1136,5 +1289,100 @@ impl Drop for Pipe {
     fn drop(&mut self) {
         // SAFETY: the handle came from CreateNamedPipeW and is closed once.
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pipe of the test's own, so nothing here touches a real relay's.
+    fn scratch(tag: &str) -> (String, Vec<u16>) {
+        let path = format!(r"\\.\pipe\intentic-relay-test.{tag}.{}", std::process::id());
+        let wide = path.encode_utf16().chain(std::iter::once(0)).collect();
+        (path, wide)
+    }
+
+    /// A client's end, opened as docker opens it.
+    fn client(path: &str) -> std::fs::File {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .expect("a client opens the pipe")
+    }
+
+    #[test]
+    fn a_relay_steps_down_for_a_stop_at_once_and_for_a_newer_one_once_it_serves() {
+        assert!(!replaced("ic-a.exe", Some("ic-a.exe"), Some("ic-a.exe")));
+        assert!(replaced("ic-a.exe", Some(""), Some("ic-a.exe")));
+        // Unreadable for a moment (replaced by a delete and a rename): nobody said stop.
+        assert!(!replaced("ic-a.exe", None, Some("ic-a.exe")));
+        // A newer start named another; that one has not said it holds the pipe yet, or never will.
+        assert!(!replaced("ic-a.exe", Some("ic-b.exe"), Some("ic-a.exe")));
+        assert!(!replaced("ic-a.exe", Some("ic-b.exe"), None));
+        assert!(replaced("ic-a.exe", Some("ic-b.exe"), Some("ic-b.exe")));
+    }
+
+    #[test]
+    fn a_newer_relay_joins_the_pipe_while_an_older_ones_connection_holds_its_name() {
+        let (path, wide) = scratch("join");
+        let security = Security::this_account().unwrap();
+        // The older relay, replaced: its one instance serves a client (a `docker events` that never ends), and none
+        // listens.
+        let older = create_instance(&wide, true, &security).unwrap();
+        let _events = client(&path);
+        assert!(
+            !engine_pipe::present(&path),
+            "a pipe nobody listens on is not served"
+        );
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        assert_eq!(
+            create_instance(&wide, true, &security)
+                .err()
+                .and_then(|error| error.raw_os_error()),
+            Some(ERROR_ACCESS_DENIED),
+            "the name is taken while any instance of it is open"
+        );
+        let started = Instant::now();
+        let newer = claim(&wide, &security, &|| true).expect("the newer relay joins");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(engine_pipe::present(&path));
+        let _docker = client(&path);
+        drop(newer);
+        drop(older);
+    }
+
+    #[test]
+    fn the_pipe_is_this_accounts() {
+        let (_, wide) = scratch("owner");
+        let security = Security::this_account().unwrap();
+        let pipe = create_instance(&wide, true, &security).unwrap();
+        assert_eq!(pipe.owner().unwrap(), security.sid);
+        let joined = join(&wide, &security).expect("this account's own pipe is joined");
+        assert_eq!(joined.owner().unwrap(), security.sid);
+    }
+
+    #[test]
+    fn a_client_gone_before_the_relay_waited_for_it_is_served_like_any_other() {
+        let (path, wide) = scratch("probe");
+        let security = Security::this_account().unwrap();
+        let pipe = create_instance(&wide, true, &security).unwrap();
+        // A presence probe (the machine agent's existsSync) between the instance's making and ConnectNamedPipe.
+        drop(client(&path));
+        let event = Event::new().unwrap();
+        assert!(pipe.accept(&event, None, &|| false).unwrap());
+        let mut buffer = [0u8; 16];
+        assert!(matches!(pipe.read(&event, &mut buffer), Ok(Got::Closed)));
+    }
+
+    #[test]
+    fn a_pipe_is_not_there_once_its_last_instance_closes() {
+        let (path, wide) = scratch("gone");
+        let security = Security::this_account().unwrap();
+        let pipe = create_instance(&wide, true, &security).unwrap();
+        assert!(engine_pipe::present(&path));
+        drop(pipe);
+        assert!(!engine_pipe::present(&path));
     }
 }
