@@ -3,7 +3,8 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import { ROLE_NOTE_TITLE } from "../../roles/roles.js";
 import { CLAUDE_CODE_RUNTIME, GUIDANCE_HEADER, GUIDANCE_TITLE, guidanceBlock, otherRuntime } from "./guidance.js";
 import { intenticPromptOf } from "./intentic-prompt.js";
-import { promptInputOf, sdkSystemPrompt, turnPromptPlacement, withRuntimeGuidance } from "./system-prompt.js";
+import { sdk } from "../../engines/claude-sdk.js";
+import { promptInputOf, sdkSystemPrompt, systemPromptText, turnPromptPlacement, withRuntimeGuidance } from "./system-prompt.js";
 
 // Stands in for the installed CLI's preset, so no suite here spawns one: a line and a section the intentic base cuts,
 // around what it keeps.
@@ -26,6 +27,12 @@ jest.mock("./preset-prompt.js", () => ({
 
 // Only the intentic base's probe reads the directory.
 const systemPromptOf = (input: Parameters<typeof sdkSystemPrompt>[0]): ReturnType<typeof sdkSystemPrompt> => sdkSystemPrompt(input, WORKSPACE_ROOT);
+// The intentic prompt as the model reads it, whether it went out whole or split at the SDK's cache boundary.
+const intenticTextOf = async (input: Parameters<typeof sdkSystemPrompt>[0]): Promise<string> => {
+    const composed = await systemPromptOf(input);
+    // SAFETY: the intentic mode composes its own text (sdkSystemPrompt), never the preset's object form.
+    return systemPromptText(composed as string | string[]);
+};
 
 // Built-in bases differ only in base text and append in a stable order (prompt caching); `custom` means the whole
 // prompt, and the instruction axis's three answers are three distinct placements.
@@ -213,9 +220,10 @@ test("intentic cuts its base from the preset of the turn's own model, with the h
         append: "extra",
         browserOutputDir: `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser`,
     });
-    // A string, not an object: Intentic's prompt is not the CLI's preset as rendered, so the SDK is told to drop it.
-    expect(typeof prompt).toBe("string");
-    const text = prompt as string;
+    // Text, not the preset object: Intentic's prompt is not the CLI's preset as rendered, so the SDK is told to drop it.
+    // Split in two, since this conversation has paragraphs of its own (the append) after the shared ones.
+    expect(Array.isArray(prompt)).toBe(true);
+    const text = systemPromptText(prompt as string[]);
     expect(text.startsWith(INTENTIC)).toBe(true);
     expect(text).not.toContain("# Environment");
     // Claude Code renders a different preset per model, so the one cut is the one this turn's model would have had.
@@ -230,19 +238,19 @@ test("intentic cuts its base from the preset of the turn's own model, with the h
 // browserOutputDir is turn-plan's browser-presence signal; when it is absent, the prompt must not advertise tools the
 // turn cannot load.
 test("no browser servers this turn: the prompt advertises no browser", async () => {
-    const prompt = await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined });
-    expect(prompt as string).not.toContain("mcp__web__browser");
+    const prompt = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined });
+    expect(prompt).not.toContain("mcp__web__browser");
 });
 
 test("a turn holding accounts is told about the routed browser, and one without is not", async () => {
     const browserOutputDir = `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser`;
-    const withAccounts = (await systemPromptOf({
+    const withAccounts = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         browserOutputDir,
         browserAccounts: true,
-    })) as string;
+    });
     expect(withAccounts).toContain("mcp__browser__");
     expect(withAccounts).toContain("`account` argument");
     // Accounts tools are deferred too, so the same sentence has to say how they load and what the roster tool is
@@ -252,7 +260,7 @@ test("a turn holding accounts is told about the routed browser, and one without 
     // Anonymous and signed-in are different tool prefixes, not one tool with a flag.
     expect(withAccounts).toContain("mcp__web__browser_navigate");
 
-    const anonymousOnly = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, browserOutputDir })) as string;
+    const anonymousOnly = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, browserOutputDir });
     expect(anonymousOnly).toContain("mcp__web__browser_navigate");
     expect(anonymousOnly).not.toContain("mcp__browser__");
     expect(anonymousOnly).not.toContain("mcp__accounts__");
@@ -276,14 +284,14 @@ test("claude keeps the CLI's preset and hands the same guidance to its append", 
 });
 
 test("both built-in bases carry the guidance under its heading, after the base", async () => {
-    const intentic = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
+    const intentic = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined });
     expect(intentic.startsWith(`${INTENTIC}\n\n${GUIDANCE_HEADER}\n\n`)).toBe(true);
     const claude = (await systemPromptOf({ ...BASE, mode: "claude", custom: undefined })) as { append: string };
     expect(claude.append.startsWith(`${GUIDANCE_HEADER}\n\n`)).toBe(true);
 });
 
 test("the loop's own composition is the base, the guidance block, then the append", async () => {
-    const composed = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, append: "extra" })) as string;
+    const composed = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, append: "extra" });
     const mounted = {
         runtime: CLAUDE_CODE_RUNTIME,
         unattended: false,
@@ -298,13 +306,59 @@ test("the loop's own composition is the base, the guidance block, then the appen
     expect(composed).toBe(`${INTENTIC}\n\n${guidanceBlock(mounted)}\n\nextra`);
 });
 
+// The provider caches a request's prefix, so a conversation only reads what another one wrote when everything before the
+// first difference between them is the same. The CLI sends the run before the SDK's boundary as one system block and the
+// run after it as the next, so every conversation of the sandbox reads the same first block, whatever it is.
+test("the intentic prompt sends what every conversation shares before the cache boundary and each one's own after it", async () => {
+    const boundary = sdk().SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
+    const BROWSER = `${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser`;
+    const conversations: Parameters<typeof sdkSystemPrompt>[0][] = [
+        // An attended lead with nothing mounted.
+        { ...BASE, mode: "intentic", custom: undefined },
+        // An unattended lead acting as a role under the workspace's standing instructions.
+        { ...BASE, mode: "intentic", custom: undefined, unattended: true, append: `${ROLE}\n\n${MEMORY}` },
+        // A spawned child on the on-demand arm with a browser, diagnostics and the terminal.
+        { ...BASE, mode: "intentic", custom: undefined, unattended: true, spawned: true, onDemand: true, browserOutputDir: BROWSER, diagnostics: true, terminal: true },
+        // A lead that can reach a computer, hear and see it, at night.
+        {
+            ...BASE,
+            mode: "intentic",
+            custom: undefined,
+            unattended: true,
+            audio: true,
+            camera: true,
+            hostDevices: { ids: ["rog"] },
+            night: { questions: "decide", until: "07:00" },
+        },
+    ];
+    const sent = await Promise.all(conversations.map(systemPromptOf));
+    const sides = sent.map((prompt) => {
+        expect(Array.isArray(prompt)).toBe(true);
+        const parts = prompt as string[];
+        const at = parts.indexOf(boundary);
+        expect(at).toBeGreaterThan(0);
+        return { shared: parts.slice(0, at).join("\n\n"), own: parts.slice(at + 1).join("\n\n") };
+    });
+    // One shared run for all of them: the base, then the guidance heading and the paragraphs that read alike.
+    expect(new Set(sides.map(({ shared }) => shared)).size).toBe(1);
+    expect(sides[0]?.shared.startsWith(`${INTENTIC}\n\n${GUIDANCE_HEADER}\n\n`)).toBe(true);
+    // Everything that differs between them is after the boundary, the role and the owner's rules included.
+    expect(new Set(sides.map(({ own }) => own)).size).toBe(conversations.length);
+    expect(sides[1]?.own.endsWith(`${ROLE}\n\n${MEMORY}`)).toBe(true);
+    for (const own of ["Nobody is watching this turn right now", "mcp__web__browser_navigate", "## Who this turn is acting as"]) {
+        for (const { shared } of sides) {
+            expect(shared).not.toContain(own);
+        }
+    }
+});
+
 test("custom reaches the SDK as the bare text, with no guidance at all", async () => {
     const prompt = await systemPromptOf({ ...BASE, mode: "custom", custom: CUSTOM, append: "extra" });
     expect(prompt).toBe(CUSTOM);
 });
 
 test("an unattended turn hears that its cards wait", async () => {
-    const text = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true })) as string;
+    const text = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true });
     expect(text).toContain("waits on its card until the owner answers");
 });
 
@@ -313,7 +367,7 @@ const builtinTexts = async (): Promise<string[]> =>
     Promise.all(
         (["intentic", "claude"] as const).map(async (mode) => {
             const composed = await systemPromptOf({ ...BASE, mode, custom: undefined, append: undefined });
-            return typeof composed === "string" ? composed : (composed as { append: string }).append;
+            return typeof composed === "string" || Array.isArray(composed) ? systemPromptText(composed) : (composed as { append: string }).append;
         }),
     );
 
@@ -337,9 +391,9 @@ test("the prompt names ToolSearch only on a turn whose tool search is on", async
     expect(promptInputOf(request({ unattended: false, toolSearch: true }), false).deferredTools).toBe(true);
     expect(promptInputOf(request({ unattended: false, toolSearch: false }), false).deferredTools).toBe(false);
     expect(promptInputOf(request({ unattended: false }), false).deferredTools).toBe(false);
-    const loaded = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: false })) as string;
+    const loaded = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: false });
     expect(loaded).not.toContain("ToolSearch");
-    const deferred = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: true })) as string;
+    const deferred = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: true });
     expect(deferred).toContain("ToolSearch");
 });
 
@@ -357,16 +411,14 @@ test("a spawned child's turn is not told nobody is watching, and the on-demand a
     expect(promptInputOf(request({ guidanceOnDemand: false }), true).onDemand).toBe(false);
     expect(promptInputOf(request({}), true).onDemand).toBeUndefined();
 
-    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
-    const child = (await systemPromptOf(promptInputOf(request({ spawnDepth: 2, guidanceOnDemand: true }), true))) as string;
+    const child = await intenticTextOf(promptInputOf(request({ spawnDepth: 2, guidanceOnDemand: true }), true));
     // Its parent's paragraphs stay, so the two share one cached prompt; who they mean rides its brief (child-preamble.ts).
     expect(child).not.toContain("The conversation that spawned you briefed this task");
     expect(child).not.toContain("Nobody is watching this turn right now");
     expect(child).toContain("agents redirect");
     expect(child).toContain("references/sandbox-tools.md");
     expect(child).not.toContain("`--remote-debugging-port=9222`");
-    // SAFETY: as above, a string.
-    const top = (await systemPromptOf(promptInputOf(request({}), true))) as string;
+    const top = await intenticTextOf(promptInputOf(request({}), true));
     expect(top).toContain("Nobody is watching this turn right now");
     expect(top).toContain("agents redirect");
     expect(top).toContain("`--remote-debugging-port=9222`");
@@ -382,12 +434,10 @@ test("a Claude Code turn in a hands-off sandbox is told its work ships by itself
     });
     expect(promptInputOf(request({ unattended: false, handsOff: true }), false).handsOff).toBe(true);
     expect(promptInputOf(request({ unattended: false }), false).handsOff).toBeUndefined();
-    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
-    const handsOff = (await systemPromptOf(promptInputOf(request({ unattended: false, handsOff: true }), false))) as string;
+    const handsOff = await intenticTextOf(promptInputOf(request({ unattended: false, handsOff: true }), false));
     expect(handsOff).toContain("This sandbox runs hands-off");
     expect(handsOff).not.toContain("Commits require the owner");
-    // SAFETY: as above, a string.
-    const handsOn = (await systemPromptOf(promptInputOf(request({ unattended: false }), false))) as string;
+    const handsOn = await intenticTextOf(promptInputOf(request({ unattended: false }), false));
     expect(handsOn).toContain("Commits require the owner");
     expect(handsOn).not.toContain("This sandbox runs hands-off");
 });
@@ -396,8 +446,7 @@ test("a Claude Code turn in a hands-off sandbox is told its work ships by itself
 test("a Claude Code turn without the watch server is not told to arm one", async () => {
     const request = { spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy: { unattended: true }, tools: { watch: false } };
     expect(promptInputOf(request, false).watch).toBe(false);
-    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
-    const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, watch: false })) as string;
+    const withheld = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, watch: false });
     expect(withheld).not.toContain("mcp__watch__start");
     expect(withheld).toContain("run_in_background");
 });
@@ -412,7 +461,7 @@ test("a runtime outside the Claude Code loop is not told to use seams it has not
 // Which binary is installed is not a loop-specific mechanism, so unlike the seams above it travels to every runtime.
 test("document search support is described on every runtime", async () => {
     expect(otherAppend(CODEX)).toContain("`rg` searches documents too");
-    const claude = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined })) as string;
+    const claude = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined });
     expect(claude).toContain("`rg` searches documents too");
 });
 
@@ -436,16 +485,16 @@ test("every runtime is pointed at the product guide by its file", () => {
 // Diagnostics tools are named only on the turns that mounted them; turn-plan withholds the server from a role with
 // no files power.
 test("the diagnostics tools are named on the turns that mounted them, and nowhere else", async () => {
-    const mounted = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, diagnostics: true })) as string;
+    const mounted = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, diagnostics: true });
     expect(mounted).toContain("mcp__diagnostics__errors");
     expect(mounted).toContain("mcp__diagnostics__turns");
     expect(mounted).toContain("mcp__diagnostics__slow");
     expect(mounted).toContain("mcp__diagnostics__resources");
 
-    const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
+    const withheld = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined });
     expect(withheld).not.toContain("mcp__diagnostics__");
     // An unattended wake keeps diagnostics: an automation's own failure is exactly what those records answer.
-    const unattended = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true, diagnostics: true })) as string;
+    const unattended = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true, diagnostics: true });
     expect(unattended).toContain("mcp__diagnostics__errors");
     expect(otherAppend(CODEX)).not.toContain("mcp__diagnostics__");
     expect(otherAppend(CODEX, { diagnostics: true })).toContain("`mcp__diagnostics__errors`");
@@ -453,12 +502,12 @@ test("the diagnostics tools are named on the turns that mounted them, and nowher
 
 // The terminal hand-off is deferred, and named only on turns agent.ts mounted it for: attended, with the tmux wrapper.
 test("the terminal hand-off is named on the turns that mounted it, and nowhere else", async () => {
-    const mounted = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true })) as string;
+    const mounted = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true });
     expect(mounted).toContain("mcp__terminal__request_help");
     expect(mounted).toContain("ToolSearch `+terminal`");
     expect(mounted).toContain("sits at a prompt only a person can answer");
 
-    const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
+    const withheld = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined });
     expect(withheld).not.toContain("mcp__terminal__");
     const preset = (await systemPromptOf({ ...BASE, mode: "claude", custom: undefined, terminal: true })) as { append: string };
     expect(preset.append).toContain("mcp__terminal__request_help");
@@ -467,42 +516,42 @@ test("the terminal hand-off is named on the turns that mounted it, and nowhere e
 
 // Only connected devices appear, with the sandbox host where known.
 test("a connected device is named, with the machine running this sandbox called out when known", async () => {
-    const known = (await systemPromptOf({
+    const known = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         hostDevices: { ids: ["ada-laptop"], self: "ada-laptop", slug: "work-abc" },
-    })) as string;
+    });
     expect(known).toContain("`ada-laptop`");
     expect(known).toContain("The one running this sandbox is `ada-laptop`.");
     expect(known).toContain("ToolSearch (`+mcp__devices__`), every tool taking `device`");
     // A Claude turn starts without the devices server and is told what loads it (devices-on-demand.ts).
-    const onDemand = (await systemPromptOf({
+    const onDemand = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         hostDevices: { ids: ["ada-laptop"], onDemand: true },
-    })) as string;
+    });
     expect(onDemand).toContain("`mcp__reach__devices` lists");
     // The two limits are the whole reason a turn may act at all, so both are stated.
     expect(known).toContain("ends your");
     expect(known).toContain("requires the owner's confirmation");
 
     // Unread is not "no such machine": the turn is told how to ask, with its own slug to match a row by.
-    const unread = (await systemPromptOf({
+    const unread = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         hostDevices: { ids: ["ada-laptop", "studio-pc"], slug: "work-abc" },
-    })) as string;
+    });
     expect(unread).toContain("`list_sandboxes` answers");
     expect(unread).toContain("its slug there is `work-abc`");
     expect(unread).toContain("`studio-pc`");
 
     // No device, or a card with none granted: no sentence at all rather than one about tools that aren't there.
-    const none = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
+    const none = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined });
     expect(none).not.toContain("list_sandboxes");
-    const empty = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, hostDevices: { ids: [] } })) as string;
+    const empty = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, hostDevices: { ids: [] } });
     expect(empty).not.toContain("list_sandboxes");
     const preset = (await systemPromptOf({ ...BASE, mode: "claude", custom: undefined, hostDevices: { ids: ["ada-laptop"] } })) as { append: string };
     expect(preset.append).toContain("`ada-laptop`");
@@ -510,13 +559,13 @@ test("a connected device is named, with the machine running this sandbox called 
 
 // The owner’s browser session differs from a device browser’s separate profile.
 test("the owner's own browser is named, as the browser they see, with its session distinguished from a device browser", async () => {
-    const prompt = (await systemPromptOf({
+    const prompt = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         hostDevices: { ids: ["rog"] },
         ownBrowsers: { browsers: [{ id: "chrome", what: "Brave 141 on Windows" }], unlisted: [] },
-    })) as string;
+    });
     expect(prompt).toContain("`chrome` (Brave 141 on Windows)");
     expect(prompt).toContain("ToolSearch (`+mcp__chrome__`)");
     expect(prompt).toContain("separate profile signed into nothing");
@@ -525,41 +574,41 @@ test("the owner's own browser is named, as the browser they see, with its sessio
     expect(prompt.indexOf("The owner's own computers are connected")).toBeLessThan(prompt.indexOf("The owner's OWN browser is connected"));
 
     // A browser that has never said what it is is still named; only the parenthesis goes.
-    const unread = (await systemPromptOf({
+    const unread = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         ownBrowsers: { browsers: [{ id: "chrome" }], unlisted: [] },
-    })) as string;
+    });
     expect(unread).toContain("this turn: `chrome`, behind deferred tools");
 
     // No browser connected, or a card with none granted: no sentence at all rather than one about absent tools.
-    const none = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
+    const none = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined });
     expect(none).not.toContain("The owner's OWN browser");
-    const empty = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, ownBrowsers: { browsers: [], unlisted: [] } })) as string;
+    const empty = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, ownBrowsers: { browsers: [], unlisted: [] } });
     expect(empty).not.toContain("The owner's OWN browser");
 });
 
 // A granted browser whose bridge lists no tools (no socket, nothing remembered) was still called connected, and the turn
 // searched for `mcp__chrome__` tools that were never there.
 test("a granted browser that publishes no tools is said to be absent, never connected", async () => {
-    const prompt = (await systemPromptOf({
+    const prompt = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         ownBrowsers: { browsers: [], unlisted: ["chrome"] },
-    })) as string;
+    });
     expect(prompt).not.toContain("The owner's OWN browser is connected");
     expect(prompt).toContain("`chrome` is added to this sandbox but its extension is not connected");
     expect(prompt).toContain("this turn has no `mcp__chrome__` tools");
     expect(prompt).toContain("needs pairing again");
 
-    const both = (await systemPromptOf({
+    const both = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
         ownBrowsers: { browsers: [{ id: "work" }], unlisted: ["chrome"] },
-    })) as string;
+    });
     expect(both).toContain("connected to this turn: `work`, behind deferred tools you load with ToolSearch (`+mcp__work__`)");
     expect(both).not.toContain("connected to this turn: `work`, `chrome`");
     expect(both).toContain("this turn has no `mcp__chrome__` tools");
@@ -569,7 +618,7 @@ test("a granted browser that publishes no tools is said to be absent, never conn
 // exist, or run a Linux path through PowerShell. The sentence names the sides, how `in` picks one, and the two names
 // every folder has.
 test("says a connected machine has several environments, and how a command picks one", async () => {
-    const prompt = (await systemPromptOf({
+    const prompt = await intenticTextOf({
         ...BASE,
         mode: "intentic",
         custom: undefined,
@@ -587,7 +636,7 @@ test("says a connected machine has several environments, and how a command picks
                 },
             ],
         },
-    })) as string;
+    });
     expect(prompt).toContain("`rog` is ONE computer with 2 environments on it");
     expect(prompt).toContain("`native` is the metal (PowerShell 7, home C:\\Users\\radar), where the screen, the GUI and the clipboard live");
     expect(prompt).toContain('`wsl:archlinux` is the WSL distro "archlinux" on it (/usr/bin/zsh, home /home/radarsu)');
@@ -597,7 +646,7 @@ test("says a connected machine has several environments, and how a command picks
         "C:\\Users\\radar is /mnt/c/Users/radar from a distro; /home/radarsu is \\\\wsl.localhost\\archlinux\\home\\radarsu from Windows",
     );
     // A machine with one OS install gets no such sentence: every command lands in the only place it could.
-    const lone = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, hostDevices: { ids: ["ada-laptop"] } })) as string;
+    const lone = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, hostDevices: { ids: ["ada-laptop"] } });
     expect(lone).not.toContain("ONE computer");
 });
 

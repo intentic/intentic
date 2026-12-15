@@ -109,5 +109,27 @@ class LimitTest(unittest.TestCase):
             self.assertEqual(agent.calls[:2], ["deny", "run"])
 
 
+@unittest.skipUnless(HARBOR, "needs Harbor (run under uvx --from harbor==0.27.0)")
+class TurnArgsTest(unittest.TestCase):
+    """The intentic-turn.ts command line the box is started with."""
+
+    def _args(self, **kwargs: Any) -> list[str]:
+        from .agents import IntenticAgent
+
+        with tempfile.TemporaryDirectory() as logs:
+            agent = IntenticAgent(logs_dir=Path(logs), model_name="anthropic/claude-opus-5-5", **kwargs)
+            agent._name = "harbor-intentic-test"
+            return agent._turn_args(Path(logs))
+
+    def test_settings_go_to_the_box_as_json(self) -> None:
+        import json
+
+        args = self._args(settings={"guidanceLean": True, "guidanceLeanHoldout": 0})
+        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"guidanceLean": True, "guidanceLeanHoldout": 0})
+
+    def test_no_settings_flag_without_settings(self) -> None:
+        self.assertNotIn("--settings", self._args())
+
+
 if __name__ == "__main__":
     unittest.main()

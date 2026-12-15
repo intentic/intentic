@@ -6,6 +6,7 @@ import {
     type GuidanceFacts,
     guidanceBlock,
     guidanceParagraphs,
+    guidanceSplit,
     otherRuntime,
     surroundingsText,
 } from "./guidance.js";
@@ -130,6 +131,34 @@ test("volatile facts leave the stable prompt and a child shares its parent's sta
     expect(surroundingsText(parent)).toContain("Nobody is watching");
     expect(surroundingsText(child)).not.toContain("Nobody is watching");
     expect(surroundingsText(parent)).toContain("rog");
+});
+
+// A provider caches a request's prefix, so the paragraphs every conversation of the sandbox is told alike come first, as
+// one run: two conversations that differ in who is watching, what they mounted, which arm they drew or whether they were
+// spawned still read the same text up to the end of it (system-prompt.ts sdkSystemPrompt sends it as its own block).
+test("the paragraphs every conversation shares come first, and no conversation's own facts change them", () => {
+    const conversations: GuidanceFacts[] = [
+        NOTHING_MOUNTED,
+        EVERYTHING_MOUNTED,
+        { ...EVERYTHING_MOUNTED, unattended: true, proceed: true, audio: true, camera: true },
+        { ...EVERYTHING_MOUNTED, unattended: true, spawned: true, onDemand: true },
+        { ...NOTHING_MOUNTED, unattended: true, night: { questions: "defer", until: "07:00" } },
+        { ...EVERYTHING_MOUNTED, fleetPressure: { roomy: ["z440"] } },
+    ];
+    for (const facts of conversations) {
+        const shared = guidanceParagraphs(facts).map((paragraph) => paragraph.shared);
+        expect(shared.indexOf(false) === -1 ? shared.length : shared.indexOf(false)).toBe(shared.lastIndexOf(true) + 1);
+    }
+    expect(new Set(conversations.map((facts) => guidanceSplit(facts).shared)).size).toBe(1);
+    expect(new Set(conversations.map((facts) => guidanceSplit(facts, true).shared)).size).toBe(1);
+    // Joined, the two runs are the block every other reader composes.
+    for (const facts of conversations) {
+        const { shared, conversation } = guidanceSplit(facts);
+        expect([shared, ...(conversation === undefined ? [] : [conversation])].join("\n\n")).toBe(guidanceBlock(facts));
+    }
+    // What the sandbox's settings decide is shared by all its conversations, and so sits in the shared run.
+    expect(guidanceSplit({ ...NOTHING_MOUNTED, handsOff: true }).shared).toContain("Conversation branches cannot commit or push");
+    expect(guidanceSplit({ ...NOTHING_MOUNTED, posture: "secure" }).shared).toContain("wait on a card");
 });
 
 test("on-demand capabilities retain factual pointers without changing other entries", () => {

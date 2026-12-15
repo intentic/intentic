@@ -59,6 +59,27 @@ beforeAll(async () => {
     });
 });
 
+describe("report on two runs of one arm", () => {
+    it("reads arm@prefix as that run alone, beside the arm across the prefixes", async () => {
+        const intentic = (task: string, reward: number, cost: number) => ({
+            task_name: `terminal-bench/${task}`,
+            verifier_result: { rewards: { reward } },
+            agent_result: { cost_usd: cost, n_input_tokens: 100, n_cache_tokens: 0, n_output_tokens: 10, metadata: { compactions: 0, bridge_calls: 1, conversations: 1 } },
+        });
+        await trial("q-full-intentic", "fix-git__a", intentic("fix-git", 1, 2));
+        await trial("q-lean-intentic", "fix-git__b", intentic("fix-git", 0, 1));
+        // A task run again in a batch of its own reads as the same run.
+        await trial("q-lean-retry-intentic", "qemu-startup__c", intentic("qemu-startup", 1, 0.5));
+        const table = (await report(jobs, ["p"], ["intentic", "intentic@q-full", "intentic@q-lean+q-lean-retry"])).split("\n");
+        expect(table[0]).toBe("| task | intentic | intentic@q-full | intentic@q-lean+q-lean-retry |");
+        expect(table).toContain("| fix-git |  | pass $2.00 | fail $1.00 |");
+        expect(table).toContain("| qemu-startup |  |  | pass $0.50 |");
+        expect(table).toContain("| **solved (reward ≥ 0.95)** | 1/1 | 1/1 | 1/2 |");
+        const trials: Trial[] = JSON.parse(await readFile(join(jobs, "p-report.json"), "utf8"));
+        expect(trials.filter((one) => one.task === "fix-git").map((one) => one.arm)).toEqual(["intentic@q-full", "intentic@q-lean+q-lean-retry"]);
+    });
+});
+
 afterAll(async () => {
     await rm(jobs, { recursive: true, force: true });
 });

@@ -94,6 +94,21 @@ export const agentConfig = (arm: ArmName, agentTimeoutSec: number | undefined): 
     return { ...spec.agent, model_name: MODEL, ...opt("override_timeout_sec", agentTimeoutSec), ...opt("extra_allowed_hosts", spec.allowedHosts) };
 };
 
+/** What the intentic arm alone is given (intentic_harbor/agents.py BridgedOptions). */
+export interface IntenticOptions {
+    readonly image?: string | undefined;
+    readonly dev?: string | undefined;
+    readonly captureCa?: string | undefined;
+    // Sandbox settings the box pins before the turn, over every experiment held at its switch (intentic-box.ts).
+    readonly settings?: Readonly<Record<string, string | number | boolean>> | undefined;
+}
+
+/** The intentic arm's `--ak` arguments for what is set; settings go as one JSON object, which Harbor's --ak parses whole. */
+export const intenticKwargs = (options: IntenticOptions): string[] =>
+    Object.entries({ image: options.image, dev: options.dev, capture_ca: options.captureCa, settings: options.settings === undefined ? undefined : JSON.stringify(options.settings) }).flatMap(
+        ([key, value]) => (value === undefined ? [] : ["--ak", `${key}=${value}`]),
+    );
+
 /** `uvx` arguments up to and including the `harbor` command: the pinned Harbor and whatever the arm installs beside it. */
 export const harborCommand = (arm: ArmName): string[] => {
     const spec: Arm = ARMS[arm];

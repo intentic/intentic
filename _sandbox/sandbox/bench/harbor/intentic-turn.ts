@@ -105,6 +105,8 @@ const { values } = parseArgs({
         proxy: { type: "string" },
         // A certificate the box trusts, the request capture's (harbor-bench.ts --capture), whose proxy re-signs the TLS.
         ca: { type: "string" },
+        // Sandbox settings pinned before the turn, as a JSON object (harbor-bench.ts --settings).
+        settings: { type: "string" },
     },
 });
 
@@ -180,6 +182,7 @@ const main = async (): Promise<TurnReport> => {
         mounts: [`${required("socket-dir")}:${SOCKET_MOUNT}`],
         files: [{ from: values.shim, to: SHIM }, ...(values.ca === undefined ? [] : [{ from: values.ca, to: CAPTURE_CA }])],
         dev: values.dev,
+        settings: values.settings === undefined ? undefined : JSON.parse(values.settings),
         network: values.network,
         env: { ...proxyEnv(values.proxy), ...opt("NODE_EXTRA_CA_CERTS", values.ca === undefined ? undefined : CAPTURE_CA) },
     });

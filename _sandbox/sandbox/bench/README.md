@@ -54,6 +54,7 @@ The arms:
 
 - **intentic.** A throwaway container from the sandbox image, with no account and no skills or devices added. It is driven through the daemon's `POST /agent` and `/agent/attach`, with the body the editor sends for a new chat. The arena is the workspace root, the way a folder opened in the desktop app is. The container gets the canonical run's capabilities and fresh volumes for `/work`, `/history` and `/var/lib/docker`. Every per-conversation A/B experiment is held at its switch: each `…Holdout` setting is set to 0 before the first turn, so every conversation runs the one configuration the switches name. Left alone, each run is a new conversation drawn into a random mix of arms (`intentic-box.ts` `heldAtSwitch`; six LHTB trials on 2026-12-02 ran at least three different system prompts).
   - The volumes matter. Without them, a turn's checkout can't be mounted at `/work`, and its tools name the conversation's own path. Every new chat then misses the prompt cache, and a "hi" cost $0.26 instead of $0.01.
+  - So does AppArmor. Docker's default profile refuses every mount, `CAP_SYS_ADMIN` or not. On a host that enforces it (Debian, Ubuntu), the daemon's isolation probe failed and the checkout stayed off `/work` despite the volumes. The box runs with `--security-opt apparmor=unconfined` (`boxCreateArgs`). On z440 on 2026-12-15 this cut the full-guidance arm's cost on six short TB 2.1 tasks from $1.59 to $0.96, because conversations after the first read the opening's shared part from the cache.
 - **bare-\<version\>.** Claude Code alone, interactive in tmux, as an ordinary user. ADEMark's control is interactive Claude Code, and `--dangerously-skip-permissions` refuses root. Run it once at the version the image bundles, which isolates Intentic's own layer, and once at ADEMark's 2.1.303.
 
 Every model request either arm sends goes through a mitmproxy sidecar running ADEMark's `bench/capture/addon.py`. The only change is that it reads Linux's monotonic clock instead of macOS's. Both arms run on Opus 5.5 at high effort, which is ADEMark's pin. Intentic's children run at it too: a spawn that names no effort takes its parent's. Before 2026-12-08 they ran at extra-high whatever the lead ran at, which is most of why the 1 December C1 run was slower and dearer than Claude Code's.
@@ -137,6 +138,8 @@ pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-01     
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --suite lhtb --arms intentic,claude-code-bridged   # the LHTB pilot
 CLAUDE_CODE_OAUTH_TOKEN=… ANTHROPIC_API_KEY=… pnpm --filter @intentic/sandbox bench:harbor --arms claude-code,intentic,freehand   # beside FreeHand
 pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-07 --arms claude-code,intentic,freehand   # its table; --arms picks the columns
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --arms intentic --settings guidanceLean=false --prefix tb21-pilot-2026-12-15-full   # one arm with a setting pinned
+pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-15 --arms claude-code,intentic@tb21-pilot-2026-12-15-full,intentic@tb21-pilot-2026-12-15-lean   # two runs of one arm side by side
 ```
 
 - `--suite` picks the benchmark, with its dataset, its pilot and its rules:
@@ -147,12 +150,15 @@ pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-07 --ar
   - LHTB: six tasks that fit two arms side by side (at most 2 CPUs and 4 GB each), split by whether the task runs until its limit and whether it has internet, drawn by a seeded hash with at most one of a family. The list and the rule are in `harbor-bench.ts`.
 - `--tasks all` runs the whole dataset, and `--dataset` picks another one. `--agent-timeout <sec>` replaces the suite's limit, e.g. to smoke-test what happens at it.
 - `--dev <dir>` runs the Intentic arm on a dev snapshot (see ADEMark above) instead of the published image.
+- `--settings key=value[,key=value]` pins sandbox settings in the Intentic arm's box before the turn, as ADEMark's does. The box holds every experiment at its switch, so an Intentic run measures what the switches name, not the mix a holdout would give users. To measure the other side of an experiment, turn its switch off: on an image with the lean guidance experiment (1.445.0 to 1.452.0), `--settings guidanceLean=false` runs the full guidance block. Give each such run its own `--prefix`.
 - `--capture` saves every model request the Intentic arm sends (`harbor/capture.py`), for finding where a conversation's prompt stopped matching the provider's cache.
   - mitmproxy on the egress network re-signs the TLS, with a certificate the box trusts, and sends everything on through the egress proxy. So a captured box reaches the model's API and nothing else, whatever the task's network.
   - Bodies go to `<prefix>-capture/requests/`. Each line of `index.jsonl` names one request's box (by address), model, status, message id and usage.
   - Run one trial at a time (`--concurrency 1`, the default), or tell the boxes apart by their address.
 - **Grading's downloads.** Most TB 2.x verifiers install curl, uv and pytest from public mirrors at grading time. On 2026-12-01, Ubuntu's archive and security hosts refused connections from this network for long stretches, which failed about half of all gradings, for every agent.
   - So by default every arm's task commands, and every verifier, get `http_proxy` pointing at a local apt cache (`harbor/apt-cache.Dockerfile`, started by the bench as `harbor-apt-cache`). It serves Ubuntu from kernel.org's mirror, with Canonical's as the fallback.
+  - Debian 11's security updates moved to archive.debian.org when its support ended, but deb.debian.org still serves their indexes. So a bullseye image's `apt-get install curl` got 404 for every security update. On 2026-12-15 that failed every arm's grading of `qemu-startup`, and Harbor's own Claude Code install there. The cache sends Debian's security suites through nginx (`harbor/apt-cache-nginx.conf`), which goes to archive.debian.org for any file deb.debian.org answers 404. apt-cacher-ng alone moves to its next backend only when one can't be reached.
+  - The cache's container carries a hash of its files, and the bench replaces a running one whose files have changed.
   - Only plain-HTTP traffic (apt) goes through it. The bridge passes the variable on to the bridged arms' commands, as Harbor does for its own agents.
   - `--direct` leaves apt on the public mirrors.
   - A client that honours `http_proxy` sends every plain-HTTP request there, a task's own services included: on 2026-12-02 Long-Horizon TB's `chess-mate` could not reach its `game:8080` through the cache, in both arms. So `--suite lhtb` runs direct (its verifiers install over https alone, which the cache never sees).
@@ -162,6 +168,7 @@ Receipts go to `/work/.intentic/records/artifacts/harbor/jobs/`:
 - One Harbor job per arm (`<prefix>-<arm>/`). Each trial keeps its `result.json`, its agent logs and its verifier's output.
 - `<prefix>-report.md` and `<prefix>-report.json`.
 - `--report a,b` reads several prefixes as one run, for a long run split into batches that each fit a session.
+- In a report, `--arms` names the columns. A column `arm@prefix` reads that arm from that run alone (`arm@a+b` from several), so two runs of one arm (each with its own `--settings` or `--dev`) stand side by side.
 
 A submission to a leaderboard needs that board's own rules. Long-Horizon Terminal-Bench takes all 46 tasks run once (`--suite lhtb --tasks all --trials 1 --direct`, on a network that reaches the mirrors) with the job folders and a `metadata.yaml` in a pull request to its Hugging Face dataset. Its board also counts reading its site or repository as reward hacking, so the report counts, per arm, the trials whose logs name them (no task's instruction does).
 

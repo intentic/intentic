@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Reports added findings once at an isolated turn's end, without blocking land/commit/push; with --reach, typechecks reached dependents.
-// Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--reach]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
+// Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--reach] [--all]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
+// Asks only the checks the change can move (checksFor); --all asks every check about the whole tree.
 // Compare committed, uncommitted and untracked files with that base using the push check's attribution; existing failures are not charged.
 // Exit 1 with added findings on stdout; exit 0 when clean or unable to judge (reason on stderr). Reach failures need a clean baseline.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,6 +29,38 @@ const REACH_CEILING_MS = 120_000;
 export const LINES_PER_CHECK = 15;
 
 const MANIFEST = "_tools/checks/manifest.mjs";
+
+/* A TURN'S END ASKS ONLY THE CHECKS ITS CHANGE CAN MOVE (2026-12-15). Every check over the whole tree cost each Stop ~30 s
+   and several GB, about 25,800 s of waiting in two weeks, whatever the turn touched. A scoped check judges a file on its
+   own (manifest.mjs), so it is asked about the changed files alone; a whole-tree check is asked when the change touched a
+   path its `reads` matches, and always when it declares none. Findings are still charged against the base: a check whose
+   inputs did not move cannot have found anything the change added. A change to the checks themselves, or to what decides
+   which files the tree holds, asks every check about the whole tree, as before. */
+const EVERY_CHECK = /^_tools\/checks\/|(?:^|\/)\.git(?:ignore|attributes)$/u;
+// Past this many changed files one whole-tree listing per check costs less than handing each a list that long.
+export const SCOPED_FILES_MAX = 500;
+
+/**
+ * Which checks a change can move, given the manifest's entries, the paths it changed (changesSince; undefined when git
+ * could not say) and whether a path is a file that is there now: `paths`, the changed files the scoped checks are asked
+ * about, and `scoped`, the ids of those that judge one of them (run.mjs's own `--paths` choice); `whole`, the ids of the
+ * whole-tree checks to ask; `skipped`, the ids of the whole-tree checks whose inputs it did not touch.
+ * Undefined asks every check about the whole tree. Pure, so the choice is pinned without a tree.
+ */
+export const checksFor = (checks, changed, isFile) => {
+    if (changed === undefined || changed.some((path) => EVERY_CHECK.test(path))) {
+        return undefined;
+    }
+    const paths = changed.filter(isFile);
+    if (paths.length > SCOPED_FILES_MAX) {
+        return undefined;
+    }
+    const scoped = checks.filter((check) => check.scoped === true && (check.applies === undefined || paths.some((path) => check.applies.test(path))));
+    const whole = checks.filter((check) => check.scoped !== true);
+    // A deleted path counts here: removing a file moves what a graph-wide check (dead code, a lockfile) reads.
+    const asked = new Set(whole.filter((check) => check.reads === undefined || changed.some((path) => check.reads.test(path))).map(({ id }) => id));
+    return { paths, scoped: scoped.map(({ id }) => id), whole: [...asked], skipped: whole.filter(({ id }) => !asked.has(id)).map(({ id }) => id) };
+};
 
 const nonEmpty = (value) => (value === undefined || value.trim() === "" ? undefined : value.trim());
 
@@ -62,6 +95,17 @@ export const checksAt = async (root, base) => {
         return new Set(CHECKS.map(({ id }) => id));
     } catch {
         // allow(silent-catch): a manifest that no longer loads on its own is asked about whole, as before this read
+        return undefined;
+    }
+};
+
+// The manifest's entries in the checkout itself, the ones its runner asks; undefined when it does not load, which asks
+// every check about the whole tree.
+const checksHere = async (root) => {
+    try {
+        return (await import(pathToFileURL(join(root, MANIFEST)).href)).CHECKS;
+    } catch {
+        // allow(silent-catch): a manifest that does not load leaves the choice to the runner, which says why it failed
         return undefined;
     }
 };
@@ -127,14 +171,13 @@ const noBase = (baseArg) =>
         ? `HEAD shares no commit with ${MAIN_LINES.join(", ")}, so there is nothing to judge the change against`
         : `--base ${baseArg === "" ? "was given no commit" : `${baseArg} is not a commit this clone holds`}, so nothing is judged`;
 
-// Why the tree is not worth judging against `base`, or undefined when it is.
-const unjudged = (root, base) => {
+// Why the tree is not worth judging against `base`, given what changed since it, or undefined when it is.
+const unjudged = (root, base, changed) => {
     // A checkout cut to a fence holds part of the tree, and a whole-tree check reads what it left out as missing.
     if (git(root, "config", "--get", "core.sparseCheckout")?.trim() === "true") {
         return "this checkout is sparse, and whole-tree checks would read what it left out as missing, so nothing is judged";
     }
     // One diff instead of every check, for the run that has nothing to judge; a diff git cannot answer judges anyway.
-    const changed = changesSince(root, base).paths;
     return changed !== undefined && changed.length === 0 ? `nothing changed since ${base.slice(0, 9)}` : undefined;
 };
 
@@ -189,14 +232,25 @@ export const renamesSince = (root, base, env = process.env) => {
     return renames;
 };
 
-// Every check once on the tree as it stands, new files included (indexWithNewFiles), with the files the change moved;
-// undefined when the checks did not answer.
-const verdictsNow = (root, base) => {
+// What `plan` (checksFor) asks: the scoped checks about the changed files, then the whole-tree checks it names; every
+// check over the whole tree when there is no plan. Undefined when either run did not answer.
+const askChecks = (root, plan, env) => {
+    if (plan === undefined) {
+        return checkVerdicts(root, undefined, env);
+    }
+    const scoped = plan.scoped.length === 0 ? [] : checkVerdicts(root, plan.scoped, env, plan.paths);
+    const whole = scoped === undefined || plan.whole.length === 0 ? [] : checkVerdicts(root, plan.whole, env);
+    return scoped === undefined || whole === undefined ? undefined : [...scoped, ...whole];
+};
+
+// The checks `plan` names, once on the tree as it stands, new files included (indexWithNewFiles), with the files the
+// change moved; undefined when the checks did not answer.
+const verdictsNow = (root, base, plan) => {
     const scratch = mkdtempSync(join(tmpdir(), "verify-turn-"));
     try {
         const index = indexWithNewFiles(root, scratch);
         const env = index === undefined ? process.env : { ...process.env, GIT_INDEX_FILE: index };
-        const verdicts = checkVerdicts(root, undefined, env);
+        const verdicts = askChecks(root, plan, env);
         return verdicts === undefined ? undefined : { verdicts, renames: renamesSince(root, base, env) };
     } finally {
         rmSync(scratch, { recursive: true, force: true });
@@ -220,12 +274,20 @@ export const run = async (root, args, reach = reachTypecheck) => {
     const started = Date.now();
     const baseArg = args.includes("--base") ? (args[args.indexOf("--base") + 1] ?? "") : nonEmpty(process.env.INTENTIC_TURN_BASE);
     const base = baseOf(root, baseArg);
-    const why = base === undefined ? noBase(baseArg) : unjudged(root, base);
+    const changed = base === undefined ? undefined : changesSince(root, base).paths;
+    const why = base === undefined ? noBase(baseArg) : unjudged(root, base, changed);
     if (why !== undefined) {
         note(why);
         return 0;
     }
-    const now = verdictsNow(root, base);
+    // `--all` asks every check about the whole tree, as every turn did before checksFor.
+    const isFile = (path) => statSync(join(root, path), { throwIfNoEntry: false })?.isFile() === true;
+    const checks = args.includes("--all") ? undefined : await checksHere(root);
+    const plan = checks === undefined ? undefined : checksFor(checks, changed, isFile);
+    if (plan !== undefined) {
+        note(`asked ${plan.scoped.length} scoped check(s) about ${plan.paths.length} changed file(s) and ${plan.whole.length} whole-tree check(s); ${plan.skipped.length} read nothing this change touched`);
+    }
+    const now = verdictsNow(root, base, plan);
     if (now === undefined) {
         note("the checks did not answer (node _tools/checks/run.mjs --json), so nothing is judged");
         return 0;

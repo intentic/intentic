@@ -185,7 +185,7 @@ const tellParent = async (services: AfterServices, parent: string, words: string
 
 // Starts the child once every sibling's work is in; else keeps its row saying what holds it, and answers what newly
 // keeps it waiting for its parent (said once per sibling and standing), or undefined when nothing new does.
-const look = (waiting: Waiting): string | undefined => {
+const look = (waiting: Waiting): readonly ChildBlocker[] | undefined => {
     if (WAITING.get(waiting.childId) !== waiting) {
         return undefined;
     }

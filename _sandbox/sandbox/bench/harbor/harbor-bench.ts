@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { mkdtemp, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -8,7 +9,8 @@ import { sleep } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { docker, dockerOk } from "../docker.js";
-import { ARMS, type ArmName, agentConfig, CLAUDE_VERSION, credentialsFor, DEFAULT_ARMS, EFFORT, harborCommand, isArm } from "./harbor-arms.js";
+import { settingsOf } from "../intentic-box.js";
+import { ARMS, type ArmName, agentConfig, CLAUDE_VERSION, credentialsFor, DEFAULT_ARMS, EFFORT, harborCommand, intenticKwargs, isArm } from "./harbor-arms.js";
 import { report } from "./harbor-report.js";
 
 // Paired Harbor runs: the same tasks for Harbor's own Claude Code (installed in each task's container), Claude Code alone
@@ -116,15 +118,24 @@ const { values } = parseArgs({
         // Every model request the Intentic arm sends, saved whole beside an index of what each was charged (capture.py),
         // in `<prefix>-capture` beside the job: for finding where a conversation's prompt stopped matching the cache.
         capture: { type: "boolean", default: false },
+        // Sandbox settings the Intentic arm's box pins before the turn, `key=value` comma-separated, over every experiment
+        // held at its switch (intentic-box.ts heldAtSwitch): `--settings toolHotSet=false` runs without the hot set.
+        settings: { type: "string" },
     },
 });
 
-const arms = values.arms.split(",").map((name) => {
-    if (!isArm(name)) {
-        throw new Error(`unknown arm ${name}; arms are ${Object.keys(ARMS).join(", ")}`);
+// A report's columns may also be `arm@prefix`, one run of an arm (harbor-report.ts columnOf); a run takes arms alone.
+const columns = values.arms.split(",");
+for (const column of columns) {
+    const arm = column.split("@")[0] ?? "";
+    if (!isArm(arm)) {
+        throw new Error(`unknown arm ${arm}; arms are ${Object.keys(ARMS).join(", ")}`);
     }
-    return name;
-});
+    if (column !== arm && values.report === undefined) {
+        throw new Error(`${column}: only --report reads one run of an arm (arm@prefix)`);
+    }
+}
+const arms = columns.filter(isArm);
 if (!isSuite(values.suite)) {
     throw new Error(`unknown suite ${values.suite}; suites are ${Object.keys(SUITES).join(", ")}`);
 }
@@ -133,6 +144,10 @@ const dataset = values.dataset ?? suite.dataset;
 const prefix = values.prefix ?? `${values.suite}-pilot-${utcDay}`;
 const verifierTimeoutMultiplier = values["verifier-timeout-multiplier"] ?? suite.verifierTimeoutMultiplier;
 const tasks = values.tasks === "pilot" ? [...suite.pilot] : values.tasks === "all" ? [] : values.tasks.split(",");
+const settings = settingsOf(values.settings?.split(",").filter((pair) => pair !== "") ?? []);
+if (settings !== undefined && !arms.includes("intentic")) {
+    throw new Error("--settings covers the intentic arm alone");
+}
 
 // The bridged arm's image: Claude Code alone at the pinned version, the ADEMark bench's own Dockerfile.
 const ensureBareImage = async (): Promise<void> => {
@@ -142,17 +157,31 @@ const ensureBareImage = async (): Promise<void> => {
 
 const APT_CACHE = "harbor-apt-cache";
 const APT_CACHE_PORT = 3142;
+const APT_CACHE_FILES = ["apt-cache.Dockerfile", "apt-cache-nginx.conf"];
+const APT_CACHE_LABEL = "intentic.harbor.apt-cache";
+
+// The cache's own files, hashed onto its container: one started from other files is replaced, so a fix to them reaches a
+// machine whose cache has been running since an earlier run (it restarts with the engine and is otherwise left up).
+const aptCacheConfig = async (): Promise<string> => {
+    const hash = createHash("sha256");
+    for (const file of APT_CACHE_FILES) {
+        hash.update(await readFile(join(import.meta.dirname, file)));
+    }
+    return hash.digest("hex").slice(0, 16);
+};
 
 // The apt cache every arm's task commands and every verifier reach as http_proxy (apt-cache.Dockerfile), on the engine's
 // default bridge, published on its gateway address, which every compose network's containers reach as the host.
 const ensureAptCache = async (): Promise<string> => {
     const gateway = (await docker(["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"])).trim();
-    const running = (await docker(["ps", "-q", "--filter", `name=^${APT_CACHE}$`])).trim() !== "";
-    if (!running) {
+    const config = await aptCacheConfig();
+    const current = (await docker(["ps", "-q", "--filter", `name=^${APT_CACHE}$`, "--filter", `label=${APT_CACHE_LABEL}=${config}`])).trim() !== "";
+    if (!current) {
         await dockerOk(["rm", "-f", APT_CACHE]);
         await docker(["build", "-q", "-t", `${APT_CACHE}:local`, "-f", join(import.meta.dirname, "apt-cache.Dockerfile"), import.meta.dirname]);
         // Published on the gateway address alone: the engine's containers reach it, nothing outside this machine does.
-        await docker(["run", "-d", "--name", APT_CACHE, "--restart", "unless-stopped", "-p", `${gateway}:${APT_CACHE_PORT}:${APT_CACHE_PORT}`, `${APT_CACHE}:local`]);
+        const publish = `${gateway}:${APT_CACHE_PORT}:${APT_CACHE_PORT}`;
+        await docker(["run", "-d", "--name", APT_CACHE, "--label", `${APT_CACHE_LABEL}=${config}`, "--restart", "unless-stopped", "-p", publish, `${APT_CACHE}:local`]);
     }
     return `http://${gateway}:${APT_CACHE_PORT}`;
 };
@@ -206,8 +235,7 @@ const agentConfigFile = async (arm: ArmName): Promise<string> => {
 
 const runArm = async (arm: ArmName, credential: string, proxy: string | undefined, captureCa: string | undefined): Promise<number> => {
     const spec = ARMS[arm];
-    const intentic = { image: values.image, dev: values.dev, capture_ca: captureCa };
-    const extra = arm === "intentic" ? Object.entries(intentic).flatMap(([key, value]) => (value === undefined ? [] : ["--ak", `${key}=${value}`])) : [];
+    const extra = arm === "intentic" ? intenticKwargs({ image: values.image, dev: values.dev, captureCa, settings }) : [];
     // Asked to hold on a flag: Harbor's own agent through the CLI's own switch, the bridged ones through their option.
     // FreeHand has nothing to switch: it never goes on with another model, a refusal ends its turn.
     const asking = !values["ask-on-flag"] || arm === "freehand" ? [] : arm === "claude-code" ? ["--ae", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] : ["--ak", "ask_on_flag=true"];
@@ -249,7 +277,7 @@ const runArm = async (arm: ArmName, credential: string, proxy: string | undefine
 };
 
 if (values.report !== undefined) {
-    process.stdout.write(`${await report(values.jobs, values.report.split(","), arms)}\n`);
+    process.stdout.write(`${await report(values.jobs, values.report.split(","), columns)}\n`);
 } else {
     const credentials = credentialsFor(arms, process.env);
     if (arms.includes("claude-code-bridged")) {

@@ -1,4 +1,5 @@
-import { agentConfig, credentialsFor, DEFAULT_ARMS, FREEHAND, FREEHAND_COMMIT, HARBOR, harborCommand } from "./harbor-arms.js";
+import { settingsOf } from "../intentic-box.js";
+import { agentConfig, credentialsFor, DEFAULT_ARMS, FREEHAND, FREEHAND_COMMIT, HARBOR, harborCommand, intenticKwargs } from "./harbor-arms.js";
 
 describe("the freehand arm's job", () => {
     it("imports FreeHand's adapter through the arm on the bench's model, with the suite's limit and the API reachable offline", () => {
@@ -49,5 +50,22 @@ describe("credentialsFor", () => {
         expect(() => credentialsFor(["claude-code", "intentic"], { ANTHROPIC_API_KEY: "key", CLAUDE_CODE_OAUTH_TOKEN: "" })).toThrow(
             /^CLAUDE_CODE_OAUTH_TOKEN is not set; the claude-code, intentic arms need a Claude subscription token/,
         );
+    });
+});
+
+describe("the intentic arm's settings", () => {
+    it("reads --settings pairs, booleans and numbers as such", () => {
+        expect(settingsOf(["guidanceLean=false", "guidanceLeanHoldout=0.5", "systemPromptMode=claude"])).toEqual({ guidanceLean: false, guidanceLeanHoldout: 0.5, systemPromptMode: "claude" });
+        expect(settingsOf([])).toBeUndefined();
+        expect(() => settingsOf(["guidanceLean"])).toThrow(/key=value/);
+    });
+
+    it("hands them to the box as one JSON object, which Harbor's --ak parses whole", () => {
+        expect(intenticKwargs({ settings: { guidanceLean: true } })).toEqual(["--ak", 'settings={"guidanceLean":true}']);
+    });
+
+    it("passes only what is set", () => {
+        expect(intenticKwargs({ image: "img", dev: undefined, captureCa: "/tmp/ca.pem" })).toEqual(["--ak", "image=img", "--ak", "capture_ca=/tmp/ca.pem"]);
+        expect(intenticKwargs({})).toEqual([]);
     });
 });

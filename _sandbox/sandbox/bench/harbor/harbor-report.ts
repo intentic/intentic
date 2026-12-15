@@ -241,14 +241,15 @@ const trialOf = async (result: TrialResult, arm: string, agentDir: string): Prom
     };
 };
 
-const readTrials = async (jobs: string, prefix: string, arm: string): Promise<Trial[]> => {
+// `column` names the trials in the table and its JSON: the arm, or `arm@prefix` for one run of it (columnOf).
+const readTrials = async (jobs: string, prefix: string, arm: string, column: string): Promise<Trial[]> => {
     const dir = join(jobs, `${prefix}-${arm}`);
     const entries = (await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
     const trials: Trial[] = [];
     for (const entry of entries.filter((item) => item.isDirectory())) {
         const text = await readFile(join(dir, entry.name, "result.json"), "utf8").catch(undefinedIfMissing);
         if (text !== undefined) {
-            trials.push(await trialOf(JSON.parse(text), arm, join(dir, entry.name, "agent")));
+            trials.push(await trialOf(JSON.parse(text), column, join(dir, entry.name, "agent")));
         }
     }
     return trials;
@@ -319,11 +320,20 @@ const totalsOf = (names: readonly string[], byArm: ReadonlyMap<string, readonly 
     ];
 };
 
-/** The table for the arms `names` across the runs `prefixes` (a long run split into batches reads as one), also written beside the jobs. */
+/** A column's arm and the runs it reads: an arm across every prefix, or `arm@prefix` (`arm@a+b` for several), that arm
+ *  from those runs alone, so two runs of one arm (a setting pinned in one with --settings) stand side by side. */
+const columnOf = (name: string, prefixes: readonly string[]): { readonly arm: string; readonly prefixes: readonly string[] } => {
+    const at = name.indexOf("@");
+    return at === -1 ? { arm: name, prefixes } : { arm: name.slice(0, at), prefixes: name.slice(at + 1).split("+") };
+};
+
+/** The table for the columns `names` (arms, or `arm@prefix`) across the runs `prefixes` (a long run split into batches
+ *  reads as one), also written beside the jobs. */
 export const report = async (jobs: string, prefixes: readonly string[], names: readonly string[]): Promise<string> => {
     const byArm = new Map<string, readonly Trial[]>();
-    for (const arm of names) {
-        byArm.set(arm, (await Promise.all(prefixes.map((prefix) => readTrials(jobs, prefix, arm)))).flat());
+    for (const name of names) {
+        const column = columnOf(name, prefixes);
+        byArm.set(name, (await Promise.all(column.prefixes.map((prefix) => readTrials(jobs, prefix, column.arm, name)))).flat());
     }
     const lines = [`| task | ${names.join(" | ")} |`, `|---|${names.map(() => "---").join("|")}|`, ...rowsOf(names, byArm), ...totalsOf(names, byArm)];
     await mkdir(jobs, { recursive: true });

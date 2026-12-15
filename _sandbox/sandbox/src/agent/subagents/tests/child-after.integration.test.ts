@@ -297,7 +297,7 @@ describe("a spawn that names siblings in after", () => {
         const spec = (prompt: string) => ({ prompt, description: prompt, ...SONNET });
         const at = Date.now();
         const held = (order: number, already?: Record<string, "held" | "ended">) =>
-            ({ kind: "after", order, after: ["sub-parser"], ...opt("told", already) }) as const;
+            ({ kind: "after" as const, order, after: ["sub-parser"], ...opt("told", already) });
         files.write("sub-parser", { parent: parent.conversationId, spec: spec("Write the parser"), depth: 1, cwd: WORKSPACE_ROOT, sessionId: "s-1", startedAt: at - 3_000, state: "settled", turns: 1, ending: { status: "failed", at: at - 1_000 }, at: at - 1_000 });
         // Told before the restart that the parser failed, and one whose parser failed while the sandbox was down.
         files.write("sub-lexer", { parent: parent.conversationId, spec: spec("Build the lexer"), depth: 1, cwd: WORKSPACE_ROOT, startedAt: at - 2_000, state: "held", startHold: held(1, { "sub-parser": "ended" }), turns: 0, at: at - 1_000 });

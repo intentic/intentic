@@ -8,7 +8,8 @@ import type { HostDeviceReach } from "../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import { ROLE_NOTE_TITLE } from "../../roles/roles.js";
-import { claudeCodeRuntime, GUIDANCE_TITLE, type GuidanceFacts, guidanceBlock } from "./guidance.js";
+import { claudeCodeRuntime, GUIDANCE_TITLE, type GuidanceFacts, guidanceSplit } from "./guidance.js";
+import { type ClaudeSdk, sdk } from "../../engines/claude-sdk.js";
 import { ANONYMOUS_BROWSER_SERVER } from "../../browser/tools/browser-servers.js";
 import { intenticSystemPrompt } from "./intentic-prompt.js";
 import type { TurnPolicy, TurnSpec, TurnTools } from "../providers/agent-request.js";
@@ -20,8 +21,10 @@ import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardr
 
 // Three modes: `intentic` and `claude` share the same appends over a different base; `custom` replaces the prompt
 // outright, nothing added. AgentCapabilities.instructions ("replace"/"append"/"none") decides how each of the six
-// runtimes takes what is composed here. Appends are most-stable-first, so the cached system+tools prefix survives a
-// session. The guidance itself is written in guidance.ts; this module only places it.
+// runtimes takes what is composed here. Everything is placed most-shared-first: what every conversation of the sandbox is
+// told alike (the base, the guidance's shared paragraphs), then what can differ between two of them (the rest of the
+// guidance, the role note, the owner's rules), so a new conversation reads the shared prefix from the provider's cache
+// instead of writing it again (sdkSystemPrompt). The guidance itself is written in guidance.ts; this module only places it.
 
 // The whole base prompt of a turn that cannot carry the loop's own: a harness profile that runs lean (contract
 // models/harness/harness-profile.ts), or a window too small for the instructions (window/context-trim.ts decides when),
@@ -347,16 +350,52 @@ export const harnessGuidanceFacts = ({
     ...opt("fleetPressure", fleetPressure),
 });
 
-// This product's guidance block, then whatever the turn composed. Shared by both built-in bases, so they differ only in
-// the base itself; a window with no room for it drops the whole block, never a paragraph at a time.
-export const harnessGuidance = ({ append, trim, stable = false, ...facts }: Omit<SdkSystemPromptInput, "mode" | "model" | "custom">): string[] => [
-    ...(trim?.guidance === true ? [] : [guidanceBlock(harnessGuidanceFacts(facts), stable)]),
-    ...(append === undefined ? [] : [append]),
-];
+// This product's guidance block, then whatever the turn composed, in two runs: what every conversation of the sandbox is
+// told alike (the block's shared paragraphs) and what can differ between two of them (its other paragraphs, then the
+// role note and the owner's rules the append carries). Shared by both built-in bases, so they differ only in the base
+// itself; a window with no room for the guidance drops the whole block, never a paragraph at a time.
+export const harnessGuidanceRuns = ({
+    append,
+    trim,
+    stable = false,
+    ...facts
+}: Omit<SdkSystemPromptInput, "mode" | "model" | "custom">): { readonly shared: string[]; readonly conversation: string[] } => {
+    const guidance = trim?.guidance === true ? undefined : guidanceSplit(harnessGuidanceFacts(facts), stable);
+    return {
+        shared: guidance === undefined ? [] : [guidance.shared],
+        conversation: [...(guidance?.conversation === undefined ? [] : [guidance.conversation]), ...(append === undefined ? [] : [append])],
+    };
+};
 
-// A string replaces Claude Code's preset outright (the SDK's documented behaviour): how both `intentic` and `custom`
-// are carried, though only intentic's is followed by harness guidance. The object form keeps the preset and hands
-// guidance to the CLI's own `append` instead. `cwd` only says where the intentic base's probe is spawned.
+// The same runs as one list, in the order sent: what a reader that shows the prompt as text joins (prompt-disclosure.ts).
+export const harnessGuidance = (input: Omit<SdkSystemPromptInput, "mode" | "model" | "custom">): string[] => {
+    const { shared, conversation } = harnessGuidanceRuns(input);
+    return [...shared, ...conversation];
+};
+
+// The Agent SDK's marker between a custom prompt's static prefix and its per-session rest (SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
+// a standalone element of a `string[]` prompt), read off the copy this turn runs: a copy without it gets one string.
+const cacheBoundary = (): string | undefined => (sdk() as Partial<ClaudeSdk>).SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
+
+// The intentic prompt as the CLI is handed it: the shared run, the SDK's boundary, then the conversation's own run. The
+// CLI (2.1.347, measured 2026-12-15) sends each side as a system block of its own, the elements of a side joined by a
+// blank line, with a cache breakpoint on both (the shared one scoped global where it takes the base URL for Anthropic's).
+// A request's tools come before both, so a conversation with another's tools whose own run differs (another drawn arm,
+// another role) still reads the shared run from the entry the other wrote: 2,065 more tokens read than with the prompt in
+// one block, which read only the tools and the CLI's one-line identity block (docs/ops/provider-conformance.md).
+const splitAtCacheBoundary = (shared: readonly string[], conversation: readonly string[]): string | string[] => {
+    const boundary = cacheBoundary();
+    return boundary === undefined || conversation.length === 0 ? [...shared, ...conversation].join("\n\n") : [...shared, boundary, ...conversation];
+};
+
+/** A composed prompt as the model reads it: the blocks of a split one joined, without the SDK's boundary marker. */
+export const systemPromptText = (prompt: string | readonly string[]): string =>
+    typeof prompt === "string" ? prompt : prompt.filter((part) => part !== cacheBoundary()).join("\n\n");
+
+// A string, or a `string[]` split at the SDK's cache boundary, replaces Claude Code's preset outright (the SDK's
+// documented behaviour): how both `intentic` and `custom` are carried, though only intentic's is followed by harness
+// guidance and split. The object form keeps the preset and hands guidance to the CLI's own `append` instead, which the CLI
+// sends as a block after the preset's. `cwd` only says where the intentic base's probe is spawned.
 export const sdkSystemPrompt = async (
     { mode, model, custom, ...extras }: SdkSystemPromptInput,
     cwd: string,
@@ -369,7 +408,8 @@ export const sdkSystemPrompt = async (
         return custom ?? "";
     }
     if (mode === "intentic") {
-        return [(await intenticSystemPrompt(cwd, model)).text, ...harnessGuidance(extras)].join("\n\n");
+        const { shared, conversation } = harnessGuidanceRuns(extras);
+        return splitAtCacheBoundary([(await intenticSystemPrompt(cwd, model)).text, ...shared], conversation);
     }
     return { type: "preset", preset: "claude_code", append: harnessGuidance(extras).join("\n\n") };
 };

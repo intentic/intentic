@@ -65,8 +65,12 @@ const selected = CHECKS.filter(
         (paths === undefined || (check.scoped === true && (check.applies === undefined || paths.some((path) => check.applies.test(path))))),
 );
 // Nothing to say rather than nothing wrong: a per-edit run on a file no scoped check reads must be silent, and it must
-// not print a passing line claiming the tree was measured.
+// not print a passing line claiming the tree was measured. Under `--json` the answer is an empty list, which a caller
+// reading verdicts (verify-turn) can tell from a runner that never answered.
 if (paths !== undefined && (paths.length === 0 || selected.length === 0)) {
+    if (json) {
+        await new Promise((resolve) => process.stdout.write("[]\n", resolve));
+    }
     process.exit(0);
 }
 

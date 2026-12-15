@@ -31,12 +31,14 @@ import { blindAtBase, findingCounts, problemLines } from "./turn-findings.mjs";
 // itself; this also means a change to a check is compared against the check as it was, so a rule it tightened is its own
 // to answer for. `undefined` when the runner couldn't run or answer in JSON; the caller treats that as "cannot say".
 // `env` is the checks' environment, for a caller that points their git at an index of its own (verify-turn.mjs).
-export const checkVerdicts = (at, only, env = process.env) => {
+// `paths` asks the scoped checks about those files alone (run.mjs `--paths`), as verify-turn does with a change's files.
+export const checkVerdicts = (at, only, env = process.env, paths = undefined) => {
     const runner = join(at, "_tools/checks/run.mjs");
     if (!existsSync(runner)) {
         return undefined;
     }
-    const result = spawnSync(process.execPath, [runner, "--tidy=warn", "--json", ...(only === undefined ? [] : ["--only", only.join(",")])], {
+    const asked = [...(only === undefined ? [] : ["--only", only.join(",")]), ...(paths === undefined ? [] : ["--paths", paths.join(",")])];
+    const result = spawnSync(process.execPath, [runner, "--tidy=warn", "--json", ...asked], {
         cwd: at,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,

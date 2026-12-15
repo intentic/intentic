@@ -79,6 +79,10 @@ class BridgedOptions(AgentOptions):
         default=None,
         description="Intentic only: the request capture's certificate (harbor-bench.ts --capture). The box sends its model requests through the capture and reaches nothing else, whatever the task's network.",
     )
+    settings: dict[str, str | int | float | bool] | None = Field(
+        default=None,
+        description="Intentic only: sandbox settings the box pins before the turn, over every experiment held at its switch (harbor-bench.ts --settings).",
+    )
 
 
 def _model_id(model_name: str | None) -> str:
@@ -224,8 +228,28 @@ class IntenticAgent(_BridgedAgent):
         return "intentic"
 
     async def _prepare(self, folder: Path) -> None:
-        options: BridgedOptions = self.options  # type: ignore[assignment]
         self._name = self._container_name("intentic")
+        args = self._turn_args(folder)
+        self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
+        self._process = await asyncio.create_subprocess_exec(
+            *args, cwd=SANDBOX_DIR, env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token()},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self._stderr,
+        )
+        assert self._process.stdout is not None
+        while True:
+            line = await self._process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"intentic-turn.ts ended before its box was ready (see {self._stderr.name})")
+            if _json_line(line.decode(errors="replace")).get("ready") is True:
+                return
+            # Anything else it prints before the box is ready is a report of a failed boot.
+            report = _json_line(line.decode(errors="replace"))
+            if "error" in report:
+                raise RuntimeError(f"intentic-turn.ts: {report['error']}")
+
+    def _turn_args(self, folder: Path) -> list[str]:
+        """The intentic-turn.ts command line for this trial's box."""
+        options: BridgedOptions = self.options  # type: ignore[assignment]
         args = [
             "bun", str(HARBOR_DIR / "intentic-turn.ts"),
             "--name", self._name,
@@ -245,22 +269,9 @@ class IntenticAgent(_BridgedAgent):
             args += ["--network", EGRESS_NETWORK, "--proxy", CAPTURE_PROXY, "--ca", options.capture_ca]
         elif self._offline:
             args += ["--network", EGRESS_NETWORK, "--proxy", EGRESS_PROXY]
-        self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
-        self._process = await asyncio.create_subprocess_exec(
-            *args, cwd=SANDBOX_DIR, env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token()},
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self._stderr,
-        )
-        assert self._process.stdout is not None
-        while True:
-            line = await self._process.stdout.readline()
-            if not line:
-                raise RuntimeError(f"intentic-turn.ts ended before its box was ready (see {self._stderr.name})")
-            if _json_line(line.decode(errors="replace")).get("ready") is True:
-                return
-            # Anything else it prints before the box is ready is a report of a failed boot.
-            report = _json_line(line.decode(errors="replace"))
-            if "error" in report:
-                raise RuntimeError(f"intentic-turn.ts: {report['error']}")
+        if options.settings:
+            args += ["--settings", json.dumps(options.settings)]
+        return args
 
     async def _deny_web_tools(self) -> None:
         await _docker("exec", "-i", self._name, "sh", "-c", f"mkdir -p {os.path.dirname(MANAGED_SETTINGS)} && cat > {MANAGED_SETTINGS}", stdin=NO_WEB_TOOLS.encode())

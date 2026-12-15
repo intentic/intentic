@@ -12,7 +12,7 @@ import { remove } from "../docker.js";
 import { sleep } from "@intentic/base/async";
 import { type C1Grade, fillCodes, gradeC1, handoffCodes } from "./grade.js";
 import { overlayDevNote, snapshotDev } from "./dev-overlay.js";
-import type { SettingValue } from "../intentic-box.js";
+import { type SettingValue, settingsOf } from "../intentic-box.js";
 import { intenticArm } from "./intentic-arm.js";
 import { report, type Row } from "./results-table.js";
 import { type Ademark, anatomy, captureSpanMs, loadAdemark, scoreRep } from "./score.js";
@@ -78,15 +78,6 @@ const parseArgs = (argv: readonly string[]): Options => {
         extensions: list("extensions", ""),
         settings: settingsOf(list("settings", "")),
     };
-};
-
-// `key=value` pairs; a value that reads as JSON (a number, true, false) is taken as that, anything else as text.
-const settingsOf = (pairs: readonly string[]): Record<string, SettingValue> | undefined => {
-    if (pairs.length === 0) {
-        return undefined;
-    }
-    const parsed = (text: string): SettingValue => (/^(true|false|-?\d+(\.\d+)?)$/.test(text) ? JSON.parse(text) : text);
-    return Object.fromEntries(pairs.map((pair) => [pair.slice(0, pair.indexOf("=")), parsed(pair.slice(pair.indexOf("=") + 1))]));
 };
 
 const exists = (path: string): Promise<boolean> =>

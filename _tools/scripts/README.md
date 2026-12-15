@@ -36,8 +36,13 @@ flowchart LR
   files a change never touched. Run it on a file you changed only when `prettier --check` passes on that file's HEAD
   version, and leave the rest to `oxlint --fix`.
   `verify/verify-turn.mjs` is the turn check, this repository's `turn` entry in `.intentic/checks.json`: the sandbox runs
-  it once as an isolated turn is about to stop and says what it printed back to the model. It runs every check the
-  manifest lists on the working tree, files nobody has added to git yet included, and prints only what the change added
+  it once as an isolated turn is about to stop and says what it printed back to the model. It asks only the checks the
+  change can move (`checksFor`, since 2026-12-15): the scoped ones about the changed files alone (`run.mjs --paths`),
+  and a whole-tree check when the change touched a path its manifest `reads` pattern matches, or always when it declares
+  none. A change under `_tools/checks/`, to a `.gitignore` or `.gitattributes`, or to more than 500 files, and `--all`,
+  ask every check about the whole tree as before. Measured on three real commits against the run over everything
+  (36 s, 1.8 GB): a docs-only one 2.2 s and 0.4 GB, two `_editor/web` files 8.4 s and 1.15 GB, four `_sandbox/sandbox`
+  files 6.3 s and 1.13 GB. The checks read the working tree, files nobody has added to git yet included, and it prints only what the change added
   against where HEAD left `main` (or `--base <sha>`), `code` checks judged that way too, so a failure main already
   carries is charged to no conversation, and neither is a finding that only followed its file to a new path (git's rename detection pairs them). A finding whose count only fell (a directory that went from 32 files to 31) is still the base's. It exits 1 on an added finding, and 0 when there is none or it cannot judge, a fault of its own included. The base is checked out in one of three worktrees each repository keeps under the temp dir (`verify-base-<hash>/slot-N`, held by a lock file while a run uses it), moved to the base with a forced detached checkout and `git clean -ffdx`, so a run writes only the files that changed since the last base: about 2 MB when the base has not moved, against 234 MB for a fresh checkout of this repository (2026-11-24, measured on rog). With all three held, and always on Windows, a throwaway worktree is taken instead; it is taken back however the run ends, and the next run sweeps the ones a killed run left.
   With `--reach` (off by default since 2026-12-15: two weeks of turns found it never ran), within a 75-second budget, `verify/reach-typecheck.mjs` typechecks the packages that depend on what the change
@@ -106,6 +111,48 @@ logs that it signed nothing, and every agent and app checks exactly what it did 
 Replacing a committed key is a rotation, so the generator refuses it without `--replace`. Agents built with the old key
 refuse releases signed only by the new one from their cut-over on, so a rotation first needs agents that know both.
 
+## The harness ledger
+
+`ledger/ledger.mjs` measures what the sandbox runs and says around an agent, what each piece costs, and what it buys.
+It reads only the records the sandbox already keeps and calls no model. Each run writes `<date>.md` and `<date>.json`
+to `.intentic/records/harness-ledger/`, and the page opens with what changed since the run before. A weekly automation
+runs it under `nice`. The owner's ruling it serves: a check that cannot show its cost and its catch from real turns gets
+cheaper or goes (`knowledge/decision/agent-checks-must-earn-their-cost.md`).
+
+It reads:
+
+- Claude Code's session files. These record every call, every hook's words and every Stop.
+- The daemon's transcripts (`<history>/conversations/*/transcript.jsonl.zst`), which cover every loop. They give the
+  notes each turn carried, the tools each turn called, the system prompt stored for the conversation, and the turn
+  checks said back to loops that have no per-call hook. Codex keeps no session files here, so it is read from these
+  alone.
+- The daemon's span rollups (`<history>/logs/perf-rollups.jsonl*`), which record how long each hook, repository edit
+  check and turn check took. A repository rule's id is mapped back to its label through the history of
+  `.intentic/checks.json`.
+- The memory peaks in `<history>/command-peaks.json` and `<history>/logs/resource-metrics.jsonl`.
+
+Each note is matched to its check by the words it opens with, and those words are read from the code that writes the
+note (`ledger/catalog.mjs` names the file and a few words of the literal). So a reworded note is still recognised. A new
+or renamed note shows up under "Unclassified" with a count, and a catalogue entry whose words left the code is listed as
+missing.
+
+Definitions follow conversation bear-4rkw's first hand count (2026-12-15), with two corrections given at the top of
+`ledger/judge.mjs`:
+
+- **Acted**: the agent wrote a flagged file within the next five calls of the same turn. A shell command counts only if
+  it names the file and writes; `2>&1` is not a write.
+- **Fixed**: the file was written later and no later note from the same check repeated a finding. For a turn-end note,
+  every flagged file must have been written after it.
+- **Would surface anyway**: later in the turn the agent ran its own check of the same kind (a typecheck or tests for
+  types, a linter for lint, the check runner for repository checks), or a later automatic check of that kind flagged
+  the same file. **Exact**: that run's output named the file. Agents usually fix the error before their own run, so
+  exact is a floor.
+
+The sources do not split per-edit TypeScript time from the other hooks after a shell command. That figure, and the
+runs of the turn checks before they had spans of their own (2026-12-15 11:50), are estimates, and the page marks them
+so. The per-edit TypeScript check was retired at 13:56 UTC that day (`PER_EDIT_TS_RETIRED_AT`), and the waits are split
+either side of that time. `node --test _tools/scripts/ledger/ledger.test.mjs` runs the tests, on fixture sessions.
+
 ## Layout
 
 | Directory | What lives there |
@@ -120,6 +167,7 @@ refuse releases signed only by the new one from their cut-over on, so a rotation
 | [ci/](ci) | git hooks, runner setup, provider CLI installs, CI failure audit, SDLC scoreboard |
 | [engines/](engines) | agent engine version pins, the release builds' recorded hashes, and the bumper behind `engines.yml` |
 | [tools/](tools) | the sandbox image's pinned tools, every place each is written, and the bumper behind `tools.yml` |
+| [ledger/](ledger) | the harness ledger: what each automatic check, hook and note costs an agent and what it buys, from the sandbox's own records |
 | [lib/](lib) | shared shell and JS helpers: repo root, git, GitHub, registry retries, the publish set, gate steps, a docker config without the credential helpers docker cannot run (`docker-config.sh`) |
 | [fonts.mjs](fonts.mjs) | downloads the served webfonts and writes their `@font-face` rules |
 
@@ -131,4 +179,5 @@ pnpm verify:push          # the push check, the branch against its upstream; CI'
 pnpm build:sandbox        # a local sandbox image, intentic-sandbox:dev (image/build-sandbox-image.sh)
 pnpm try:onboarding       # rehearse the Windows onboarding from this branch
 pnpm ci:audit             # group recent CI failures by step
+node _tools/scripts/ledger/ledger.mjs [--days 14] [--stdout]   # the harness ledger, into .intentic/records/harness-ledger
 ```

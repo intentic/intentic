@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -290,6 +290,25 @@ test("a mirror that is not the one this sandbox left there is sent whole again",
     expect(ran.out).toContain("is not the one this sandbox left there (generation none");
     expect(ran.out).toContain("one\n");
     expect(computer.deltas.at(-1)?.toSorted()).toEqual([".gitignore", "README", "notes.txt", "src/main.rs"]);
+}, SLOW_MS);
+
+// The sandbox's manifest is lost whenever its container is made again; the mirror's own list still says what it was sent.
+test("a full send after the sandbox lost its manifest removes there what was deleted here meanwhile, and keeps what was built there", async () => {
+    expect((await exec(["--", "mkdir -p target && echo built > target/app"])).code).toBe(0);
+    await rm(join(repo, "README"));
+    writeFileSync(join(repo, "src", "lib.rs"), "pub fn f() {}\n");
+    expect((await exec(["--", "true"])).out).toContain("1 changed (0.0 MB), 1 removed");
+    for (const manifest of readdirSync(join(state, "mirrors")).filter((name) => name.endsWith(".json"))) {
+        await rm(join(state, "mirrors", manifest));
+    }
+    await rm(join(repo, "notes.txt"));
+    const ran = await exec(["--", "true"]);
+    expect([ran.code, ran.out]).toEqual([0, expect.stringContaining("sending all 3 files")]);
+    expect(existsSync(join(mirrorOf(), "notes.txt"))).toBe(false);
+    expect(existsSync(join(mirrorOf(), "README"))).toBe(false);
+    expect(readFileSync(join(mirrorOf(), "src", "lib.rs"), "utf8")).toBe("pub fn f() {}\n");
+    expect(readFileSync(join(mirrorOf(), "target", "app"), "utf8")).toBe("built\n");
+    expect(readFileSync(join(mirrorOf(), ".intentic-mirror", "paths"), "utf8").split("\n").filter(Boolean).toSorted()).toEqual([".gitignore", "src/lib.rs", "src/main.rs"]);
 }, SLOW_MS);
 
 test("a program the command needs that the computer lacks is named, and nothing runs", async () => {

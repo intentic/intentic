@@ -35,7 +35,7 @@ const project = async (files: Record<string, string>): Promise<string> => {
 };
 
 const asIs = (file: string): string => file;
-const check = (file: string) => runPythonDiag({ file, placement: undefined, named: asIs });
+const check = (file: string) => runPythonDiag({ file, placement: undefined, named: asIs, owner: undefined });
 
 test("the nearest .venv above a file is what the type check is pointed at, and a hollow one is not an environment", async () => {
     const root = await mkdtemp(join(tmpdir(), "python-venv-"));

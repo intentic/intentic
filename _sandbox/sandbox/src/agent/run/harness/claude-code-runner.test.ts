@@ -18,6 +18,7 @@ import { noteSubagentTask, resetSubagents } from "../../subagents/subagents.js";
 import { backgroundJobOf, openBackgroundJob, settledBackgroundJobs } from "../../tools/jobs/background-jobs.js";
 import { EDIT_TOOLS } from "../../../rules/edit-tools.js";
 import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
+import { systemPromptText } from "../../prompt/system-prompt.js";
 import { composeWirePrompt } from "../../prompt/turn-preamble.js";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
@@ -573,7 +574,8 @@ test("a request with no mode runs Intentic's prompt, and each mode reaches the S
 
     // An absent mode is the product default: a request built by hand must get the same agent the app ships.
     await collect(request, capture);
-    const intentic = captured.at(-1)?.systemPrompt as string;
+    // Text, split where this conversation's own paragraphs start (sdkSystemPrompt), never the preset object.
+    const intentic = systemPromptText(captured.at(-1)?.systemPrompt as string | string[]);
     expect(intentic.startsWith("For actions that are hard to reverse, confirm first.")).toBe(true);
     expect(intentic).toContain("mcp__web__browser_take_screenshot");
 

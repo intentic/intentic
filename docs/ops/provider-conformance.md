@@ -61,3 +61,31 @@ Measured on 2026-12-05 with one endpoint turn per loop and profile. Each turn wa
   - OpenCode: its own extra tools. `automation_*` is about 1,400, `generate_image` and `generate_video` about 1,000, and the `opencode_*`, session and worktree tools about 1,200.
 
 Two suites hold these numbers. [`opening-request-budget.test.ts`](../../_sandbox/sandbox/src/agent/prompt/window/opening-request-budget.test.ts) runs in the normal suite with no CLI. It plans every turn, measures the sandbox's share (composed text plus the daemon's mounted tool definitions), and adds back each loop's own share (`LOOP_OWN` in `opening-request.testing.ts`). A mount, tool description or note that grows a turn past its budget or floor fails there. The wire suite checks every figure above against the real CLIs. It also fails when a loop's own share moves by more than 5% (at least 300 tokens), as a pin bump can do. When either suite fails, measure again on the wire and update the floor and `LOOP_OWN` together.
+
+## The opening request and the prompt cache
+
+Anthropic caches a request's prefix, in the order tools, system, messages, and a later request reads from the cache only up to the first byte where it differs. Claude Code marks cache breakpoints at the end of its system blocks and of its messages. So a new conversation or subagent reads what an earlier one wrote only as far as both requests are identical.
+
+On the Claude Code loop the Intentic prompt goes out in two blocks (`sdkSystemPrompt` in [`system-prompt.ts`](../../_sandbox/sandbox/src/agent/prompt/system-prompt.ts)), split at the Agent SDK's `SYSTEM_PROMPT_DYNAMIC_BOUNDARY`:
+
+- First the base, then the guidance paragraphs marked `shared` in [`guidance.ts`](../../_sandbox/sandbox/src/agent/prompt/guidance.ts). These read the same in every conversation of one sandbox, since they depend only on the runtime, the machine and the sandbox's settings.
+- Then the paragraphs that can differ between two conversations (who is watching, lead or child, an experiment arm, what the turn mounted), and the turn's own additions (the role note and `AGENTS.md`).
+
+The CLI sends each part as its own system block with its own breakpoint. Talking to Anthropic as first party, it also marks the first block's scope as global. The text is the same as one string would carry, in the same order: the shared paragraphs come first in `ENTRIES`. The Claude mode leaves the split to the CLI, with the preset first and Intentic's text appended after it. A custom prompt goes as one string. `system-prompt.test.ts` and `guidance.test.ts` check that what differs between conversations stays after the shared part.
+
+Measured on 2026-12-15 by replaying opening requests the CLI 2.1.347 composed in a bench box, sent to Anthropic in writer and reader pairs (`claude-opus-5-5`):
+
+| Reader | Before the split: read / written | After: read / written |
+|---|---:|---:|
+| A lead with the writer's tools whose guidance differs in one arm's paragraphs | 10,411 / 8,426 | 12,476 / 6,361 |
+| The child the writer spawned | 0 / 18,869 | 0 / 18,871 |
+
+The global scope made no difference in either case. Over 1 to 15 December this sandbox's ledger has 517 Claude Code openings. About 60 of them had an earlier opening still in the cache with the same tools but other guidance, which is where the split helps: about 220,000 input-token equivalents in two weeks.
+
+The rest of the opening is still written again for each conversation:
+
+- **The tools differ between a lead and its child.** `Bash`'s description carries the turn's timeout ceiling (`BASH_MAX_TIMEOUT_MS`, `pinned-env.ts`): 10 minutes for an attended lead, 60 for a child or an unattended turn. It is the second tool, so nothing after `Agent` is shared. The spawn tool's description also names the conversation's own provider, model and effort (`subagent-wait.ts`).
+- **The experiment arms that change the tool list** (`toolHotSet`, `contextPrune`) split conversations into separate caches.
+- **Claude Code's own system message** follows the first user message, which is the conversation's own. That message holds the environment, the deferred tool list, the agent types and the skills, about 6,000 tokens here. The CLI decides its place.
+- **The account, the model, the CLI version and the cache's lifetime.** The cache is per organization. Children write entries that last five minutes, leads one hour.
+- **A checkout outside `/work`.** The code tool's description names the turn's own folder, so no two conversations share their tools. A bench box on 2026-12-15 ran this way even with its volumes.

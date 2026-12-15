@@ -4,12 +4,12 @@
 // and measure-change.test.mjs.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { repoRoot } from "../../constants/src/node.mjs";
-import { baseOf, checksAt, indexWithNewFiles, LINES_PER_CHECK, renamesSince, run, runGuarded, turnReport } from "./verify-turn.mjs";
+import { baseOf, checksAt, checksFor, indexWithNewFiles, LINES_PER_CHECK, renamesSince, run, runGuarded, SCOPED_FILES_MAX, turnReport } from "./verify-turn.mjs";
 
 // A run keeps its base checkouts under the temp dir for the next run (check-snapshot.mjs); this file's repositories, and
 // the checkouts kept for them, go under a temp dir of its own, removed when it ends.
@@ -265,6 +265,71 @@ process.stdout.write(JSON.stringify([{ id: "smell", gate: "tidy", measured: true
         assert.match(out, /^✗ smell: new\.bad:1 smell\n/);
         assert.doesNotMatch(out, /sub\/a\.bad/);
     } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+// Which checks a turn's end asks (checksFor): the scoped ones about the changed files alone, the whole-tree ones whose
+// `reads` meets a changed path or that declare none, and every check over the whole tree when the change reaches the
+// checks themselves, what decides which files the tree holds, or more files than a list is worth.
+const MANIFEST = [
+    { id: "any-file", scoped: true },
+    { id: "vue-only", scoped: true, applies: /\.vue$/u },
+    { id: "graph", reads: /\.ts$/u },
+    { id: "always" },
+];
+const isThere = (path) => !path.startsWith("gone/");
+
+test("a docs-only change asks the scoped checks about its files and only the whole-tree checks that read anything", () => {
+    assert.deepEqual(checksFor(MANIFEST, ["README.md"], isThere), { paths: ["README.md"], scoped: ["any-file"], whole: ["always"], skipped: ["graph"] });
+});
+
+test("a whole-tree check is asked when a path it reads changed, a deleted one included, which no scoped check is asked about", () => {
+    assert.deepEqual(checksFor(MANIFEST, ["gone/old.ts", "src/View.vue"], isThere), {
+        paths: ["src/View.vue"],
+        scoped: ["any-file", "vue-only"],
+        whole: ["graph", "always"],
+        skipped: [],
+    });
+});
+
+test("the checks' own code, a .gitignore, an unanswered diff or a very large change asks every check about the whole tree", () => {
+    assert.equal(checksFor(MANIFEST, ["_tools/checks/lib/repo.mjs"], isThere), undefined);
+    assert.equal(checksFor(MANIFEST, ["sub/.gitignore"], isThere), undefined);
+    assert.equal(checksFor(MANIFEST, undefined, isThere), undefined);
+    assert.equal(checksFor(MANIFEST, Array.from({ length: SCOPED_FILES_MAX + 1 }, (_, at) => `f${at}.md`), isThere), undefined);
+});
+
+// The whole run over a checkout of its own, with a runner that records how it was asked: a change to one file asks the
+// scoped check about that file alone and leaves out the whole-tree check that reads none of it; `--all` asks everything.
+test("a turn's end hands the runner the changed files and the checks they can move, and --all the whole tree", async () => {
+    const { root, commit } = repo();
+    const errWrite = process.stderr.write;
+    try {
+        mkdirSync(join(root, "_tools/checks"), { recursive: true });
+        writeFileSync(
+            join(root, "_tools/checks/manifest.mjs"),
+            `export const CHECKS = [{ id: "smell", gate: "tidy", scoped: true, applies: /\\.bad$/u }, { id: "graph", gate: "tidy", reads: /\\.ts$/u }];\n`,
+        );
+        writeFileSync(
+            join(root, "_tools/checks/run.mjs"),
+            `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(join(root, "asked.log"))}, process.argv.slice(2).join(" ") + "\\n");
+process.stdout.write("[]");\n`,
+        );
+        writeFileSync(join(root, ".gitignore"), "asked.log\n");
+        commit("checks");
+        writeFileSync(join(root, "new.bad"), "x\n");
+        process.stderr.write = () => true;
+        assert.equal(await run(root, []), 0);
+        assert.equal(await run(root, ["--all"]), 0);
+        process.stderr.write = errWrite;
+        assert.deepEqual(readFileSync(join(root, "asked.log"), "utf8").trim().split("\n"), [
+            "--tidy=warn --json --only smell --paths new.bad",
+            "--tidy=warn --json",
+        ]);
+    } finally {
+        process.stderr.write = errWrite;
         rmSync(root, { recursive: true, force: true });
     }
 });

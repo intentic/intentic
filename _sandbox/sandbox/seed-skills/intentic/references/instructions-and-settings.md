@@ -102,6 +102,11 @@ such a change no longer reaches the agent at all, and the cache holds in either 
 by default) keeps them in the instructions for that share of conversations; the same Tools page shows how much prompt
 each side wrote again per follow-up turn, which reads no clear difference wherever Claude Code records the instructions.
 
+Between conversations, Claude Code sends the instructions in two parts: first Intentic's base and the paragraphs every
+conversation of the sandbox is told alike, then the ones that can differ (lead or child, an experiment's arm, what the
+turn mounted, the role note and `AGENTS.md`). A new conversation or subagent reads the first part from the provider's
+cache when another conversation with the same tools wrote it within the cache's lifetime.
+
 `coldTrim` (on by default) applies to native Claude Code follow-ups above `coldTrimMinTokens` (100,000 measured
 context tokens): once the known cache deadline has passed by 30 seconds, the turn resumes a copy with older tool output
 cleared and recovery directions in its place. Half of conversations carry the whole session instead by default

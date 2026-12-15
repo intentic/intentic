@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { dropSharedCache, knipCacheOf } from "./lib/knip-cache.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { ADOPTING, ratchet } from "./lib/ratchet.mjs";
 import { packages, root } from "./lib/repo.mjs";
@@ -16,8 +17,12 @@ if (!existsSync(KNIP)) {
     process.exit(0);
 }
 
+// knip's own cache, one per tree (lib/knip-cache.mjs). A cache file that will not parse is rebuilt.
+const CACHE = knipCacheOf(root);
+dropSharedCache(root);
+
 // knip loads prisma.config.ts, which refuses to load without a database URL; nothing connects to it.
-const ran = spawnSync(process.execPath, [KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`], {
+const ran = spawnSync(process.execPath, [KNIP, `--reporter`, `json`, `--no-progress`, `--no-exit-code`, `--cache`, `--cache-location`, CACHE], {
     cwd: root,
     encoding: `utf8`,
     maxBuffer: 256 * 1024 * 1024,

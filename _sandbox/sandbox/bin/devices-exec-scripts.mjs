@@ -11,6 +11,12 @@
 //   delta.tar   the files whose bytes changed (absent when none did), unpacked with -m: fresh modification times, so an
 //               incremental build (cargo, make, ninja) rebuilds what changed
 //
+// The mirror keeps its own list of the paths it was sent (.intentic-mirror/paths), less those deleted since. A full send
+// (no generation expected: the first run, --fresh, a stale mirror, or a sandbox that lost its manifest when its
+// container was made again) brings every path the sandbox has, so one on that list it does not bring was deleted here
+// meanwhile and is removed there too. Without that, a package moved here stayed there under its old path as well, and a
+// workspace tool there found it twice. What a build made there was never sent, so it is never on the list.
+//
 // Lines starting "intentic-mirror: " are for the sandbox to read: stale (the mirror is not the generation expected,
 // exit 86), synced, missing, absent, failed. Deleting is held to the mirror and this sandbox's own stage folders: a path
 // that is absolute or climbs out with `..` is skipped. The command itself rides on the program's own command line too,
@@ -38,9 +44,23 @@ if [ -n "$EXPECT" ] && [ "$have" != "$EXPECT" ]; then note "stale $have"; exit $
 while IFS= read -r path || [ -n "$path" ]; do
     if safe "$path"; then rm -f "$MIRROR/$path"; fi
 done <"$stage/deleted"
+: >"$stage/sent"
 if [ -f "$stage/delta.tar" ]; then
+    tar -tf "$stage/delta.tar" >"$stage/sent" || { note "failed could not read the changes"; exit 70; }
     tar -xmf "$stage/delta.tar" -C "$MIRROR" || { note "failed could not unpack the changes into $MIRROR"; exit 70; }
     rm -f "$stage/delta.tar"
+fi
+held="$MIRROR/.intentic-mirror/paths"
+if [ -z "$EXPECT" ]; then
+    if [ -f "$held" ]; then
+        LC_ALL=C sort -u "$stage/sent" >"$stage/sent.sorted"
+        LC_ALL=C sort -u "$held" | LC_ALL=C comm -23 - "$stage/sent.sorted" | while IFS= read -r path; do
+            if safe "$path"; then rm -f "$MIRROR/$path"; fi
+        done
+    fi
+    cp "$stage/sent" "$held"
+else
+    { if [ -f "$held" ]; then grep -vxF -f "$stage/deleted" "$held"; fi; cat "$stage/sent"; } | LC_ALL=C sort -u >"$held.new" && mv "$held.new" "$held"
 fi
 printf '%s\\n' "$GENERATION" >"$MIRROR/.intentic-mirror/generation"
 note "synced $GENERATION $MIRROR"
@@ -87,11 +107,28 @@ try {
         if ((Safe $path) -and (Test-Path -LiteralPath $target -PathType Leaf)) { Remove-Item -LiteralPath $target -Force -ErrorAction Stop }
     }
     $delta = Join-Path $stage 'delta.tar'
+    $sent = @()
     if (Test-Path -LiteralPath $delta) {
+        $sent = @(& tar.exe -tf $delta | Where-Object { $_ -ne '' })
+        if ($LASTEXITCODE -ne 0) { Note "failed could not read the changes"; exit 70 }
         & tar.exe -xmf $delta -C $Mirror
         if ($LASTEXITCODE -ne 0) { Note "failed could not unpack the changes into $Mirror"; exit 70 }
         Remove-Item -LiteralPath $delta -Force
     }
+    $held = Join-Path $marker 'paths'
+    $before = @()
+    if (Test-Path -LiteralPath $held) { $before = @([IO.File]::ReadAllLines($held) | Where-Object { $_ -ne '' }) }
+    $keep = [Collections.Generic.HashSet[string]]::new([string[]] $sent)
+    if ($Expect -eq '') {
+        foreach ($path in $before) {
+            $target = Join-Path $Mirror $path
+            if (-not $keep.Contains($path) -and (Safe $path) -and (Test-Path -LiteralPath $target -PathType Leaf)) { Remove-Item -LiteralPath $target -Force -ErrorAction Stop }
+        }
+    } else {
+        $gone = [Collections.Generic.HashSet[string]]::new([string[]] @(Lines 'deleted'))
+        foreach ($path in $before) { if (-not $gone.Contains($path)) { [void] $keep.Add($path) } }
+    }
+    [IO.File]::WriteAllLines($held, [string[]] @($keep))
     [IO.File]::WriteAllText($generationFile, $Generation)
     Note "synced $Generation $Mirror"
     $missing = @(Lines 'needs' | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })

@@ -35,6 +35,24 @@ type RouteBody = Readonly<Record<string, string | boolean>>;
 // A sandbox setting a run pins, e.g. an experiment's holdout (`toolHotSetHoldout: 0` puts every conversation in its arm).
 export type SettingValue = string | number | boolean;
 
+/** `key=value` pairs as a bench's `--settings` names them; a value that reads as JSON (a number, true, false) is taken as
+ *  that, anything else as text. Undefined for none. */
+export const settingsOf = (pairs: readonly string[]): Record<string, SettingValue> | undefined => {
+    if (pairs.length === 0) {
+        return undefined;
+    }
+    const parsed = (text: string): SettingValue => (/^(true|false|-?\d+(\.\d+)?)$/.test(text) ? JSON.parse(text) : text);
+    return Object.fromEntries(
+        pairs.map((pair) => {
+            const at = pair.indexOf("=");
+            if (at <= 0) {
+                throw new Error(`a setting is key=value, not ${pair}`);
+            }
+            return [pair.slice(0, at), parsed(pair.slice(at + 1))];
+        }),
+    );
+};
+
 export interface BoxOptions {
     readonly name: string;
     readonly image: string;
@@ -114,6 +132,22 @@ const volumesOf = (prefix: string) => ({
     [`${prefix}-docker`]: "/var/lib/docker",
 });
 
+/**
+ * `docker create` for a box: the canonical run's capabilities and volumes (sandbox-run), otherwise as `ic` starts one.
+ * AppArmor is left unconfined. Docker's default profile refuses every mount, CAP_SYS_ADMIN or not, so on a host that
+ * enforces it (Debian, Ubuntu) the daemon's isolation probe failed and no turn's checkout was mounted at /work
+ * (conversations/worktrees/isolation.ts). Each conversation then ran in /history/worktrees/<id>, which the code tool's
+ * description names, so no two conversations' tools matched and none read another's prompt cache (z440, 2026-12-15).
+ */
+export const boxCreateArgs = (options: BoxOptions): string[] => {
+    const env = { SANDBOX_NAME: options.name, CLAUDE_CODE_OAUTH_TOKEN: options.token, ...options.env };
+    const volumes = Object.entries(volumesOf(options.volumePrefix)).flatMap(([volume, path]) => ["-v", `${volume}:${path}`]);
+    const mounts = (options.mounts ?? []).flatMap((spec) => ["-v", spec]);
+    const network = options.network === undefined ? [] : ["--network", options.network];
+    const security = ["--cap-add=SYS_ADMIN", "--cap-add=SYS_PTRACE", "--security-opt", "apparmor=unconfined"];
+    return ["create", "--name", options.name, ...network, "--init", "--memory", "7g", ...security, ...volumes, ...mounts, ...envArgs(env), options.image];
+};
+
 export const removeBox = async (name: string, volumePrefix: string): Promise<void> => {
     await remove(name);
     for (const volume of Object.keys(volumesOf(volumePrefix))) {
@@ -189,11 +223,7 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
     const { daemon, fleet, attach, settle, pinSettings } = boxClient(name);
     await removeBox(name, options.volumePrefix);
     // The canonical run's capabilities and volumes (sandbox-run): a throwaway box, otherwise as `ic` starts one.
-    const env = { SANDBOX_NAME: name, CLAUDE_CODE_OAUTH_TOKEN: options.token, ...options.env };
-    const volumes = Object.entries(volumesOf(options.volumePrefix)).flatMap(([volume, path]) => ["-v", `${volume}:${path}`]);
-    const mounts = (options.mounts ?? []).flatMap((spec) => ["-v", spec]);
-    const network = options.network === undefined ? [] : ["--network", options.network];
-    await docker(["create", "--name", name, ...network, "--init", "--memory", "7g", "--cap-add=SYS_ADMIN", "--cap-add=SYS_PTRACE", ...volumes, ...mounts, ...envArgs(env), options.image]);
+    await docker(boxCreateArgs(options));
     for (const file of options.files ?? []) {
         await docker(["cp", file.from, `${name}:${file.to}`]);
     }

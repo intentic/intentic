@@ -22,7 +22,8 @@ import { checkOutcome, provesKind } from "./agent-verification.js";
    `_sandbox/sandbox`, up to five at once across conversations, unqueued; it froze the sandbox (10:31 that day: three
    at once, 10 GB, 950% CPU) and kept agents waiting ~42,000 s in all. What it bought: 82% of what it found the agent's
    own typecheck later in the same turn found too, and about three real errors a day nothing else would have caught
-   before the turn ended (measured from 698 transcripts).
+   before the turn ended. The weekly harness ledger (`_tools/scripts/ledger/ledger.mjs`) re-measures these figures,
+   and what each check costs and catches now.
 
    So it runs once, as the turn ends (`turnEnd`, said from the Stop hook beside the repositories' turn checks,
    turn-checks.ts), over every TypeScript file the turn changed by an edit call or a command, one compiler run per
