@@ -177,9 +177,10 @@ handed a backup problem works, and a person's own terminal push as ever. From an
 Files and commits never change the sandbox's image. A tool or package that must survive a rebuild goes:
 
 1. An agent runs `environment propose <tool>` (the `environment` skill), which puts a card in the chat.
-2. The owner presses **Approve**, on that card or on the Environment card (Sandbox ▸ Environment). The card then
-   says the tool arrives when the sandbox is rebuilt; its **Rebuild** button only opens Sandbox ▸ Environment.
-3. **Rebuild now** on Sandbox ▸ Environment builds the approved recipe and restarts the sandbox for about half a
+2. The owner presses **Approve**, on that card or on the Environment card (Sandbox ▸ Environment). The chat card then
+   carries the Environment card's own next step (**Apply now** or **Rebuild now**, below), pressed right there; only
+   where nothing can be pressed from a chat (a Compose file, a checkout's rebuild) does it say **Open Environment**.
+3. **Rebuild now** on Sandbox ▸ Environment (or on the chat card) builds the approved recipe and restarts the sandbox for about half a
    minute. `/work` is kept. A hosted sandbox builds on a machine intentic runs and keeps working meanwhile; on the
    owner's own machine the build runs there, from a connected device or the desktop app, or as a command to paste.
    Running turns stop and must be resumed unless **Resume turns after a restart** is on. When agents are mid-turn
@@ -188,7 +189,7 @@ Files and commits never change the sandbox's image. A tool or package that must 
    turns the restart cut), or press **Rebuild when they're idle** (the sandbox holds the rebuild, starts it once no
    agent is mid-turn, and the card says whom it waits for, with **Cancel rebuild**). The owner can also take a tool out
    again with **Remove from environment** on its row in Contents; that too waits for a rebuild.
-4. **Apply now (no restart)** stands first on the same card when the approved change only adds steps after the ones
+4. **Apply now** takes the step's place on both cards, with **Rebuild instead** quiet beside it, when the approved change only adds steps after the ones
    the sandbox already runs and the machine's agent can apply live. The device builds the recipe as a rebuild would,
    then puts the new files into the running sandbox: nothing restarts and no turn is cut. What it installs is there at
    once; environment variables it sets reach programs started afterwards, while terminals and turns already running

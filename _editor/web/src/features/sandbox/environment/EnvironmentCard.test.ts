@@ -101,13 +101,14 @@ jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: (...opening
 // Each reaches the daemon on its own; mocked here only so mounting the card doesn't.
 jest.mock(`../../workspace/viewers/DiffView.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`../../workspace/viewers/DiffToolbar.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-// Marks each executor with data-executor, so a test can tell which one rendered without mounting it. The host one
-// carries out whether it was asked for its cost line (`bare` drops it) and for the tier below the step (`text`).
-jest.mock(`../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
+// Marks each executor with data-executor, so a test can tell which one rendered without mounting it. The device one
+// (apply or rebuild, DeviceApplyStep.vue, its own suite) carries out whether a decision waits above it (`deferred`).
+// allow(editor-module-mock): the device step reads the machines list and the sandbox's rebuild wait off the network; this suite is about where the card draws it.
+jest.mock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
     default: defineComponent({
-        props: { bare: { type: Boolean, default: false }, text: { type: Boolean, default: false } },
+        props: { deferred: { type: Boolean, default: false } },
         render(): ReturnType<typeof h> {
-            return h(`div`, { "data-executor": `host`, "data-bare": String(this.bare), "data-text": String(this.text) });
+            return h(`div`, { "data-executor": `host`, "data-deferred": String(this.deferred) });
         },
     }),
 }));
@@ -115,17 +116,10 @@ jest.mock(`./rebuild/HostedRebuild.vue`, () => ({ default: defineComponent({ ren
 // Whether the approved change can go in without a restart (useLiveApply reads the daemon's verdict and the machine's
 // features); false is every sandbox before live apply, and every change that edits or removes a step.
 const liveOffered = ref(false);
-// allow(editor-module-mock): the live step reads the machines list and the sandbox's rebuild wait off the network; this suite is about where the card draws it, as with HostRecreate above.
-jest.mock(`./rebuild/useLiveApply`, () => ({ useLiveApply: () => ({ offered: liveOffered }) }));
-// allow(editor-module-mock): marked with data-executor like the other executors, so a test sees which rendered without mounting it.
-jest.mock(`./rebuild/LiveApply.vue`, () => ({
-    default: defineComponent({
-        props: { text: { type: Boolean, default: false } },
-        render(): ReturnType<typeof h> {
-            return h(`div`, { "data-executor": `live`, "data-text": String(this.text) });
-        },
-    }),
-}));
+// An apply under way, as the sandbox holds it; none unless a test starts one.
+const liveWait = ref<{ phase: `rebuilding` } | undefined>(undefined);
+// allow(editor-module-mock): the live verdict reads the machines list and the sandbox's rebuild wait off the network; this suite is about the words the card picks from it.
+jest.mock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: EnvironmentCard } = await import("./EnvironmentCard.vue");
@@ -150,6 +144,7 @@ const mount = (): HTMLElement => {
 
 afterEach(() => {
     liveOffered.value = false;
+    liveWait.value = undefined;
     pending.value = undefined;
     proposal.value = undefined;
     contentsLoading.value = false;
@@ -241,7 +236,7 @@ it(`leaves the checkout's rebuild to the Sandbox tab when nothing is pending`, (
 
 // THE STEP LEADS. Trailing the card, the rebuild sat right under "Installed at runtime" and read as an action on
 // those rows, which carry decisions of their own; the card's own step is drawn first, and the list ends the card.
-it(`puts the rebuild above the contents and the runtime installs, with no paragraph under its button`, () => {
+it(`puts the rebuild above the contents and the runtime installs, with no paragraph around it`, () => {
     pending.value = { content: OVERLAY, hash: `pending` };
     recurring.value = [{ tool: `chromium-headless-shell`, kind: `playwright`, sessions: 2, lastAt: 1_756_000_000_000, live: true }];
     const el = mount();
@@ -249,7 +244,6 @@ it(`puts the rebuild above the contents and the runtime installs, with no paragr
     const runtime = [...el.querySelectorAll(`span`)].find((span) => span.textContent === `Installed at runtime`);
     // The innermost block that opens on the contents' own sentence: every wrapper around it opens on it too.
     const contents = [...el.querySelectorAll(`div`)].findLast((div) => div.textContent?.startsWith(`Nothing added on top of the stock image yet`));
-    expect(rebuild?.getAttribute(`data-bare`)).toBe(`true`);
     expect(rebuild?.compareDocumentPosition(runtime!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(rebuild?.compareDocumentPosition(contents!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(el.textContent).not.toContain(`To finish, rebuild your sandbox`);
@@ -264,26 +258,38 @@ it(`asks for the decision before the build, and draws the build a tier down whil
     const approve = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Approve`));
     const rebuild = el.querySelector(`[data-executor="host"]`);
     expect(approve?.compareDocumentPosition(rebuild!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(rebuild?.getAttribute(`data-text`)).toBe(`true`);
+    expect(rebuild?.getAttribute(`data-deferred`)).toBe(`true`);
 });
 
-// A change that only adds steps goes into the running sandbox without a restart where its machine can do that: offered
-// first, with the rebuild kept a tier below it for whoever wants a fresh container anyway.
-it(`offers applying a change live first, the rebuild a tier below it, where the change only adds steps`, () => {
+// A change that only adds steps goes into the running sandbox without a restart where its machine can do that: the step
+// is then an apply, and the card says so in its badge and in what arrives, rather than naming a rebuild over it.
+it(`names the waiting step an apply where the change can go in live, and a rebuild where it cannot`, async () => {
     pending.value = { content: OVERLAY, hash: `pending` };
+    contentsGroups.value = [
+        {
+            origin: `capability`,
+            label: `From your capabilities`,
+            items: [{ id: `capability:privacy`, name: `privacy`, origin: `capability`, source: `privacy`, originLabel: `the privacy shield`, state: `after-rebuild`, tools: [] }],
+        },
+    ];
     const before = mount();
-    expect(before.querySelector(`[data-executor="live"]`)).toBeNull();
-    expect(before.querySelector(`[data-executor="host"]`)?.getAttribute(`data-text`)).toBe(`false`);
+    expect(before.querySelector(`[data-executor="host"]`)?.getAttribute(`data-deferred`)).toBe(`false`);
+    expect(before.textContent).toContain(`pending rebuild`);
+    expect(before.textContent).toContain(`Arrives with the rebuild:`);
     app?.unmount();
     document.body.innerHTML = ``;
 
     liveOffered.value = true;
     const el = mount();
-    const live = el.querySelector(`[data-executor="live"]`);
-    const rebuild = el.querySelector(`[data-executor="host"]`);
-    expect(live?.getAttribute(`data-text`)).toBe(`false`);
-    expect(live?.compareDocumentPosition(rebuild!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(rebuild?.getAttribute(`data-text`)).toBe(`true`);
+    expect(el.querySelectorAll(`[data-executor="host"]`)).toHaveLength(1);
+    expect(el.textContent).toContain(`ready to apply`);
+    expect(el.textContent).not.toContain(`pending rebuild`);
+    expect(el.textContent).toContain(`Arrives when applied:`);
+
+    liveWait.value = { phase: `rebuilding` };
+    await nextTick();
+    expect(el.textContent).toContain(`applying`);
+    expect(el.textContent).not.toContain(`ready to apply`);
 });
 
 it(`never offers a live apply to a hosted sandbox, which the platform rebuilds`, () => {
@@ -291,8 +297,9 @@ it(`never offers a live apply to a hosted sandbox, which the platform rebuilds`,
     liveOffered.value = true;
     active.value = { id: `sb1`, tier: `owner`, hosted: { region: `iad`, warm: true } };
     const el = mount();
-    expect(el.querySelector(`[data-executor="live"]`)).toBeNull();
+    expect(el.querySelector(`[data-executor="host"]`)).toBeNull();
     expect(el.querySelector(`[data-executor="hosted"]`)).not.toBeNull();
+    expect(el.textContent).toContain(`pending rebuild`);
 });
 
 // Both waiting at once is the state the banner's reader sat in: the order is said, not only drawn.

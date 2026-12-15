@@ -5,7 +5,7 @@ import { armAgentControls, installChunkRecovery, installUi, isStaleChunkError, r
 import { installMotionRest, setDeveloperBuild } from "@intentic/ui/motion";
 import { highlightInWorker } from "@intentic/ui/markdown";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { computed, createApp, watch } from "vue";
+import { computed, createApp, defineAsyncComponent, watch } from "vue";
 import App from "./App.vue";
 import { startAppI18n } from "./app/i18n";
 import { initAnalytics } from "./app/analytics";
@@ -52,6 +52,7 @@ import "./extension-host/hostModules";
 import { coreViews } from "./core-views/coreViews";
 import { provideBuiltinViews } from "./workbench/views/registry";
 import { provideHubSources } from "./workbench/hub/useHubSearch";
+import { provideHostedRebuildStep } from "./models/sandbox/environment/hostedRebuildStep";
 import { useHubSearchSources } from "./shell/hubSearchSources";
 import { openInPage, router } from "./router";
 import { whileAppOpens } from "./models/home/thisComputerAway";
@@ -70,6 +71,8 @@ installDevStyles();
 provideBuiltinViews(coreViews);
 // The same for the hubs' search: what it searches names both hubs and their models, which sit above the search itself.
 provideHubSources(useHubSearchSources);
+// The hosted rebuild step, drawn also on an environment need's chat card, which may not import the sandbox feature.
+provideHostedRebuildStep(defineAsyncComponent(() => import("./features/sandbox/environment/rebuild/HostedRebuild.vue")));
 
 // Called first: a startup crash after this wipes stored state and reloads once, not needing 'clear site data'.
 installSelfHeal();

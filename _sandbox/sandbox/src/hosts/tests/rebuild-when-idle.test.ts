@@ -159,7 +159,7 @@ test("a sandbox no device knows by name cannot be asked to rebuild itself", asyn
     expect(rebuild.state()).toBeUndefined();
 });
 
-// "Apply now (no restart)": the change goes into the running container, which cuts nobody, so it is handed to the
+// "Apply now": the change goes into the running container, which cuts nobody, so it is handed to the
 // device at once whoever is mid-turn, and the next boot is asked nothing.
 test("a live apply is handed to the device at once, agents mid-turn or not, and asks nothing of the next boot", async () => {
     busy = ["LEDGERLY"];

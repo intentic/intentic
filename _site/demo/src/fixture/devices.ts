@@ -371,7 +371,8 @@ const allDevices = (now: number): Device[] => [
             wslDistros: [`archlinux`],
             engine: ENGINE,
             links: demoLinks(now),
-            features: [`egress`, `remote`, `remote-service`, `reach`, ...MOVES],
+            // `live-apply`: an approved change that only adds steps goes into the running sandbox (the Environment card's Apply now).
+            features: [`egress`, `remote`, `remote-service`, `reach`, `live-apply`, ...MOVES],
             reach: demoDeviceReach(),
             ...ADA_PC_ROOM,
             power: adaPcPower(now),
@@ -411,7 +412,7 @@ const allDevices = (now: number): Device[] => [
             roots: [`/home/ada`],
             wsl: { distro: `archlinux` },
             engine: ENGINE,
-            features: [`egress`, `remote`, ...MOVES],
+            features: [`egress`, `remote`, `live-apply`, ...MOVES],
             ...ADA_PC_ROOM,
         },
         manages: true,

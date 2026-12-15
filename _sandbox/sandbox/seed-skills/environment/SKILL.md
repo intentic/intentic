@@ -392,7 +392,7 @@ rebuild.
 
 **Apply without restart.** When the approved change only adds steps after the ones this sandbox already runs (no step
 edited or removed, no `# intentic:runtime` line, no new base), a sandbox on the owner's own machine can take it without
-restarting: the Environment card offers **Apply now (no restart)** first, and on a connected device `swap_sandbox` with
+restarting: the Environment card and the tool's card in the chat offer **Apply now** first, and on a connected device `swap_sandbox` with
 `op: "apply"` and the approved hash does the same. The device builds the overlay as a rebuild would, then puts only
 the new files into the running container, so nothing restarts and your turn goes on. What it installs is there for
 every command at once; environment variables its `ENV` lines set reach programs started afterwards (a new terminal, the

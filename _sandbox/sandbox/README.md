@@ -2060,7 +2060,8 @@ one draft in `.intentic/config/environment.d/`, approved on a card in the chat o
 without a card, under Comfort guardrails), and is in the container after the next rebuild.
 Or without one (2026-12-09): when the approved overlay only adds steps after the ones the container already runs (no
 step edited or removed, no `# intentic:runtime` change), `environment/live/live-apply.ts` says so on `/environment`
-(`liveApply`) and the Environment card offers **Apply now (no restart)** first. The press goes through the rebuild
+(`liveApply`) and the Environment card, like the tool's own card in the chat, offers **Apply now** first, with
+**Rebuild instead** beside it. The press goes through the rebuild
 wait with `live` (`hosts/idle/rebuild-when-idle.ts`), which hands `apply` to the device at once, since nothing
 restarts; a yes the guardrails gave applies it the same way where `sandbox.restart` is allowed. The device's `ic sandbox
 apply` has the last word. It leaves a marker in the container (`/var/lib/intentic/live-environment.json`), which

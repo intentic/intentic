@@ -178,7 +178,7 @@ const resumes = computed(() => autoResume.value || (offerResume.value && resumeA
 
 // Only a rebuild of an approved overlay waits: an update or a rollback is timed by the owner, on its own card.
 const offerWait = computed(() => props.action === `Rebuild` && props.hash !== undefined && activeAgents.value.length > 0 && idle.supported.value);
-// A live apply (`live`) is the Environment card's own step (LiveApply.vue): it restarts nothing, so nothing here follows it.
+// A live apply (`live`) is the Environment card's own step (DeviceApplyStep.vue): it restarts nothing, so nothing here follows it.
 const idleWait = computed(() => (props.action === `Rebuild` && idle.wait.value?.live !== true ? idle.wait.value : undefined));
 // Asking the sandbox to hold a rebuild, or withdrawing it. The wait itself is the sandbox's and reads back off
 // /environment; a refusal is kept beside the swap's own, so the card that comes back still says it.
@@ -455,10 +455,9 @@ const command = (os: CommandOs): string => {
                     :empty="t(`capabilities.hostRecreate.startingOnDevice`)"
                     :note="t(`capabilities.hostRecreate.runningOnDeviceKeeps`)"
                 />
-                <!-- The cutover, said as the restart it is rather than as the connection it cost. -->
-                <p v-if="awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
-                    <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ comingBack }}
-                </p>
+                <!-- The cutover, said as the restart it is rather than as the connection it cost. No spinner of its own: the
+                     button above is already spinning for it, and two read as two things under way. -->
+                <p v-if="awaiting" class="text-2xs text-muted" role="status">{{ comingBack }}</p>
                 <Notice v-else-if="failure" :of="failure" />
                 <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
 
@@ -473,8 +472,8 @@ const command = (os: CommandOs): string => {
                     }}</span>
                     <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="stopWaiting" />
                 </div>
-                <p v-else-if="idleWait?.phase === `rebuilding` && !awaiting" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
-                    <Icon name="spinner" spin class="shrink-0" aria-hidden="true" />{{ t(`capabilities.hostRecreate.rebuildingNowIdle`) }}
+                <p v-else-if="idleWait?.phase === `rebuilding` && !awaiting" class="text-2xs text-muted" role="status">
+                    {{ t(`capabilities.hostRecreate.rebuildingNowIdle`) }}
                 </p>
                 <div v-else-if="idleWait?.phase === `failed`" class="flex flex-col gap-1">
                     <Notice :of="{ tone: `warning`, title: t(`capabilities.hostRecreate.idleRebuildFailed`), detail: idleWait.message }" />

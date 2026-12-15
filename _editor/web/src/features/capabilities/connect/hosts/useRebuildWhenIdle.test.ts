@@ -83,7 +83,7 @@ it(`re-reads the environment while a rebuild waits or runs, and stops once it is
     expect(refetch).toHaveBeenCalledTimes(2);
 });
 
-// "Apply now (no restart)" rides the same route with `live`, which the sandbox hands to the device at once.
+// "Apply now" rides the same route with `live`, which the sandbox hands to the device at once.
 it(`asks for a live apply by the same route, saying so`, async () => {
     const idle = use();
     await idle.ask(`rog`, `approved`, true);

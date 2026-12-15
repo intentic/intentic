@@ -127,6 +127,14 @@ const settle = (id: string, change: (need: Need) => Need): Need => {
     return next;
 };
 
+/** An approved tool's card, met once the change it waits on went in (daemon/machine/environment.ts). */
+export const meetEnvironmentNeed = (tool: string): void => {
+    const need = demoNeeds().find((each) => each.subject.kind === `environment` && each.subject.tool === tool && each.status === `working`);
+    if (need !== undefined) {
+        settle(need.id, (current) => ({ ...current, status: `met`, outcome: `${tool} is in the sandbox now.`, told: `turn` }));
+    }
+};
+
 // A person's answer, as the daemon would take it: a decline closes it, a yes that finishes something meets it, and an
 // environment approval waits for a rebuild the demo never runs. A queued call's yes meets it and wakes its agent to make
 // the call again (needs/queued/queued-need.ts), which the demo's agents never do, so its yes stays unspent.

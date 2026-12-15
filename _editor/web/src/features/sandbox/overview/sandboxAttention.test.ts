@@ -23,7 +23,12 @@ jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({
 }));
 // An approved recipe not yet built, only where a test says so; and the hosted build of it, none unless a test starts one.
 const pending: { value: { hash: string; content: string } | undefined } = { value: undefined };
-jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal: { value: undefined } }) }));
+jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal: { value: undefined }, slug: { value: `demo` } }) }));
+// Whether the waiting change can go in without a restart, and an apply under way: neither unless a test says so.
+const liveOffered: { value: boolean } = { value: false };
+const liveWait: { value: { phase: `rebuilding` } | undefined } = { value: undefined };
+// allow(editor-module-mock): the live verdict reads the machines list and /environment off the network; here only which row it picks.
+jest.mock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
 const hostedBuild: { value: { state: `building`; hash: string; startedAt: string } | undefined } = { value: undefined };
 jest.mock(`../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build: hostedBuild, applied: { value: undefined } }) }));
 jest.mock(`../../../client/sandbox/useSandbox`, () => ({
@@ -77,6 +82,8 @@ afterEach(() => {
     contactRequests.value = 0;
     pending.value = undefined;
     hostedBuild.value = undefined;
+    liveOffered.value = false;
+    liveWait.value = undefined;
     unbacked.value = false;
     update.available = false;
     update.staged = false;
@@ -180,6 +187,20 @@ it(`says the environment is building instead of asking for a rebuild while one r
     expect(list.notes.value.map((item) => [item.message, item.to])).toEqual([
         [`Your sandbox's new environment is building`, settingsAt(`environment`, `sandbox-rebuild`)],
     ]);
+});
+
+// Where the change can go into the running sandbox the card's step is "Apply now", so the row names it, with no rebuild
+// press beside it; an apply under way is a note, owed by nobody.
+it(`names the apply where the waiting change can go in live, and stops asking while it runs`, async () => {
+    pending.value = { hash: `h1`, content: `RUN true` };
+    liveOffered.value = true;
+    const row = (await attention()).needs.value.find((item) => item.to === settingsAt(`environment`, `sandbox-rebuild`));
+    expect([row?.message, row?.action]).toEqual([`Approved environment changes are ready to apply`, undefined]);
+
+    liveWait.value = { phase: `rebuilding` };
+    const list = await attention();
+    expect(list.needs.value.some((item) => item.to === settingsAt(`environment`, `sandbox-rebuild`))).toBe(false);
+    expect(list.notes.value.map((item) => item.message)).toEqual([`Your sandbox's new environment is building`]);
 });
 
 // rog, 2026-11-02: the GPU hung under an agent's page and the PC powered off. The daemon pauses GPU work and only the

@@ -76,8 +76,8 @@ const imageRoutes = {
             : refuse(`nothing by that name is in the environment or waiting to join it`, 404);
     },
     "POST /environment/rebuild-when-idle": async ({ request }) => {
-        const { host, hash } = await inputOf(EnvironmentRebuildWhenIdleSchema, request);
-        return answer(`POST /environment/rebuild-when-idle`, rebuildWhenIdle(host, hash));
+        const { host, hash, live } = await inputOf(EnvironmentRebuildWhenIdleSchema, request);
+        return answer(`POST /environment/rebuild-when-idle`, rebuildWhenIdle(host, hash, live === true));
     },
     "DELETE /environment/rebuild-when-idle": () => answer(`DELETE /environment/rebuild-when-idle`, cancelRebuildWhenIdle()),
     "POST /environment/dev-swap-when-idle": async ({ request }) =>

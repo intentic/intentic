@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
 import { useOperation } from "../../../../workbench/operations/operations";
-import { useRebuildWhenIdle } from "../../../capabilities/connect/hosts/useRebuildWhenIdle";
+import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
 import { liveApplyOffered } from "./liveApply";
 
 // The live step's state and its press (liveApply.ts says when it is drawn). The apply itself is the sandbox's, asked
@@ -26,6 +26,12 @@ export function useLiveApply(slug: () => string | undefined) {
     );
     // The ask itself, kept in the operations ledger so a refusal of the ask (not of the apply) is said beside the button.
     const asking = useOperation(() => `sandbox/${slug() ?? ``}/live-apply`);
+    // A rebuild already on its way, pressed (HostRecreate's swap, shared by every surface) or held for idle agents: the
+    // apply steps aside rather than racing the container it would put the change into.
+    const swap = useOperation(() => `sandbox/${slug() ?? ``}/swap`);
+    const rebuilding = computed(
+        () => swap.busy.value || (idle.wait.value?.live !== true && (idle.wait.value?.phase === `waiting` || idle.wait.value?.phase === `rebuilding`)),
+    );
     const apply = async (hash: string, what: string, failed: string): Promise<void> => {
         const id = host.value;
         if (id === undefined || asking.busy.value) {
@@ -37,5 +43,8 @@ export function useLiveApply(slug: () => string | undefined) {
         asking.dismiss();
         await idle.cancel();
     };
-    return { offered, wait, asking, apply, dismiss };
+    // Whether the step on offer is an apply, for the words around it (the card's badge, the need's line, the rail's row): a
+    // refused one, or a rebuild already on its way, leaves the rebuild as the step.
+    const applies = computed(() => offered.value && wait.value?.phase !== `failed` && !rebuilding.value);
+    return { offered, applies, wait, asking, rebuilding, apply, dismiss };
 }

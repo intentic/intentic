@@ -11,7 +11,8 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { type AwayComputer, useAwayComputers, useSyncHealth } from "../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { buildUnderWay, hostedBuildPhase } from "../environment/rebuild/hostedBuildPhase";
-import { REBUILD_ANCHOR } from "../environment/rebuildAnchor";
+import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
+import { useLiveApply } from "../../capabilities/connect/hosts/useLiveApply";
 import { useHostedBuild } from "../secrets/useHostedBuild";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
@@ -78,6 +79,15 @@ export interface SandboxAttentionItem {
 const updateAction = (): string => here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR }));
 // The rebuild's rows point at the Environment card's rebuild step, which scrolls to and focuses it (rebuildAnchor.ts).
 const rebuildStep = (): string => here(page.sandboxSettings(`environment`, { hash: REBUILD_ANCHOR }));
+
+// The change the owner approved and that is not in yet: where it can go into the running sandbox the Environment card's
+// step is an apply and the row names it; otherwise a rebuild, which the popover starts itself (`action`).
+const waitingChangeItem = (applies: boolean): SandboxAttentionItem => {
+    const owed = { icon: `exclamation-triangle`, tone: `warning`, to: rebuildStep(), kind: `needs` } as const;
+    return applies
+        ? { ...owed, message: t(`sandbox.sandboxAttention.applyToFinish`) }
+        : { ...owed, message: t(`sandbox.sandboxAttention.rebuildNeededToFinish`), action: `rebuild` };
+};
 
 // An available update stays a quiet note (still downloading in the background); once staged it may badge the
 // chip (`badges`), since applying it is now one click and a half-minute restart.
@@ -176,7 +186,7 @@ const awayItems = (away: readonly AwayComputer[]): SandboxAttentionItem[] =>
 
 export function useSandboxAttention() {
     const { isGuest, tier } = useTier();
-    const { pending, proposal } = useEnvironment();
+    const { pending, proposal, slug } = useEnvironment();
     // Extensions an agent wrote into this workspace, which run nothing until a maintainer approves the powers they ask
     // for. They were a row in the Needs you inbox until 2026-10-12; the Extensions tab is where the yes is given.
     const { pending: waitingExtensions } = useExtensions();
@@ -185,6 +195,10 @@ export function useSandboxAttention() {
     const { recommendationFor } = useCapabilities();
     const movedExtension = computed(() => recommendationFor(`extension`));
     const rebuilding = useRebuildUnderWay(pending);
+    // Where the waiting change can go into the running sandbox, the step the card offers is an apply, and this row names
+    // that step rather than a rebuild; one under way is building, owed by nobody.
+    const { applies, wait: liveWait } = useLiveApply(() => slug.value);
+    const applying = computed(() => liveWait.value?.phase === `rebuilding`);
     const { updateAvailable, updateStaged } = useSandboxVersion();
     const { stoppedOn, heldPorts } = useSyncHealth();
     const awayComputers = useAwayComputers();
@@ -218,20 +232,13 @@ export function useSandboxAttention() {
                 },
             },
             {
-                when: pending.value !== undefined && !rebuilding.value,
-                item: {
-                    icon: `exclamation-triangle`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.rebuildNeededToFinish`),
-                    to: rebuildStep(),
-                    kind: `needs`,
-                    action: `rebuild`,
-                },
+                when: pending.value !== undefined && !rebuilding.value && !applying.value,
+                item: waitingChangeItem(applies.value),
             },
             // The same condition while the platform works on it: nothing owed, so a note, still pointing at the step,
             // which says since when.
             {
-                when: rebuilding.value,
+                when: rebuilding.value || applying.value,
                 item: {
                     icon: `box`,
                     tone: `info`,

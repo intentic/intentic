@@ -6,9 +6,10 @@ import type {
     EnvironmentRuntimeDecision,
 } from "@intentic/sandbox-contract/schemas/environment";
 import { refuse } from "@intentic/contract-serve";
+import { meetEnvironmentNeed } from "../../fixture/needs";
 import { demoEnvironment, demoEnvironmentContents } from "../../fixture/sandbox";
 import { demoQuiet } from "../../mode";
-import { roster } from "../board/roster";
+import { broadcastRoster, roster } from "../board/roster";
 import { checkoutEnvironment, demoGateSettled, holdDemoRebuild, releaseDemoRebuild } from "../checkout/rebuild";
 
 // The environment's image as the owner decides it (the daemon's environment/environment.routes.ts): the agent's
@@ -30,6 +31,9 @@ interface EnvironmentState {
     readonly decisions: Map<string, EnvironmentRuntimeDecision[`decision`]>;
     rebuild: EnvironmentRebuildWait | undefined;
     devSwap: EnvironmentDevSwapWait | undefined;
+    // A tool approved on its own chat card (fixture/needs.ts): its steps join the approved overlay, and go in with the next
+    // apply or rebuild, which meets the card.
+    tool: { name: string; steps: string; built: boolean } | undefined;
 }
 const state: EnvironmentState = {
     approved: false,
@@ -39,6 +43,7 @@ const state: EnvironmentState = {
     decisions: new Map<string, EnvironmentRuntimeDecision[`decision`]>(),
     rebuild: undefined,
     devSwap: undefined,
+    tool: undefined,
 };
 
 // The proposal the fixture's agent wrote, read once: approving or rejecting it takes it off the fixture's answer.
@@ -60,14 +65,25 @@ const withDecisions = (recurring: Environment[`recurring`]): Environment[`recurr
         return { ...answered, drafted, declined };
     });
 
+// The approved overlay with an approved tool's steps on the end, and what the container runs: a tool's steps only add, so
+// the change goes in live, as the device's `live-apply` (fixture/devices.ts) can.
+const withTool = (approved: Environment[`approved`]): Environment[`approved`] =>
+    state.tool === undefined || approved === undefined
+        ? approved
+        : { content: `${approved.content}\n# ---- ${state.tool.name} ----\n${state.tool.steps}\n`, hash: `${approved.hash}+${state.tool.name}` };
+
 export const environmentNow = (): Environment => {
     const base = demoEnvironment({ proposal: proposalShown() });
-    const approved = state.approved && offered !== undefined ? offered : base.approved;
+    const decided = state.approved && offered !== undefined ? offered : base.approved;
+    const approved = withTool(decided);
+    const decidedApplied = state.built ? decided?.hash : base.appliedHash;
+    const appliedHash = state.tool?.built === true && decidedApplied === decided?.hash ? approved?.hash : decidedApplied;
     return {
         ...base,
         approved,
-        custom: state.approved ? approved : base.custom,
-        appliedHash: state.built ? approved?.hash : base.appliedHash,
+        custom: state.approved || state.tool !== undefined ? approved : base.custom,
+        appliedHash,
+        ...(approved !== undefined && approved.hash !== appliedHash ? { liveApply: { eligible: true } } : {}),
         recurring: withDecisions(base.recurring),
         rebuildWhenIdle: state.rebuild,
         devSwapWhenIdle: state.devSwap,
@@ -142,18 +158,36 @@ interface WaitTimers {
 }
 const timers: WaitTimers = { rebuild: undefined, devSwap: undefined };
 
-// The device builds, then restarts the sandbox onto the approved overlay: the card reads it applied once it is back.
-const startBuilding = (wait: EnvironmentRebuildWait): void => {
-    state.rebuild = { ...wait, phase: `rebuilding`, waitingOn: [] };
-    timers.rebuild = setTimeout(() => {
-        state.built = state.approved && wait.hash === offered?.hash ? true : state.built;
-        state.rebuild = undefined;
-    }, BUILD_MS);
+// What the approved overlay holds is now what the container runs, and an approved tool's card is met by it.
+const landed = (): void => {
+    state.built = state.approved ? true : state.built;
+    if (state.tool !== undefined && !state.tool.built) {
+        state.tool = { ...state.tool, built: true };
+        meetEnvironmentNeed(state.tool.name);
+        broadcastRoster();
+    }
+    state.rebuild = undefined;
 };
 
-/** A rebuild that starts by itself once nobody is mid-turn, or at once when nobody is now. */
-export const rebuildWhenIdle = (host: string, hash: string): Environment => {
+// The device builds, then restarts the sandbox onto the approved overlay (or, live, puts it into the running one): the
+// card reads it applied once it is done.
+const startBuilding = (wait: EnvironmentRebuildWait): void => {
+    state.rebuild = { ...wait, phase: `rebuilding`, waitingOn: [] };
+    timers.rebuild = setTimeout(landed, BUILD_MS);
+};
+
+/** A tool's steps, approved on its chat card: they wait in the approved overlay for the next apply or rebuild. */
+export const approveTool = (name: string, steps: string): void => {
+    state.tool = { name, steps, built: false };
+};
+
+/** A rebuild that starts by itself once nobody is mid-turn, or at once when nobody is now; `live`, applied at once. */
+export const rebuildWhenIdle = (host: string, hash: string, live = false): Environment => {
     clearTimeout(timers.rebuild);
+    if (live) {
+        startBuilding({ host, hash, requestedAt: Date.now(), phase: `rebuilding`, waitingOn: [], live: true });
+        return environmentNow();
+    }
     const wait: EnvironmentRebuildWait = { host, hash, requestedAt: Date.now(), phase: `waiting`, waitingOn: busyTitles() };
     if (wait.waitingOn.length === 0) {
         startBuilding(wait);

@@ -1,4 +1,4 @@
-// "APPLY NOW (NO RESTART)", offered first on the Environment card's device lane where it can be: the daemon says the
+// "APPLY NOW", offered as the step on the Environment card's device lane (and an approved tool's chat card) where it can be: the daemon says the
 // approved overlay only adds to the one running (its `liveApply`, the daemon's environment/live/live-apply.ts), and the machine that runs
 // the sandbox says its agent and ic can put it in live (the `live-apply` feature). Anywhere else, or when either cannot
 // tell, the card offers "Rebuild now" alone, as before. A live apply under way or refused keeps the step drawn, so its

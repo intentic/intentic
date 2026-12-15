@@ -25,7 +25,11 @@ const open = computed(() => need.value !== undefined && isOpenNeed(need.value));
 const { mayAnswer, waiter } = useNeedReach();
 const release = computed(() => need.value?.subject.kind === `release`);
 const answerable = computed(() => need.value !== undefined && (release.value || mayAnswer(need.value)));
-const working = computed(() => (need.value === undefined ? undefined : workingLine(need.value)));
+// An environment need's body says where its approved change stands and offers the step that brings it in, so the line
+// here would say it twice, with a spinner over a card that is waiting on its reader rather than working.
+const working = computed(() =>
+    need.value === undefined || (answerable.value && need.value.subject.kind === `environment`) ? undefined : workingLine(need.value),
+);
 const unattended = computed(() => need.value?.unattended === true && answerable.value);
 // Anything to say above the kind's own answer: the agent's case first, since the decision rests on it.
 const lead = computed(() => Boolean(need.value?.why) || unattended.value || !answerable.value || working.value !== undefined);

@@ -238,7 +238,8 @@ export const removeDemoBlock = (block: string): boolean => {
 // `proposal: false` is a quiet recording's environment (mode.ts `demoQuiet`): nothing waiting on the owner, so the
 // sandbox's switcher carries no mark for it.
 export const demoEnvironment = ({ proposal = true }: { proposal?: boolean } = {}): Environment => withRuntimeInstalls(proposal, {
-    container: `intentic-sandbox-acme-shop`,
+    // The container ada-pc reports this sandbox as (fixture/devices.ts), so its rebuild and apply are buttons there.
+    container: `intentic-sandbox-sandbox`,
     approved: { content: APPLIED_OVERLAY, hash: `sha256:1f4c9ab2` },
     custom: { content: APPLIED_OVERLAY, hash: [`sha256:1f4c9ab2`, ...[...removedBlocks].sort()].join(`-`) },
     appliedHash: `sha256:1f4c9ab2`,

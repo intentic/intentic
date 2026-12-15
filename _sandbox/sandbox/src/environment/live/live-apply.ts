@@ -6,7 +6,7 @@ import { startedEnv } from "../../seams/sealed-env.js";
 import { composeEnvironment, runningBuild } from "../overlay.js";
 
 /* WHETHER THE APPROVED OVERLAY CAN GO INTO THIS CONTAINER WITHOUT A RESTART (`ic sandbox apply`), as far as the overlays
-alone can tell. The Environment card offers "Apply now (no restart)" first when this says yes, "Rebuild now" otherwise;
+alone can tell. The Environment card (and an approved tool's card in the chat) offers "Apply now" when this says yes, "Rebuild now" otherwise;
 a yes the owner's guardrails gave applies it live too (needs/rebuild-unasked.ts).
 
 A live apply puts the layers the new build adds into the running container, so the new overlay must only ADD to the one
