@@ -48,13 +48,13 @@ class EmailSignIn(private val ui: Ui, private val say: (String?) -> Unit, privat
             if (it?.length == CODE_LENGTH) signIn()
         }
     }
-    private val send = ui.button(context.getString(R.string.auth_email_sign_in_email_me_code), Ui.Tone.SECONDARY) { sendCode() }
-    private val signInButton = ui.button(context.getString(R.string.ui_action_sign_in)) { signIn() }
-    private val different = ui.button(context.getString(R.string.auth_email_sign_in_use_different_address), Ui.Tone.QUIET) { showAsk() }
-    private val again = ui.button(context.getString(R.string.auth_email_sign_in_send_again), Ui.Tone.QUIET) { sendCode() }
+    private val send = ui.button(context.getString(R.string.auth_email_sign_in_email_me_code), Ui.Tier.BORING, wide = true) { sendCode() }
+    private val signInButton = ui.button(context.getString(R.string.ui_action_sign_in), Ui.Tier.ACCENT, wide = true) { signIn() }
+    private val different = ui.button(context.getString(R.string.auth_email_sign_in_use_different_address), Ui.Tier.QUIET) { showAsk() }
+    private val again = ui.button(context.getString(R.string.auth_email_sign_in_send_again), Ui.Tier.QUIET) { sendCode() }
 
     private val ask = ui.column(
-        ui.spaced(ui.text(context.getString(R.string.auth_email_sign_in_address_label), 14f, 500, R.color.muted), bottom = 6),
+        ui.spaced(ui.text(context.getString(R.string.auth_email_sign_in_address_label), Ui.Type.ITEM, R.color.muted), bottom = 6),
         address,
         ui.spaced(send, top = 12),
     )

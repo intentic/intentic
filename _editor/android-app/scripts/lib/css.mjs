@@ -1,17 +1,49 @@
-// Reads the custom properties of the editor's colour stylesheets and evaluates one to a colour. Only the syntax those
-// files use is understood (var(), color-mix(), oklch(), hex, transparent); anything else stops the run with its text, so
-// a new construct in the CSS is a loud failure here, never a wrong colour in the app.
+// Reads the editor's stylesheets and evaluates a value in them to a colour: a custom property, or a property of one rule
+// (a button tier's plate), and the colours inside a shadow or a gradient. Only the syntax those files use is understood
+// (var(), color-mix(), oklch(), rgb(), hex, transparent); anything else stops the run with its text, so a new construct
+// in the CSS is a loud failure here, never a wrong colour in the app.
 import { fromOklch, fromSrgb, mix, TRANSPARENT } from "./colour.mjs";
+
+const blocks = (css) => css.replace(/\/\*[\s\S]*?\*\//g, ``).matchAll(/([^{}]+)\{([^{}]*)\}/g);
 
 /** Every `--name: value;` in `css`, in order, with the selector or at-rule of the block it sits in. */
 export const declarations = (css) => {
-    const text = css.replace(/\/\*[\s\S]*?\*\//g, ``);
     const found = [];
-    for (const block of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const block of blocks(css)) {
         const scope = block[1].trim();
         for (const [, name, value] of block[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
             found.push({ scope, name, value: value.trim() });
         }
+    }
+    return found;
+};
+
+/** A selector with its whitespace made canonical: runs of it one space, and none beside a parenthesis or a comma. */
+export const selector = (text) =>
+    text
+        .replace(/\s+/g, ` `)
+        .replace(/\s*([(),])\s*/g, `$1`)
+        .trim();
+
+/**
+ * The declarations of the rule whose selector is `wanted` (compared by {@link selector}): every property, custom or not,
+ * as a Map. Where several blocks have that selector, later ones override earlier ones, as the cascade does within one
+ * sheet. A selector no block has stops the run, so a renamed rule is a loud failure.
+ */
+export const rule = (css, wanted) => {
+    const key = selector(wanted);
+    let found;
+    for (const block of blocks(css)) {
+        if (selector(block[1]) !== key) {
+            continue;
+        }
+        found ??= new Map();
+        for (const [, name, value] of block[2].matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) {
+            found.set(name, value.trim());
+        }
+    }
+    if (found === undefined) {
+        throw new Error(`no rule for ${key}`);
     }
     return found;
 };
@@ -73,6 +105,20 @@ const hexColour = (text) => {
     return fromSrgb(bytes.slice(0, 3), bytes[3] ?? 1);
 };
 
+// An rgb() or rgba() colour, in either syntax: `rgb(255 246 228 / 0.06)` or `rgba(201, 160, 92, 0.1)`.
+const rgbColour = (parts) => {
+    const [channels, slashed] = (parts.length === 1 ? parts[0] : parts.join(` `)).split(`/`).map((part) => part.trim());
+    const numbers = channels.split(/\s+/);
+    const alpha = slashed ?? numbers[3];
+    return fromSrgb(
+        numbers.slice(0, 3).map((n) => (n.endsWith(`%`) ? unit(n) : Number(n) / 255)),
+        alpha === undefined ? 1 : unit(alpha),
+    );
+};
+
+/** The top-level comma-separated parts of a value: the layers of a shadow, the arguments after a gradient's name. */
+export const layers = (text) => argumentsOf(`(${text})`, 0).parts;
+
 /**
  * Evaluates `text` to a colour, looking custom properties up with `lookup(name)`, which returns the raw value text
  * of a declaration (or undefined).
@@ -105,6 +151,10 @@ export const evaluate = (text, lookup, seen = new Set()) => {
         const [l, c, h] = channels.split(/\s+/).map(unit);
         return fromOklch(l, c, h, alpha === undefined ? 1 : unit(alpha));
     }
+    const rgb = call(value, `rgb`) ?? call(value, `rgba`);
+    if (rgb !== undefined) {
+        return rgbColour(rgb);
+    }
     if (value.startsWith(`#`)) {
         return hexColour(value);
     }
@@ -112,4 +162,76 @@ export const evaluate = (text, lookup, seen = new Set()) => {
         return TRANSPARENT;
     }
     throw new Error(`no colour reading for ${value}`);
+};
+
+// A value's top-level words: split on whitespace outside parentheses, so `0 1px rgb(6 4 2 / 0.4)` is three.
+const words = (text) => {
+    const found = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i <= text.length; i++) {
+        const char = text[i];
+        if (char === `(`) {
+            depth++;
+        } else if (char === `)`) {
+            depth--;
+        } else if ((char === undefined || /\s/.test(char)) && depth === 0) {
+            if (i > start) {
+                found.push(text.slice(start, i));
+            }
+            start = i + 1;
+        }
+    }
+    return found;
+};
+
+// The layers of a list-valued property (a shadow, a background), a layer that is only `var(--x)` replaced by the layers
+// --x holds, as `box-shadow: var(--ui-lip), var(--ui-drop-sm)` composes whole shadows.
+const flatLayers = (text, lookup) =>
+    layers(text).flatMap((layer) => {
+        const only = call(layer, `var`);
+        if (only === undefined) {
+            return [layer];
+        }
+        const value = lookup(only[0]) ?? only[1];
+        if (value === undefined) {
+            throw new Error(`${only[0]} is not declared`);
+        }
+        return flatLayers(value, lookup);
+    });
+
+const LENGTH = /^-?[\d.]+(px|rem|em)?$/;
+
+/**
+ * Each layer of a box-shadow: `{ inset, lengths, colour }`, lengths in the order CSS writes them (x, y, blur, spread)
+ * as written.
+ */
+export const shadows = (text, lookup) =>
+    flatLayers(text, lookup).map((layer) => {
+        const parts = words(layer);
+        const colour = parts.filter((part) => part !== `inset` && !LENGTH.test(part));
+        if (colour.length !== 1) {
+            throw new Error(`no one colour in the shadow ${layer}`);
+        }
+        return { inset: parts.includes(`inset`), lengths: parts.filter((part) => LENGTH.test(part)), colour: evaluate(colour[0], lookup) };
+    });
+
+const GRADIENTS = [`linear-gradient`, `radial-gradient`, `repeating-linear-gradient`];
+
+/**
+ * A gradient's colour stops, `{ colour, at }` with `at` the stop's positions as written (none, one or two), for the
+ * first gradient layer of `text`. Its direction or shape, the first argument when that is not a colour, is skipped.
+ */
+export const stops = (text, lookup) => {
+    const [first] = flatLayers(text, lookup);
+    const name = GRADIENTS.find((gradient) => first.startsWith(`${gradient}(`));
+    if (name === undefined) {
+        throw new Error(`not a gradient: ${first}`);
+    }
+    const parts = call(first, name);
+    const geometry = /^(to\s|-?[\d.]+(deg|turn)$|circle|ellipse|[\d.]+(px|%)\s)/.test(parts[0]) || parts[0].includes(` at `);
+    return parts.slice(geometry ? 1 : 0).map((stop) => {
+        const [colour, ...at] = words(stop);
+        return { colour: evaluate(colour, lookup), at };
+    });
 };

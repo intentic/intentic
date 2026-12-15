@@ -106,6 +106,31 @@
             "ok": true
         }
     },
+    "sandbox.trash:output": {
+        "one hosted machine still recoverable and one past its window": {
+            "sandboxes": [
+                {
+                    "id": "trash_01JB2",
+                    "name": "old-site",
+                    "image": null,
+                    "deletedAt": "2026-12-10T08:00:00.000Z",
+                    "purgeAfter": "2026-12-17T08:00:00.000Z",
+                    "hosted": true
+                },
+                {
+                    "id": "trash_01JA9",
+                    "name": "scratch",
+                    "image": null,
+                    "deletedAt": "2026-11-01T10:30:00.000Z",
+                    "purgeAfter": "2026-11-08T10:30:00.000Z",
+                    "hosted": false
+                }
+            ]
+        },
+        "nothing deleted": {
+            "sandboxes": []
+        }
+    },
     "desktop.handoff:input": {
         "a Google account": {
             "idToken": "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ3ZWIifQ.c2ln",

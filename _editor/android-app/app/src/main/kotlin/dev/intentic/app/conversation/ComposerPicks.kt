@@ -60,6 +60,14 @@ class Picks {
         )
     }
 
+    /**
+     * The tier of [ladder] the next message runs at: the one picked, else what the conversation's last turn ran at
+     * ([running]), else for its first message ([opening]) the web's starting tier, each clamped to the ladder as the web
+     * clamps a pick (`clampEffort`). Null where the model takes no effort, or a conversation that named none.
+     */
+    fun effortInForce(ladder: List<String>, running: String?, opening: Boolean): String? =
+        ladder.getOrNull(ComposerRungs.rung(ladder, effort ?: running ?: STARTING_EFFORT.takeIf { opening }))
+
     /** Whether [control] exists for this conversation at all; [opening] while nothing has been sent. */
     fun offered(control: Control, opening: Boolean): Boolean =
         when (control) {
@@ -86,6 +94,9 @@ class Picks {
     companion object {
         /** What a new agent starts in: Auto on its own copy, as the web starts one (`startingMode`). */
         val STARTING_MODE = AgentMode.BypassPermissions
+
+        /** The tier a new conversation runs at until one is picked: the web's (`DEFAULT_EFFORT`, pickerRunSettings.ts). */
+        const val STARTING_EFFORT = "xhigh"
 
         /** The built-in role that reaches none of the signed-in accounts. */
         const val NO_ACCOUNTS = "no-accounts"

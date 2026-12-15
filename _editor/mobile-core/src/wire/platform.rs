@@ -32,6 +32,9 @@ pub const IDENTITY: Endpoint = Endpoint::get("/api/identity");
 /// Registers this install with the push relay: [`PushDevice`] in, [`PushGrant`] out.
 pub const PUSH_REGISTER: Endpoint = Endpoint::post("/rpc/push/register");
 pub const PUSH_UNREGISTER: Endpoint = Endpoint::post("/rpc/push/unregister");
+/// The account's deleted sandboxes that its recovery window still holds: [`TrashList`] (redesign area 3, the account
+/// sheet's "Recently deleted").
+pub const SANDBOX_TRASH: Endpoint = Endpoint::get("/rpc/sandbox/trash");
 
 /// An account (`UserSchema`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +66,95 @@ pub struct SignInOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SandboxList {
     pub sandboxes: Vec<SandboxSummary>,
+}
+
+/// `sandbox.trash`'s answer (redesign area 3).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrashList {
+    pub sandboxes: Vec<TrashedSandbox>,
+}
+
+/// A sandbox the account deleted, while the delete can be taken back (`TrashedSandboxSchema`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedSandbox {
+    /// The trash row's own id, not the deleted sandbox's.
+    pub id: String,
+    pub name: String,
+    pub image: Option<String>,
+    pub deleted_at: String,
+    /// When the data behind it goes for good: an ISO 8601 instant.
+    pub purge_after: String,
+    pub hosted: bool,
+}
+
+impl TrashedSandbox {
+    /// Its recovery window is still open at `now` (epoch milliseconds): the web's `daysLeft(purgeAfter) > 0`. An
+    /// instant this cannot read counts as open, as the platform listed it.
+    pub fn recoverable(&self, now: f64) -> bool {
+        iso_millis(&self.purge_after).is_none_or(|purge| purge > now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::iso_millis;
+
+    #[test]
+    fn an_iso_instant_reads_as_epoch_milliseconds_in_any_zone() {
+        assert_eq!(iso_millis("1970-01-01T00:00:00.000Z"), Some(0.0));
+        assert_eq!(
+            iso_millis("2026-12-15T09:12:44.250Z"),
+            Some(1_797_325_964_250.0)
+        );
+        assert_eq!(
+            iso_millis("2026-12-15T10:12:44.250+01:00"),
+            iso_millis("2026-12-15T09:12:44.250Z")
+        );
+        assert_eq!(
+            iso_millis("2024-02-29T23:59:59Z"),
+            Some(1_709_251_199_000.0)
+        );
+        assert_eq!(iso_millis("yesterday"), None);
+    }
+}
+
+/// An ISO 8601 instant as the platform writes one (`2026-12-15T09:12:44.000Z`, or with an offset) in epoch
+/// milliseconds; `None` for anything else.
+pub fn iso_millis(text: &str) -> Option<f64> {
+    let (date, time) = text.split_once('T')?;
+    let mut day = date.splitn(3, '-').map(str::parse::<i64>);
+    let (year, month, mday) = (day.next()?.ok()?, day.next()?.ok()?, day.next()?.ok()?);
+    // The zone: Z, or +hh:mm / -hh:mm after the clock.
+    let (clock, offset) = if let Some(clock) = time.strip_suffix('Z') {
+        (clock, 0)
+    } else {
+        let at = time.rfind(['+', '-'])?;
+        let (clock, zone) = time.split_at(at);
+        let sign = if zone.starts_with('-') { -1 } else { 1 };
+        let (hours, minutes) = zone[1..].split_once(':')?;
+        (
+            clock,
+            sign * (hours.parse::<i64>().ok()? * 60 + minutes.parse::<i64>().ok()?),
+        )
+    };
+    let mut parts = clock.splitn(3, ':');
+    let hour = parts.next()?.parse::<i64>().ok()?;
+    let minute = parts.next()?.parse::<i64>().ok()?;
+    let second = parts.next()?.parse::<f64>().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&mday) {
+        return None;
+    }
+    // Days from the civil date (Howard Hinnant's days_from_civil).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + mday - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let minutes = days * 1440 + hour * 60 + minute - offset;
+    Some(minutes as f64 * 60_000.0 + second * 1000.0)
 }
 
 /// One sandbox as the platform knows it (`SandboxSummarySchema`). The fields the setup wizard and the hub read (the

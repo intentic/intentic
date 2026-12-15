@@ -20,12 +20,12 @@ class ComposerPopover(private val ui: Ui) : LinearLayout(ui.context) {
     /** One row: a command and what it does, a setting and its value, a file and its folder. */
     data class Item(val label: String, val detail: String? = null, val icon: Int? = null, val mono: Boolean = false, val pick: () -> Unit)
 
-    private val header = ui.text("", 13f, 600, R.color.muted).apply {
+    private val header = ui.text("", Ui.Type.LABEL, R.color.muted).apply {
         setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(6))
         ViewCompat.setAccessibilityHeading(this, true)
     }
     private val rows = ui.column()
-    private val footer = ui.text("", 13f, 400, R.color.subtle).apply {
+    private val footer = ui.text("", Ui.Type.META, R.color.subtle).apply {
         setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(10))
         visibility = View.GONE
     }
@@ -60,7 +60,7 @@ class ComposerPopover(private val ui: Ui) : LinearLayout(ui.context) {
     }
 
     private fun row(item: Item): View {
-        val label = ui.text(item.label, 15f, 500, R.color.content, if (item.mono) R.font.jetbrains_mono else R.font.public_sans).apply {
+        val label = ui.text(item.label, if (item.mono) Ui.Type.CODE.weighted(500) else Ui.Type.ITEM).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
         }
@@ -69,7 +69,7 @@ class ComposerPopover(private val ui: Ui) : LinearLayout(ui.context) {
         }
         item.detail?.let {
             label.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(10) }
-            texts.addView(ui.text(it, 13f, 400, R.color.muted).apply {
+            texts.addView(ui.text(it, Ui.Type.META, R.color.muted).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)

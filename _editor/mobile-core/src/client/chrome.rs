@@ -186,7 +186,7 @@ impl Client {
 
     /// Posts a change the daemon answers with the conversation's card, and keeps that card in the roster.
     async fn mark(
-        &self,
+        &'static self,
         agent: &str,
         path: &str,
         input: &impl serde::Serialize,
@@ -199,7 +199,7 @@ impl Client {
         Ok(())
     }
 
-    fn keep_summary(&self, sandbox: &str, summary: AgentSummary) {
+    fn keep_summary(&'static self, sandbox: &str, summary: AgentSummary) {
         let mut agents: Vec<AgentSummary> = self
             .stored(|store| store.get_json(&board_key(sandbox)))
             .unwrap_or_default();
@@ -210,7 +210,7 @@ impl Client {
         self.board_changed(sandbox, &agents);
     }
 
-    async fn discard(&self, agent: String) -> Result<(), SessionError> {
+    async fn discard(&'static self, agent: String) -> Result<(), SessionError> {
         let sandbox = self.open_sandbox().await?;
         let path = DISCARD.path_with(&[("id", &agent)]);
         let _: serde::de::IgnoredAny = self
@@ -253,7 +253,7 @@ impl Client {
         Ok(())
     }
 
-    fn asks(&self, agent: &str) -> Vec<AskCard> {
+    pub(super) fn asks(&self, agent: &str) -> Vec<AskCard> {
         let Some(rows) = self.conversation(agent) else {
             return Vec::new();
         };
@@ -539,13 +539,17 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
         ),
         CardRowKind::Plan => {
             let words = text("text");
-            let title = text("title").or_else(|| {
-                words
-                    .as_deref()
-                    .and_then(|words| words.lines().find(|line| !line.trim().is_empty()))
-                    .map(|line| line.trim_start_matches('#').trim().to_owned())
-            });
-            (title.unwrap_or_default(), words.map(plain))
+            let title = text("title").or_else(|| words.as_deref().and_then(first_line));
+            // A body never repeats its title: a plan that opens on its own heading (`## Add soft deletes`) loses that
+            // line under the title it gave.
+            let body = words
+                .map(|words| match (first_line(&words), &title) {
+                    (Some(first), Some(title)) if first == *title => after_first_line(&words),
+                    _ => words,
+                })
+                .map(plain)
+                .filter(|body| !body.is_empty());
+            (title.unwrap_or_default(), body)
         }
         CardRowKind::Permission => {
             let title = text("title")
@@ -593,6 +597,21 @@ pub(crate) fn ask(index: usize, row: &TranscriptRow) -> Option<AskCard> {
             .unwrap_or(false),
         card: card_row,
     })
+}
+
+/// A plan's first written line as a title: its heading marks and edges trimmed.
+fn first_line(words: &str) -> Option<String> {
+    words
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .map(|line| line.trim_start_matches('#').trim().to_owned())
+}
+
+/// Everything after a plan's first written line.
+fn after_first_line(words: &str) -> String {
+    let mut lines = words.lines().skip_while(|line| line.trim().is_empty());
+    lines.next();
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// A card of each kind a person answers in the dock, for the preview's conversation (`Request::FixtureAsks`).
@@ -736,7 +755,9 @@ mod tests {
             .collect();
         assert_eq!(asks.len(), 3);
         assert_eq!(asks[0].label, "Add soft deletes");
-        assert!(asks[0].body.as_deref().unwrap().contains("deleted_at"));
+        let plan = asks[0].body.as_deref().unwrap();
+        assert!(plan.contains("deleted_at"));
+        assert!(!plan.contains("Add soft deletes"), "{plan}");
         assert_eq!(
             asks[1].label,
             "Run the invoice migration on the staging database"
@@ -750,5 +771,38 @@ mod tests {
         }))
         .unwrap();
         assert!(ask(0, &answered).is_none());
+    }
+
+    #[test]
+    fn a_plans_body_never_repeats_its_title() {
+        let plan = |payload: serde_json::Value| -> AskCard {
+            let mut card = serde_json::json!({"requestId": "p", "status": "pending"});
+            card.as_object_mut()
+                .unwrap()
+                .extend(payload.as_object().unwrap().clone());
+            let row: TranscriptRow = serde_json::from_value(
+                serde_json::json!({"role": "assistant", "text": "", "plan": card}),
+            )
+            .unwrap();
+            ask(0, &row).unwrap()
+        };
+        let titled =
+            plan(serde_json::json!({"title": "Ship it", "text": "# Ship it\n\nRun the release."}));
+        assert_eq!(titled.label, "Ship it");
+        assert_eq!(titled.body.as_deref(), Some("Run the release."));
+        // A title of its own over words that open otherwise keeps every word.
+        let other =
+            plan(serde_json::json!({"title": "Ship it", "text": "Run the release.\nThen tag it."}));
+        assert!(
+            other
+                .body
+                .as_deref()
+                .unwrap()
+                .starts_with("Run the release.")
+        );
+        // A plan that is only its heading has no body at all.
+        let bare = plan(serde_json::json!({"text": "## Only a title"}));
+        assert_eq!(bare.label, "Only a title");
+        assert_eq!(bare.body, None);
     }
 }

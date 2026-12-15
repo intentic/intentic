@@ -164,7 +164,7 @@ class SessionSheet(
     }
 
     private fun chip(text: String, mine: Boolean, onClick: () -> Unit): TextView =
-        ui.text(text, 15f, 500, R.color.content).apply {
+        ui.text(text, Ui.Type.ITEM).apply {
             gravity = Gravity.CENTER
             minimumHeight = ui.dp(40)
             minimumWidth = ui.dp(48)

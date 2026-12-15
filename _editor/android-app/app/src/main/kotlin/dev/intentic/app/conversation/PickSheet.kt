@@ -2,12 +2,8 @@ package dev.intentic.app.conversation
 
 import android.app.Activity
 import android.app.Dialog
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -28,8 +24,8 @@ import dev.intentic.app.ui.Ui
 class PickSheet(private val activity: Activity, private val ui: Ui, title: CharSequence) {
     private val dialog = Dialog(activity)
     private val list = ui.column()
-    private val top = ui.column(ui.text(title, 15f, 600, R.color.content).apply {
-        setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(8))
+    private val top = ui.column(ui.handle(), ui.text(title, Ui.Type.HEADER).apply {
+        setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
         ViewCompat.setAccessibilityHeading(this, true)
     })
     private var search: EditText? = null
@@ -75,11 +71,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
             addView(list.apply { setPadding(0, 0, 0, ui.dp(24)) })
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }).apply {
-            background = GradientDrawable().apply {
-                setColor(ui.color(R.color.overlay))
-                val radius = ui.dp(16).toFloat()
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-            }
+            background = ui.sheetFace()
         }
         // At most most of the screen: a long model list scrolls inside the sheet, under its title and search.
         val tallest = (activity.resources.displayMetrics.heightPixels * 0.85f).toInt()
@@ -90,11 +82,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         }.apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)) })
         frame.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setWindowAnimations(android.R.style.Animation_InputMethod)
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            ui.sheetWindow(this)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
@@ -105,18 +93,18 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
 
     /** A group's name over the rows that follow it. */
     fun section(label: CharSequence, trailing: CharSequence? = null) {
-        val name = ui.text(label, 13f, 600, R.color.muted).apply {
+        val name = ui.text(label, Ui.Type.LABEL, R.color.muted).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             ViewCompat.setAccessibilityHeading(this, true)
         }
         val row = ui.row(name).apply { setPadding(ui.dp(20), ui.dp(14), ui.dp(20), ui.dp(4)) }
-        trailing?.let { row.addView(ui.text(it, 12f, 400, R.color.subtle)) }
+        trailing?.let { row.addView(ui.text(it, Ui.Type.META, R.color.subtle)) }
         list.addView(row)
     }
 
     /** A line of muted words: an empty list's, a loading one's, a failure's. */
     fun note(words: CharSequence, danger: Boolean = false) {
-        list.addView(ui.text(words, 14f, 400, if (danger) R.color.danger else R.color.muted).apply {
+        list.addView(ui.text(words, Ui.Type.BODY, if (danger) R.color.danger else R.color.muted).apply {
             setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(12))
         })
     }
@@ -135,14 +123,14 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         trailingIcons: List<Int> = emptyList(),
         onClick: () -> Unit,
     ): View {
-        val texts = ui.column(ui.text(label, 16f, if (checked) 600 else 400, if (enabled) (if (checked) R.color.accent else R.color.content) else R.color.subtle).apply {
+        val texts = ui.column(ui.text(label, if (checked) Ui.Type.ITEM.weighted(600) else Ui.Type.ITEM, if (enabled) (if (checked) R.color.accent else R.color.content) else R.color.subtle).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         note?.let {
-            texts.addView(ui.text(it, 13f, 400, R.color.muted).apply {
+            texts.addView(ui.text(it, Ui.Type.META, R.color.muted).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
@@ -150,7 +138,8 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         val row = ui.row().apply {
             minimumHeight = ui.dp(56)
             setPadding(ui.dp(20), ui.dp(8), ui.dp(16), ui.dp(8))
-            background = ui.ripple()
+            // The picked one is raised out of the sheet (the web's "a picked thing is raised").
+            background = if (checked) ui.press(ui.raisedFace(), 14f, insetX = 8, insetY = 2) else ui.ripple()
             isEnabled = enabled
             isClickable = enabled
             isFocusable = true
@@ -161,7 +150,7 @@ class PickSheet(private val activity: Activity, private val ui: Ui, title: CharS
         row.addView(texts)
         trailingIcons.forEach { row.addView(glyph(it, R.color.subtle).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = ui.dp(6) }) }
         value?.let {
-            row.addView(ui.text(it, 13f, 400, R.color.muted).apply {
+            row.addView(ui.text(it, Ui.Type.META, R.color.muted).apply {
                 maxLines = 1
                 setPadding(ui.dp(8), 0, 0, 0)
             })

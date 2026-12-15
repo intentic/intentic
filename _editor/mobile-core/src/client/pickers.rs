@@ -16,8 +16,8 @@ use crate::session::SessionError;
 use crate::wire::commands::{AgentCommand, AgentCommands, COMMANDS, commands_query};
 use crate::wire::git::{BRANCHES, CHANGES, GitBranches, GitChanges, GitRepos, REPOS, ROOT};
 use crate::wire::providers::{
-    ACCOUNTS, Account, AccountList, AccountUsage, ENDPOINT_MODELS, ENDPOINT_PREFIX, Model,
-    ModelBadge, Models, NATIVE_PROVIDERS, PROVIDER_MODELS, PROVIDERS, ReasoningMode,
+    ACCOUNTS, Account, AccountList, AccountUsage, ENDPOINT_MODELS, ENDPOINT_PREFIX, EndpointKind,
+    Model, ModelBadge, Models, NATIVE_PROVIDERS, PROVIDER_MODELS, PROVIDERS, ReasoningMode,
     RunnableProviders, UsageWindow,
 };
 use crate::wire::roles::{ACCESS_PROFILES, AccessProfiles, FilesCeiling, ROLES, Role, RolesList};
@@ -246,26 +246,64 @@ fn model_providers(
     let catalog = |id: &str| catalogs.get(id).unwrap_or(&empty);
     let natives = NATIVE_PROVIDERS.iter().map(|(id, label)| {
         let read = catalog(id);
-        provider(
+        let mut native = provider(
             id,
             label.to_string(),
             listing.native.iter().any(|native| native == id),
             read,
-        )
+        );
+        native.mark = Some(id.to_string());
+        native.ladder = Some(ladder(id));
+        native
     });
     let endpoints = listing.endpoints.iter().map(|endpoint| {
-        provider(
+        let mut keyed = provider(
             &endpoint.id,
             endpoint_label(listing, &endpoint.id),
             true,
             catalog(&endpoint.id),
-        )
+        );
+        // A vendor's key wears and climbs as the sign-in it sits beside; any other endpoint is what it is.
+        let owner = endpoint
+            .beside
+            .as_deref()
+            .filter(|beside| NATIVE_PROVIDERS.iter().any(|(native, _)| native == beside));
+        keyed.mark = Some(
+            match owner {
+                Some(native) => native,
+                None if endpoint.id == TRIAL_PROVIDER => "gift",
+                None if endpoint.kind == EndpointKind::LocalModel => "cpu",
+                None => "server",
+            }
+            .to_owned(),
+        );
+        keyed.ladder = owner.map(ladder);
+        keyed
     });
-    let agents = listing
-        .agents
-        .iter()
-        .map(|agent| provider(&agent.id, agent.label.clone(), true, &empty));
+    let agents = listing.agents.iter().map(|agent| {
+        let mut installed = provider(&agent.id, agent.label.clone(), true, &empty);
+        installed.mark = Some("sparkles".to_owned());
+        installed
+    });
     natives.chain(endpoints).chain(agents).collect()
+}
+
+/// The tiers a sign-in's models climb where their row names none (`effortScale.ts` floorFor): every native one's to Extra
+/// high, Claude's on to Max, the one scale that claims it.
+fn ladder(native: &str) -> Vec<String> {
+    let top = if native == "claude" { "max" } else { "xhigh" };
+    let low = EFFORT_TIERS
+        .iter()
+        .position(|tier| *tier == "low")
+        .unwrap_or(0);
+    let high = EFFORT_TIERS
+        .iter()
+        .position(|tier| *tier == top)
+        .unwrap_or(low);
+    EFFORT_TIERS[low..=high]
+        .iter()
+        .map(|tier| (*tier).to_owned())
+        .collect()
 }
 
 fn provider(id: &str, label: String, runnable: bool, read: &Catalog) -> ModelProvider {
@@ -288,6 +326,8 @@ fn provider(id: &str, label: String, runnable: bool, read: &Catalog) -> ModelPro
             .as_ref()
             .map(|list| list.accounts.iter().map(account_choice).collect())
             .unwrap_or_default(),
+        mark: None,
+        ladder: None,
     }
 }
 
@@ -826,6 +866,32 @@ mod tests {
         let codex = &providers[1];
         assert!(
             codex.models.is_empty() && codex.accounts.is_empty() && codex.default_model.is_none()
+        );
+        // What each model press wears, and how many rungs its ladder has where a model's row names none.
+        let worn: Vec<(&str, Option<&str>, usize)> = providers
+            .iter()
+            .map(|provider| {
+                (
+                    provider.id.as_str(),
+                    provider.mark.as_deref(),
+                    provider.ladder.as_ref().map_or(0, Vec::len),
+                )
+            })
+            .collect();
+        assert_eq!(worn[0], ("claude", Some("claude"), 5));
+        assert_eq!(worn[1], ("codex", Some("codex"), 4));
+        assert_eq!(
+            worn[9..],
+            [
+                ("endpoint/anthropic", Some("claude"), 5),
+                ("endpoint/qwen-local", Some("cpu"), 0),
+                ("endpoint/free-trial", Some("gift"), 0),
+                ("goose", Some("sparkles"), 0),
+            ]
+        );
+        assert_eq!(
+            providers[0].ladder.as_deref().unwrap(),
+            ["low", "medium", "high", "xhigh", "max"]
         );
         // Two models under one label: the one whose id it covers keeps it, the other reads as its id.
         let local = &providers[10];

@@ -87,7 +87,7 @@ internal object Bridge {
         when (val message = PageMessage.of(json)) {
             is PageMessage.Routed -> {
                 WebHost.up()
-                WebHost.screen?.routed(message.path, message.title)
+                WebHost.screen?.routed(message.path, message.title, message.canGoBack)
             }
             is PageMessage.Open -> open(message.path)
             PageMessage.SignOut -> {
@@ -97,29 +97,31 @@ internal object Bridge {
                 home()
             }
             is PageMessage.SetLook -> {
-                val screen = WebHost.screen ?: return
+                val screen = WebHost.screen?.activity ?: return
                 Looks.choose(message.look, screen.applicationContext)
                 screen.recreate()
             }
-            is PageMessage.Compose -> WebHost.screen?.let { it.startActivity(ConversationActivity.intent(it, message.conversationId, message.text)) }
-            is PageMessage.Download -> WebHost.screen?.let { Downloads.save(it, message.name, message.mime, message.data) }
+            is PageMessage.Compose -> WebHost.screen?.activity?.let { it.startActivity(ConversationActivity.intent(it, message.conversationId, message.text)) }
+            is PageMessage.Download -> WebHost.screen?.activity?.let { Downloads.save(it, message.name, message.mime, message.data) }
             null -> Log.d("WebHost", "a message this app does not know")
         }
     }
 
     fun open(path: String) {
-        val context: Context = WebHost.screen ?: return
+        val context: Context = WebHost.screen?.activity ?: return
         val (screen, agent) = nativeScreenOf(path)
         when (screen) {
-            NativeScreen.CONVERSATION -> context.startActivity(ConversationActivity.intent(context, agent))
+            NativeScreen.CONVERSATION -> agent?.let { context.startActivity(ConversationActivity.intent(context, it)) }
             NativeScreen.HOME -> home()
             NativeScreen.NONE -> Unit
         }
     }
 
-    // The app's own screens: MainActivity is singleTask, so starting it closes every screen above it.
+    // The app's own screens: the shell's board when the page is in it; else MainActivity, which is singleTask, so
+    // starting it closes every screen above it.
     private fun home() {
-        val context: Context = WebHost.screen ?: return
-        context.startActivity(Intent(context, MainActivity::class.java))
+        val screen = WebHost.screen ?: return
+        if (screen.home()) return
+        screen.activity.startActivity(Intent(screen.activity, MainActivity::class.java))
     }
 }

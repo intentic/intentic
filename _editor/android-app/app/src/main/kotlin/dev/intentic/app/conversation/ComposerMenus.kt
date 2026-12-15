@@ -23,6 +23,7 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RoleChoice
 import dev.intentic.app.core.RunnerChoice
+import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.StartBranch
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Ui
@@ -42,6 +43,9 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     /** The model the conversation runs on now, from its card: what the picker ticks before anything is picked. */
     var running: String? = null
+
+    /** The effort its last turn ran at, from its card: what the rungs light before an effort is picked. */
+    var runningEffort: String? = null
 
     private var modelsRead = false
     private var modelsFailed: String? = null
@@ -71,11 +75,17 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         return provider to (model ?: Catalog.provider(provider)?.defaultModel)
     }
 
-    /** The effort levels the next message's model takes, the usual three when it lists none. */
+    /**
+     * The effort tiers the next message's model takes, weakest first (`effortsFor`): its own row's, else its sign-in's
+     * ladder; none for an installed agent or an endpoint no vendor owns, nor before the list has been read.
+     */
     fun efforts(): List<String> {
         val (provider, model) = current()
-        return Catalog.model(provider, model)?.efforts?.takeIf { it.isNotEmpty() } ?: USUAL_EFFORTS
+        return Catalog.model(provider, model)?.efforts?.takeIf { it.isNotEmpty() } ?: Catalog.provider(provider)?.ladder.orEmpty()
     }
+
+    /** The tier the next message runs at, one of [efforts] ([Picks.effortInForce]); [opening] before its first message. */
+    fun effortInForce(opening: Boolean): String? = picks.effortInForce(efforts(), runningEffort, opening)
 
     // ---- Model and effort.
 
@@ -186,15 +196,20 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }
     }
 
-    fun effort() {
+    /**
+     * The effort sheet: the model's tiers, the one the next message runs at ticked, as the rungs light it and as the web's
+     * sheet ticks its selection's effort (`EffortMeter.vue`), which is never unset: on a new agent the starting tier,
+     * Extra high. "Default" stands only for a model whose ladder is not known yet.
+     */
+    fun effort(opening: Boolean) {
         PickSheet(activity, ui, words(R.string.chat_words_reasoning_effort)).fill { sheet ->
-            sheet.row(defaultEffort(), checked = picks.effort == null) {
-                picks.effort = null
-                changed()
-                sheet.dismiss()
+            val levels = efforts()
+            val inForce = effortInForce(opening)
+            if (levels.isEmpty()) {
+                sheet.row(defaultEffort(), checked = true) { sheet.dismiss() }
             }
-            efforts().forEach { level ->
-                sheet.row(effortLabel(level), checked = picks.effort == level) {
+            levels.forEach { level ->
+                sheet.row(effortLabel(level), checked = inForce == level) {
                     picks.effort = level
                     changed()
                     sheet.dismiss()
@@ -203,12 +218,17 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.show()
     }
 
+    /** A tier's name in the reader's language (`effortScale.ts` EFFORT_LABELS); one this build has never heard of keeps its id. */
     fun effortLabel(level: String): String =
         when (level) {
+            "minimal" -> words(R.string.chat_effort_scale_minimal)
             "low" -> words(R.string.chat_effort_scale_low)
             "medium" -> words(R.string.chat_effort_scale_medium)
             "high" -> words(R.string.chat_effort_scale_high)
-            else -> level.replaceFirstChar { it.titlecase() }
+            "xhigh" -> words(R.string.chat_effort_scale_xhigh)
+            "max" -> words(R.string.chat_effort_scale_max)
+            "ultra" -> words(R.string.chat_effort_scale_ultra)
+            else -> level
         }
 
     fun defaultEffort(): String = words(R.string.chat_picker_run_settings_default_effort).replaceFirstChar { it.titlecase() }
@@ -302,14 +322,25 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         }.show()
     }
 
-    // Where an agent runs is read from the message that opens it, so afterwards this only says so.
-    fun placement(opening: Boolean) {
+    // Where an agent runs is read from the message that opens it, so afterwards this only says so. The New agent sheet's
+    // "where" (redesign area 6) lists the account's sandboxes over it when there are several: [pickSandbox] opens one.
+    fun placement(opening: Boolean, sandboxes: List<SandboxRow> = emptyList(), open: String? = null, pickSandbox: ((SandboxRow) -> Unit)? = null) {
         var runners: List<RunnerChoice>? = null
         var failed: String? = null
         val menu = PickSheet(activity, ui, words(R.string.chat_words_where_runs)).fill { sheet ->
             if (!opening) {
                 sheet.note(words(R.string.chat_chat_placement_menu_fixed_note))
                 return@fill
+            }
+            if (pickSandbox != null && sandboxes.size > 1) {
+                sheet.section(words(R.string.sandbox_sandbox_switcher_sandboxes))
+                sandboxes.forEach { row ->
+                    sheet.row(row.name, row.placementDetail, R.drawable.ic_desktop, checked = row.id == open) {
+                        sheet.dismiss()
+                        if (row.id != open) pickSandbox(row)
+                    }
+                }
+                sandboxes.firstOrNull { it.id == open }?.let { sheet.section(it.name) }
             }
             sheet.row(words(R.string.shared_this_sandbox), icon = R.drawable.ic_desktop, checked = picks.runner == null) {
                 picks.runner = null
@@ -504,22 +535,12 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             val row = ui.row()
             (0 until PER_LINE).forEach { index ->
                 val at = line.getOrNull(index)
-                val cell = if (at == null) View(activity) else ui.text(format.format(at), 15f, 500, R.color.content).apply {
-                    gravity = Gravity.CENTER
-                    minimumHeight = ui.dp(48)
-                    background = android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(ui.color(R.color.primary_tint)),
-                        ui.surface(R.color.card, stroke = R.color.line),
-                        null,
-                    )
+                // Each hour a tool beside the others: the boring tier.
+                val cell = if (at == null) View(activity) else ui.button(format.format(at), Ui.Tier.BORING) { pick(at) }.apply {
                     contentDescription = DateUtils.formatDateTime(activity, at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY)
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { pick(at) }
                 }
                 row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = if (index == 0) 0 else ui.dp(6)
-                    bottomMargin = ui.dp(6)
                 })
             }
             column.addView(row)
@@ -529,7 +550,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
 
     // A time typed as the clock says it, taken at its next occurrence: today while ahead, else tomorrow.
     private fun typed(pick: (Long) -> Unit): View {
-        val problem = ui.text("", 13f, 400, R.color.danger).apply { visibility = View.GONE }
+        val problem = ui.text("", Ui.Type.META, R.color.danger).apply { visibility = View.GONE }
         val field = ui.field(words(R.string.chat_send_later_type_hint), InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME).apply {
             imeOptions = EditorInfo.IME_ACTION_DONE
             contentDescription = words(R.string.chat_send_later_type_hint)
@@ -545,7 +566,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
             }
         }
         field.setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_DONE).also { if (it) set() } }
-        val button = ui.button(words(R.string.chat_send_later_typed_set), Ui.Tone.SECONDARY) { set() }.apply {
+        val button = ui.button(words(R.string.chat_send_later_typed_set), Ui.Tier.BORING) { set() }.apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
         }
         return ui.column(ui.row(field, button), problem).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }
@@ -606,7 +627,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
         /** What a message names when nothing else is picked: the core sends it on Claude, as the daemon does. */
         const val DEFAULT_PROVIDER = "claude"
         const val ROOT = "root"
-        val USUAL_EFFORTS = listOf("low", "medium", "high")
         val MODES = listOf(
             AgentMode.Default to R.string.chat_catalog_ask_before_each_edit,
             AgentMode.Plan to R.string.chat_catalog_propose_plan_wait_approval,

@@ -1,58 +1,83 @@
 package dev.intentic.app.ui
 
-import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.auth.BrowserSignIn
 import dev.intentic.app.auth.SignInView
-import dev.intentic.app.board.BoardView
 import dev.intentic.app.conversation.ConversationActivity
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.SessionState
-import dev.intentic.app.push.PushSupport
+import dev.intentic.app.newagent.Ask
+import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.newagent.NewAgentSheet
+import dev.intentic.app.shell.Shell
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.web.AgentLink
 import dev.intentic.app.web.WebActivity
-import dev.intentic.app.web.WebHost
+import dev.intentic.app.web.WebScreen
 import dev.intentic.app.web.sandboxOfSegment
 import java.io.File
 
 /**
- * The app's one launcher activity: the sign-in screen while the core says nobody is signed in, the board once someone
- * is. It is also where the browser's `intentic://auth` link comes back to (singleTask, so the link lands here and the
- * browser tab above it closes).
+ * The app's one launcher activity: the sign-in screen while the core says nobody is signed in, the [Shell] once someone
+ * is (the board, the web tabs and More over the bottom bar, redesign area 3). It is the [WebScreen] of the shell's web
+ * tabs and places. It is also where the browser's `intentic://auth` link comes back to (singleTask, so the link lands
+ * here and the browser tab above it closes), and where a new agent starts (redesign area 6): the New agent sheet over
+ * the board ([NewAgentSheet]), from the board's button, a conversation's fork, the launcher's shortcuts, and another
+ * app's share.
  */
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
     private lateinit var frame: FrameLayout
+    private lateinit var root: FrameLayout
     private lateinit var browser: BrowserSignIn
     private var watching: AutoCloseable? = null
     private var signIn: SignInView? = null
-    private var board: BoardView? = null
+    private var shell: Shell? = null
     private var madeIn = 0
+    private var saved: Bundle? = null
+    private var chosen: ValueCallback<Array<Uri>>? = null
+
+    private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        chosen?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        chosen = null
+    }
 
     // A link back that arrived before the core had started: it is spent once the core has said who is signed in.
     private var handoff: Pair<String, String>? = null
 
     // A web link to an agent: opened once someone is signed in, which may be after signing in.
     private var agentLink: AgentLink? = null
+
+    // Redesign area 6: the New agent sheet, built once the board's first frame is up; and what was asked of it (a share,
+    // a shortcut, a fork) before it could open, which may be before signing in.
+    private var sheet: NewAgentSheet? = null
+    private var asked: Ask? = null
+    private var askedRaw: Intent? = null
+
+    // Whether this activity's first frame is up: what was asked before it is in that frame, not slid in after.
+    private var drawn = false
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
@@ -63,11 +88,25 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         madeIn = Looks.generation
+        saved = savedInstanceState
         browser = BrowserSignIn(File(noBackupFilesDir, "browser-sign-in"), BuildConfig.WEB_URL)
         frame = FrameLayout(this)
-        frame.fitKeyboard()
-        setContentView(frame)
+        // The keyboard shrinks the screen, except while the New agent sheet is up: the sheet rides the keyboard itself,
+        // and the board under it is not laid out again.
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+            val typing = if (sheet?.showing == true) 0 else insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            if (view.paddingBottom != typing) view.setPadding(0, 0, 0, typing)
+            insets
+        }
+        root = FrameLayout(this).apply { addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)) }
+        Ui(this).ground(this)
+        setContentView(root)
+        frame.post { drawn = true }
         holdStartingWindow()
+        // A share that waited for a sign-in, kept across the activity being made again.
+        savedInstanceState?.let { state ->
+            androidx.core.os.BundleCompat.getParcelable(state, ASKED, Intent::class.java)?.let { kept -> asked = NewAgent.ask(kept, this)?.also { askedRaw = kept } }
+        }
         watching = AppState.watch(::render)
         // Not again for the same link when the activity is only being remade, or reopened from Recents.
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
@@ -77,11 +116,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The share's sender (its referrer) is read from the intent the activity holds.
+        setIntent(intent)
         arrived(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        shell?.started(true)
+    }
+
+    override fun onStop() {
+        shell?.started(false)
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shell?.save(outState)
+        askedRaw?.let { outState.putParcelable(ASKED, it) }
     }
 
     override fun onDestroy() {
         watching?.close()
+        chosen?.onReceiveValue(null)
+        shell?.detachWeb()
         super.onDestroy()
     }
 
@@ -116,20 +175,36 @@ class MainActivity : ComponentActivity() {
             snapshot.session is SessionState.SignedIn -> {
                 signIn = null
                 handoff = null
-                val shown = board ?: BoardView(this, ::openAgent, ::newAgent).also {
-                    board = it
+                val shown = shell ?: Shell(this, this, ::openAgent, ::newAgent, ::signOut, { sheet() }).also {
+                    shell = it
+                    it.restore(saved)
+                    saved = null
                     show(it)
-                    warmTheWeb()
-                    askForNotifications()
+                    it.started(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
                 }
                 shown.render(snapshot)
                 agentLink?.let { link ->
                     agentLink = null
                     openLink(link, snapshot)
                 }
+                asked?.let { ask ->
+                    asked = null
+                    askedRaw = null
+                    // Up in the board's first frame when the app opened for it; slid up over a board already shown.
+                    sheet().open(ask, animate = drawn)
+                    // A start for the sheet (a share, a shortcut) is in use once the frame with the sheet is up.
+                    if (!drawn) frame.post { reportFullyDrawn() }
+                }
             }
             snapshot.session is SessionState.SignedOut -> {
-                board = null
+                shell?.let {
+                    it.started(false)
+                    it.detachWeb()
+                }
+                shell = null
+                // The sheet was the last account's: its draft and files with it.
+                sheet?.let(root::removeView)
+                sheet = null
                 val shown = signIn ?: SignInView(this, browser).also { signIn = it; show(it) }
                 handoff?.let { (id, verifier) ->
                     handoff = null
@@ -139,47 +214,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Android 13 and later show an app no notifications until the person allows them. Asked once, the first time the
-    // board shows after signing in, which is when an agent can first need them; later the board's menu says they are
-    // off and opens Android's page for them.
-    private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !PushSupport.configured) {
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            return
-        }
-        val asked = getSharedPreferences(PROMPTS, MODE_PRIVATE)
-        if (asked.getBoolean(NOTIFICATIONS_ASKED, false)) {
-            return
-        }
-        asked.edit().putBoolean(NOTIFICATIONS_ASKED, true).apply()
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS_REQUEST)
-    }
-
-    // The shared WebView, made once the board has drawn and the main thread has nothing else to do: making one loads
-    // the browser engine, a cost no start should wait for. Its page loads the workspace, the web screen most opened.
-    private fun warmTheWeb() {
-        frame.post {
-            Looper.myQueue().addIdleHandler {
-                WebHost.warm(applicationContext, WebActivity.onSandbox("/workspace", AppState.snapshot.open))
-                false
-            }
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         Looks.refresh(this, madeIn)
+        shell?.resumed()
     }
+
+    // --- The shell's web tabs and places (WebScreen) ------------------------------------------------------------------
+
+    override val activity: ComponentActivity get() = this
+
+    override fun routed(path: String, title: String, canGoBack: Boolean) {
+        shell?.routed(path, title, canGoBack)
+    }
+
+    override fun choose(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+        chosen?.onReceiveValue(null)
+        chosen = callback
+        try {
+            picker.launch(params.createIntent())
+        } catch (error: ActivityNotFoundException) {
+            chosen = null
+            callback.onReceiveValue(null)
+        }
+    }
+
+    override fun pageGone() {
+        shell?.pageGone()
+    }
+
+    override fun home(): Boolean = shell?.home() ?: false
 
     private fun show(view: View) {
         frame.removeAllViews()
         frame.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
-    /** `intentic://auth?handoff=…&state=…`: the browser's sign-in coming back; or a web link to an agent. */
+    /**
+     * `intentic://auth?handoff=…&state=…`: the browser's sign-in coming back; a web link to an agent; or the New agent
+     * sheet, asked for by a share, a shortcut or another screen, opened once someone is signed in.
+     */
     private fun arrived(intent: Intent?) {
+        intent?.let { NewAgent.ask(it, this) }?.let { ask ->
+            asked = ask
+            askedRaw = intent.takeIf { ask.files.isNotEmpty() || it.action == Intent.ACTION_SEND || it.action == Intent.ACTION_SEND_MULTIPLE }
+            render(AppState.snapshot)
+            return
+        }
         val link: Uri = intent?.data ?: return
         AgentLink.of(link.toString(), BuildConfig.WEB_URL)?.let {
             agentLink = it
@@ -224,14 +305,39 @@ class MainActivity : ComponentActivity() {
     // The one place a card opens: its conversation, native.
     private fun openAgent(card: BoardCard) = startActivity(ConversationActivity.intent(this, card.id))
 
-    // The board's "New agent": an empty conversation whose first send names the agent.
-    private fun newAgent() = startActivity(ConversationActivity.intent(this, null))
+    // The board's "New agent": the sheet over the board (redesign area 6).
+    private fun newAgent() = sheet().open()
+
+    // --- Redesign area 6: the New agent sheet (NewAgentSheet.Host) ----------------------------------------------------
+
+    // Built by the shell's idle pieces once the board's first frame is up, or at once when asked for before that.
+    private fun sheet(): NewAgentSheet =
+        sheet ?: NewAgentSheet(this, this).also {
+            sheet = it
+            root.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+
+    override fun sheetShown(up: Boolean) {
+        shell?.sheetShown(up)
+        // Up: the board stops shrinking for the keyboard (asked again only if it had already shrunk for it).
+        if (!up || frame.paddingBottom != 0) frame.requestApplyInsets()
+    }
+
+    override fun reveal(agent: String) {
+        shell?.reveal(agent)
+    }
+
+    override fun say(text: String) {
+        shell?.say(text)
+    }
+
+    override fun cardTop(): Int? = shell?.cardTop()
+
+    private fun signOut() = Calls.send(Request.SignOut)
 
     private companion object {
         const val TAG = "MainActivity"
         const val HOLD_MS = 2_000L
-        const val PROMPTS = "prompts"
-        const val NOTIFICATIONS_ASKED = "notifications-asked"
-        const val NOTIFICATIONS_REQUEST = 1
+        const val ASKED = "newAgent.asked"
     }
 }

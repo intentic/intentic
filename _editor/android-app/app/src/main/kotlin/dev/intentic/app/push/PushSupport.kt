@@ -18,6 +18,7 @@ import dev.intentic.app.state.AppState
  * build.gradle.kts), not a google-services.json; a build with the API key blanked out starts no Firebase at all. The
  * token is registered by the core on the platform's relay and on every sandbox (`RegisterPush`), once signed in and
  * again whenever the list of sandboxes changes; the core skips a sandbox it already registered under the same token.
+ * What a notification shows and answers is `NotifyService`, `Shade` and `AnswerReceiver`.
  */
 object PushSupport {
     @Volatile private var token: String? = null
@@ -29,6 +30,10 @@ object PushSupport {
         if (!configured) {
             return
         }
+        // Redesign area 7: a waiting notification goes once its ask is answered elsewhere, and the leave to notify is
+        // asked when an agent first waits on the person.
+        Settle.watch(app)
+        NotifyPermission.watch(app)
         try {
             if (FirebaseApp.getApps(app).isEmpty()) {
                 FirebaseApp.initializeApp(

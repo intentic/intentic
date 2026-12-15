@@ -247,3 +247,24 @@ pub extern "system" fn Java_dev_intentic_app_core_Core_pageId<'local>(
     env.new_string(id)
         .map_or(std::ptr::null_mut(), |id| id.into_raw())
 }
+
+// Redesign area 4 (conversation).
+/// `Core.turnStart(agent, index)`: the row of the person's message that starts the turn holding row `index`, which the
+/// list pins while that turn is read; -1 when the turn has none here or the row is not there. Not a row read: the list
+/// asks it only when the row at its top edge changes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_intentic_app_core_Core_turnStart<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    agent: JString<'local>,
+    index: jint,
+) -> jint {
+    let Ok(agent) = row_text(&mut env, &agent) else {
+        return -1;
+    };
+    Core::get()
+        .and_then(|core| core.conversation(&agent))
+        .and_then(|rows| rows.lock().ok()?.turn_start(usize::try_from(index).ok()?))
+        .and_then(|start| jint::try_from(start).ok())
+        .unwrap_or(-1)
+}

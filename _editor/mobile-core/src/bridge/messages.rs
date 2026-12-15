@@ -110,9 +110,13 @@ pub enum Request {
     Stop {
         agent: String,
     },
-    /// Answers the card a turn is parked on.
+    /// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
+    /// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
+    /// board clears at once, and comes back if the daemon refuses the answer.
     Answer {
         answer: CardAnswer,
+        #[serde(default)]
+        sandbox: Option<String>,
     },
     // Area 1 (board & navigation): acting on agents by id, from the board and the conversation alike. Each answers
     // Done or Failed; the board itself follows from the roster the daemon publishes, and from the write's own answer
@@ -132,9 +136,12 @@ pub enum Request {
         title: String,
     },
     /// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
-    /// nothing; the message then names the files that would not merge.
+    /// nothing; the message then names the files that would not merge. `sandbox` absent means the open one; named, it
+    /// lands there with nothing open (redesign area 2: a notification's Land).
     Land {
         agent: String,
+        #[serde(default)]
+        sandbox: Option<String>,
     },
     /// Puts the signed-in person's emoji on a conversation, or takes it back.
     React {
@@ -334,6 +341,50 @@ pub enum Request {
         agent: String,
         json: String,
     },
+    // Redesign area 2 (core): the reads and writes the bottom bar, the board's answers, the answer sheet, the
+    // notifications and the sandbox sheet need.
+    /// Everything `agent` waits on a person for, oldest first, without opening its conversation: answered with
+    /// [`Outcome::Asks`]. `sandbox` absent means the open one; named, it reads that sandbox with its kept session (or
+    /// one minted for it), from a core a notification started too. Read from the conversation's open rows when it is
+    /// open, else from the daemon (its live run, else its newest turn); an [`AskCard`]'s `index` then counts from that
+    /// run's first row.
+    PendingAsks {
+        agent: String,
+        #[serde(default)]
+        sandbox: Option<String>,
+    },
+    /// The board or the sandbox sheet came on screen (`true`) or left it. While it is on screen and the app is in
+    /// sight, every other sandbox is asked what waits there once, then every 45 s ([`Event::Waiting`]).
+    WatchSandboxes {
+        on: bool,
+    },
+    // Redesign area 3 (shell): the account sheet's read.
+    /// How many sandboxes this account deleted can still come back (`GET /rpc/sandbox/trash`, those whose recovery
+    /// window is open): answered with [`Outcome::Deleted`]. The account sheet's "Recently deleted" row shows it.
+    DeletedSandboxes,
+    // Redesign area 7 (notifications): what a notification reads and says in a sandbox with nothing open, from a core
+    // a notification started too.
+    /// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
+    /// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
+    /// when the daemon lists no such live agent.
+    NotifyCard {
+        sandbox: String,
+        agent: String,
+    },
+    /// A notification's Reply that answers no card: `text` goes to `agent` in `sandbox` as a message. Answered with
+    /// [`Outcome::Sent`]; nothing is kept to go later, so a failure says so at once.
+    NotifyMessage {
+        sandbox: String,
+        agent: String,
+        text: String,
+    },
+    // Redesign area 3b (shell): the board's moon.
+    /// Begins a night by hand in the open sandbox (`begin`), or ends the one begun by hand, as the web board's moon
+    /// does (`BoardNight.vue`): the settings read fresh, `nightHours.asleepSince` set to now or taken out, and written
+    /// back whole. Answered with [`Outcome::Done`]; [`BarCounts::night`] says the hours again at once.
+    Night {
+        begin: bool,
+    },
 }
 
 // Area 3, the composer: what a message carries beside its words, and what its pickers list.
@@ -422,6 +473,15 @@ pub struct ModelProvider {
     pub models: Vec<ModelChoice>,
     /// The connected accounts that pay for it, where the reader may see them.
     pub accounts: Vec<AccountChoice>,
+    // Redesign area 4b (composer): what its model press wears, and the effort ladder its rungs draw.
+    /// What the composer's model press wears, as the web's `ProviderLogo`: a native sign-in's brand (`claude`), the
+    /// brand a vendor's API key sits beside, else the glyph standing in for one (`gift` for the free trial, `cpu` for a
+    /// model the sandbox runs, `server` for another endpoint, `sparkles` for an installed agent).
+    pub mark: Option<String>,
+    /// The effort tiers, weakest first, its models climb where their own row names none (`effortScale.ts`): Claude's
+    /// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
+    /// installed agent or an endpoint no vendor owns, which take no effort from the composer.
+    pub ladder: Option<Vec<String>>,
 }
 
 #[typeshare]
@@ -594,8 +654,17 @@ pub struct CardQuestion {
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardOption {
+    /// As the card offered it: what an answer names.
     pub label: String,
     pub description: Option<String>,
+    // Redesign area 2 (core): the web writes its pick into the label as "(Recommended)"; these take it out. Optional
+    // only so a card row an older core wrote still reads.
+    /// The label to draw: `label` without its "(Recommended)" mark.
+    #[serde(default)]
+    pub shown: Option<String>,
+    /// The card recommends this one.
+    #[serde(default)]
+    pub recommended: Option<bool>,
 }
 
 #[typeshare]
@@ -654,6 +723,13 @@ pub enum Event {
         /// Older rows can be read with [`Request::OlderRows`].
         more: bool,
     },
+    // Redesign area 2 (core).
+    /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
+    /// of the counts changes.
+    Counts { sandbox: String, counts: BarCounts },
+    /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
+    /// sight: every sandbox read so far, said again after each round of reads that changed one.
+    Waiting { sandboxes: Vec<SandboxWaiting> },
 }
 
 #[typeshare]
@@ -770,6 +846,11 @@ pub enum Outcome {
     /// Cards outside the board's own roster (the archive), drawn as the board draws its own.
     Cards {
         cards: Vec<BoardCard>,
+    },
+    // Redesign area 3 (shell).
+    /// How many deleted sandboxes can still come back.
+    Deleted {
+        count: u32,
     },
     /// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
     /// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
@@ -905,6 +986,158 @@ pub struct BoardCard {
     /// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
     /// absent while it is on a checklist line with no tool.
     pub tool: Option<String>,
+    // Redesign area 2 (core). Every field here is optional, so a card the app builds itself (a preview, a test) need
+    // not name them.
+    /// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a
+    /// question, a permission). Absent while nothing of those waits, and from the moment it is answered here.
+    pub ask: Option<BoardAsk>,
+    /// Everything it has written, measured from where it started: files, lines added, lines removed.
+    pub diff_files: Option<u32>,
+    pub diff_insertions: Option<u32>,
+    pub diff_deletions: Option<u32>,
+    /// A conversation this phone just started that the roster does not hold yet: when it was sent, epoch milliseconds.
+    /// The card stands in, titled from its first words, until the roster's own replaces it.
+    pub started_here: Option<f64>,
+    // Redesign area 4b (composer): the effort the composer's rungs light before the reader picks one.
+    /// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
+    pub effort: Option<String>,
+}
+
+/// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
+/// whole of it with [`Request::PendingAsks`].
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardAsk {
+    /// `Plan`, `Question` or `Permission`.
+    pub kind: CardRowKind,
+    /// What an answer names ([`CardAnswer`]).
+    pub request_id: String,
+    /// What it asks, in a line: the question, the plan's title, what the permission would do.
+    pub title: String,
+    /// A single-select question's choices, the first three.
+    pub options: Vec<CardOption>,
+    /// The card can answer it in place: one single-select question of at most three short choices.
+    pub inline: bool,
+    /// A plan's first three steps, as plain lines.
+    pub steps: Vec<String>,
+    /// A permission's command, whole.
+    pub program: Option<String>,
+    /// What a permission's "always" allows, in the card's words; absent until its whole card has been read.
+    pub always_label: Option<String>,
+}
+
+/// The bottom bar's counts for the open sandbox (redesign area 2), as the web's rail tiles count them.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BarCounts {
+    /// Agents: what needs the reader, the board's Attention cards and the automation wakes held for a yes.
+    pub agents: u32,
+    /// Workspace: files changed and not committed yet; absent until the sandbox has said.
+    pub workspace: Option<u32>,
+    /// Messages: unread threads and what else waits there; absent where this reader is shown no threads.
+    pub messages: Option<u32>,
+    /// Run: something this sandbox started runs now.
+    pub running: bool,
+    /// More: what the web's "Needs you" holds beside these.
+    pub more: u32,
+    // Redesign area 3 (shell): More's "Needs you" rows.
+    /// The rows of the web's "Needs you" list (`sandboxAttention.ts`) the core reads, worst first as the web orders
+    /// them: the ones [`BarCounts::more`] counts, then the messages waiting (which the Messages tile counts). Empty for
+    /// a guest.
+    #[serde(default)]
+    pub needs: Vec<NeedsRow>,
+    // Redesign area 3b (shell): More's Devices row and the board's moon.
+    /// How many of the owner's computers answer (`machinePresence` online), for More's Devices row; absent until read,
+    /// and below a maintainer, who is shown no Devices.
+    #[serde(default)]
+    pub live: Option<u32>,
+    /// The open sandbox's night hours, for the board's moon; absent until read, and below a maintainer, who may not
+    /// change them (the web's `settings.set`).
+    #[serde(default)]
+    pub night: Option<NightHours>,
+}
+
+/// A sandbox's night hours (redesign area 3b; `NightHoursSchema`), as the web's board reads them for its moon. The
+/// times are wall-clock times on the sandbox's clock: the app works out whether it is night with the phone's zone data.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NightHours {
+    /// The night comes by itself every day from `from` to `to`.
+    pub on: bool,
+    /// `HH:MM`.
+    pub from: String,
+    /// `HH:MM`: also the morning that ends a night begun by hand.
+    pub to: String,
+    /// A question asked at night waits for the morning (`defer`) rather than being decided for the owner.
+    pub defer: bool,
+    /// A night begun by hand, epoch milliseconds.
+    pub asleep_since: Option<f64>,
+    /// The IANA zone the times are meant in: `UTC` where the sandbox names none, and read as UTC where the phone does
+    /// not know it, as the web reads it (`asZone(…) ?? UTC`).
+    pub timezone: String,
+}
+
+/// One row of the "Needs you" list (redesign area 3), for the app to word in the web's own sentences.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NeedsRow {
+    pub kind: NeedsKind,
+    /// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking; for
+    /// [`NeedsKind::Disk`], the percent of the disk still free.
+    pub count: u32,
+    /// What the sentence names: an away computer, the computers whose sync stopped (joined), a repository not backed
+    /// up.
+    pub subject: Option<String>,
+    /// An away computer's last connection, epoch milliseconds.
+    pub since: Option<f64>,
+    /// The disk's free bytes.
+    pub bytes: Option<f64>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NeedsKind {
+    /// The history volume is under 10% free.
+    Disk,
+    /// GPU work paused after a GPU reset.
+    Gpu,
+    /// One of the owner's computers is away.
+    Away,
+    /// A repository's work did not reach its remote.
+    Backup,
+    /// An approved environment waits for a rebuild.
+    Rebuild,
+    /// An agent proposed a change to the environment.
+    Proposal,
+    /// Workspace extensions wait for a maintainer's approval.
+    Extensions,
+    /// Desktop sync stopped on a computer.
+    Sync,
+    /// People ask the owner for access.
+    Access,
+    /// Message threads with something unread.
+    Unread,
+    /// Sandboxes asking to be a contact.
+    Contacts,
+}
+
+/// What waits in a sandbox other than the open one (redesign area 2), as the web's Home reads it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxWaiting {
+    pub sandbox: String,
+    /// What needs this reader there, counted over their own conversations; kept from the last read that answered,
+    /// absent until one has.
+    pub needs_you: Option<u32>,
+    /// How many of its agents work, as the last read said; absent once a read failed.
+    pub working: Option<u32>,
+    /// Its machine sleeps, or did not answer the last read: the count is the one from before.
+    pub asleep: bool,
 }
 
 /// The word a card's corner says, in the web's precedence: why it needs the reader, else that it goes by itself

@@ -1,5 +1,6 @@
 //! The workspace's repositories and their branches, for a new conversation's "Start from": `GET /git/repos`, each
-//! repository's `GET /git/{repo}/branches`, and `GET /git/changes` for each one's main line.
+//! repository's `GET /git/{repo}/branches`, and `GET /git/changes` for each one's main line and the Workspace tile's
+//! count of what a save would record.
 
 use super::endpoint::Endpoint;
 use super::lenient::Millis;
@@ -9,7 +10,8 @@ use serde::{Deserialize, Serialize};
 pub const REPOS: Endpoint = Endpoint::get("/git/repos");
 /// One repository's branches, `{repo}` (`root` for the workspace's own): [`GitBranches`].
 pub const BRANCHES: Endpoint = Endpoint::get("/git/{repo}/branches");
-/// Every repository's working changes, read here for which branch each is on and its main line: [`GitChanges`].
+/// Every repository's working changes, read here for which branch each is on, its main line and how many changes a
+/// save would record: [`GitChanges`].
 pub const CHANGES: Endpoint = Endpoint::get("/git/changes");
 
 /// The workspace's own repository, in every route that names one.
@@ -49,10 +51,20 @@ pub struct RemoteBranch {
     pub at: Millis,
 }
 
-/// `GitChangesSchema`, of which the app reads each repository's branch and main line.
+/// `GitChangesSchema`, of which the app reads each repository's branch and main line, and how many changes a save
+/// would record.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct GitChanges {
     pub repos: Vec<RepoChanges>,
+}
+
+impl GitChanges {
+    /// The changes a Save or Commit all would record, every repository's together: the Workspace tile's count (the
+    /// web's `recordableTotal`, models/workspace/changes/scratchFolders.ts).
+    pub fn recordable(&self) -> u32 {
+        let total: u64 = self.repos.iter().map(RepoChanges::recordable).sum();
+        u32::try_from(total).unwrap_or(u32::MAX)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,4 +83,95 @@ pub struct RepoChanges {
     pub staged: Vec<serde_json::Value>,
     #[serde(default)]
     pub unstaged: Vec<serde_json::Value>,
+    /// How many changes the daemon cut from each list above, past its budget; absent when they are complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncated: Option<Truncated>,
+    /// Untracked paths that look like scratch, which a save leaves out; absent when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<Vec<ScratchPath>>,
+}
+
+impl RepoChanges {
+    /// Conflicts, the index and the unstaged rows that are not scratch, plus the rows the daemon cut, less those a
+    /// scratch folder accounts for (`recordableTotal` and `truncatedRecordable`).
+    fn recordable(&self) -> u64 {
+        let scratch = self.scratch.as_deref().unwrap_or_default();
+        let unstaged = self
+            .unstaged
+            .iter()
+            .filter(|change| !is_scratch(path_of(change), scratch))
+            .count();
+        let (cut_staged, cut_unstaged) = self
+            .truncated
+            .as_ref()
+            .map_or((0, 0), |cut| (cut.staged, cut.unstaged));
+        (self.conflicted.len() + self.staged.len() + unstaged) as u64 + cut_staged + cut_unstaged
+            - self.cut_in_folders(cut_unstaged)
+    }
+
+    /// Cut unstaged rows a scratch folder stands for: the files it holds less those listed, capped by the cut itself
+    /// (`cutInFolders`, scratchFolders.ts).
+    fn cut_in_folders(&self, cut_unstaged: u64) -> u64 {
+        let folders = self
+            .scratch
+            .iter()
+            .flatten()
+            .filter(|entry| entry.is_folder());
+        let cut: u64 = folders
+            .filter_map(|folder| {
+                let listed = self
+                    .unstaged
+                    .iter()
+                    .filter(|change| path_of(change).starts_with(&folder.path))
+                    .count() as u64;
+                folder.files.map(|files| files.saturating_sub(listed))
+            })
+            .sum();
+        cut.min(cut_unstaged)
+    }
+}
+
+/// `{ staged, unstaged }`: the rows cut from each side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Truncated {
+    pub staged: u64,
+    pub unstaged: u64,
+}
+
+/// `ScratchPathSchema`: a file, or a directory (ending in `/`) standing for everything inside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScratchPath {
+    /// Relative to its repository.
+    pub path: String,
+    /// Why it looks like scratch (`hidden`, `byproduct`, `bulk`, …), unread here.
+    pub reason: String,
+    /// How many files it holds; absent for a checkout of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u64>,
+}
+
+impl ScratchPath {
+    fn is_folder(&self) -> bool {
+        self.path.ends_with('/')
+    }
+}
+
+/// A change's path, from the row kept whole.
+fn path_of(change: &serde_json::Value) -> &str {
+    change
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+}
+
+/// Whether a scratch entry covers `path`: a folder everything under it, a file only itself (the contract's
+/// `isScratch`).
+fn is_scratch(path: &str, scratch: &[ScratchPath]) -> bool {
+    scratch.iter().any(|entry| {
+        if entry.is_folder() {
+            path.starts_with(&entry.path)
+        } else {
+            path == entry.path
+        }
+    })
 }

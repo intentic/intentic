@@ -16,11 +16,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Intentic">
 
-        <!-- singleTask: the browser's sign-in link lands on this one instance, and closes the tab it came from. -->
+        <!-- singleTask: the browser's sign-in link lands on this one instance, and closes the tab it came from. The shell's
+             web tabs hold the shared WebView here, so a rotation keeps the activity rather than move the page; Back is
+             the system's predictive one. -->
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:enableOnBackInvokedCallback="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -47,6 +51,22 @@
                 <data android:pathPattern="/s/.*/agents/.*" />
                 <data android:pathPattern="/home/.*/agents/.*" />
             </intent-filter>
+            <!-- Redesign area 6 (new agent): another app's share opens the New agent sheet over the board, its words in
+                 the box and its files staged; the launcher's shortcuts open it too (res/xml/shortcuts.xml, written for
+                 each build from app/shortcuts.xml), and so do the app's own screens (newagent/NewAgent.kt). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
@@ -77,5 +97,10 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Redesign area 7 (notifications): a notification's answers (Allow once, Approve, a choice, Land, Reply's
+             words), sent from a receiver with no activity; only the app's own notifications' intents reach it. -->
+        <receiver
+            android:name=".push.AnswerReceiver"
+            android:exported="false" />
     </application>
 </manifest>

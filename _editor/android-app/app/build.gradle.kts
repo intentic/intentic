@@ -1,7 +1,14 @@
 import java.net.URI
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 plugins {
     id("com.android.application")
@@ -160,9 +167,36 @@ val fixtureAssets = tasks.register<FixtureAssets>("fixtureAssets") {
     into(outputDir)
 }
 
+// Redesign area 6: the launcher's static shortcuts (shortcuts.xml), written for each variant with its application id.
+// A shortcut's intent names its package literally (the system reads it with its own resources, not the app's), and the
+// bench build is `dev.intentic.app.bench`.
+abstract class ShortcutsXml : DefaultTask() {
+    @get:Input
+    abstract val applicationId: Property<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val template: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val xml = outputDir.get().asFile.resolve("xml").apply { mkdirs() }
+        xml.resolve("shortcuts.xml").writeText(template.get().asFile.readText().replace("\${applicationId}", applicationId.get()))
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdk, CargoNdk::outputDir)
+        val shortcuts = tasks.register<ShortcutsXml>("${variant.name}ShortcutsXml") {
+            applicationId.set(variant.applicationId)
+            template.set(layout.projectDirectory.file("shortcuts.xml"))
+            outputDir.set(layout.buildDirectory.dir("generated/shortcuts/${variant.name}"))
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(shortcuts, ShortcutsXml::outputDir)
         if (variant.buildType != "release") {
             variant.sources.assets?.addGeneratedSourceDirectory(fixtureAssets, FixtureAssets::outputDir)
             variant.sources.kotlin?.addStaticSourceDirectory("src/preview/kotlin")

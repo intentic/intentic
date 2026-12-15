@@ -1,9 +1,11 @@
 package dev.intentic.app.state
 
+import dev.intentic.app.core.BarCounts
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.core.SessionState
 
 /**
@@ -20,6 +22,9 @@ data class Snapshot(
     val links: Map<String, LinkState> = emptyMap(),
     /** Why the core is not running, when it did not start. */
     val failure: String? = null,
+    // Redesign area 3 (shell): the bottom bar's counts per sandbox, and what waits in the sandboxes not open.
+    val counts: Map<String, BarCounts> = emptyMap(),
+    val waiting: List<SandboxWaiting> = emptyList(),
 ) {
     val openSandbox: SandboxRow? get() = sandboxes.firstOrNull { it.id == open }
 
@@ -27,6 +32,9 @@ data class Snapshot(
     val board: List<BoardCard>? get() = open?.let(boards::get)
 
     val link: LinkState? get() = open?.let(links::get)
+
+    /** The open sandbox's bar counts, or null before the core has said them. */
+    val barCounts: BarCounts? get() = open?.let(counts::get)
 
     fun with(event: Event): Snapshot =
         when (event) {
@@ -37,6 +45,8 @@ data class Snapshot(
             is Event.Sandboxes -> copy(sandboxes = event.content.sandboxes, open = event.content.open)
             is Event.Board -> copy(boards = boards + (event.content.sandbox to event.content.cards))
             is Event.Link -> copy(links = links + (event.content.sandbox to event.content.state))
+            is Event.Counts -> copy(counts = counts + (event.content.sandbox to event.content.counts))
+            is Event.Waiting -> copy(waiting = event.content.sandboxes)
             // Replies and conversation rows are not state: Calls and the conversation screen take those.
             else -> this
         }

@@ -602,6 +602,8 @@
             "noAgentsWorkingStart": "Żaden agent nie pracuje. Uruchom jednego i deleguj.",
             "noMatchesInLane": "Brak trafień na tym torze.",
             "needYouElsewhere": "Sprawy czekają na Ciebie w innych projektach",
+            "waitingInSandbox": "{count} czeka w {name} | {count} czekają w {name} | {count} czeka w {name}",
+            "waitingInSandboxes": "{count} czeka w {sandboxes} sandboxach | {count} czekają w {sandboxes} sandboxach | {count} czeka w {sandboxes} sandboxach",
             "showThem": "Pokaż",
             "nothingArchivedYetFinished": "Nic jeszcze nie zarchiwizowano. Skończone agenty lądują tu same po kilku spokojnych dniach.",
             "nothingNeedsRightNow": "W tej chwili nic Cię nie potrzebuje.",
@@ -5037,6 +5039,7 @@
         "composerVoice": {
             "failed": "Nie udało się tego rozpoznać, spróbuj ponownie.",
             "dictate": "Dyktuj",
+            "dictateNewAgent": "Podyktuj nowemu agentowi",
             "fetchFailed": "Nie udało się pobrać modelu mowy. Sprawdź połączenie sandboxa i spróbuj ponownie.",
             "listening": "Słucham: pauza wysyła, Esc zatrzymuje",
             "listeningBridged": "Słucham: do czasu gotowości głosu pisze przeglądarka, na tym urządzeniu",
@@ -5204,7 +5207,8 @@
             "renameUnreachable": "Nie udało się połączyć z Twoim sandboxem, by zmienić nazwę tego konta."
         },
         "chatAttachmentStrip": {
-            "uploadFailed": "Nie udało się przesłać"
+            "uploadFailed": "Nie udało się przesłać",
+            "sharedFrom": "Udostępniono z {app}"
         },
         "chatAttachments": {
             "uploadFailed": "Nie udało się przesłać pliku."
@@ -5276,12 +5280,14 @@
         "transcriptView": {
             "editedDropped": "Zmieniono: usunięto {count} późniejszą wiadomość, pliki przywrócono. | Zmieniono: usunięto {count} późniejsze wiadomości, pliki przywrócono. | Zmieniono: usunięto {count} późniejszych wiadomości, pliki przywrócono.",
             "messageGone": "Tej wiadomości nie ma już w tej rozmowie.",
+            "newBelow": "{count} nowa | {count} nowe | {count} nowych",
             "placeBusy": "Ten agent wykonuje turę: poczekaj, aż ją skończy, zanim przemówisz jako on.",
             "placeFailed": "Nie udało się wstawić wiadomości: {reason}",
             "placeNoTurnYet": "Nie udało się wstawić wiadomości: ta rozmowa nie wykonała jeszcze żadnej tury.",
             "rewindBusy": "Ten agent wykonuje turę: zatrzymaj ją, zanim się cofniesz.",
             "rewindGone": "Do tej wiadomości nie da się już wrócić.",
             "rewindMovedOn": "Ta rozmowa poszła dalej, odkąd ją otworzyłeś: wczytaj ją ponownie i spróbuj jeszcze raz.",
+            "toNewest": "Przejdź do najnowszych",
             "wentBackDropped": "Cofnięto: usunięto {count} wiadomość, pliki przywrócono. | Cofnięto: usunięto {count} wiadomości, pliki przywrócono. | Cofnięto: usunięto {count} wiadomości, pliki przywrócono.",
             "workspaceRestored": "Przestrzeń roboczą przywrócono do wcześniejszego punktu; pliki poniżej się zmieniły."
         },
@@ -7894,6 +7900,7 @@
             "byState": "Pokaż urządzenia według stanu",
             "all": "Wszystkie",
             "live": "Aktywne",
+            "liveCount": "{count} aktywne | {count} aktywne | {count} aktywnych",
             "attention": "Wymagają uwagi",
             "offline": "Offline",
             "noneAtState": "Żadne urządzenie nie jest teraz w stanie „{state}”.",
@@ -14692,6 +14699,15 @@
             "registerFailed": "Nie udało się zarejestrować tego urządzenia na platformie. Sprawdź połączenie i spróbuj ponownie.",
             "serviceRefusedDevice": "Usługa push odrzuciła to urządzenie: {error}",
             "serviceSilent": "Usługa push nie odpowiedziała. Sprawdź połączenie telefonu i spróbuj ponownie."
+        },
+        "phoneNotifications": {
+            "reply": "Odpowiedz",
+            "readPlan": "Przeczytaj plan",
+            "answeredWith": "Odpowiedziano: {answer}",
+            "sentWith": "Wysłano: {message}",
+            "readyToLand": "{title}: gotowe do scalenia",
+            "newsChannel": "Wieści od agentów",
+            "newsChannelHint": "Skończone tury, wzmianki i inne wieści od Twoich agentów."
         },
         "hubWork": {
             "running": "w toku: {count}"

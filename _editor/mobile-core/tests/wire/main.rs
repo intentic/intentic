@@ -7,6 +7,7 @@ mod board;
 mod composer;
 mod contract;
 mod conversation;
+mod counts;
 mod live;
 mod platform;
 mod sessions;

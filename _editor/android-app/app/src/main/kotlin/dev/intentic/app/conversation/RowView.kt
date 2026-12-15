@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import dev.intentic.app.R
 import dev.intentic.app.core.Spans
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
  * A transcript row: draws the pieces [RowCache] laid out, so measuring is reading their height and drawing is replaying
@@ -34,20 +35,37 @@ import kotlin.math.abs
 @SuppressLint("ViewConstructor")
 class RowView(context: Context, private val look: RowLook, private val bubbled: Boolean = true) : View(context) {
     private val bubble = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.bubble }
+    private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.box }
     private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = look.cardLine
         style = Paint.Style.STROKE
         strokeWidth = look.dp(1f).toFloat()
     }
-    private val wash = Paint()
+    private val wash = Paint(Paint.ANTI_ALIAS_FLAG)
+    // A code block's hairline (the mock's `.code` border), drawn over its lines and its Copy.
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = look.wellEdge
+        style = Paint.Style.STROKE
+        strokeWidth = look.dp(1f).toFloat()
+    }
+    // The fade a code block's text goes out in before its Copy.
+    private val fade = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val block = RectF()
     private val bounds = RectF()
     private val padding = look.dp(RowCache.BUBBLE_PADDING)
+    private val paddingY = look.dp(RowCache.BUBBLE_PADDING_Y)
     private val boxPadding = look.dp(RowCache.BOX_PADDING)
     private val gap = look.dp(GAP)
-    private val radius = look.dp(14f).toFloat()
+    private val radius = look.dp(BUBBLE_RADIUS).toFloat()
+    private val tight = look.dp(BUBBLE_TIGHT).toFloat()
     private val boxRadius = look.dp(BOX_RADIUS).toFloat()
     private val copySize = look.dp(COPY_SIZE)
     private val copyInset = look.dp(COPY_INSET)
+    private val copyChip = look.dp(COPY_CHIP)
+    private val fadeWidth = look.dp(FADE)
+    /** How far in from a code block's right edge its text gives way to the Copy: the fade, then the chip and its inset. */
+    private val copyRoom = fadeWidth + copyChip + copyInset
+    private val wellRadius = look.dp(WELL_RADIUS).toFloat()
     private val target = look.dp(TARGET)
     private val reach = look.dp(REACH)
     private val configuration = ViewConfiguration.get(context)
@@ -110,7 +128,7 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         val text = row?.height ?: 0
         val height = when {
             row?.kind == Spans.VIEW_HIDDEN -> 0
-            inBubble -> text + 2 * padding + 2 * gap
+            inBubble -> text + 2 * paddingY + 2 * gap
             boxed -> text + 2 * boxPadding + 2 * gap
             else -> text + 2 * gap
         }
@@ -124,11 +142,12 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
         else -> paddingLeft
     }
 
-    private fun top(): Int = gap + if (inBubble) padding else if (boxed) boxPadding else 0
+    private fun top(): Int = gap + if (inBubble) paddingY else if (boxed) boxPadding else 0
 
     private fun column(): Int = width - paddingLeft - paddingRight - if (boxed) 2 * boxPadding else 0
 
-    private fun farthest(piece: Piece): Int = (piece.inset + piece.layout.width - column()).coerceAtLeast(0)
+    // How far a wide piece scrolls: until its widest line's end shows, clear of a code block's Copy.
+    private fun farthest(piece: Piece): Int = (piece.inset + piece.layout.width + (if (piece.code) copyRoom else 0) - column()).coerceAtLeast(0)
 
     override fun onDraw(canvas: Canvas) {
         val row = row ?: return
@@ -137,10 +156,15 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
             val right = width - paddingRight
             bounds.set((right - row.bubbleWidth - 2 * padding).toFloat(), gap.toFloat(), right.toFloat(), (height - gap).toFloat())
             canvas.drawRoundRect(bounds, radius, radius, bubble)
+            // Tight at the corner toward the speaker's edge, as the web's bubble is: that corner drawn again over a
+            // square of the round one, rather than a path made per draw. It reaches a tight radius past the round corner,
+            // so its own lower corner falls on the straight edge and leaves no notch.
+            bounds.set(bounds.right - radius, bounds.top, bounds.right, min(bounds.bottom, bounds.top + radius + tight))
+            canvas.drawRoundRect(bounds, tight, tight, bubble)
         } else if (boxed) {
             val half = frame.strokeWidth / 2
             bounds.set(paddingLeft + half, gap + half, width - paddingRight - half, height - gap - half)
-            canvas.drawRoundRect(bounds, boxRadius, boxRadius, bubble)
+            canvas.drawRoundRect(bounds, boxRadius, boxRadius, box)
             canvas.drawRoundRect(bounds, boxRadius, boxRadius, frame)
         }
         val left = left(row).toFloat()
@@ -155,25 +179,36 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
                 canvas.clipRect(piece.indent.toFloat(), -piece.pad.toFloat(), column, (piece.layout.height + piece.pad).toFloat())
                 if (piece.code) {
                     wash.color = piece.wash
-                    canvas.drawRect(piece.indent.toFloat(), -piece.pad.toFloat(), column, (piece.layout.height + piece.pad).toFloat(), wash)
+                    canvas.drawRoundRect(piece.indent.toFloat(), -piece.pad.toFloat(), column, (piece.layout.height + piece.pad).toFloat(), wellRadius, wellRadius, wash)
                 }
                 canvas.translate((piece.inset - scrolls[index]).toFloat(), 0f)
             }
             piece.layout.draw(canvas)
             canvas.restore()
-            if (piece.code) drawCopy(canvas, left + column, top + piece.top - piece.pad)
+            if (piece.code) {
+                val blockTop = top + piece.top - piece.pad
+                drawCopy(canvas, piece, left + column, blockTop)
+                val half = edge.strokeWidth / 2
+                block.set(left + piece.indent + half, blockTop + half, left + column - half, blockTop + piece.layout.height + 2 * piece.pad - half)
+                canvas.drawRoundRect(block, wellRadius - half, wellRadius - half, edge)
+            }
         }
     }
 
-    // A code block's Copy: the web's copy glyph on the row's own colour, in the block's top right corner.
-    private fun drawCopy(canvas: Canvas, right: Float, top: Float) {
+    // A code block's Copy, as the approved mock's `.code`: the web's copy glyph in the block's top right corner, on the
+    // block's own ground, its lines going out in a fade before it (the mock's mask) rather than running under it. The
+    // fade runs the block's height, so no line is cut part way down a letter; a line longer than that scrolls clear. It
+    // is rounded as the block is, so its solid end keeps the block's corners.
+    private fun drawCopy(canvas: Canvas, piece: Piece, right: Float, top: Float) {
         val glyph = look.glyph(Glyphs.COPY) ?: return
-        val chip = copySize + 2 * copyInset
-        bounds.set(right - chip - copyInset, top + copyInset, right - copyInset, top + copyInset + chip)
-        canvas.drawRoundRect(bounds, boxRadius / 2, boxRadius / 2, bubble)
-        canvas.drawRoundRect(bounds, boxRadius / 2, boxRadius / 2, frame)
-        val x = (bounds.left + copyInset).toInt()
-        val y = (bounds.top + copyInset).toInt()
+        fade.shader = look.copyFade(piece.wash, fadeWidth)
+        val from = right - copyRoom
+        canvas.save()
+        canvas.translate(from, top)
+        canvas.drawRoundRect(0f, 0f, copyRoom.toFloat(), (piece.layout.height + 2 * piece.pad).toFloat(), wellRadius, wellRadius, fade)
+        canvas.restore()
+        val x = (right - copyInset - (copyChip + copySize) / 2f).toInt()
+        val y = (top + copyInset + (copyChip - copySize) / 2f).toInt()
         glyph.setBounds(x, y, x + copySize, y + copySize)
         glyph.setTint(look.inks.muted)
         glyph.draw(canvas)
@@ -387,8 +422,17 @@ class RowView(context: Context, private val look: RowLook, private val bubbled: 
     companion object {
         const val GAP = 6f
         const val BOX_RADIUS = 10f
-        private const val COPY_SIZE = 16f
-        private const val COPY_INSET = 4f
+        /** The reader's bubble: round on three corners, tight on the one toward their edge (the web's 1.125 and 0.375rem). */
+        const val BUBBLE_RADIUS = 19.8f
+        const val BUBBLE_TIGHT = 6.6f
+        /** A code block's corners (the mock's `.code`, 12). */
+        private const val WELL_RADIUS = 12f
+        /** The mock's `.code .copy`: a 14dp glyph centred in a 28dp chip, 6 in from the block's corner. */
+        private const val COPY_SIZE = 14f
+        private const val COPY_CHIP = 28f
+        private const val COPY_INSET = 6f
+        /** How wide the fade before the chip is. */
+        private const val FADE = 18f
         /** The smallest a tap target may be (Material's 48dp): a code block's Copy reaches this far from its corner. */
         private const val TARGET = 48f
         /** How far above or below a press a tap still reaches it. */

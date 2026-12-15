@@ -2,6 +2,8 @@ package dev.intentic.app.board
 
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.core.SandboxWaiting
 
 /** One row of the board's list: a lane's heading, a card with its tray, or the archive's heading while it is open. */
 sealed interface BoardRow {
@@ -11,10 +13,19 @@ sealed interface BoardRow {
      */
     data class Lane(val lane: BoardLane, val count: Int, val archive: Int? = null, val clearable: Int = 0) : BoardRow
 
-    /** [evidence]: what the filter found said in its chat, quoted under its title (`CardEvidence.vue`). */
-    data class Card(val card: BoardCard, val tray: Tray? = null, val evidence: String? = null) : BoardRow
+    /**
+     * [evidence]: what the filter found said in its chat, quoted under its title (`CardEvidence.vue`); [ask]: the
+     * answer it carries while it waits on the reader (redesign area 5), worked out by the board, not per bind.
+     */
+    data class Card(val card: BoardCard, val tray: Tray? = null, val evidence: String? = null, val ask: AskForm? = null) : BoardRow
 
     data class Archive(val count: Int) : BoardRow
+
+    /**
+     * What waits in the reader's other sandboxes, at the head of the Attention lane (redesign area 3): [count] over
+     * [sandboxes] of them, [name] the one when it is only one.
+     */
+    data class Elsewhere(val count: Int, val name: String?, val sandboxes: Int) : BoardRow
 }
 
 /**
@@ -95,8 +106,36 @@ fun matchCount(cards: List<BoardCard>, filter: BoardFilter): Int = cards.count {
  * The board as the list draws it: each lane that has a card, under its heading, its cards in the core's order (newest
  * activity first), each with the agents it started in its tray. A rider whose host the scope or filter left off stands
  * on its own. The Finished heading stays while the archive holds anything, for its door, unless a filter is on.
+ * [elsewhere], what waits in other sandboxes, heads the Attention lane, or the board when that lane is empty; a filter
+ * leaves it off, as it narrows this sandbox alone.
  */
-fun boardRows(cards: List<BoardCard>, filter: BoardFilter = BoardFilter(), trays: TrayState = TrayState(), archive: Int? = null): List<BoardRow> {
+fun boardRows(
+    cards: List<BoardCard>,
+    filter: BoardFilter = BoardFilter(),
+    trays: TrayState = TrayState(),
+    archive: Int? = null,
+    elsewhere: BoardRow.Elsewhere? = null,
+): List<BoardRow> {
+    val rows = laneRows(cards, filter, trays, archive)
+    if (elsewhere == null || filter.searching) return rows
+    val attention = rows.firstOrNull() as? BoardRow.Lane
+    return if (attention?.lane == BoardLane.Attention) {
+        listOf(attention, elsewhere) + rows.drop(1)
+    } else {
+        listOf(elsewhere) + rows
+    }
+}
+
+/** What needs the reader in sandboxes other than [open], from the core's watch of them; null when nothing does. */
+fun elsewhereOf(waiting: List<SandboxWaiting>, sandboxes: List<SandboxRow>, open: String?): BoardRow.Elsewhere? {
+    val asking = waiting.filter { it.sandbox != open && (it.needsYou ?: 0u) > 0u }
+    if (asking.isEmpty()) return null
+    val count = asking.sumOf { it.needsYou!!.toInt() }
+    val name = if (asking.size == 1) sandboxes.firstOrNull { it.id == asking[0].sandbox }?.name else null
+    return BoardRow.Elsewhere(count, name, asking.size)
+}
+
+private fun laneRows(cards: List<BoardCard>, filter: BoardFilter, trays: TrayState, archive: Int?): List<BoardRow> {
     val scoped = cards.filter(filter::owned)
     val byId = scoped.associateBy { it.id }
     val riders = scoped.filter { it.host != null && it.host in byId }.groupBy { it.host!! }

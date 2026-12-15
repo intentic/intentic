@@ -12,8 +12,17 @@ data class Inks(
     val danger: Int,
     val success: Int,
     val warning: Int = success,
-    /** What a tool's output and a code block stand on. */
+    /** What a tool's output stands on. */
     val inset: Int = 0,
+    /** What a code block stands on (the mock's `--well`), and inline code's wash (its `code` background). */
+    val well: Int = inset,
+    val code: Int = inset,
+    /** A code token's colour per [Spans.SYNTAX] role, keyword to comment; the text's own ink for none. */
+    val keyword: Int = content,
+    val string: Int = content,
+    val function: Int = content,
+    val number: Int = content,
+    val comment: Int = muted,
 ) {
     /** The ink a [Spans.TONE] names. */
     fun tone(tone: Int): Int =
@@ -25,6 +34,17 @@ data class Inks(
             Spans.TONE_DANGER -> danger
             Spans.TONE_SUCCESS -> success
             Spans.TONE_WARNING -> warning
+            else -> content
+        }
+
+    /** The colour a [Spans.SYNTAX] role names. */
+    fun syntax(role: Int): Int =
+        when (role) {
+            Spans.SYNTAX_KEYWORD -> keyword
+            Spans.SYNTAX_STRING -> string
+            Spans.SYNTAX_FUNCTION -> function
+            Spans.SYNTAX_NUMBER -> number
+            Spans.SYNTAX_COMMENT -> comment
             else -> content
         }
 }
@@ -71,14 +91,14 @@ private fun add(marks: MutableList<Mark>, start: Int, end: Int, kind: Int, arg: 
         Spans.ITALIC -> mark(Style.ITALIC)
         Spans.CODE -> {
             mark(Style.MONO)
-            mark(Style.BACKGROUND, arg)
+            mark(Style.BACKGROUND, inks.code)
         }
         Spans.BLOCK -> {
             mark(Style.MONO)
             mark(Style.SCALE, scale = CODE_SCALE)
-            mark(Style.BLOCK, arg)
+            mark(Style.BLOCK, inks.well)
         }
-        Spans.COLOR -> mark(Style.INK, arg)
+        Spans.SYNTAX -> mark(Style.INK, inks.syntax(arg))
         Spans.LINK -> {
             mark(Style.INK, inks.link)
             mark(Style.UNDERLINE)

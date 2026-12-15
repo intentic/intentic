@@ -2,12 +2,8 @@ package dev.intentic.app.conversation
 
 import android.app.Activity
 import android.app.Dialog
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -27,30 +23,22 @@ import dev.intentic.app.ui.Ui
 class Sheet(private val activity: Activity, heading: CharSequence?) {
     val ui = Ui(activity)
     private val dialog = Dialog(activity)
-    val list: LinearLayout = ui.column().apply { setPadding(0, ui.dp(8), 0, ui.dp(24)) }
+    val list: LinearLayout = ui.column(ui.handle()).apply { setPadding(0, 0, 0, ui.dp(24)) }
 
     init {
-        list.addView(View(activity).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = ui.surface(R.color.line_strong, radius = 2)
-            layoutParams = LinearLayout.LayoutParams(ui.dp(36), ui.dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = ui.dp(8)
-            }
-        })
         heading?.let { list.addView(heading(it)) }
     }
 
     /** A heading row, a heading to TalkBack. */
     fun heading(text: CharSequence): TextView =
-        ui.text(text, 15f, 600, R.color.content).apply {
+        ui.text(text, Ui.Type.HEADER).apply {
             setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(8))
             ViewCompat.setAccessibilityHeading(this, true)
         }
 
     /** A small label over a group of rows, as the web's "Notify me". */
     fun section(text: CharSequence) {
-        list.addView(ui.text(text, 12f, 500, R.color.subtle).apply {
+        list.addView(ui.text(text, Ui.Type.LABEL, R.color.subtle).apply {
             setPadding(ui.dp(20), ui.dp(12), ui.dp(20), ui.dp(4))
             ViewCompat.setAccessibilityHeading(this, true)
         })
@@ -78,8 +66,8 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
                 topMargin = ui.dp(1)
             }
         }
-        val title = ui.text(label, 16f, 400, ink)
-        val under = (if (mono) ui.mono(hint ?: "") else ui.text(hint ?: "", 13f, 400, R.color.subtle)).apply {
+        val title = ui.text(label, Ui.Type.ITEM, ink)
+        val under = (if (mono) ui.mono(hint ?: "") else ui.text(hint ?: "", Ui.Type.META, R.color.subtle)).apply {
             visibility = if (hint == null) View.GONE else View.VISIBLE
             setTextColor(ui.color(R.color.subtle))
             // A hint that changes while the sheet is up (a two-step press) is said as it changes.
@@ -106,18 +94,10 @@ class Sheet(private val activity: Activity, heading: CharSequence?) {
     fun add(view: View) = list.addView(view)
 
     fun show() {
-        list.background = GradientDrawable().apply {
-            setColor(ui.color(R.color.overlay))
-            val radius = ui.dp(16).toFloat()
-            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-        }
+        list.background = ui.sheetFace()
         dialog.setContentView(ScrollView(activity).apply { addView(list) })
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setWindowAnimations(android.R.style.Animation_InputMethod)
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            ui.sheetWindow(this)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }

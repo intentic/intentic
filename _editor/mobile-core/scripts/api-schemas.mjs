@@ -42,6 +42,8 @@ const PROCEDURES = [
     "sandbox.identityAssertion",
     "sandbox.ownerTicket",
     "sandbox.wake",
+    // Redesign area 3 (shell): the account sheet's "Recently deleted".
+    "sandbox.trash",
     "desktop.handoff",
     "desktop.redeem",
     "push.register",

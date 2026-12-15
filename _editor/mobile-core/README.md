@@ -53,9 +53,10 @@ The native mobile client's Rust core: everything the app does that is not drawin
   its record, then its live run over `/agent/attach`, whose patches count rows from the run's first one. Each row is
   rendered once per change and read by the list through `Core.rowCount` and `Core.row`, as `Event::Rows` says what
   changed in a list adapter's terms. The board's roster says when an agent starts a new run, which is when an open
-  conversation attaches again. A sent message shows at once and is kept in an outbox until the daemon takes it: it
-  carries its own id, and the daemon answers a repeated id with what became of the first, so a resend after an outage
-  never delivers twice.
+  conversation attaches again. A sent message shows at once, below the live run's rows until the daemon's copy takes
+  its place (the run's new rows go in ahead of it, so the run's patches keep reaching its own rows), and is kept in an
+  outbox until the daemon takes it: it carries its own id, and the daemon answers a repeated id with what became of
+  the first, so a resend after an outage never delivers twice.
 - **A conversation's chrome is read, not kept.** `src/client/chrome.rs` answers the screen around the rows from what
   the core already holds: the session's facts (status, how it lands, notifications, a held turn, a wall the turn keeps
   hitting, jobs left running) from the board's roster, the cards waiting on a person from the open rows, and what a
@@ -76,15 +77,74 @@ The native mobile client's Rust core: everything the app does that is not drawin
   and a row that arrives redraws the rows of its turn that read it. A press span marks what a tap does: a part opened
   or folded (`Request::Fold`, kept per row as the row streams on), a link, file or conversation (`Core.rowTarget`),
   or "Always show steps" (`Request::RowSettings`). Glyphs are the web's icon pack by number (`row.rs`'s `glyphs!`).
+  `Core.turnStart` names the prompt a row's turn began with, which the screen pins over the turn being read.
 - **Its words are the web's.** `words.keys` lists the web catalog keys rows use, and
   `node _editor/android-app/scripts/strings.mjs` writes them, in all five languages with the web's plural rules, to
   [src/render/catalog.rs](src/render/catalog.rs); `Request::RowSettings` names the language. A notice's code is
   translated here, as the web translates it. `fixtures/specimen.json` holds one of every kind of row; its rendering
   is `fixtures/specimen.golden` (`GOLDEN=write cargo test specimen` rewrites it), and the app's preview opens it.
+- **A waiting card carries its ask** (`BoardCard.ask`, a `BoardAsk`; [asks.rs](src/client/asks.rs)). A permission's
+  ask comes with the roster (`permissionAsk`). A plan or a question is a card in the agent's running turn, which the
+  record does not hold until the turn ends, so the core reads the head of that run (`POST /agent/attach`, its first
+  frame, then it closes), at most two at a time. It reads again only when the roster moves that agent's plan or
+  question flag or its run, never on a timer. What it read is kept in the store beside the board, so a cold start draws
+  it. A single-select question of up to three short choices (24 characters each, 48 together) is marked `inline`, for
+  the card to answer where it is drawn. A choice's "(Recommended)" becomes `CardOption.recommended`, and its label
+  without the mark is `shown`. A plan shows its first three steps as plain lines.
+- **Asks, answers and lands reach any sandbox.** `Request::PendingAsks` answers with `Outcome::Asks`. The rows come
+  from the open conversation when the agent's is open, and from its daemon otherwise. `Answer` and `Land` take an
+  optional `sandbox`. A sandbox that is not open is reached with its kept session, or one minted for it, so a core a
+  notification started in the background can answer too. An answered ask leaves its board card at once. It stays
+  hidden until the roster and the asks read stop naming it, and comes back if the daemon refuses the answer.
+- **A first message's conversation is on the board at once.** A `Send` with no agent puts a card for it at the top
+  of Active (`BoardCard.startedHere`), titled from its first words the way the web titles one
+  ([title.rs](src/client/title.rs)). The card goes when the roster lists the agent, or when the send is refused.
+  `BoardCard.diffFiles`, `diffInsertions` and `diffDeletions` carry what an agent has written.
+- **The bottom bar's counts are one event** (`Event::Counts` with `BarCounts`; [counts.rs](src/client/counts.rs)).
+  The counts are the web rail's tiles (`sectionTiles.ts`):
+  - Agents: the board's Attention cards, plus automation wakes held for a maintainer's yes.
+  - Workspace: `recordableTotal` from `GET /git/changes`.
+  - Messages: unread threads, contact requests and contacts' tasks held for an Allow. It is absent for a guest, and
+    on a daemon whose hello does not list the threads route.
+  - Run: whether the sandbox's apps or a program on the owner's computers runs (maintainers and owners).
+  - More: the web's "Needs you" rows beside those (disk, GPU paused, away computers, sync, backup, environment,
+    extensions, access requests), each for the tier the web shows it to.
+
+  Each count is read once the stream says hello, then again when an `/events` frame says what it stands on moved: a
+  workspace path, a ref, a repository, a runtime domain. Frames that arrive within half a second share one round of
+  reads. The event is said only when a number changes, and the counts are kept per sandbox for a cold start. The only
+  timer is the Run tile's computers, asked every 30 s as the web asks them. It lives with the link, so it stops when
+  the app leaves sight, and while the app is out of sight no read goes at all.
+  `BarCounts.needs` lists the rows behind More's count and the messages waiting, in the web's order and with what its
+  sentences name (a computer, a repository, the disk's free bytes), for the app's More page to word them.
+- **Recently deleted** (`Request::DeletedSandboxes`, answered `Outcome::Deleted`): how many sandboxes this account
+  deleted can still come back, from `GET /rpc/sandbox/trash`, for the account's Recently deleted row.
+- **Other sandboxes' waiting counts** (`Request::WatchSandboxes`, `Event::Waiting` with `SandboxWaiting`;
+  [waiting.rs](src/client/waiting.rs)). While the app says the board or the sandbox sheet is on screen and the app is
+  in sight, every other sandbox that has checked in is read with `GET /agents/attention/mine`, once and then every
+  45 s, as the web's door to Home reads it. A read that fails keeps the last count and says `asleep`, and so does a
+  hosted machine the platform lists asleep, which is not asked. A sandbox that will not open for this account is not
+  asked again until the watch is turned on afresh.
+  `tests/asks.rs` and `tests/counts.rs` hold these against a fake platform and daemons.
+- **The board's moon and More's live computers ride the counts.** The settings read the GPU row needs carries the
+  night hours too (`BarCounts.night`, a `NightHours` with the sandbox's zone), and the computers read for the away
+  rows say how many answer (`BarCounts.live`: `machinePresence` online, as `schemas/hosts.ts` reads it). Both are a
+  maintainer's: the Devices page's floor, and who may change the settings. `Request::Night` begins a night by hand or
+  ends one, as the web board's moon does: it reads `GET /settings` whole, sets or takes out `nightHours.asleepSince`,
+  writes it back whole (`POST /settings`), and says the new hours at once. Whether it is night is the app's to work out,
+  with the phone's zone data: the core carries none. `tests/counts.rs` holds the write against a fake daemon.
+- **What a notification reads and says** ([notify.rs](src/client/notify.rs)). `Request::NotifyCard` reads one agent's
+  card fresh from its daemon (`GET /agents/{id}`), in any sandbox, for a notification to offer Land on work ready to
+  land. `Request::NotifyMessage` says a Reply that answers no card to the agent as a message (`POST /agent`), and keeps
+  nothing to send later, so a failure is said at once. An answer to an ask that someone answered first fails with the
+  daemon's `NOT_FOUND`, which the app reads as "answered elsewhere". `tests/notify.rs` holds the three against a fake
+  platform and daemon.
 - **The store is SQLite,** in the app's data directory (`src/store/`). Migrations are append-only, numbered by SQLite's
   `user_version`.
 - **Highlighting runs on Oniguruma.** It compiles a grammar's regexes about 15 times faster than the pure-Rust engine,
-  which a Galaxy S10's cold start waited about 110ms for (`../android-native/README.md`, Results).
+  which a Galaxy S10's cold start waited about 110ms for (`../android-native/README.md`, Results). A token is marked
+  with its role (keyword, string, function, number or comment: `SPAN_SYNTAX`), not a colour, through a theme whose
+  "colours" are those roles; the app colours each role per look, and gives code its grounds.
 - **Measured before it was written.** `../android-native` is the spike that chose this stack. Its own core there is
   frozen as the decision record; this crate is the one that grows.
 
@@ -98,6 +158,9 @@ The native mobile client's Rust core: everything the app does that is not drawin
 - [src/client/mod.rs](src/client/mod.rs) — what the app drives: session, sandboxes, the open sandbox's link.
 - [src/conversation/mod.rs](src/conversation/mod.rs) — an open conversation's rows and how a run's patches change them.
 - [src/client/chrome.rs](src/client/chrome.rs) — the header, session sheet, dock and message menu's reads and changes.
+- [src/client/asks.rs](src/client/asks.rs), [counts.rs](src/client/counts.rs),
+  [waiting.rs](src/client/waiting.rs) — the board's asks and answers in any sandbox, the bar's counts, other
+  sandboxes' waiting counts.
 
 ## Commands
 

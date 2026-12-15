@@ -12,7 +12,8 @@ use crate::wire::auth::{
 };
 use crate::wire::platform::{
     DESKTOP_REDEEM, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MintedProof, PlatformIdentity,
-    Redeemed, SANDBOX_LIST, SandboxId, SandboxList, SandboxSummary, User, WAKE,
+    Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId, SandboxList, SandboxSummary, TrashList,
+    TrashedSandbox, User, WAKE,
 };
 use crate::wire::session::{CONNECT_TOKEN_HEADER, DaemonSession, SESSION, SessionRefusal};
 use crate::wire::{Endpoint, Method, Millis};
@@ -250,6 +251,13 @@ impl Platform<'_> {
     pub async fn sandboxes(&self, cookie: &str) -> Result<Vec<SandboxSummary>, SessionError> {
         let (list, _): (SandboxList, _) =
             self.call(&SANDBOX_LIST, Some(cookie), None::<&()>).await?;
+        Ok(list.sandboxes)
+    }
+
+    /// The account's deleted sandboxes the platform still holds (redesign area 3).
+    pub async fn trash(&self, cookie: &str) -> Result<Vec<TrashedSandbox>, SessionError> {
+        let (list, _): (TrashList, _) =
+            self.call(&SANDBOX_TRASH, Some(cookie), None::<&()>).await?;
         Ok(list.sandboxes)
     }
 

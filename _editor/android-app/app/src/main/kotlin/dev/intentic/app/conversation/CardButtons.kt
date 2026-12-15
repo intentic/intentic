@@ -39,14 +39,14 @@ class CardButtons(private val ui: Ui, private val actions: CardActions) {
         // A page, or a page's question: the page itself answers it, shown full screen by the web.
         if (page || card?.kind == CardRowKind.PageAsk) {
             into.addView(
-                if (pageId != null) row(ui.button(context.getString(R.string.ui_action_open), Ui.Tone.PRIMARY) { actions.openPage(pageId) })
-                else row(ui.button(context.getString(R.string.auth_desktop_auth_open_in_browser), Ui.Tone.SECONDARY) { actions.openOnWeb() }),
+                if (pageId != null) row(ui.button(context.getString(R.string.ui_action_open), Ui.Tier.ACCENT) { actions.openPage(pageId) })
+                else row(ui.button(context.getString(R.string.auth_desktop_auth_open_in_browser), Ui.Tier.BORING) { actions.openOnWeb() }),
             )
             return
         }
         if (card == null || !card.pending) return
-        val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tone.SECONDARY) { actions.showAsk(card.requestId) }.apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.ic_answer_down, R.color.content), null, null, null)
+        val answer = ui.button(context.getString(R.string.ui_action_answer), Ui.Tier.BORING) { actions.showAsk(card.requestId) }.apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.ic_answer_down, R.color.button_boring_content), null, null, null)
             compoundDrawablePadding = ui.dp(6)
         }
         into.addView(ui.row(answer).apply {

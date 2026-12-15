@@ -88,6 +88,9 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     }
 
     @Volatile private var slots = Slots(0)
+    // The two kinds' line spacings, read once (RowLook.lineSpacing); a layout tells them apart by its paint.
+    private val bodySpacing = look.lineSpacing(Spans.VIEW_ASSISTANT)
+    private val noticeSpacing = look.lineSpacing(Spans.VIEW_NOTICE)
     private val workers: ExecutorService = Executors.newFixedThreadPool(WORKERS) { task ->
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -136,7 +139,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
         val paint = look.paintFor(kind)
         val pieces = if (kind == Spans.VIEW_HIDDEN) NO_PIECES else {
             if (spans != null) pushEnds(styled, marks, paint, available)
-            lay(styled, if (spans == null || user) null else spans, paint, available)
+            lay(styled, if (spans == null || user) null else spans, paint, available, if (kind == Spans.VIEW_NOTICE) noticeSpacing else bodySpacing)
         }
         var widest = 0f
         if (user) {
@@ -158,9 +161,9 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
      * each run of which is laid out at its widest line instead. Without such spans (or for a prompt, [spans] null) the
      * row is one piece, as before.
      */
-    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int): Array<Piece> {
+    private fun lay(text: Spannable, spans: IntArray?, paint: TextPaint, available: Int, spacing: Float): Array<Piece> {
         val wide = if (spans == null) null else wideRuns(text, spans)
-        if (wide == null) return arrayOf(Piece(layout(text, 0, text.length, paint, available), 0, 0, text.length, wide = false, code = false))
+        if (wide == null) return arrayOf(Piece(layout(text, 0, text.length, paint, available, spacing), 0, 0, text.length, wide = false, code = false))
         val pieces = ArrayList<Piece>(wide.size / 2 + 1)
         var at = 0
         var top = 0
@@ -169,7 +172,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
             val inset = if (code) look.dp(CODE_INSET) else 0
             val indent = if (isWide) indentAt(text, start) else 0
             val width = if (!isWide) available else maxOf(available - inset, ceil(Layout.getDesiredWidth(text, start, end, paint)).toInt() + indent + look.dp(WIDE_END))
-            val piece = Piece(layout(text, start, end, paint, width), top + pad, start, end, isWide, code, indent, pad, inset, wash)
+            val piece = Piece(layout(text, start, end, paint, width, spacing), top + pad, start, end, isWide, code, indent, pad, inset, wash)
             top = piece.next
             pieces.add(piece)
         }
@@ -213,7 +216,7 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
                 held[into] = lineStart(text, start)
                 held[into + 1] = lineEnd(text, if (text[end - 1] == '\n') end - 1 else end)
                 held[into + 2] = if (kind == Spans.BLOCK) 1 else 0
-                held[into + 3] = if (kind == Spans.BLOCK) spans[at + 3] else 0
+                held[into + 3] = if (kind == Spans.BLOCK) look.inks.well else 0
                 count += RUN
             }
             at += 4
@@ -268,9 +271,9 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
 
     // Layout's break strategy constants are LineBreaker's under other names (API 29); lint reads them as wrong.
     @SuppressLint("WrongConstant")
-    private fun layout(text: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int): StaticLayout =
+    private fun layout(text: CharSequence, start: Int, end: Int, paint: TextPaint, width: Int, spacing: Float): StaticLayout =
         StaticLayout.Builder.obtain(text, start, end, paint, width.coerceAtLeast(1))
-            .setLineSpacing(0f, LINE_SPACING)
+            .setLineSpacing(0f, spacing)
             .setIncludePad(false)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
@@ -378,16 +381,17 @@ class RowCache(private val source: RowSource, private val look: RowLook, val wid
     companion object {
         const val WORKERS = 3
         const val USER_SHARE = 0.82f
-        const val BUBBLE_PADDING = 12f
+        /** Round the reader's words in their bubble: the web's `px-3.5 py-2` at phone width (the mock's 14 by 9). */
+        const val BUBBLE_PADDING = 14f
+        const val BUBBLE_PADDING_Y = 9f
         const val CARD_PADDING = 14f
         /** Inside a framed row (a report, a subagent's news): the web's `p-3`. */
         const val BOX_PADDING = 12f
-        const val LINE_SPACING = 1.25f
         /** Room after a wide piece's longest line, so scrolled to its end the last character is off the edge. */
         private const val WIDE_END = 12f
-        /** Around a code block's text, as the web's `py-2 px-3` give it, a little tighter for a phone. */
-        private const val CODE_PAD = 8f
-        private const val CODE_INSET = 10f
+        /** Around a code block's text: the approved mock's `.code pre` padding, 10 by 12. */
+        private const val CODE_PAD = 10f
+        private const val CODE_INSET = 12f
         /** A wide run's ints: start, end, code, wash. */
         private const val RUN = 4
         private val NO_PIECES = emptyArray<Piece>()

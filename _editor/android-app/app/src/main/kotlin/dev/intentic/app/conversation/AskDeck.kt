@@ -1,0 +1,589 @@
+package dev.intentic.app.conversation
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
+import dev.intentic.app.R
+import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.ui.Ui
+import kotlin.math.abs
+
+/** One thing the deck holds: a card waiting on the person, or the conversation's work, ready to land. */
+sealed class DeckItem(val key: String) {
+    data class Ask(val ask: AskCard) : DeckItem(ask.card.requestId)
+
+    data class Land(val files: Int?, val added: Int, val removed: Int) : DeckItem(LAND)
+
+    companion object {
+        const val LAND = "\u0000land"
+    }
+}
+
+/** What the deck's land row and its cards reach. */
+interface DeckHost : CardActions {
+    fun notes(): String
+
+    fun clearNotes()
+
+    /** Scrolls the transcript to the row the card was asked in. */
+    fun showInChat(index: Int)
+
+    fun land()
+
+    /** The conversation's Changes, where its work is reviewed. */
+    fun review()
+}
+
+/**
+ * Everything waiting on the person, one card at a time (the approved mock's `.deck`): a head with the card's kind, its
+ * place ("1 of 3") and ‹ ›, over the card whole ([AskCardView]); a sideways swipe moves between cards, and answering one
+ * slides the next in. Work ready to land is one of its cards, drawn as the mock's land row, and alone it is that row
+ * only. A press on the head folds the deck to it and opens it again.
+ *
+ * The cards beside the one shown are built ahead, while the main thread is idle, and every motion is a translation.
+ */
+@SuppressLint("ViewConstructor")
+class AskDeck(private val ui: Ui, private val host: DeckHost) : LinearLayout(ui.context) {
+    private val context = ui.context
+    private var items: List<DeckItem> = emptyList()
+    private var index = 0
+    private var folded = false
+    private var seen = HashSet<String>()
+    // Answered here and taken by the core: hidden while the next read of the cards still names them.
+    private val gone = HashSet<String>()
+    private var shownGone: Set<String> = emptySet()
+    private val built = HashMap<String, Built>()
+    private var latest: List<DeckItem> = emptyList()
+
+    private class Built(val item: DeckItem, val view: View)
+
+    private val glyph = ImageView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(ui.dp(15), ui.dp(15)).apply { marginEnd = ui.dp(7) }
+    }
+    private val kind = ui.text("", Ui.Type.META, R.color.muted).apply {
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+    }
+    private val count = ui.text("", Ui.Type.META, R.color.muted).apply {
+        fontFeatureSettings = "'tnum' 1"
+        maxLines = 1
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) }
+    }
+    private val previous = arrow(R.drawable.ic_chevron_left, R.string.chat_chat_tabs_previous) { step(-1) }
+    private val next = arrow(R.drawable.ic_chevron_right, R.string.ui_action_next) { step(1) }
+    private val head = ui.row(glyph, kind, count, previous, next).apply {
+        minimumHeight = ui.dp(48)
+        setPadding(ui.dp(14), 0, ui.dp(3), 0)
+        background = ui.press(null, Ui.ASK_RADIUS)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { fold(!folded) }
+    }
+    private val pager = Pager()
+
+    init {
+        orientation = VERTICAL
+        background = ui.askFace()
+        addView(head, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(pager, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        visibility = View.GONE
+        ViewCompat.setAccessibilityPaneTitle(this, context.getString(R.string.chat_ask_dock_waiting_on_you))
+    }
+
+    /** What waits, oldest first, the land last. A card the reader is on stays on screen while others come and go. */
+    fun items(list: List<DeckItem>) {
+        latest = list
+        // An answered card stays hidden until a read of the cards stops naming it.
+        gone.retainAll(list.mapTo(HashSet()) { it.key })
+        val shown = list.filter { it.key !in gone }
+        val keys = shown.map { it.key }
+        // A card the reader has not seen opens the deck again: it is the next step there is.
+        if (keys.any { it !in seen }) folded = false
+        seen = keys.toHashSet()
+        if (shown == items && gone == shownGone) return
+        shownGone = gone.toSet()
+        val at = items.getOrNull(index)?.key
+        items = shown
+        index = keys.indexOf(at).takeIf { it >= 0 } ?: index.coerceAtMost(shown.size - 1).coerceAtLeast(0)
+        draw()
+    }
+
+    /** From a card's stub in the transcript: opens the deck on it. */
+    fun show(requestId: String) {
+        val at = items.indexOfFirst { it.key == requestId }
+        if (at < 0) return
+        index = at
+        folded = false
+        draw()
+    }
+
+    /** Folds the deck to its head, as asking to see where a card was made asks for the transcript. */
+    fun fold(fold: Boolean = true) {
+        if (folded == fold) return
+        folded = fold
+        draw()
+    }
+
+    // Shows the card at [index]: the head says it, the pager holds it with its neighbours, and those not yet made are
+    // made once the main thread is idle.
+    private fun draw() {
+        built.keys.retainAll(items.mapTo(HashSet()) { it.key })
+        visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        if (items.isEmpty()) return
+        val alone = items.size == 1 && items[0] is DeckItem.Land
+        head.visibility = if (alone) View.GONE else View.VISIBLE
+        pager.visibility = if (folded && !alone) View.GONE else View.VISIBLE
+        (built[DeckItem.LAND]?.view as? LandRow)?.titled = alone
+        say()
+        pager.hold(viewAt(index), items.getOrNull(index - 1)?.let { built[it.key]?.view }, items.getOrNull(index + 1)?.let { built[it.key]?.view })
+        ahead()
+    }
+
+    // The head: the shown card's kind (its words too while the deck is folded), its place among them, and ‹ ›.
+    private fun say() {
+        val item = items[index]
+        val word = when (item) {
+            is DeckItem.Ask -> AskCardView.kindWord(context, item.ask.card.kind)
+            is DeckItem.Land -> context.getString(R.string.agents_agent_status_ready_to_land)
+        }
+        glyph.setImageDrawable(
+            when (item) {
+                is DeckItem.Ask -> ui.icon(AskCardView.kindGlyph(item.ask.card.kind), R.color.accent)
+                is DeckItem.Land -> ui.icon(R.drawable.glyph_git_branch, R.color.success)
+            },
+        )
+        val line = SpannableStringBuilder(word)
+        if (folded && item is DeckItem.Ask) {
+            line.append("  ")
+            val start = line.length
+            line.append(item.ask.label)
+            line.setSpan(ForegroundColorSpan(ui.color(R.color.content)), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (kind.text.toString() != line.toString()) kind.text = line
+        val several = items.size > 1
+        val place = context.getString(R.string.chat_picture_viewer_position, (index + 1).toString(), items.size.toString())
+        count.visibility = if (several) View.VISIBLE else View.GONE
+        previous.visibility = count.visibility
+        next.visibility = count.visibility
+        if (several && count.text.toString() != place) count.text = place
+        previous.isEnabled = index > 0
+        previous.alpha = if (index > 0) 1f else DISABLED
+        next.isEnabled = index < items.size - 1
+        next.alpha = if (index < items.size - 1) 1f else DISABLED
+        head.contentDescription = listOfNotNull(line, place.takeIf { several }).joinToString(", ")
+        ViewCompat.replaceAccessibilityAction(head, AccessibilityActionCompat.ACTION_CLICK, context.getString(if (folded) R.string.chat_ask_dock_unfold else R.string.chat_ask_dock_fold), null)
+    }
+
+    // The card at [at], made now if no idle moment made it yet.
+    private fun viewAt(at: Int): View {
+        val item = items[at]
+        built[item.key]?.takeIf { it.item == item }?.let { return it.view }
+        val view = make(item)
+        built[item.key] = Built(item, view)
+        return view
+    }
+
+    // Its neighbours, then the rest, each in an idle moment of its own, so a swipe finds the next card made.
+    private fun ahead() {
+        val wanted = (listOf(index + 1, index - 1) + items.indices).distinct().filter { it in items.indices && it != index }
+        val queue = Looper.myQueue()
+        queue.addIdleHandler(object : android.os.MessageQueue.IdleHandler {
+            override fun queueIdle(): Boolean {
+                val at = wanted.firstOrNull { items.getOrNull(it)?.let { item -> built[item.key]?.item != item } == true } ?: return false
+                viewAt(at)
+                if (at == index - 1 || at == index + 1) pager.neighbours(items.getOrNull(index - 1)?.let { built[it.key]?.view }, items.getOrNull(index + 1)?.let { built[it.key]?.view })
+                return true
+            }
+        })
+    }
+
+    private fun make(item: DeckItem): View =
+        when (item) {
+            is DeckItem.Ask -> ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                clipToPadding = false
+                addView(AskCardView(ui, item.ask, callbacks(item.ask)))
+                setPadding(ui.dp(14), 0, ui.dp(12), ui.dp(4))
+            }
+            is DeckItem.Land -> LandRow(item).apply { titled = items.size == 1 }
+        }
+
+    // The deck's answers are the screen's, and one the core took slides the next card in.
+    private fun callbacks(ask: AskCard): AskCallbacks =
+        object : AskCallbacks {
+            override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) =
+                host.answer(answer) { failed ->
+                    done(failed)
+                    if (failed == null) answered(ask.card.requestId)
+                }
+
+            override fun openPage(pageId: String) = host.openPage(pageId)
+
+            override fun openOnWeb() = host.openOnWeb()
+
+            override fun notes(): String = host.notes()
+
+            override fun clearNotes() = host.clearNotes()
+
+            override val showInChat: ((AskCard) -> Unit) = { shown -> host.showInChat(shown.index.toInt()) }
+        }
+
+    // The card answered leaves sideways and the next one comes in behind it (the one before, from the other side, when
+    // it was the last); with none left the deck goes.
+    private fun answered(key: String) {
+        val at = items.indexOfFirst { it.key == key }
+        if (at < 0) return
+        gone.add(key)
+        val rest = items.filterIndexed { i, _ -> i != at }
+        if (rest.isEmpty() || at != index) {
+            items(latest)
+            return
+        }
+        val forward = at < items.size - 1
+        if (forward) viewAt(at + 1) else viewAt(at - 1)
+        pager.leave(forward) { items(latest) }
+    }
+
+    private fun step(by: Int) {
+        val to = index + by
+        if (to !in items.indices || pager.moving) return
+        viewAt(to)
+        pager.hold(viewAt(index), items.getOrNull(index - 1)?.let { built[it.key]?.view }, items.getOrNull(index + 1)?.let { built[it.key]?.view })
+        pager.go(by)
+    }
+
+    // The pager settled on the card [by] places on: the head says it and its new neighbours are attached.
+    private fun moved(by: Int) {
+        index = (index + by).coerceIn(0, items.size - 1)
+        draw()
+    }
+
+    private fun arrow(icon: Int, label: Int, onClick: () -> Unit): ImageView =
+        ImageView(context).apply {
+            setImageDrawable(ui.icon(icon, R.color.muted))
+            contentDescription = context.getString(label)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(ui.dp(13), ui.dp(16), ui.dp(13), ui.dp(16))
+            background = ui.ripple()
+            layoutParams = LayoutParams(ui.dp(42), ui.dp(48))
+            setOnClickListener { onClick() }
+        }
+
+    /**
+     * The mock's land row: the branch glyph, "Ready to land" over what it changed (`+64 −12 · 7 files`), Review and
+     * Land now. Among other cards the head says "Ready to land", so the row drops its own title ([titled] false).
+     */
+    private inner class LandRow(item: DeckItem.Land) : LinearLayout(context) {
+        private val mark = ImageView(context).apply {
+            setImageDrawable(ui.icon(R.drawable.glyph_git_branch, R.color.success))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LayoutParams(ui.dp(16), ui.dp(16)).apply { marginEnd = ui.dp(10) }
+        }
+        private val title = ui.text(context.getString(R.string.agents_agent_status_ready_to_land), Ui.Type.ITEM)
+        private val words = ui.column(title, ui.text(stats(item), Ui.Type.META, R.color.muted).apply {
+            fontFeatureSettings = "'tnum' 1"
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }).apply {
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            isFocusable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+
+        var titled: Boolean = true
+            set(value) {
+                if (field == value) return
+                field = value
+                mark.visibility = if (value) View.VISIBLE else View.GONE
+                title.visibility = mark.visibility
+                setPadding(ui.dp(14), if (value) ui.dp(4) else 0, ui.dp(10), ui.dp(4))
+            }
+
+        init {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(mark)
+            addView(words)
+            addView(ui.button(context.getString(R.string.shared_review), Ui.Tier.BORING) { host.review() })
+            addView(ui.button(context.getString(R.string.agents_words_land_now), Ui.Tier.ACCENT) { host.land() }.apply {
+                setCompoundDrawablesRelative(ui.icon(R.drawable.ic_check, R.color.button_accent_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
+                compoundDrawablePadding = ui.dp(6)
+            }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
+            setPadding(ui.dp(14), ui.dp(4), ui.dp(10), ui.dp(4))
+        }
+    }
+
+    // "+64 −12 · 7 files", each count in its tone.
+    private fun stats(item: DeckItem.Land): CharSequence {
+        val line = SpannableStringBuilder()
+        fun tone(text: String, ink: Int) {
+            val start = line.length
+            line.append(text)
+            line.setSpan(ForegroundColorSpan(ui.color(ink)), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        tone("+${item.added}", R.color.success)
+        line.append(" ")
+        tone("−${item.removed}", R.color.danger)
+        item.files?.let { files -> line.append(" · ").append(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files, files.toString())) }
+        return line
+    }
+
+    /**
+     * The cards side by side: the one shown, and its neighbours a width to either side, moved by translation only. As
+     * tall as the card shown (at most [SHARE] of the screen; a taller card scrolls), so a swipe lays nothing out until
+     * it settles.
+     */
+    private inner class Pager : FrameLayout(context) {
+        private var current: View? = null
+        private var before: View? = null
+        private var after: View? = null
+        private var offset = 0f
+        private var downX = 0f
+        private var downY = 0f
+        private var dragging = false
+        private var velocity: VelocityTracker? = null
+        private var settling: ValueAnimator? = null
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private val fling = ViewConfiguration.get(context).scaledMinimumFlingVelocity * FLING
+
+        val moving: Boolean get() = dragging || settling != null
+
+        /** Shows [shown] with [before] and [after] beside it, attached now; nothing moves. */
+        fun hold(shown: View, before: View?, after: View?) {
+            settling?.cancel()
+            settling = null
+            offset = 0f
+            current = shown
+            this.before = before
+            this.after = after
+            attach()
+        }
+
+        /** The neighbours, once an idle moment made them. */
+        fun neighbours(before: View?, after: View?) {
+            if (moving) return
+            this.before = before
+            this.after = after
+            attach()
+        }
+
+        private fun attach() {
+            val wanted = listOfNotNull(current, before, after)
+            for (child in (0 until childCount).map(::getChildAt)) if (child !in wanted) removeView(child)
+            for (view in wanted) {
+                if (view.parent !== this) {
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                }
+                // Only the card shown is heard and pressed; its neighbours wait off to either side.
+                view.importantForAccessibility = if (view === current) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            place()
+        }
+
+        private fun place() {
+            val span = width.toFloat()
+            current?.translationX = offset
+            before?.translationX = offset - span
+            after?.translationX = offset + span
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val cap = (rootView.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * SHARE
+            val childWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+            val childHeight = MeasureSpec.makeMeasureSpec(cap.toInt(), MeasureSpec.AT_MOST)
+            for (index in 0 until childCount) getChildAt(index).measure(childWidth, childHeight)
+            setMeasuredDimension(width, current?.measuredHeight ?: 0)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            for (index in 0 until childCount) {
+                val child = getChildAt(index)
+                child.layout(0, 0, child.measuredWidth, child.measuredHeight)
+            }
+            place()
+        }
+
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> down(event)
+                MotionEvent.ACTION_MOVE -> return begin(event)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release()
+            }
+            return false
+        }
+
+        // A press on the deck's own ground (a land row's words, between buttons) comes here with no child to take it.
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    down(event)
+                    return items.size > 1
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragging) {
+                        begin(event)
+                        return true
+                    }
+                    track(event)
+                    val dx = event.x - downX
+                    // Past the first or the last card it gives, a third as far.
+                    offset = if ((dx > 0 && before == null) || (dx < 0 && after == null)) dx / 3 else dx
+                    place()
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) return true.also { release() }
+                    track(event)
+                    val speed = velocity?.run {
+                        computeCurrentVelocity(1000)
+                        xVelocity
+                    } ?: 0f
+                    val by = when {
+                        after != null && (offset < -width * TURN || speed < -fling) -> 1
+                        before != null && (offset > width * TURN || speed > fling) -> -1
+                        else -> 0
+                    }
+                    release()
+                    settle(by)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    val was = dragging
+                    release()
+                    if (was) settle(0)
+                }
+            }
+            return true
+        }
+
+        private fun down(event: MotionEvent) {
+            downX = event.x
+            downY = event.y
+            dragging = false
+            track(event, reset = true)
+        }
+
+        // A drag mostly sideways past the touch slop turns the cards: from here the deck's, not a card's.
+        private fun begin(event: MotionEvent): Boolean {
+            track(event)
+            val dx = event.x - downX
+            val dy = event.y - downY
+            if (items.size < 2 || abs(dx) <= slop || abs(dx) <= abs(dy) * 1.2f) return false
+            dragging = true
+            settling?.cancel()
+            settling = null
+            downX = event.x - offset
+            parent.requestDisallowInterceptTouchEvent(true)
+            // The neighbours are wanted now, made or not.
+            val wantBefore = items.getOrNull(index - 1)?.let(::madeFor)
+            val wantAfter = items.getOrNull(index + 1)?.let(::madeFor)
+            if (wantBefore !== before || wantAfter !== after) {
+                before = wantBefore
+                after = wantAfter
+                attach()
+            }
+            return true
+        }
+
+        private fun madeFor(item: DeckItem): View = viewAt(items.indexOf(item))
+
+        private fun track(event: MotionEvent, reset: Boolean = false) {
+            if (reset) {
+                velocity?.recycle()
+                velocity = VelocityTracker.obtain()
+            }
+            velocity?.addMovement(event)
+        }
+
+        private fun release() {
+            dragging = false
+            velocity?.recycle()
+            velocity = null
+        }
+
+        /** Moves to the card [by] places on, as ‹ or › does. */
+        fun go(by: Int) = settle(by)
+
+        /** The card shown leaves ([forward]: to the left, the next one coming in), then [done]. */
+        fun leave(forward: Boolean, done: () -> Unit) {
+            val incoming = if (forward) items.getOrNull(index + 1) else items.getOrNull(index - 1)
+            if (incoming == null) {
+                done()
+                return
+            }
+            hold(current ?: return done(), if (forward) null else madeFor(incoming), if (forward) madeFor(incoming) else null)
+            animate(if (forward) -width.toFloat() else width.toFloat()) {
+                // The card that came in is the one at the answered card's place once the answered one is gone.
+                done()
+            }
+        }
+
+        private fun settle(by: Int) {
+            animate(-by * width.toFloat()) { if (by != 0) moved(by) }
+        }
+
+        private fun animate(to: Float, end: () -> Unit) {
+            settling?.cancel()
+            val from = offset
+            settling = ValueAnimator.ofFloat(from, to).apply {
+                duration = SLIDE_MS
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    offset = it.animatedValue as Float
+                    place()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (cancelled) return
+                        settling = null
+                        end()
+                    }
+                })
+                start()
+            }
+        }
+    }
+
+    private companion object {
+        /** The most of the screen a card takes before it scrolls. */
+        const val SHARE = 0.45f
+        /** How far across a card is dragged before letting go turns to its neighbour. */
+        const val TURN = 0.3f
+        /** A fling this many times the platform's least turns the card however short the drag. */
+        const val FLING = 4
+        const val SLIDE_MS = 220L
+        const val DISABLED = 0.38f
+    }
+}

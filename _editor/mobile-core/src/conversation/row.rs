@@ -424,9 +424,15 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
                         .map(|options| {
                             options
                                 .iter()
-                                .map(|option| CardOption {
-                                    label: text(option, "label").unwrap_or_default(),
-                                    description: text(option, "description"),
+                                .map(|option| {
+                                    let label = text(option, "label").unwrap_or_default();
+                                    let marked = without_recommended(&label);
+                                    CardOption {
+                                        shown: Some(marked.unwrap_or(&label).to_owned()),
+                                        recommended: Some(marked.is_some()),
+                                        description: text(option, "description"),
+                                        label,
+                                    }
                                 })
                                 .collect()
                         })
@@ -458,6 +464,17 @@ pub fn card_row(row: &TranscriptRow) -> Option<CardRow> {
             .and_then(|id| id.as_str())
             .map(str::to_owned),
     })
+}
+
+/// `label` without the "(Recommended)" the web writes after the choice it recommends, or `None` when it carries none.
+pub(crate) fn without_recommended(label: &str) -> Option<&str> {
+    const MARK: &str = "(recommended)";
+    let trimmed = label.trim_end();
+    let cut = trimmed.len().checked_sub(MARK.len())?;
+    let tail = trimmed.get(cut..)?;
+    tail.eq_ignore_ascii_case(MARK)
+        .then(|| trimmed[..cut].trim_end())
+        .filter(|shown| !shown.is_empty())
 }
 
 /// A page row's page id: the web shows it full-screen at `/agents/<id>/pages/<page_id>`, always its latest drawing.

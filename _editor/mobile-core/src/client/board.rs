@@ -128,6 +128,13 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
             .activity
             .as_ref()
             .and_then(|activity| activity.tool.clone()),
+        // Filled in by the client from what it keeps beside the roster (asks.rs, the board's optimistic cards).
+        ask: None,
+        diff_files: agent.diff.as_ref().map(|diff| diff.files as u32),
+        diff_insertions: agent.diff.as_ref().map(|diff| diff.insertions as u32),
+        diff_deletions: agent.diff.as_ref().map(|diff| diff.deletions as u32),
+        started_here: None,
+        effort: agent.effort.clone(),
     }
 }
 

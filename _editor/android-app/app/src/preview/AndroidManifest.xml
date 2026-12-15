@@ -24,5 +24,10 @@
             android:name=".PreviewLook"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Redesign area 7: the mock's notifications, answered through the real receiver with the sandbox stood in for. -->
+        <activity
+            android:name=".PreviewNotify"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

@@ -28,6 +28,19 @@ fn platform_calls() {
     samples.checked::<MintedOwnerTicket>("sandbox.ownerTicket:output");
     samples.checked::<SandboxId>("sandbox.wake:input");
     samples.checked::<Done>("sandbox.wake:output");
+    // Redesign area 3 (shell): the account sheet's "Recently deleted" counts what can still come back.
+    let trashed = samples.checked::<TrashList>("sandbox.trash:output");
+    let now = iso_millis("2026-12-15T12:00:00.000Z").unwrap();
+    let recoverable: Vec<usize> = trashed
+        .iter()
+        .map(|(_, list)| {
+            list.sandboxes
+                .iter()
+                .filter(|deleted| deleted.recoverable(now))
+                .count()
+        })
+        .collect();
+    assert_eq!(recoverable.iter().sum::<usize>(), 1);
     samples.checked::<HandoffStart>("desktop.handoff:input");
     samples.checked::<Handoff>("desktop.handoff:output");
     samples.checked::<HandoffRedeem>("desktop.redeem:input");
@@ -57,6 +70,7 @@ fn platform_calls() {
         ("sandbox.identityAssertion", platform::IDENTITY_ASSERTION),
         ("sandbox.ownerTicket", platform::OWNER_TICKET),
         ("sandbox.wake", platform::WAKE),
+        ("sandbox.trash", platform::SANDBOX_TRASH),
         ("desktop.handoff", platform::DESKTOP_HANDOFF),
         ("desktop.redeem", platform::DESKTOP_REDEEM),
         ("push.register", platform::PUSH_REGISTER),

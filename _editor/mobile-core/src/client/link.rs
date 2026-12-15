@@ -2,6 +2,7 @@
 //! lives, reconnecting with backoff when it drops. The stream's `agents` frames carry the whole roster; a heartbeat
 //! whose revision the board has not seen means a frame was missed, and the roster is read again.
 
+use super::counts::{self, DEVICES_EVERY, reads};
 use super::{Client, session_key};
 use crate::bridge::{Event, LinkState};
 use crate::net::{Auth, HttpError, refusal_names};
@@ -104,6 +105,7 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
     let mut rev = match roster {
         Ok(answer) => {
             client.board_changed(&sandbox.id, &answer.value.agents);
+            client.held_wakes(&sandbox.id, answer.value.held.len() as u32);
             answer.value.rev
         }
         Err(error) => return lost(client, &key, error),
@@ -113,6 +115,7 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         state: LinkState::Live,
     });
     client.flush_outbox(&sandbox.id).await;
+    let _devices = Ticker::devices(client, &sandbox.id);
     let url = format!("{base}{}{}", EVENTS.path, events_query(None));
     let mut missed = false;
     let streamed = client
@@ -132,7 +135,14 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
                     missed = beat != rev;
                     !missed
                 }
-                Ok(crate::net::sse::Frame::Message(_)) => true,
+                Ok(crate::net::sse::Frame::Message(SystemEvent::Hello(hello))) => {
+                    client.counts_hello(&sandbox.id, &hello);
+                    true
+                }
+                Ok(crate::net::sse::Frame::Message(frame)) => {
+                    client.counts_stale(&sandbox.id, stale(&frame));
+                    true
+                }
                 Ok(_) => false,
                 Err(error) => {
                     log::info!("an /events frame did not read: {error}");
@@ -145,6 +155,43 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         _ if missed => Ended::Again,
         Ok(()) => Ended::Lost("the stream ended".into()),
         Err(error) => lost(client, &key, error),
+    }
+}
+
+/// The bar's counts a frame makes stale (counts.rs).
+fn stale(frame: &SystemEvent) -> u32 {
+    match frame {
+        SystemEvent::WorkspaceChanged { paths } => counts::for_paths(paths),
+        SystemEvent::RefsChanged { .. } => reads::CHANGES,
+        SystemEvent::ReposChanged { .. } => reads::CHANGES | reads::PANELS,
+        SystemEvent::RuntimeChanged { domains, .. } => counts::for_domains(domains),
+        _ => 0,
+    }
+}
+
+/// Asks the Run tile's computers what runs every [`DEVICES_EVERY`] while the link is live, and stops with it: the link
+/// lives only while the app is in sight (push.rs `visible`).
+struct Ticker(tokio::task::JoinHandle<()>);
+
+impl Ticker {
+    fn devices(client: &'static Client, sandbox: &str) -> Ticker {
+        let sandbox = sandbox.to_owned();
+        Ticker(tokio::spawn(async move {
+            // allow(product-polling): no daemon pushes a computer's runs; the web's Run tile asks every 30 s too (RUNS_RAIL_POLL_MS), and this stops with the link when the app leaves sight
+            let mut every = tokio::time::interval(DEVICES_EVERY);
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            every.tick().await;
+            loop {
+                every.tick().await;
+                client.devices_due(&sandbox);
+            }
+        }))
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 

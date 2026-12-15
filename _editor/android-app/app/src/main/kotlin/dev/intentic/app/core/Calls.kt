@@ -13,7 +13,17 @@ object Calls {
     private val waiting = HashMap<Int, (Outcome) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Preview builds only (`src/preview`, redesign area 6): answers a request here rather than in the core, which in a
+     * preview is signed out; null passes it on. Nothing in a release build sets it.
+     */
+    @Volatile var preview: ((Request) -> Outcome?)? = null
+
     fun send(request: Request, answered: (Outcome) -> Unit = {}) {
+        preview?.invoke(request)?.let { outcome ->
+            main.post { answered(outcome) }
+            return
+        }
         synchronized(waiting) {
             try {
                 waiting[Core.send(request)] = answered

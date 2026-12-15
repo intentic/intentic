@@ -3,8 +3,11 @@ package dev.intentic.app.board
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -17,35 +20,49 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import dev.intentic.app.R
 import dev.intentic.app.auth.Passkeys
+import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardQuestion
+import dev.intentic.app.core.CardRow
+import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestArchiveInner
-import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestReactInner
 import dev.intentic.app.core.RequestRestoreInner
 import dev.intentic.app.core.RequestSearchAgentsInner
-import dev.intentic.app.core.SandboxRow
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
-import dev.intentic.app.ui.padForBars
+import dev.intentic.app.web.WebActivity
 
 /**
- * The signed-in home: the open sandbox's name (which opens the switcher) and the menu, the link's banner when it is
- * not simply live, the header's Everyone / Mine and filter, and the board's lanes; or, behind the Finished lane's door,
- * the archive in their place. A card's long press is its menu, and a swipe left files it away (or brings it back) with
- * an Undo along the foot. Pulling down asks the platform for the sandboxes again.
+ * The Agents tab, the signed-in home: the top bar (the open sandbox, which opens the sandbox sheet; search; the
+ * night's moon; the account), the link's banner when it is not simply live, and the board's lanes, what waits in other sandboxes at the
+ * head of Attention; or, behind the Finished lane's door, the archive in their place. A card's long press is its menu,
+ * and a swipe left files it away (or brings it back) with an Undo along the foot. Pulling down asks the platform for the
+ * sandboxes again. The shell (MainActivity) holds it under the bottom bar and owns the sheets the bar opens.
+ *
+ * A waiting card carries its fastest answer ([CardAsk], worked out per board event as an [AskForm]); a press there is
+ * held for an Undo along the foot, then sent. The answer sheet ([AnswerSheet]) walks every waiting ask, read ahead with
+ * `PendingAsks` ([AskReads]); it and the first read are made after the board's first frame (redesign area 5).
  */
-class BoardView(private val activity: Activity, private val openCard: (BoardCard) -> Unit, newAgent: () -> Unit) : LinearLayout(activity), MenuHost, LaneActs {
+class BoardView(
+    private val activity: Activity,
+    private val openCard: (BoardCard) -> Unit,
+    newAgent: () -> Unit,
+    private val sandboxes: () -> Unit,
+    account: () -> Unit,
+    night: (dev.intentic.app.core.NightHours) -> Unit,
+) : LinearLayout(activity), MenuHost, LaneActs {
     private val ui = Ui(activity)
     private val ages = AgeText(activity)
     private val cards = BoardAdapter(ui, this, this)
     private val menuOf = CardMenu(activity, this)
-    private val sheet = SandboxSheet(activity, ::switchTo)
-    private val menuSheet = MenuSheet(activity, ::switchTo, ::signOut)
     private val main = Handler(Looper.getMainLooper())
     private var snapshot = Snapshot()
 
@@ -59,28 +76,34 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     private var archiveOpen = false
     private var boardIds = emptySet<String>()
     private var shown = emptyList<BoardCard>()
+    private var elsewhere: BoardRow.Elsewhere? = null
+    private var drawnOnce = false
 
-    private val name = ui.text("", 18f, 600, R.color.content).apply {
-        setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, ui.icon(R.drawable.ic_expand, R.color.muted), null)
-        compoundDrawablePadding = ui.dp(4)
-        minHeight = ui.dp(48)
-        gravity = Gravity.CENTER_VERTICAL
-        setOnClickListener { sheet.show(snapshot.sandboxes, snapshot.open) }
-        background = ui.ripple()
-        maxLines = 1
-        ellipsize = android.text.TextUtils.TruncateAt.END
-        // Short of the menu's room, which a long name measured first would otherwise take.
-        maxWidth = activity.resources.displayMetrics.widthPixels - ui.dp(96)
+    // Redesign area 5 (board answers): what a waiting card answers with, what was answered here, and the sheet.
+    private var rows = emptyList<BoardRow>()
+    // Answered here, by agent: the request, hidden on its card while the board may still name it.
+    private val answered = HashMap<String, String>()
+    private val hold = AnswerHold(ANSWER_UNDO)
+    private val sendHeld = Runnable { hold.due(SystemClock.uptimeMillis())?.let(::send) }
+    private val reads = AskReads({ BoardAsks.source }) { asksRead() }
+    private val answers by lazy(LazyThreadSafetyMode.NONE) { AnswerSheet(activity, SheetAnswers()) }
+    private var answersReady = false
+    // Whether a question's choices sit on one row of a card, by request and the card's room for them.
+    private val fitted = HashMap<String, Boolean>()
+    private val choicePaint = ui.paint(Ui.Type.BUTTON, 0)
+    private val accentPaint = ui.paint(Ui.Type.BUTTON.weighted(500), 0)
+    private val otherWidth by lazy(LazyThreadSafetyMode.NONE) {
+        choicePaint.measureText("${activity.getString(R.string.chat_chat_question_card_other)}…") + 2 * ui.dp(8)
     }
-    private val menu = ui.iconButton(R.drawable.ic_more, activity.getString(R.string.shared_menu)) { showMenu() }
-    private val header = BoardHeader(ui) { query, matchCase, mine -> filtered(query, matchCase, mine) }
-    private val banner = ui.text("", 14f, 500, R.color.content).apply {
+
+    private val header = BoardHeader(ui, sandboxes, account, night) { query, matchCase, mine -> filtered(query, matchCase, mine) }
+    private val banner = ui.text("", Ui.Type.ITEM).apply {
         setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))
         visibility = View.GONE
     }
     private val emptyText = ui.body("", muted = true).apply { gravity = Gravity.CENTER }
-    private val ignoreCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tone.QUIET) { header.setMatchCase(false) }
-    private val trimSpaces = ui.button(activity.getString(R.string.agents_agents_view_ignore_outer_spaces), Ui.Tone.QUIET) { header.query = header.query.trim() }
+    private val ignoreCase = ui.button(activity.getString(R.string.agents_agents_view_ignore_case), Ui.Tier.QUIET) { header.setMatchCase(false) }
+    private val trimSpaces = ui.button(activity.getString(R.string.agents_agents_view_ignore_outer_spaces), Ui.Tier.QUIET) { header.query = header.query.trim() }
     private val empty = ui.column(emptyText, ignoreCase, trimSpaces).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(ui.dp(32), ui.dp(32), ui.dp(32), ui.dp(32))
@@ -89,9 +112,12 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         layoutManager = LinearLayoutManager(activity)
         adapter = cards
         clipToPadding = false
+        // Room under the last card for New agent, which floats over the list's foot.
         setPadding(0, ui.dp(4), 0, ui.dp(88))
         // The tick rebinds rows in place; the default animator would cross-fade every card once a second.
         itemAnimator = null
+        // A card's face casts its drop below and beside it (Ui.cardFace), past its own bounds.
+        clipChildren = false
     }
     private val refresh = SwipeRefreshLayout(activity).apply {
         addView(list)
@@ -101,28 +127,37 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
             Calls.send(Request.RefreshSandboxes) { isRefreshing = false }
         }
     }
-    // The web phone board's floating "New agent", over the list's bottom end.
-    private val start = ui.button(activity.getString(R.string.chat_words_new_agent)) { newAgent() }.apply {
-        setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.ic_add, R.color.fill_content), null, null, null)
-        compoundDrawablePadding = ui.dp(6)
-        background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(ui.color(R.color.primary_tint)),
-            ui.surface(R.color.primary_fill, radius = 28),
-            null,
-        )
-        elevation = ui.dp(4).toFloat()
-        setPadding(ui.dp(18), ui.dp(12), ui.dp(22), ui.dp(12))
+    // The web phone board's floating "New agent", over the list's bottom end: the accent's plate made opaque, round
+    // and lifted (the mock's `.fab`), its drop baked once rather than an elevation.
+    private val start = ui.text(activity.getString(R.string.chat_words_new_agent), Ui.Type.HEADER.weighted(500), R.color.button_accent_content).apply {
+        setCompoundDrawablesRelativeWithIntrinsicBounds(ui.icon(R.drawable.ic_add, R.color.button_accent_content), null, null, null)
+        compoundDrawablePadding = ui.dp(10)
+        gravity = Gravity.CENTER_VERTICAL
+        minHeight = ui.dp(52)
+        background = ui.press(ui.floatFace(), Ui.FLOAT_RADIUS)
+        setPadding(ui.dp(18), 0, ui.dp(22), 0)
+        isClickable = true
+        isFocusable = true
+        // One press, one method: the shell's newAgent, the New agent sheet over the board (redesign area 6).
+        setOnClickListener { newAgent() }
     }
     // A receipt along the foot (the web's notification lane): what a press did, with its Undo.
-    private val receiptText = ui.text("", 14f, 500, R.color.content).apply {
+    private val receiptText = ui.text("", Ui.Type.ITEM).apply {
         layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
     }
-    private val receiptUndo = ui.button(activity.getString(R.string.ui_action_undo), Ui.Tone.QUIET) {}.apply {
+    private val receiptUndo = ui.button(activity.getString(R.string.ui_action_undo), Ui.Tier.QUIET) {}.apply {
         layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
     }
     private val receipt = ui.row(receiptText, receiptUndo).apply {
-        background = ui.surface(R.color.overlay, radius = 12, stroke = R.color.line)
-        elevation = ui.dp(6).toFloat()
+        // Opaque, over the cards it floats on: the overlay's slab, lit, ringed and lifted.
+        background = dev.intentic.app.ui.Plate(
+            corners = FloatArray(4) { ui.px(14f) },
+            colors = intArrayOf(ui.color(R.color.overlay)),
+            lip = ui.color(R.color.lip),
+            edge = ui.color(R.color.line),
+            hair = ui.px(1f),
+            shadow = dev.intentic.app.ui.Shadow.of(activity, dev.intentic.app.ui.Lift.RAISED, 14f, ui.night),
+        )
         setPadding(ui.dp(16), ui.dp(4), ui.dp(4), ui.dp(4))
         minimumHeight = ui.dp(52)
         visibility = View.GONE
@@ -131,33 +166,28 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     private val hideReceipt = Runnable { receipt.visibility = View.GONE }
     private val search = Runnable { searchDaemon() }
     private val ticking = Runnable { tick() }
-    // Back shuts the archive, then clears the filter, before it leaves the board.
+    // Back shuts the archive, then puts the search away, before it leaves the board; only while the board shows.
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
-            if (archiveOpen) closeArchive() else header.query = ""
+            if (archiveOpen) closeArchive() else header.closeSearch()
         }
     }
 
     init {
         orientation = VERTICAL
-        // The name only as wide as itself, so its chevron sits beside it; the space after it pushes the menu to the end.
-        val bar = ui.row(name, View(activity).apply { layoutParams = LayoutParams(0, 0, 1f) }, menu).apply {
-            setPadding(ui.dp(20), ui.dp(4), ui.dp(8), ui.dp(4))
-        }
-        name.layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 0f)
-        bar.padForBars(bottom = false)
-        list.padForBars(top = false)
-        addView(bar)
-        addView(banner)
         addView(header)
+        addView(banner)
+        // The bottom bar under the board pads itself by the gesture area; New agent floats just above it.
         val above = FrameLayout(activity).apply {
+            // The receipt and New agent cast their drops past their bounds.
+            clipChildren = false
+            clipToPadding = false
             addView(receipt, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
                 setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(84))
             })
             addView(start, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
             })
-            padForBars(top = false)
             // The layer itself takes no touch: only its receipt and button do.
             isClickable = false
         }
@@ -170,15 +200,36 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     }
 
     fun render(next: Snapshot) {
-        val sandboxChanged = next.open != snapshot.open
+        val before = snapshot
+        val sandboxChanged = next.open != before.open
+        val nextElsewhere = elsewhereOf(next.waiting, next.sandboxes, next.open)
         snapshot = next
+        // The moon's hours ride the bar's counts (redesign area 3b): only the moon redraws for them.
+        header.night(next.barCounts?.night)
+        // A new count for the bar, or a watch that found nothing new, is not the board's: no row is diffed for it.
+        if (drawnOnce && !sandboxChanged && next.board === before.board && next.sandboxes === before.sandboxes && next.link == before.link &&
+            next.session == before.session && nextElsewhere == elsewhere
+        ) {
+            return
+        }
+        elsewhere = nextElsewhere
+        drawnOnce = true
         if (sandboxChanged) {
             archiveOpen = false
             hidden = emptySet()
             trays = TrayState()
+            header.closeSearch()
         }
-        name.text = next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes)
-        val ids = next.board.orEmpty().mapTo(HashSet()) { it.id }
+        header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes))
+        if (sandboxChanged) {
+            hold.release()?.let(::send)
+            answered.clear()
+            reads.retain(emptySet())
+            fitted.clear()
+        }
+        val byId = next.board.orEmpty().associateBy { it.id }
+        answered.entries.removeAll { (agent, request) -> !stillAnswered(byId[agent], request) }
+        val ids = byId.keys
         // Something left the board (filed away here or on another screen): the archive's count moved with it.
         val left = boardIds.any { it !in ids }
         boardIds = ids
@@ -187,6 +238,8 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         header.shared(shared(next))
         draw()
         showBanner(bannerOf(next.link, next.openSandbox?.name, activity, ages))
+        readAhead()
+        if (answersReady) answers.refresh()
     }
 
     // Anyone but the reader can hold work here (the web's `sharedAccess`): a sandbox shared with them, or one where
@@ -204,14 +257,17 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         val rows = if (archiveOpen) {
             archiveRows(archive.orEmpty(), filter, trays)
         } else {
-            boardRows(board.orEmpty(), filter, trays, archive?.size)
+            boardRows(board.orEmpty(), filter, trays, archive?.size, elsewhere).map { row ->
+                if (row is BoardRow.Card) row.copy(ask = askForm(row.card, answered[row.card.id], reads.words(row.card), ::fits)) else row
+            }
         }
+        this.rows = rows
         shown = if (archiveOpen) archive.orEmpty() else board.orEmpty()
-        cards.submitList(rows)
-        header.visibility = if (snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || filter.query.isNotEmpty())) View.VISIBLE else View.GONE
+        cards.submitList(rows, ::revealOwed)
+        header.searchable(snapshot.open != null && (board.orEmpty().isNotEmpty() || archiveOpen || header.searching))
         header.matches(if (filter.searching) matchCount(shown, filter) else null)
-        back.isEnabled = archiveOpen || filter.query.isNotEmpty()
-        val cardsShown = rows.any { it is BoardRow.Card }
+        backOn()
+        val cardsShown = rows.any { it is BoardRow.Card || it is BoardRow.Elsewhere }
         // Nothing to say before the core has said this sandbox's board, kept or fresh; an empty archive's heading says
         // all there is.
         val loading = snapshot.open != null && snapshot.board == null
@@ -272,7 +328,11 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
 
     override val canAutoApprove: Boolean get() = canShip
 
-    override fun open(card: BoardCard) = openCard(card)
+    override fun open(card: BoardCard) {
+        // The conversation reads the card's asks itself: an answer still held goes first.
+        hold.release()?.let(::send)
+        openCard(card)
+    }
 
     override fun menu(card: BoardCard) = menuOf.show(card)
 
@@ -344,6 +404,12 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     }
 
     override fun say(text: String, undo: (() -> Unit)?) {
+        // The receipt over an answer's Undo takes that Undo away: the answer goes now.
+        hold.release()?.let(::send)
+        receipt(text, undo, if (undo == null) RECEIPT else RECEIPT_WITH_UNDO)
+    }
+
+    private fun receipt(text: String, undo: (() -> Unit)?, shown: Long) {
         main.removeCallbacks(hideReceipt)
         receiptText.text = text
         receiptUndo.visibility = if (undo == null) View.GONE else View.VISIBLE
@@ -352,7 +418,135 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
             undo?.invoke()
         }
         receipt.visibility = View.VISIBLE
-        main.postDelayed(hideReceipt, if (undo == null) RECEIPT else RECEIPT_WITH_UNDO)
+        main.postDelayed(hideReceipt, shown)
+    }
+
+    // --- A waiting card's answers (redesign area 5) ------------------------------------------------------------------
+
+    // A question's choices on one row of a card: measured once per request and room, when the board is worked out.
+    private fun fits(ask: BoardAsk): Boolean {
+        val width = list.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
+        val room = width - 2 * ui.dp(12) - 2 * ui.dp(Ui.CARD_PADDING)
+        return fitted.getOrPut("${ask.requestId}:$room") {
+            val accent = accentOf(ask.options)
+            val widths = ask.options.mapIndexed { index, option ->
+                (if (index == accent) accentPaint else choicePaint).measureText(option.shown ?: option.label) + 2 * ui.dp(14)
+            }
+            fitsOneRow(widths, otherWidth, ui.dp(8).toFloat(), room.toFloat())
+        }
+    }
+
+    /** A card's own press: its ask leaves the card at once, and the answer goes once the receipt's Undo has gone. */
+    override fun answer(card: BoardCard, request: String, answer: CardAnswer, said: Int) {
+        answered[card.id] = request
+        hold.hold(card.id, request, answer, SystemClock.uptimeMillis())?.let(::send)
+        draw()
+        receipt(activity.getString(said), {
+            if (hold.undo(request) != null && answered[card.id] == request) {
+                answered.remove(card.id)
+                draw()
+            }
+        }, ANSWER_UNDO)
+        main.removeCallbacks(sendHeld)
+        main.postDelayed(sendHeld, ANSWER_UNDO)
+    }
+
+    override fun sheet(card: BoardCard) {
+        hold.release()?.let(::send)
+        answers.show(card)
+    }
+
+    private fun send(held: Held) {
+        reads.answered(held.agent, held.request)
+        BoardAsks.source.answer(held.answer) { failed ->
+            if (failed == null) return@answer
+            // Refused: the ask is back on its card, and the receipt says why.
+            if (answered[held.agent] == held.request) answered.remove(held.agent)
+            draw()
+            say(failed)
+        }
+    }
+
+    // Every card that waits on the reader, in the board's order: each card, then the riders calling through it.
+    private fun waiting(): List<BoardCard> =
+        if (archiveOpen) {
+            emptyList()
+        } else {
+            rows.filterIsInstance<BoardRow.Card>().flatMap { row -> listOf(row.card) + row.tray?.asks.orEmpty() }
+                .filter { waits(it, answered[it.id]) }
+        }
+
+    // Waiting cards' asks read one after another, once the board has drawn: first those whose card has no words of its
+    // own to show (an offer, a hand-off), then the first few, which the sheet opens on.
+    private fun readAhead() {
+        if (!answersReady) return
+        val cards = waiting()
+        val wanted = cards.filter { it.ask == null }.take(READ_AHEAD) + cards.take(READ_AHEAD)
+        val next = wanted.firstOrNull { reads.of(it) == null && it.ask?.inline != true } ?: return
+        reads.want(next) { asks -> if (asks != null) readAhead() }
+    }
+
+    private fun asksRead() {
+        draw()
+        if (answersReady) answers.refresh()
+    }
+
+    // An inline question is all there on the card: the sheet draws it whole before any read.
+    private fun standIn(card: BoardCard): AskCard? {
+        val ask = card.ask?.takeIf { it.kind == CardRowKind.Question && it.inline } ?: return null
+        val question = CardQuestion(question = ask.title, multiSelect = false, options = ask.options)
+        return AskCard(
+            index = 0u,
+            card = CardRow(kind = CardRowKind.Question, requestId = ask.requestId, pending = true, questions = listOf(question)),
+            label = ask.title,
+            alwaysAsks = false,
+        )
+    }
+
+    /** The answer sheet's way into the board. */
+    private inner class SheetAnswers : SheetHost {
+        override fun items(): List<SheetItem> =
+            waiting().flatMap { card ->
+                val read = reads.of(card)
+                when {
+                    read == null -> listOf(SheetItem(card, standIn(card)))
+                    else -> read.filter { it.card.requestId != answered[card.id] }.map { SheetItem(card, it) }
+                }
+            }
+
+        override fun want(card: BoardCard) = reads.want(card)
+
+        override fun answer(item: SheetItem, answer: CardAnswer, done: (failed: String?) -> Unit) {
+            val request = item.ask?.card?.requestId ?: return
+            answered[item.card.id] = request
+            reads.answered(item.card.id, request)
+            draw()
+            BoardAsks.source.answer(answer) { failed ->
+                if (failed != null && answered[item.card.id] == request) {
+                    answered.remove(item.card.id)
+                    draw()
+                }
+                done(failed)
+            }
+        }
+
+        override fun openChat(card: BoardCard) = open(card)
+
+        override fun openPage(card: BoardCard, pageId: String) =
+            WebActivity.open(activity, WebActivity.onSandbox("/agents/${Uri.encode(card.id)}/pages/${Uri.encode(pageId)}", snapshot.open))
+    }
+
+    // After the board's first frame, while the main thread is idle: the sheet's window and first page, and the first
+    // waiting cards' asks read.
+    private fun prepareAnswers() {
+        post {
+            Looper.myQueue().addIdleHandler {
+                answers.prepare()
+                answersReady = true
+                readAhead()
+                false
+            }
+        }
     }
 
     // --- The lanes' presses (LaneActs) -------------------------------------------------------------------------------
@@ -370,6 +564,8 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         draw()
     }
 
+    override fun showElsewhere() = sandboxes()
+
     // Clear files away every finished card the lane shows that may go (`clearable`), in one press with one Undo.
     override fun clearFinished() {
         val ids = boardRows(snapshot.board.orEmpty().filter { it.id !in hidden }, filter.copy(query = ""), trays)
@@ -379,11 +575,7 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         archive(ids)
     }
 
-    // --- The bar ---------------------------------------------------------------------------------------------------
-
-    private fun switchTo(sandbox: SandboxRow) = Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = sandbox.id)))
-
-    private fun showMenu() = menuSheet.show(email(), snapshot.sandboxes, snapshot.openSandbox)
+    // --- The banner ------------------------------------------------------------------------------------------------
 
     private fun showBanner(shown: Banner?) {
         banner.visibility = if (shown == null) View.GONE else View.VISIBLE
@@ -435,7 +627,7 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     // minute, hour or day.
     private fun scheduleTick() {
         main.removeCallbacks(ticking)
-        if (!isAttachedToWindow || windowVisibility != VISIBLE) return
+        if (!isAttachedToWindow || windowVisibility != VISIBLE || !isShown) return
         // allow(product-polling): the cards say how long each agent has run or rested, a display of elapsed time; ticks only while the board is on screen, at the moment a clock changes
         main.postDelayed(ticking, nextTick(shown, System.currentTimeMillis()))
     }
@@ -444,17 +636,44 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         super.onAttachedToWindow()
         (activity as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(back)
         scheduleTick()
+        if (!answersReady) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) viewTreeObserver.registerFrameCommitCallback(::prepareAnswers) else prepareAnswers()
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // A card's room for its choices moved with the screen's width.
+        if (w != oldw && drawnOnce) post { draw() }
     }
 
     // The app in the background, or another screen over the board: its clocks stop, and are put right at once when it
     // is back, rather than ticking for nobody.
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
+        // Out of sight, an answer's Undo is too: it goes now.
+        if (visibility != VISIBLE) hold.release()?.let(::send)
         main.removeCallbacks(ticking)
         if (visibility == VISIBLE && isAttachedToWindow) tick()
     }
 
+    // Another tab over the board: its clocks stop and its Back stands aside, and are put right at once when it is back.
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) hold.release()?.let(::send)
+        main.removeCallbacks(ticking)
+        if (isVisible && isAttachedToWindow && windowVisibility == VISIBLE) tick()
+        backOn()
+    }
+
+    private fun backOn() {
+        back.isEnabled = isShown && (archiveOpen || header.searching)
+    }
+
     override fun onDetachedFromWindow() {
+        hold.release()?.let(::send)
+        main.removeCallbacks(sendHeld)
+        if (answersReady) answers.dismiss()
         main.removeCallbacks(ticking)
         main.removeCallbacks(search)
         main.removeCallbacks(hideReceipt)
@@ -466,11 +685,7 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
     // a card no daemon registered, which the native board never draws.
     private inner class Swipe : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
-            typeface = ui.face(R.font.public_sans, 600)
-            textAlign = Paint.Align.RIGHT
-        }
+        private val words = ui.paint(Ui.Type.ITEM, ui.color(R.color.fill_content)).apply { textAlign = Paint.Align.RIGHT }
 
         override fun onMove(view: RecyclerView, from: RecyclerView.ViewHolder, to: RecyclerView.ViewHolder) = false
 
@@ -500,7 +715,7 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
             val item = holder.itemView
             if (card != null && dx < 0) {
                 paint.color = ui.color(R.color.primary_fill)
-                val radius = ui.dp(14).toFloat()
+                val radius = ui.px(Ui.CARD_RADIUS)
                 canvas.drawRoundRect(item.right + dx, item.top.toFloat(), item.right.toFloat(), item.bottom.toFloat(), radius, radius, paint)
                 words.color = ui.color(R.color.fill_content)
                 val label = activity.getString(if (card.archived) R.string.ui_action_restore else R.string.agents_agents_view_archive)
@@ -510,10 +725,54 @@ class BoardView(private val activity: Activity, private val openCard: (BoardCard
         }
     }
 
+    // --- Redesign area 6: the New agent sheet over the board -----------------------------------------------------------
+
+    private var revealing: String? = null
+
+    /** The board's New agent shown, or hidden while the sheet is up over it; a fade, which lays nothing out. */
+    fun newAgentShown(shown: Boolean) {
+        start.animate().cancel()
+        if (shown) start.visibility = View.VISIBLE
+        start.animate().alpha(if (shown) 1f else 0f).setDuration(FAB_FADE).withEndAction { if (!shown) start.visibility = View.INVISIBLE }.start()
+    }
+
+    /** [agent]'s card brought into view, its lane's title over it, once the list holds it (now, or as it comes). */
+    fun reveal(agent: String) {
+        if (archiveOpen) closeArchive()
+        if (filter.searching) header.closeSearch()
+        revealing = agent
+        revealOwed()
+    }
+
+    private fun revealOwed() {
+        val agent = revealing ?: return
+        val at = cards.currentList.indexOfFirst { it is BoardRow.Card && it.card.id == agent }
+        if (at < 0) return
+        revealing = null
+        val scroller = object : androidx.recyclerview.widget.LinearSmoothScroller(activity) {
+            override fun getVerticalSnapPreference(): Int = SNAP_TO_START
+        }
+        // The lane's title just above it, when it is the lane's first card.
+        scroller.targetPosition = if (at > 0 && cards.currentList[at - 1] is BoardRow.Lane) at - 1 else at
+        list.layoutManager?.startSmoothScroll(scroller)
+    }
+
+    /** Where on the screen the Active lane's title is, or the list's top when it is out of view. */
+    fun activeTop(): Int? {
+        val at = cards.currentList.indexOfFirst { it is BoardRow.Lane && it.lane == BoardLane.Active }
+        val view = list.findViewHolderForAdapterPosition(at)?.itemView ?: list
+        return IntArray(2).also(view::getLocationOnScreen)[1]
+    }
+
     private companion object {
+        const val FAB_FADE = 150L
         const val SEARCH_PAUSE = 150L
         const val RECEIPT = 4_000L
         const val RECEIPT_WITH_UNDO = 8_000L
+        /** How long a card's answer waits, its Undo along the foot, before it goes. */
+        const val ANSWER_UNDO = 5_000L
+        /** How many waiting cards' asks are read ahead of the sheet. */
+        const val READ_AHEAD = 4
     }
 }
 

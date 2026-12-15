@@ -2,6 +2,8 @@
 // non-minified release and bench, runs BaselineProfileGenerator against them on the emulator below (Gradle downloads and
 // starts it), and writes the merged profile to app/src/main/baselineProfiles. Recording needs Android 13 or a
 // rooted phone, which is why an emulator: the profile is the same on any device, it names classes and methods, not code.
+// `-Pintentic.profileDevice=connected` records on the device adb already sees instead (name it with ANDROID_SERIAL):
+// an emulator you started, Android 9 or later, after `adb root` where it is older than 13.
 plugins {
     id("com.android.test")
     id("androidx.baselineprofile")
@@ -34,8 +36,12 @@ android {
 }
 
 baselineProfile {
-    managedDevices += "pixel6Api34"
-    useConnectedDevices = false
+    if (providers.gradleProperty("intentic.profileDevice").orNull == "connected") {
+        useConnectedDevices = true
+    } else {
+        managedDevices += "pixel6Api34"
+        useConnectedDevices = false
+    }
 }
 
 // The id of the build being recorded (dev.intentic.app or dev.intentic.app.bench), for the generator to launch.

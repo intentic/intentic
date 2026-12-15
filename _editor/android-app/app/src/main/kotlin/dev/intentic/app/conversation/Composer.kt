@@ -5,26 +5,26 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import dev.intentic.app.R
 import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.Calls
@@ -37,17 +37,26 @@ import dev.intentic.app.core.RequestCommandsInner
 import dev.intentic.app.core.RequestDraftInner
 import dev.intentic.app.core.RequestFindFilesInner
 import dev.intentic.app.core.RequestKeepDraftInner
+import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 
 /**
- * What the person writes into the conversation, the phone form of the web's composer (`ChatPane.vue`'s box): staged
- * files over a field that grows to six lines, and under it a row with Attach, the model, its effort, the choices set
- * for this message as chips, who reads a new conversation, More, and dictation until there are words, then Send and
- * Send later. Typing `/` lists the commands and `@` the settings and the workspace's files. Steer while a run is live
- * (the agent reads it between its tool calls), with Stop turn over the box. The draft is kept per conversation by the
- * core, so it outlives the screen.
+ * What the person writes into the conversation, the phone form of the web's composer (`ChatPane.vue`'s box, the
+ * approved mock's `.composer`): staged files over a field that grows to six lines, and under it a row of 42dp presses
+ * as the web's narrow composer draws them: the model as its provider's mark, its effort as rungs, then at the far end
+ * the choices set for this message as glyphs (who reads a new conversation among them), Attach, More, and one action:
+ * dictation while the box is empty, Send with Send later beside it once there are words, Stop while a turn runs and the
+ * box is empty. Words sent while a run is live steer it (the agent reads them between its tool calls). Typing `/` lists
+ * the commands and `@` the settings and the workspace's files. The draft is kept per conversation by the core, so it
+ * outlives the screen. No press in the row changes width with the model or effort, so picking one only repaints.
+ *
+ * The one composer for both places a message is written ([Form]): the conversation's, on its tray at the screen's
+ * foot, and the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
+ * `.att` rows, and a first message's choices (who reads it, how its work lands, any other set) are worded pills over
+ * the row rather than glyphs in it.
  */
 @SuppressLint("ViewConstructor")
 class Composer(
@@ -55,10 +64,15 @@ class Composer(
     private val ui: Ui,
     private val send: (Composed) -> Unit,
     private val stop: () -> Unit,
+    private val form: Form = Form.CONVERSATION,
 ) : LinearLayout(activity) {
+    /** Where the composer is drawn: a conversation's foot, or the New agent sheet over the board. */
+    enum class Form { CONVERSATION, SHEET }
+
+    private val sheet = form == Form.SHEET
     private val picks = Picks()
     private val menus = ComposerMenus(activity, ui, picks, ::redraw)
-    private val attachments = Attachments(activity, ui, ::refreshSend)
+    private val attachments = Attachments(activity, ui, ::refreshSend, big = sheet)
     private val main = Handler(Looper.getMainLooper())
 
     private var agent: String? = null
@@ -76,51 +90,89 @@ class Composer(
     /** The conversation has not had its first message: that message carries where it runs, starts and lands. */
     private val opening: Boolean get() = fresh ?: (agent == null)
 
-    private val notice = ui.text("", 13f, 400, R.color.danger).apply {
+    private val notice = ui.text("", Ui.Type.META, R.color.danger).apply {
         visibility = View.GONE
         setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(6))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val queued = ui.text(words(R.string.chat_chat_message_view_waiting_to_send), 13f, 400, R.color.muted).apply {
+    private val queued = ui.text(words(R.string.chat_chat_message_view_waiting_to_send), Ui.Type.META, R.color.muted).apply {
         visibility = View.GONE
         setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(6))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val popover = ComposerPopover(ui)
-    private val halt: TextView = ui.button(words(R.string.chat_composer_intent_stop_turn), Ui.Tone.SECONDARY) { stop() }.apply {
-        visibility = View.GONE
-    }
     private val input = Field(activity).apply {
         inputType = FIELD
         // Enter is a new line on a phone; only Send sends.
         imeOptions = EditorInfo.IME_FLAG_NO_ENTER_ACTION
         maxLines = 6
         minimumHeight = ui.dp(48)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        ui.style(this, Ui.Type.COMPOSER)
         setTextColor(ui.color(R.color.content))
         setHintTextColor(ui.color(R.color.subtle))
-        typeface = ui.face(R.font.public_sans, 400)
         background = null
-        setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(4))
+        // The sheet's words sit straight on it (the mock's `.ctext.big`, 2 in from the sides); the tray's are inset.
+        if (sheet) setPadding(ui.dp(2), ui.dp(2), ui.dp(2), 0) else setPadding(ui.dp(17), ui.dp(13), ui.dp(17), ui.dp(4))
     }
     private val pills = ui.row()
-    private val attach = ui.iconButton(R.drawable.ic_attach, words(R.string.chat_chat_pane_attach_files)) { attachments.open() }
-    private val more = ui.iconButton(R.drawable.ic_tune, words(R.string.chat_chat_pane_more_composer_settings)) { menus.more(opening) }
-    private val mic = ui.iconButton(R.drawable.ic_mic, words(R.string.chat_composer_voice_dictate)) { dictate() }
-    private val go = ui.iconButton(R.drawable.ic_send, words(R.string.ui_action_send)) { submit() }.apply {
-        setImageDrawable(ui.icon(R.drawable.ic_send, R.color.fill_content))
-        val disc = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(ui.color(R.color.primary_fill))
-        }
-        background = RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), InsetDrawable(disc, ui.dp(6)), null)
+    // The sheet's worded pills over the row (the mock's `.pills`), wrapped in a scroller so they never break the row.
+    private val labels = ui.row()
+    // The model, as its provider's mark in the link's ink (the web's ProviderLogo, `text-link`); a press opens the picker.
+    // The sheet's is 36 wide, as the mock's `.cbtn.model`.
+    private val modelPress = tool(null, "", width = if (sheet) MODEL_SHEET else TOOL) { menus.model(opening) }
+    private var markShown = 0
+    // Its effort, as rungs; a press opens the effort sheet, as the web's meter does on a touch pointer.
+    private val rungs = ComposerRungs(ui).apply {
+        isClickable = true
+        setOnClickListener { menus.effort(opening) }
     }
-    private val later = ui.iconButton(R.drawable.ic_expand, words(R.string.chat_send_later_title)) { menus.later(::book) }
+    private var chipsShown: Any? = null
+    private val attach = tool(ui.icon(R.drawable.ic_attach, R.color.muted), words(R.string.chat_chat_pane_attach_files)) { attachments.open() }
+    private val more = tool(ui.icon(R.drawable.ic_tune, R.color.muted), words(R.string.chat_chat_pane_more_composer_settings)) { menus.more(opening) }
+    // The one action at the row's end (the mock's `.cbtn`): dictation while the box is empty, Send (the fill's plate,
+    // an arrow up) once there are words, Stop (a pause on the accent's tint) while a turn runs and the box is empty,
+    // and Send again with words during a turn, which steers it. Each face is made once; changing state repaints.
+    private val mic = Action(R.drawable.ic_mic, R.color.muted, null, R.string.chat_composer_voice_dictate)
+    private val sendFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.ui_action_send)
+    private val steerFace = Action(R.drawable.ic_arrow_up, R.color.fill_content, R.color.primary_fill, R.string.chat_composer_intent_hint_steer)
+    private val stopFace = Action(R.drawable.ic_pause, R.color.accent, R.color.primary_tint, R.string.chat_composer_intent_stop_turn)
+    private var action = mic
+    private val go = android.widget.ImageView(activity).apply {
+        scaleType = android.widget.ImageView.ScaleType.CENTER
+        layoutParams = LayoutParams(ui.dp(TOOL), ui.dp(TOOL))
+        setOnClickListener {
+            when (action) {
+                mic -> dictate()
+                stopFace -> stop()
+                else -> submit()
+            }
+        }
+    }
 
-    private val dictation = activity.activityResultRegistry.register("composer-dictate", activity, ActivityResultContracts.StartActivityForResult()) { result ->
+    private inner class Action(icon: Int, ink: Int, plate: Int?, label: Int) {
+        val glyph = ui.icon(icon, ink)
+        // The mock's `.cbtn`: a 42dp square, 13 round; no plate, a plain press.
+        val ground = plate?.let {
+            ui.press(GradientDrawable().apply {
+                cornerRadius = ui.px(TOOL_RADIUS)
+                setColor(ui.color(it))
+            }, TOOL_RADIUS)
+        } ?: ui.press(null, TOOL_RADIUS)
+        val said = words(label)
+    }
+
+    private val later = tool(ui.icon(R.drawable.ic_expand, R.color.muted), words(R.string.chat_send_later_title)) { menus.later(::book) }
+
+    // Registered without the activity's lifecycle, so the sheet's composer, built once the board's first frame is up,
+    // can register too; let go of when the activity is destroyed.
+    private val dictation = activity.activityResultRegistry.register("composer-dictate", ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@register
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (heard.isNullOrBlank()) say(words(R.string.chat_composer_voice_failed)) else insert(heard)
+    }.also { launcher ->
+        activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = launcher.unregister()
+        })
     }
 
     private val keep = Runnable { keepDraft() }
@@ -128,21 +180,47 @@ class Composer(
 
     init {
         orientation = VERTICAL
-        setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
-        setBackgroundColor(ui.color(R.color.canvas))
+        clipChildren = false
+        clipToPadding = false
         addView(notice)
         addView(queued)
         addView(ui.spaced(popover, bottom = 8))
-        addView(ui.spaced(halt, bottom = 8))
+        // The set choices take the room between the model's presses and the rest, against the far end (the web's
+        // `ml-auto` group), and scroll sideways rather than break the row. In the sheet they are its pills instead, and
+        // the room is left empty (the mock's `.grow`).
         val scroller = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
-            addView(pills)
+            if (!sheet) addView(pills, android.widget.FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        val toolbar = ui.row(attach, scroller, more, mic, go, later).apply { setPadding(ui.dp(2), 0, ui.dp(2), ui.dp(2)) }
-        addView(ui.column(attachments.strip, input, toolbar).apply {
-            background = ui.surface(R.color.card, radius = 16, stroke = R.color.line_strong)
-        })
+        // The mock's `.ctools`: 8 in from the sides, 4 under the words and 8 above the box's foot, 2 between presses; the
+        // sheet's is flush, 6 past its padding on either side.
+        val toolbar = ui.row(modelPress, rungs, scroller, attach, more, go, later).apply {
+            if (!sheet) setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8))
+            for (index in 0 until childCount) (getChildAt(index).layoutParams as LayoutParams).marginEnd = ui.dp(TOOL_GAP)
+            (later.layoutParams as LayoutParams).marginEnd = 0
+        }
+        if (sheet) {
+            // The sheet is the face (the mock's `.sheet.compose`): its files, the words, the pills and the row, 12 apart.
+            addView(attachments.strip, gapped(0))
+            addView(input, gapped(0))
+            addView(HorizontalScrollView(activity).apply {
+                isHorizontalScrollBarEnabled = false
+                // The pills are 28 tall inside 48dp targets: the rows round them keep the mock's 12dp rhythm.
+                addView(labels)
+            }, gapped(SHEET_GAP - PILL_SLACK).apply { bottomMargin = -ui.dp(PILL_SLACK) })
+            addView(toolbar, gapped(SHEET_GAP).apply {
+                marginStart = -ui.dp(SHEET_FLUSH)
+                marginEnd = -ui.dp(SHEET_FLUSH)
+            })
+            (attachments.strip.layoutParams as LayoutParams).bottomMargin = ui.dp(SHEET_GAP)
+        } else {
+            // The room's ground shows round the tray (Ui.ground); the tray's drop falls into this padding.
+            setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(14))
+            addView(ui.column(attachments.strip, input, toolbar).apply {
+                background = ui.composerFace()
+            })
+        }
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -157,14 +235,23 @@ class Composer(
         redraw()
         refreshSend()
         menus.loadModels(::redraw)
+        readSeal()
+        // After the screen has said which conversation this is ([agent]), whose kept draft this then reads.
+        main.post(::readDraft)
+    }
+
+    private fun gapped(top: Int): LayoutParams =
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(top) }
+
+    // Whether a new conversation here can be private, and starts so: the sandbox's, so read again on another.
+    private fun readSeal() {
         Calls.send(Request.Seal) { outcome ->
             if (outcome is Outcome.Seal) {
                 seal = outcome.content
+                chipsShown = null
                 redraw()
             }
         }
-        // After the screen has said which conversation this is ([agent]), whose kept draft this then reads.
-        main.post(::readDraft)
     }
 
     var draft: String
@@ -179,7 +266,9 @@ class Composer(
         agent = id
         fresh = null
         menus.agent = id
-        menus.running = AppState.snapshot.board?.firstOrNull { it.id == id }?.model
+        val card = AppState.snapshot.board?.firstOrNull { it.id == id }
+        menus.running = card?.model
+        menus.runningEffort = card?.effort
         commandsOf = null
         redraw()
         readDraft()
@@ -202,7 +291,6 @@ class Composer(
     fun live(running: Boolean) {
         if (turn == running) return
         turn = running
-        halt.visibility = if (running) View.VISIBLE else View.GONE
         refreshSend()
         refreshHint()
     }
@@ -226,6 +314,107 @@ class Composer(
     }
 
     fun say(message: String?) = note(message, R.color.danger)
+
+    /** Words added to the box after what it holds: shared from another app, or offered by a page. */
+    fun add(words: String) {
+        if (words.isBlank()) return
+        draft = listOf(input.text.toString().trimEnd(), words).filter(String::isNotBlank).joinToString("\n")
+    }
+
+    /** Files shared from another app ([from], its name), staged and uploading at once as picked ones are. */
+    fun stage(uris: List<Uri>, from: String?) = attachments.share(uris, from)
+
+    /** The caret in the box and the keyboard up; once the window has focus, which a sheet opened on a cold start waits for. */
+    fun focusBox() {
+        input.requestFocus()
+        input.setSelection(input.length())
+        val show = { WindowCompat.getInsetsController(activity.window, input).show(WindowInsetsCompat.Type.ime()) }
+        if (input.hasWindowFocus()) {
+            show()
+            return
+        }
+        input.viewTreeObserver.addOnWindowFocusChangeListener(object : android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if (!hasFocus) return
+                input.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                if (input.hasFocus()) show()
+            }
+        })
+    }
+
+    /** The keyboard down and the caret out of the box: the sheet closing. The draft is kept at once. */
+    fun leave() {
+        WindowCompat.getInsetsController(activity.window, input).hide(WindowInsetsCompat.Type.ime())
+        input.clearFocus()
+        popover.hide()
+        main.removeCallbacks(keep)
+        keepDraft()
+    }
+
+    /** Android's speech recognizer, its words into the box: the mic's press, and the Dictate shortcut. */
+    fun listen() = dictate()
+
+    /** What a sent message took with it, handed back if the send is refused ([giveBack]) or let go once it went ([done]). */
+    class Taken internal constructor(val text: String, internal val files: List<Attachments.Staged>)
+
+    /** The box and its files emptied into a [Taken], for a send the screen makes itself (the sheet's, which closes at once). */
+    fun take(): Taken {
+        val taken = Taken(input.text.toString(), attachments.takeAll())
+        input.text.clear()
+        main.removeCallbacks(keep)
+        keepDraft()
+        popover.hide()
+        say(null)
+        return taken
+    }
+
+    /** A refused send's words and files back in the box, ahead of anything written since, with why it was refused. */
+    fun giveBack(taken: Taken, why: String?) {
+        add(taken.text)
+        attachments.putBack(taken.files)
+        say(why)
+    }
+
+    /** A send that went: the copies of its files are let go. */
+    fun done(taken: Taken) = attachments.forget(taken.files)
+
+    /**
+     * Another sandbox is open: what a first message picks there (where it runs, starts and acts as, the account, who
+     * reads it, the models) is read again, and every staged file goes to its workspace. [carry] keeps the words in the
+     * box as the new sandbox's draft (the sheet's own pick); otherwise the box shows what was kept for that sandbox.
+     */
+    fun sandboxChanged(carry: Boolean) {
+        picks.runner = null
+        picks.fromBranch = null
+        picks.fromCopy = null
+        picks.actsAs = null
+        picks.account = null
+        seal = null
+        commandsOf = null
+        found = null
+        main.removeCallbacks(keep)
+        kept = ""
+        if (carry) {
+            keepDraft()
+        } else {
+            input.text.clear()
+            main.removeCallbacks(keep)
+            readDraft()
+        }
+        attachments.uploadAgain()
+        menus.loadModels(::redraw)
+        readSeal()
+        redraw()
+    }
+
+    /** The sheet's "where": the sandboxes (with several) and where in the open one it runs, as More's Where this runs. */
+    fun where(sandboxes: List<SandboxRow>, open: String?, pick: (SandboxRow) -> Unit) = menus.placement(true, sandboxes, open, pick)
+
+    /** Where the next agent runs, when a runner is picked rather than the sandbox itself. */
+    val runsOn: String? get() = if (picks.set(Control.PLACEMENT)) menus.value(Control.PLACEMENT) else null
+
+    /** Called with every redraw of the choices, for the sheet's head, which shows where it runs. */
+    var choicesChanged: (() -> Unit)? = null
 
     // A command answered here, said under the words rather than sent.
     private fun tell(message: String) = note(message, R.color.muted)
@@ -252,9 +441,10 @@ class Composer(
     private fun seen(snapshot: Snapshot) {
         // The outbox goes once the sandbox answers again.
         if (snapshot.link is LinkState.Live && queued.visibility == View.VISIBLE) queued.visibility = View.GONE
-        val model = snapshot.board?.firstOrNull { it.id == agent }?.model
-        if (agent != null && model != menus.running) {
-            menus.running = model
+        val card = snapshot.board?.firstOrNull { it.id == agent }
+        if (agent != null && (card?.model != menus.running || card?.effort != menus.runningEffort)) {
+            menus.running = card?.model
+            menus.runningEffort = card?.effort
             redraw()
         }
     }
@@ -262,66 +452,131 @@ class Composer(
     // ---- The row under the words.
 
     private fun redraw() {
-        pills.removeAllViews()
+        drawModel()
+        if (sheet) drawPills() else drawChips()
+        refreshHint()
+        choicesChanged?.invoke()
+    }
+
+    // The model's mark and its rungs: a new mark is a drawable of the same size and the rungs only repaint, so nothing
+    // here lays the screen out again.
+    private fun drawModel() {
         val (provider, model) = menus.current()
         val auto = opening && picks.auto
-        val providerName = Catalog.provider(provider)?.label ?: provider
+        val offer = Catalog.provider(provider)
+        val providerName = offer?.label ?: provider
         val label = if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: providerName
-        pills.addView(pill(label, if (auto) R.drawable.ic_sparkles else null, words(R.string.chat_chat_pane_provider_model, providerName, label), expands = true) {
-            menus.model(opening)
-        })
-        if (!auto) {
-            val level = picks.effort?.let(menus::effortLabel)
-            pills.addView(pill(level ?: words(R.string.chat_composer_quick_pick_effort), R.drawable.ic_bolt, words(R.string.chat_effort_meter_reasoning_effort2, level ?: menus.defaultEffort())) {
-                menus.effort()
-            })
+        val mark = if (auto) R.drawable.glyph_sparkles else ProviderMarks.drawable(offer?.mark ?: provider).takeIf { it != 0 } ?: R.drawable.glyph_sparkles
+        if (mark != markShown) {
+            markShown = mark
+            modelPress.setImageDrawable(ui.icon(mark, R.color.link))
         }
-        picks.chips(opening).forEach { control ->
-            val value = menus.value(control)
-            pills.addView(pill(value, menus.icon(control), "${menus.title(control)}: $value") { menus.open(control, opening) })
+        modelPress.contentDescription = words(R.string.chat_chat_pane_provider_model, providerName, label)
+        // Auto's ladder is its fallback model's, and the reading picks the effort itself: no rungs (ComposerEffort.vue).
+        val ladder = if (auto) emptyList() else menus.efforts()
+        val at = ComposerRungs.rung(ladder, menus.effortInForce(opening))
+        rungs.show(ladder.size, at)
+        rungs.contentDescription = words(R.string.chat_effort_meter_reasoning_effort2, ladder.getOrNull(at)?.let(menus::effortLabel) ?: menus.defaultEffort())
+    }
+
+    // The choices set for this message, each its glyph alone as the web's narrow composer draws them, and before the
+    // first message who reads the conversation. Made again only when what they say changed.
+    private fun drawChips() {
+        val chips = picks.chips(opening).map { control -> control to menus.value(control) }
+        val house = seal?.takeIf { opening && it.offered }
+        val private = house?.let { picks.private ?: it.startsPrivate }
+        if (chipsShown == chips to private) return
+        chipsShown = chips to private
+        pills.removeAllViews()
+        chips.forEach { (control, value) ->
+            pills.addView(tool(ui.icon(menus.icon(control), R.color.link), "${menus.title(control)}: $value") { menus.open(control, opening) })
         }
-        seal?.takeIf { opening && it.offered }?.let { house ->
-            val private = picks.private ?: house.startsPrivate
+        if (house != null && private != null) {
             val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
-            pills.addView(pill(said, if (private) R.drawable.ic_lock else R.drawable.ic_unlock, "${words(R.string.chat_seal_who)}: $said") {
+            pills.addView(tool(ui.icon(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, R.color.link), "${words(R.string.chat_seal_who)}: $said") {
                 menus.seal(house.startsPrivate)
             })
         }
-        refreshHint()
     }
 
-    // A pill drawn 32dp tall inside a 48dp target, so a row of them stays a row a thumb can hit.
-    private fun pill(label: String, icon: Int?, description: String, expands: Boolean = false, onClick: () -> Unit): TextView =
-        ui.text(label, 13f, 500, R.color.content).apply {
-            maxLines = 1
-            maxWidth = ui.dp(180)
-            ellipsize = android.text.TextUtils.TruncateAt.END
+    // The sheet's pills (the mock's `.pills`): before the first message, who reads it and how its work lands, worded,
+    // then any other choice set for it; where it runs is the sheet's head. Made again only when what they say changed.
+    private fun drawPills() {
+        val house = seal?.takeIf { opening && it.offered }
+        val private = house?.let { picks.private ?: it.startsPrivate }
+        val chips = picks.chips(opening).filter { it != Control.PLACEMENT && it != Control.LAND }.map { control -> control to menus.value(control) }
+        val lands = menus.value(Control.LAND)
+        if (chipsShown == Triple(chips, private, lands)) return
+        chipsShown = Triple(chips, private, lands)
+        labels.removeAllViews()
+        if (house != null && private != null) {
+            val said = words(if (private) R.string.chat_seal_private else R.string.chat_seal_shared)
+            labels.addView(pill(if (private) R.drawable.ic_lock else R.drawable.ic_unlock, said, "${words(R.string.chat_seal_who)}: $said") { menus.seal(house.startsPrivate) })
+        }
+        if (opening) {
+            labels.addView(pill(if (picks.lands == true) R.drawable.ic_land else R.drawable.ic_branch, lands, "${menus.title(Control.LAND)}: $lands") { menus.land() })
+        }
+        chips.forEach { (control, value) ->
+            labels.addView(pill(menus.icon(control), value, "${menus.title(control)}: $value") { menus.open(control, opening) })
+        }
+    }
+
+    // One pill: its glyph at 13dp, 5 before its words at 12.1 in the muted ink, 10 in from the sides, on a 28dp plate
+    // fully round in the strong rule, inside a 48dp target; 6 between pills.
+    private fun pill(glyph: Int, said: String, label: String, onClick: () -> Unit): View =
+        ui.text(said, Ui.Type.META, R.color.muted).apply {
+            val size = ui.dp(PILL_GLYPH)
+            setCompoundDrawablesRelative(ui.icon(glyph, R.color.muted).apply { setBounds(0, 0, size, size) }, null, null, null)
+            compoundDrawablePadding = ui.dp(5)
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = ui.dp(48)
-            setPadding(ui.dp(10), 0, ui.dp(if (expands) 6 else 10), 0)
-            compoundDrawablePadding = ui.dp(4)
-            val size = ui.dp(16)
-            val lead = icon?.let { ui.icon(it, R.color.muted).apply { setBounds(0, 0, size, size) } }
-            val tail = if (expands) ui.icon(R.drawable.ic_expand, R.color.muted).apply { setBounds(0, 0, size, size) } else null
-            setCompoundDrawablesRelative(lead, null, tail, null)
-            val ground = ui.surface(R.color.canvas, radius = 16, stroke = R.color.line)
-            background = InsetDrawable(RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), ground, null), 0, ui.dp(8), 0, ui.dp(8))
-            contentDescription = description
+            maxLines = 1
+            minHeight = ui.dp(PILL + 2 * PILL_SLACK)
+            setPadding(ui.dp(10), 0, ui.dp(10), 0)
+            val plate = GradientDrawable().apply {
+                cornerRadius = ui.px(PILL / 2f)
+                setStroke(ui.dp(1), ui.color(R.color.line_strong))
+            }
+            background = ui.press(plate, PILL / 2f, insetY = PILL_SLACK)
+            contentDescription = label
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) }
         }
 
-    // Dictation until there is something to send, then Send and Send later; Steer turn while a run is live.
+    // One of the row's presses (the mock's `.cbtn`): its glyph at 20dp in a 42dp square, 13 round, named for TalkBack.
+    private fun tool(glyph: android.graphics.drawable.Drawable?, label: String, width: Int = TOOL, onClick: () -> Unit): android.widget.ImageView =
+        android.widget.ImageView(activity).apply {
+            setImageDrawable(glyph)
+            contentDescription = label
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            val inset = ui.dp((TOOL - GLYPH) / 2)
+            val side = ui.dp((width - GLYPH) / 2)
+            setPadding(side, inset, side, inset)
+            background = ui.press(null, TOOL_RADIUS)
+            layoutParams = LayoutParams(ui.dp(width), ui.dp(TOOL))
+            setOnClickListener { onClick() }
+        }
+
+    // Dictation until there is something to send, then Send and Send later (the web's caret beside Send); Stop while a
+    // run is live and the box is empty, and Send, which steers it, once there are words.
     private fun refreshSend() {
         val staged = input.text.isNotBlank() || attachments.any
-        go.visibility = if (staged) View.VISIBLE else View.GONE
-        later.visibility = go.visibility
-        mic.visibility = if (staged) View.GONE else View.VISIBLE
-        go.isEnabled = !waiting
-        go.alpha = if (waiting) 0.6f else 1f
-        go.contentDescription = words(if (turn == true) R.string.chat_composer_intent_hint_steer else R.string.ui_action_send)
+        val next = when {
+            staged -> if (turn == true) steerFace else sendFace
+            turn == true -> stopFace
+            else -> mic
+        }
+        if (next !== action || go.drawable == null) {
+            action = next
+            go.setImageDrawable(next.glyph)
+            go.background = next.ground
+            go.contentDescription = next.said
+        }
+        later.visibility = if (staged) View.VISIBLE else View.GONE
+        val held = staged && waiting
+        go.isEnabled = !held
+        go.alpha = if (held) 0.6f else 1f
     }
 
     // The box's hint names what a message does now (`composerIntent.ts` placeholderFor): steer the running turn, or
@@ -364,7 +619,9 @@ class Composer(
 
     private fun compose(text: String, at: Long? = null, after: String? = null): Composed {
         val options = picks.options(ComposerText.mentions(text), opening)
-        return Composed(text, attachments.paths, options.copy(sendAt = at?.toDouble(), sendAfter = after))
+        // A first message runs at the tier its rungs light, as the web's sends its starting one, not the model's own default.
+        val effort = options.effort ?: menus.effortInForce(true).takeIf { opening && !options.auto }
+        return Composed(text, attachments.paths, options.copy(effort = effort, sendAt = at?.toDouble(), sendAfter = after))
     }
 
     // The `/` commands this app answers itself (`slashCommands.ts`); the rest are the agent's, sent as words.
@@ -384,7 +641,7 @@ class Composer(
             }
             LocalCommand.EFFORT -> if (args.isEmpty()) {
                 input.text.clear()
-                menus.effort()
+                menus.effort(opening)
             } else {
                 setEffort(args)
             }
@@ -404,7 +661,8 @@ class Composer(
             }
             LocalCommand.CLEAR -> {
                 input.text.clear()
-                activity.startActivity(ConversationActivity.intent(activity, null))
+                // A new agent: the sheet over the board, or this one's box emptied when it is that sheet.
+                if (!sheet) activity.startActivity(NewAgent.intent(activity))
             }
             LocalCommand.STOP -> {
                 input.text.clear()
@@ -453,7 +711,7 @@ class Composer(
         return listOf(
             words(R.string.chat_slash_commands_title_status),
             "${words(R.string.shared_model)}: $modelLabel",
-            "${words(R.string.chat_words_reasoning_effort)}: ${picks.effort?.let(menus::effortLabel) ?: menus.defaultEffort()}",
+            "${words(R.string.chat_words_reasoning_effort)}: ${menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort()}",
             "${words(R.string.chat_slash_commands_mode)}: ${menus.modeLabel(picks.mode)}",
         ).joinToString("\n")
     }
@@ -552,7 +810,7 @@ class Composer(
             Setting(menus.title(Control.ROLE), menus.value(Control.ROLE), R.drawable.ic_users) { menus.role() },
             Setting(menus.title(Control.PLACEMENT), menus.value(Control.PLACEMENT), R.drawable.ic_desktop) { menus.placement(true) }.takeIf { opening },
             Setting(words(R.string.shared_model), if (auto) words(R.string.chat_words_auto_label) else Catalog.label(provider, model) ?: provider, R.drawable.ic_sparkles) { menus.model(opening) },
-            Setting(words(R.string.chat_composer_quick_pick_effort), picks.effort?.let(menus::effortLabel) ?: menus.defaultEffort(), R.drawable.ic_bolt) { menus.effort() }.takeUnless { auto },
+            Setting(words(R.string.chat_composer_quick_pick_effort), menus.effortInForce(opening)?.let(menus::effortLabel) ?: menus.defaultEffort(), R.drawable.ic_bolt) { menus.effort(opening) }.takeUnless { auto },
             Setting(words(R.string.chat_composer_quick_pick_send_later), words(R.string.chat_composer_quick_pick_now), R.drawable.ic_clock) { menus.later(::book) },
             Setting(menus.title(Control.LAND), words(if (picks.lands == true) R.string.chat_composer_quick_pick_land_on else R.string.chat_composer_quick_pick_land_off), R.drawable.ic_land) { menus.land() }.takeIf { opening },
         )
@@ -636,6 +894,20 @@ class Composer(
 
     private companion object {
         const val FIELD = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        /** The row's presses (the mock's `.cbtn`): 42dp squares, 13 round, 2 apart, their glyphs 20dp. */
+        const val TOOL = 42
+        const val TOOL_RADIUS = 13f
+        const val TOOL_GAP = 2
+        const val GLYPH = 20
+        /** The sheet's model press: 36 wide (the mock's `.cbtn.model`). */
+        const val MODEL_SHEET = 36
+        /** The sheet's rhythm (the mock's `.sheet.compose` gap), and its row's reach past the sheet's padding. */
+        const val SHEET_GAP = 12
+        const val SHEET_FLUSH = 6
+        /** A pill's plate, its glyph, and the room above and below it that makes its target a finger's. */
+        const val PILL = 28
+        const val PILL_GLYPH = 13
+        const val PILL_SLACK = 10
         /** How long the box waits after a keystroke before keeping the draft. */
         const val DRAFT_DELAY = 400L
         const val SEARCH_DELAY = 150L

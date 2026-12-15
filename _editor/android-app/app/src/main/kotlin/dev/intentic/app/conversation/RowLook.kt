@@ -1,18 +1,23 @@
 package dev.intentic.app.conversation
 
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.text.TextPaint
 import android.util.TypedValue
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.TypefaceCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.Spans
 import kotlin.math.roundToInt
 
 /**
- * What a row is drawn with: the theme's inks, the bundled faces, and one text paint per kind per thread, since a row
- * laid out on a worker must not share a paint with one the main thread is drawing.
+ * What a row is drawn with: the theme's inks, the bundled faces at the web's transcript size (13.2, its notices 12.1,
+ * one weight lighter by night, as Ui.Type has them), and one text paint per kind per thread, since a row laid out on a
+ * worker must not share a paint with one the main thread is drawing.
  */
 class RowLook(private val context: Context) {
     private val metrics = context.resources.displayMetrics
@@ -26,10 +31,25 @@ class RowLook(private val context: Context) {
         success = context.getColor(R.color.success),
         warning = context.getColor(R.color.warning),
         inset = context.getColor(R.color.overlay),
+        // The web's well (the mock's `--well`) under a code block, and the boring tier's wash under inline code (its
+        // `code` background), per look.
+        well = context.getColor(R.color.terminal),
+        code = context.getColor(R.color.button_boring),
+        keyword = context.getColor(R.color.syntax_keyword),
+        string = context.getColor(R.color.syntax_string),
+        function = context.getColor(R.color.syntax_function),
+        number = context.getColor(R.color.syntax_number),
+        comment = context.getColor(R.color.syntax_comment),
     )
-    val bubble = context.getColor(R.color.card)
+    /** The hairline round a code block (the mock's `.code` border). */
+    val wellEdge = context.getColor(R.color.line_subtle)
+    /** The reader's own words' fill (the web's `--chat-prompt-fill`). */
+    val bubble = context.getColor(R.color.bubble)
+    /** A framed row's (a report's) fill and rule. */
+    val box = context.getColor(R.color.card)
     val cardLine = context.getColor(R.color.line)
-    val sans: Typeface = requireNotNull(ResourcesCompat.getFont(context, R.font.public_sans))
+    private val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val sans: Typeface = TypefaceCompat.create(context, ResourcesCompat.getFont(context, R.font.public_sans), if (night) 300 else 400, false)
     val mono: Typeface = requireNotNull(ResourcesCompat.getFont(context, R.font.jetbrains_mono))
 
     fun dp(value: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, metrics).roundToInt()
@@ -44,10 +64,21 @@ class RowLook(private val context: Context) {
         }
     }
 
-    private val body = paint(15f, inks.content)
-    private val notice = paint(13f, inks.muted)
+    private val body = paint(BODY, inks.content)
+    private val notice = paint(NOTICE, inks.muted)
 
     fun paintFor(kind: Int): TextPaint = (if (kind == Spans.VIEW_NOTICE) notice else body).get()!!
+
+    /**
+     * The line spacing that sets a kind's lines 1.625 of its size apart, as the web's transcript does, given as the
+     * multiple of the face's own line height that StaticLayout (and the selectable stand-in) takes. A multiple, so a
+     * heading's bigger line keeps the same proportion, as a CSS line-height number does.
+     */
+    fun lineSpacing(kind: Int): Float {
+        val paint = paintFor(kind)
+        val metrics = paint.fontMetrics
+        return LINE * paint.textSize / (metrics.descent - metrics.ascent)
+    }
 
     // One drawable per glyph, made the first time a row draws it and tinted as each draws it: main thread only.
     private val glyphs = arrayOfNulls<Drawable>(GLYPHS)
@@ -60,8 +91,23 @@ class RowLook(private val context: Context) {
         return context.getDrawable(drawable)?.mutate()?.also { glyphs[id] = it }
     }
 
+    // The fade a code block's lines go out in before its Copy, one per block colour, shared by every row: main thread only.
+    private var fadeWash = 0
+    private var fade: Shader? = null
+
+    /** A code block's fade, [width] wide from its block's clear [wash] to the wash itself, for drawing on the main thread. */
+    fun copyFade(wash: Int, width: Int): Shader {
+        fade?.takeIf { fadeWash == wash }?.let { return it }
+        fadeWash = wash
+        return LinearGradient(0f, 0f, width.toFloat(), 0f, wash and 0x00FFFFFF, wash, Shader.TileMode.CLAMP).also { fade = it }
+    }
+
     private companion object {
         /** An icon span's glyph is its argument's low byte. */
         const val GLYPHS = 256
+        /** The transcript's body and its notices, in sp (Ui.Type.BODY and META), and its line height. */
+        const val BODY = 13.2f
+        const val NOTICE = 12.1f
+        const val LINE = 1.625f
     }
 }

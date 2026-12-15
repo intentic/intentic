@@ -12,12 +12,12 @@ use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
 use crate::wire::Endpoint;
 use crate::wire::act::{
-    ARCHIVE, ARCHIVED, AUTO_APPROVE, Accepted, AgentAutoApprove, AgentIds, AgentLand, AgentReact,
-    AgentRename, AgentSearchResult, AgentStopFamily, AgentStopWatching, AgentsArchived,
-    AgentsMoved, AutoApproved, ChatRoute, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch,
-    LAND, LandResult, MessageReceipt, ModelPick, Placement, REACT, RENAME, REPLY, ROUTE_CHAT,
-    Reply, RouteChat, SEARCH, SEND, STEER, STOP, STOP_FAMILY, STOP_WATCHING, SendMessage, Steer,
-    StopAnswer, StopResult, StopTurn, UNARCHIVE, search_query,
+    ARCHIVE, ARCHIVED, AUTO_APPROVE, AgentAutoApprove, AgentIds, AgentReact, AgentRename,
+    AgentSearchResult, AgentStopFamily, AgentStopWatching, AgentsArchived, AgentsMoved,
+    AutoApproved, ChatRoute, Decision, FamilyStopped, FreshKind, FreshOf, FromBranch,
+    MessageReceipt, ModelPick, Placement, REACT, RENAME, ROUTE_CHAT, Reply, RouteChat, SEARCH,
+    SEND, STEER, STOP, STOP_FAMILY, STOP_WATCHING, SendMessage, Steer, StopAnswer, StopResult,
+    StopTurn, UNARCHIVE, search_query,
 };
 use crate::wire::agents::{AgentSummary, AgentsList};
 use crate::wire::lenient::True;
@@ -115,6 +115,7 @@ impl Client {
         fork_of: Option<crate::bridge::ForkOf>,
     ) -> Result<Outcome, SessionError> {
         let sandbox = self.open_sandbox().await?;
+        let starts = agent.is_none();
         let outgoing = Outgoing {
             agent: agent.unwrap_or_else(uuid),
             message_id: uuid(),
@@ -130,6 +131,10 @@ impl Client {
             outbox.push(outgoing.clone());
             store.put_json(&outbox_key(&sandbox), &outbox)
         });
+        // A new conversation's card stands on the board at once (redesign area 2, asks.rs).
+        if starts {
+            self.starting(&sandbox, &outgoing.agent, &outgoing.text);
+        }
         if let Some(rows) = self.conversation(&outgoing.agent)
             && let Ok(mut held) = rows.lock()
         {
@@ -159,6 +164,9 @@ impl Client {
             }),
             Err(error) => {
                 self.unqueue(&sandbox, &outgoing.message_id);
+                if starts {
+                    self.not_started(&sandbox, &outgoing.agent);
+                }
                 Err(error)
             }
         }
@@ -293,12 +301,6 @@ impl Client {
         let _: StopResult = self.call(&sandbox, STOP.path, &stop).await?;
         Ok(Outcome::Done)
     }
-
-    pub(super) async fn answer(&self, answer: CardAnswer) -> Result<Outcome, SessionError> {
-        let sandbox = self.open_sandbox().await?;
-        let _: Accepted = self.call(&sandbox, REPLY.path, &reply(answer)).await?;
-        Ok(Outcome::Done)
-    }
 }
 
 /// The daemon's message for what the outbox kept, with Auto's `pick` (when it made one) in place of the model picks.
@@ -388,7 +390,7 @@ impl Client {
         self.call(sandbox, &path, &body).await
     }
 
-    async fn read<O: serde::de::DeserializeOwned>(
+    pub(super) async fn read<O: serde::de::DeserializeOwned>(
         &self,
         sandbox: &str,
         path_and_query: &str,
@@ -470,27 +472,6 @@ impl Client {
             .await?;
         self.cards_answered(&sandbox, vec![card]);
         Ok(Outcome::Done)
-    }
-
-    pub(super) async fn land(&self, agent: String) -> Result<Outcome, SessionError> {
-        let sandbox = self.open_sandbox().await?;
-        let result: LandResult = self
-            .post_input(&sandbox, LAND, &AgentLand { id: agent })
-            .await?;
-        if result.landed {
-            return Ok(Outcome::Done);
-        }
-        // The files that would not merge, by name: what the reader can act on.
-        let paths: Vec<String> = result
-            .conflicts
-            .iter()
-            .flatten()
-            .flat_map(|repo| repo.paths.iter().map(|path| path.path.clone()))
-            .collect();
-        Ok(Outcome::Failed {
-            message: paths.join(", "),
-            code: Some("LAND_REFUSED".into()),
-        })
     }
 
     pub(super) async fn react(
@@ -615,7 +596,7 @@ impl Client {
 
 /// An input's path and body as oRPC's OpenAPI handler reads them: each `{name}` of the path from the field of that
 /// name, the rest the JSON body.
-fn path_and_body(
+pub(super) fn path_and_body(
     endpoint: Endpoint,
     input: &impl Serialize,
 ) -> Result<(String, serde_json::Value), SessionError> {
@@ -641,7 +622,7 @@ fn path_and_body(
     Ok((endpoint.path_with(&pairs), body))
 }
 
-fn reply(answer: CardAnswer) -> Reply {
+pub(super) fn reply(answer: CardAnswer) -> Reply {
     match answer {
         CardAnswer::Plan {
             request_id,

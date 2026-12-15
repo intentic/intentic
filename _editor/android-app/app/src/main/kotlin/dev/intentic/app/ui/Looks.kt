@@ -7,7 +7,8 @@ import android.view.ContextThemeWrapper
 
 /**
  * The look the app wears, one of the web's five (Settings ▸ Appearance): `system` follows the phone, `light` and `dark`
- * pin a scheme, and `sanctum` and `silver` are the web's dark skins, which the native screens draw as dark. The web's settings change it
+ * pin a scheme, and `sanctum` and `silver` are the web's dark skins. The native screens have one night look, Sanctum's
+ * (scripts/theme.mjs), which `dark`, `sanctum` and `silver` all draw as. The web's settings change it
  * (the WebView's `setLook`), it is kept across starts, and the WebView is handed it on its first load.
  */
 object Looks {

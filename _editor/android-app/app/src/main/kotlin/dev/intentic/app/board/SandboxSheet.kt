@@ -2,61 +2,148 @@ package dev.intentic.app.board
 
 import android.app.Activity
 import android.content.Context
+import android.text.TextUtils
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import dev.intentic.app.R
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.SandboxRow
-import dev.intentic.app.web.WebActivity
+import dev.intentic.app.core.SandboxWaiting
+import dev.intentic.app.shell.countBadge
+import dev.intentic.app.shell.sandboxLogo
+import dev.intentic.app.ui.Ui
 
 /**
- * The sandbox switcher: a sheet up from the bottom listing every sandbox the account can open, the open one ticked,
- * each with the reader's role there, where it runs and whether it sleeps (the web's SandboxSwitcher and its Menu page's
- * Sandboxes); then Add sandbox, the web's own dialog in the WebView.
+ * The sandbox sheet (redesign area 3, the mock's Sandboxes sheet): every sandbox the account can open, each its logo,
+ * its name with Shared on one shared with the reader, and one line of where it runs (asleep while it sleeps); at its end
+ * what waits there for the reader, or the open one's tick, it raised out of the sheet. A setup left unfinished says so in
+ * the warning's ink and opens Home, which finishes it. Add, at the top, is the web's own Add sandbox dialog. The shell
+ * keeps one and [prepare]s it while the app is idle; a showing with nothing changed builds no row.
  */
-class SandboxSheet(private val activity: Activity, private val pick: (SandboxRow) -> Unit) {
-    fun show(sandboxes: List<SandboxRow>, open: String?) {
-        val sheet = Sheet(activity)
-        sheet.heading(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), allSandboxes(sheet))
-        rows(sheet, sandboxes, open, activity, pick)
+class SandboxSheet(
+    private val activity: Activity,
+    private val pick: (SandboxRow) -> Unit,
+    private val place: (path: String, title: String) -> Unit,
+) {
+    private val sheet = Sheet(activity)
+    private val ui = sheet.ui
+    private var drawn: Triple<List<SandboxRow>, String?, List<SandboxWaiting>>? = null
+
+    /** Built ahead, for the first press: its window, and its rows as they stand. */
+    fun prepare(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
+        fill(sandboxes, open, waiting)
+        sheet.prepare()
+    }
+
+    fun show(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
+        fill(sandboxes, open, waiting)
         sheet.show()
     }
 
-    private fun allSandboxes(sheet: Sheet) =
-        sheet.ui.iconButton(R.drawable.ic_board_grid, activity.getString(R.string.home_open)) {
-            sheet.dismiss()
-            WebActivity.open(activity, "/home", activity.getString(R.string.home_open))
-        }.apply { setImageDrawable(sheet.ui.icon(R.drawable.ic_board_grid, R.color.muted)) }
+    fun dismiss() = sheet.dismiss()
 
-    companion object {
-        /** The sandbox rows, Add sandbox, and the setups left unfinished: the switcher's and the menu's alike. */
-        fun rows(sheet: Sheet, sandboxes: List<SandboxRow>, open: String?, activity: Activity, pick: (SandboxRow) -> Unit) {
-            for (sandbox in sandboxes.filter { !it.unfinished }) {
-                val isOpen = sandbox.id == open
-                val end = android.widget.LinearLayout(activity).apply {
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    if (sandbox.shared) addView(sheet.pill(activity.getString(R.string.shared_shared)))
-                    addView(sheet.icon(R.drawable.ic_check, R.color.accent).apply { visibility = if (isOpen) android.view.View.VISIBLE else android.view.View.INVISIBLE })
-                }
-                sheet.row(sandbox.name, hint = meta(activity, sandbox), ink = if (isOpen) R.color.link else R.color.content, end = end, selected = isOpen) {
-                    if (!isOpen) pick(sandbox)
-                }
-            }
-            sheet.row(activity.getString(R.string.sandbox_words_add_sandbox), R.drawable.ic_add) {
-                WebActivity.open(activity, "/home?add=sandbox", activity.getString(R.string.sandbox_words_add_sandbox))
-            }
-            val unfinished = sandboxes.filter { it.unfinished }
-            if (unfinished.isNotEmpty()) {
-                sheet.heading(activity.getString(R.string.shared_unfinished_setup))
-                for (sandbox in unfinished) {
-                    val label = activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name)
-                    sheet.row(label, end = sheet.icon(R.drawable.ic_board_chevron)) { WebActivity.open(activity, "/home", label) }
+    private fun fill(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
+        val next = Triple(sandboxes, open, waiting)
+        if (next == drawn) return
+        drawn = next
+        sheet.clear()
+        sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), addButton())
+        val needs = waiting.associate { it.sandbox to (it.needsYou?.toInt() ?: 0) }
+        for (sandbox in sandboxes) {
+            val isOpen = sandbox.id == open
+            val row = row(sandbox, isOpen, needs[sandbox.id] ?: 0)
+            sheet.add(row, selected = isOpen) {
+                when {
+                    sandbox.unfinished -> place("/home", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
+                    !isOpen -> pick(sandbox)
                 }
             }
         }
+    }
 
-        /** The row's second line: the reader's role there, where it runs, and whether it is asleep or starting. */
-        fun meta(context: Context, sandbox: SandboxRow): String =
+    // The mock's `boring sm` Add: the boring plate 28 tall inside a finger's 48, its plus before its word.
+    private fun addButton(): TextView {
+        val label = activity.getString(R.string.sandbox_words_add_sandbox)
+        return ui.button(activity.getString(R.string.ui_action_add), Ui.Tier.BORING) {
+            sheet.dismiss()
+            place("/home?add=sandbox", label)
+        }.apply {
+            contentDescription = label
+            setCompoundDrawablesRelative(ui.icon(R.drawable.glyph_plus, R.color.button_boring_content).apply { setBounds(0, 0, ui.dp(14), ui.dp(14)) }, null, null, null)
+            compoundDrawablePadding = ui.dp(6)
+            background = ui.press(ui.buttonFace(Ui.Tier.BORING), Ui.BUTTON_RADIUS, insetY = 10)
+            setPadding(ui.dp(10), 0, ui.dp(10), 0)
+        }
+    }
+
+    private fun row(sandbox: SandboxRow, isOpen: Boolean, waiting: Int): View {
+        val name = ui.text(sandbox.name, Ui.Type.ITEM).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val top = ui.row(name).apply { if (sandbox.shared) addView(tag(activity.getString(R.string.shared_shared))) }
+        val line = if (sandbox.unfinished) {
+            ui.text(activity.getString(R.string.shared_unfinished_setup), Ui.Type.META, R.color.warning)
+        } else {
+            ui.text(where(activity, sandbox), Ui.Type.META, R.color.muted).apply {
+                val glyph = if (sandbox.placement == Placement.Cloud) R.drawable.glyph_cloud else R.drawable.glyph_desktop
+                setCompoundDrawablesRelative(ui.icon(glyph, R.color.muted).apply { setBounds(0, 0, ui.dp(12), ui.dp(12)) }, null, null, null)
+                compoundDrawablePadding = ui.dp(5)
+            }
+        }
+        line.maxLines = 1
+        line.ellipsize = TextUtils.TruncateAt.END
+        val texts = ui.column(top, line).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(12) }
+        }
+        val end: View? = when {
+            isOpen -> glyph(R.drawable.glyph_check, R.color.accent, 18)
+            sandbox.unfinished -> glyph(R.drawable.glyph_chevron_right, R.color.faint, 16)
+            waiting > 0 -> countBadge(ui, waiting).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ui.dp(18)).apply { marginStart = ui.dp(8) }
+            }
+            else -> null
+        }
+        return ui.row(sandboxLogo(ui, sandbox.name), texts).apply {
+            end?.let(::addView)
+            minimumHeight = ui.dp(56)
+            setPadding(ui.dp(18), ui.dp(8), ui.dp(20), ui.dp(8))
+            contentDescription = listOfNotNull(
+                sandbox.name,
+                activity.getString(R.string.shared_shared).takeIf { sandbox.shared },
+                line.text,
+                waiting.takeIf { it > 0 && !isOpen }?.let { activity.resources.getQuantityString(R.plurals.agents_agents_view_waiting_in_sandbox, it, it.toString(), sandbox.name) },
+            ).joinToString(", ")
+        }
+    }
+
+    // The mock's `.tag`: a word in a ringed pill beside the name.
+    private fun tag(text: String): TextView =
+        ui.text(text, TAG, R.color.muted).apply {
+            setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(1))
+            background = ui.surface(R.color.overlay, radius = 999, stroke = R.color.line_strong)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) }
+        }
+
+    private fun glyph(drawable: Int, tint: Int, size: Int): View =
+        ImageView(activity).apply {
+            setImageDrawable(ui.icon(drawable, tint))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)).apply { marginStart = ui.dp(8) }
+        }
+
+    companion object {
+        private val TAG = Ui.Type(11f, 500, 1.3f)
+
+        /**
+         * The row's one line: where it runs (the machine's name first for one of the reader's own), and whether it is
+         * asleep, starting or not answering.
+         */
+        fun where(context: Context, sandbox: SandboxRow): String =
             listOfNotNull(
-                role(context, sandbox.role),
+                sandbox.placementDetail.takeIf { sandbox.placement == Placement.Own },
                 context.getString(
                     when (sandbox.placement) {
                         Placement.Cloud -> R.string.sandbox_placement_cloud_label
@@ -72,7 +159,7 @@ class SandboxSheet(private val activity: Activity, private val pick: (SandboxRow
                 },
             ).joinToString(" · ")
 
-        /** Where it runs, in the placement's long words (`placement.ts`), for the menu's open sandbox. */
+        /** Where it runs, in the placement's long words (`placement.ts`), for More's open sandbox. */
         fun placement(context: Context, sandbox: SandboxRow): String {
             val detail = sandbox.placementDetail
             return when (sandbox.placement) {
@@ -81,18 +168,6 @@ class SandboxSheet(private val activity: Activity, private val pick: (SandboxRow
                 Placement.Shared -> context.getString(R.string.sandbox_placement_shared_detail)
             }
         }
-
-        /** The tier's word as the web's Access page says it; one this build does not know, as the platform said it. */
-        fun role(context: Context, tier: String): String =
-            when (tier) {
-                "owner" -> context.getString(R.string.sandbox_sandbox_access_word_owner)
-                "maintainer" -> context.getString(R.string.sandbox_sandbox_access_maintainer)
-                "writer" -> context.getString(R.string.sandbox_sandbox_access_writer)
-                "collaborator" -> context.getString(R.string.sandbox_sandbox_access_collaborator)
-                "viewer" -> context.getString(R.string.sandbox_sandbox_access_viewer)
-                "guest" -> context.getString(R.string.sandbox_sandbox_access_guest)
-                else -> tier
-            }
 
         private val TIERS = listOf("guest", "viewer", "collaborator", "writer", "maintainer", "owner")
 

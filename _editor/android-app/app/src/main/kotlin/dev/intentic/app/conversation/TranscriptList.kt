@@ -30,9 +30,9 @@ import java.util.TimeZone
 
 /**
  * The conversation's list: a RecyclerView whose count and notifications follow Event.Rows exactly, over the layouts a
- * [RowCache] makes. It stays on the newest row while the reader is at the bottom, asks for the page above ([older])
- * when the top comes into view, and says once, from inside the frame that first draws rows, that it is drawing them
- * ([drawn]).
+ * [RowCache] makes. It stays on the newest row until the reader scrolls away from it ([Follow]), whatever else resizes
+ * it (the keyboard, a rotation, the deck), asks for the page above ([older]) when the top comes into view, and says
+ * once, from inside the frame that first draws rows, that it is drawing them ([drawn]).
  */
 class TranscriptList(
     context: Context,
@@ -62,14 +62,53 @@ class TranscriptList(
     var more = false
         private set
 
+    /** What the chrome over the rows hears as they are read ([Reading]). */
+    interface Reader {
+        /** The list scrolled by [dy] (toward newer rows when positive), or laid out again (0). */
+        fun scrolled(dy: Int)
+
+        /** Whether the list follows its bottom, or how many rows came below it since it stopped, changed. */
+        fun moved()
+
+        /** Rows above the ones on screen moved, or the conversation was drawn anew: what was read off them is stale. */
+        fun changed()
+    }
+
+    var reader: Reader? = null
+
+    private val follow = Follow()
+
+    /** The list is at its bottom, and stays there as rows come. */
+    val following: Boolean get() = follow.following
+
+    /** Rows, other than hidden ones, that came below while the list was away from its bottom. */
+    var fresh = 0
+        private set
+
     val view: RecyclerView = RecyclerView(context).apply {
         layoutManager = Rows(context).apply { stackFromEnd = true }
         adapter = rows
         itemAnimator = null
         setItemViewCacheSize(VIEW_CACHE)
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) = askOlder()
+            override fun onScrollStateChanged(view: RecyclerView, newState: Int) {
+                when (newState) {
+                    RecyclerView.SCROLL_STATE_DRAGGING -> follow.dragged()
+                    RecyclerView.SCROLL_STATE_IDLE -> follow.settled()
+                }
+            }
+
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                askOlder()
+                moved(dy)
+                reader?.scrolled(dy)
+            }
         })
+        // The keyboard came or went, the screen turned, the deck or the composer changed height: a list that follows
+        // is put back on its bottom, after the layout that moved it.
+        addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop && follow.following) post(::stay)
+        }
     }
 
     init {
@@ -92,8 +131,10 @@ class TranscriptList(
         val agent = agent ?: return
         when (action) {
             Spans.ACT_FOLD -> {
-                // The row opens downwards, as on the web: its top stays where the finger found it (see [hold]).
+                // The row opens downwards, as on the web: its top stays where the finger found it (see [hold]), and the
+                // list stops following, since the reader is reading that row.
                 view.layoutManager?.findViewByPosition(index)?.let { holding = index to it.top }
+                leave()
                 Calls.send(Request.Fold(RequestFoldInner(agent = agent, index = index.toUInt(), part = value.toUInt())))
             }
             Spans.ACT_TARGET -> Core.rowTarget(agent, index, value)?.let(::go)
@@ -140,6 +181,7 @@ class TranscriptList(
     private fun keep(index: Int) {
         val top = view.layoutManager?.findViewByPosition(index)?.top ?: return
         holding = index to top
+        leave()
         hold()
     }
 
@@ -183,7 +225,8 @@ class TranscriptList(
             return
         }
         settle()
-        val pinned = !view.canScrollVertically(1)
+        val pinned = follow.following
+        val before = rows.count
         rows.shifted(notice)
         rows.count = counter.count
         when (notice) {
@@ -192,7 +235,7 @@ class TranscriptList(
                 // The rows the first frame shows, laid out on every worker at once rather than one by one on this thread.
                 cache.buildNow(notice.count - FIRST_SCREEN, notice.count)
                 rows.notifyDataSetChanged()
-                view.scrollToPosition(notice.count - 1)
+                toFoot(notice.count - 1)
             }
             is Notice.Inserted -> {
                 cache.inserted(notice.at, notice.count)
@@ -210,10 +253,79 @@ class TranscriptList(
         }
         // A row growing at the bottom needs no scroll: the list lays out from its end, so the rest move up. A new row
         // below the last one does.
-        if (pinned && counter.count > 0) view.scrollToPosition(counter.count - 1)
+        if (pinned && counter.count > 0) toFoot(counter.count - 1)
+        // Rows that came below while the reader is up the list are counted for its "↓ 3 new".
+        if (notice is Notice.All) {
+            fresh = 0
+            follow.reset()
+            reader?.moved()
+        } else if (!pinned && notice is Notice.Inserted && notice.at >= before) {
+            fresh += (notice.at until notice.at + notice.count).count { cache.get(it).kind != Spans.VIEW_HIDDEN }
+            reader?.moved()
+        }
+        if (notice !is Notice.Changed) reader?.changed()
         hold()
         main.post(::askOlder)
     }
+
+    // Whether the list still follows its bottom after it moved by [dy]; one that follows yet was left short of it by
+    // anything but the reader goes back.
+    private fun moved(dy: Int) {
+        val bottom = !view.canScrollVertically(1)
+        if (follow.scrolled(dy, bottom)) {
+            if (follow.following) fresh = 0
+            reader?.moved()
+        }
+        if (follow.strayed(bottom)) view.post(::stay)
+    }
+
+    private fun stay() {
+        if (follow.strayed(!view.canScrollVertically(1)) && rows.count > 0) toFoot(rows.count - 1)
+    }
+
+    // Row [last]'s foot on the list's. Laid out from its end, the list puts a row it scrolls to that is taller than
+    // itself, or cut off below, with its foot on the list's foot; an offset would put the row's top at the top instead.
+    private fun toFoot(last: Int) = view.scrollToPosition(last)
+
+    // The reader went somewhere in the conversation themselves: the list stops following until it is back at the bottom.
+    private fun leave() {
+        if (follow.leave()) reader?.moved()
+    }
+
+    /** Shows row [index] where the list puts it, as "Show in chat" asks: the list stops following. */
+    fun show(index: Int) {
+        if (index !in 0 until rows.count) return
+        leave()
+        view.scrollToPosition(index)
+    }
+
+    /** Back to the newest row, following it again: the "↓ 3 new" pill's press. Far off, it jumps most of the way first. */
+    fun toBottom() {
+        val last = rows.count - 1
+        if (last < 0) return
+        val shown = (view.layoutManager as LinearLayoutManager).findLastVisibleItemPosition()
+        if (last - shown > NEAR) view.scrollToPosition(last - NEAR)
+        view.smoothScrollToPosition(last)
+        fresh = 0
+        reader?.moved()
+    }
+
+    /** Scrolls row [index] to the top, under the bar: the pinned prompt's press. */
+    fun reveal(index: Int) {
+        if (index !in 0 until rows.count) return
+        leave()
+        (view.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, 0)
+    }
+
+    /** The row of the prompt that starts the turn holding row [index]; -1 when that turn has none here. */
+    fun turnStart(index: Int): Int = agent?.takeIf { index in 0 until rows.count }?.let { Core.turnStart(it, index) }?.takeIf { it in 0 until rows.count } ?: -1
+
+    /**
+     * The words of row [index], as the list draws them: a pinned prompt's. Without the row's icons: each stands on a
+     * U+FFFC that only the row's own span draws, and a plain line would show it as a boxed "OBJ".
+     */
+    fun promptText(index: Int): String =
+        rowsFor().get(index).text.toString().replace(GLYPH_PLACE, "").replace(SPACES, " ").trim()
 
     private val streamed = java.util.TreeSet<Int>()
     private var framing = false
@@ -302,11 +414,16 @@ class TranscriptList(
         const val FILE = "file:"
         /** A file reference's line, as `path:12` or `path:12:3`. */
         val LINE = Regex(""":(\d+)(?::\d+)?$""")
+        /** What a row's icon stands on (the core's `GLYPH_PLACE`), and the run of spaces left where one was taken out. */
+        const val GLYPH_PLACE = "\uFFFC"
+        val SPACES = Regex(""" {2,}""")
         /** Rows laid out before the first frame: more than a phone's screen of them. */
         const val FIRST_SCREEN = 16
         const val VIEW_CACHE = 12
         /** How close to the top the first row on screen may be before the page above is asked for. */
         const val OLDER_WITHIN = 2
+        /** How many rows from the bottom "↓" scrolls smoothly; from further off it jumps to this far first. */
+        const val NEAR = 12
         val REBUILT = Any()
     }
 }

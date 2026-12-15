@@ -2,15 +2,16 @@ package dev.intentic.app.conversation
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
-import android.view.Gravity
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.ColorRes
-import androidx.core.view.ViewCompat
 import dev.intentic.app.R
 import dev.intentic.app.core.AskCard
 import dev.intentic.app.core.EndingKind
@@ -18,17 +19,12 @@ import dev.intentic.app.core.SessionFacts
 import dev.intentic.app.core.SessionJob
 import dev.intentic.app.ui.Ui
 
-/** What the dock's strips ask of the screen. */
-interface DockHost : AskHost {
+/** What the dock's strips and its deck ask of the screen. */
+interface DockHost : DeckHost {
     /** Carries the turn on where it stopped (Continue, Try again). */
     fun carryOn()
 
     fun restore()
-
-    fun land()
-
-    /** The conversation's Changes, where its work is reviewed. */
-    fun review()
 
     fun stopJob(job: String)
 
@@ -42,37 +38,28 @@ interface DockHost : AskHost {
 data class Editing(val messageId: String, val drops: Int)
 
 /**
- * What sits over the composer, as the web's dock: the strips about the session (archived, a wall the turn keeps
- * hitting, the turn's stop, jobs left running, work to land, an edit under way), then every card waiting on a person,
- * the open one whole and the rest folded to a line. Capped to part of the screen, so the transcript keeps room.
+ * What sits over the composer: the strips about the session, one line each (an edit under way, archived, a wall the
+ * turn keeps hitting, the turn's stop, jobs left running, a land under way or refused), over the [AskDeck] of
+ * everything waiting on the person, its work ready to land among them.
  */
 @SuppressLint("ViewConstructor")
-class AskDock(private val ui: Ui, private val host: DockHost) : ScrollView(ui.context) {
+class AskDock(private val ui: Ui, private val host: DockHost) : LinearLayout(ui.context) {
     private val context = ui.context
-    private val cards = AskCards(ui, host)
     private val strips = ui.column()
-    private val asks = ui.column()
-    private var shownAsks: List<AskCard> = emptyList()
+    private val deck = AskDeck(ui, host)
     private var shownStrips: Any? = null
-    private var picked: String? = null
-    private var folded = false
-    private var seen = HashSet<String>()
+    private var asks: List<AskCard> = emptyList()
+    private var land: DeckItem.Land? = null
 
     init {
-        isFillViewport = false
-        addView(ui.column(strips, asks).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0) })
-        ViewCompat.setAccessibilityPaneTitle(this, context.getString(R.string.chat_ask_dock_waiting_on_you))
+        orientation = VERTICAL
+        addView(strips)
+        addView(deck, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // The mock's `.deck`: 10 in from the screen's sides; the composer's own padding is the gap below.
+        setPadding(ui.dp(10), 0, ui.dp(10), 0)
     }
 
-    // At most this share of the screen above the keyboard: the transcript keeps the rest.
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val room = (parent as? View)?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val cap = (room * SHARE).toInt()
-        val wanted = MeasureSpec.getSize(heightMeasureSpec)
-        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(minOf(cap, if (wanted > 0) wanted else cap), MeasureSpec.AT_MOST))
-    }
-
-    /** The strips, from the session's facts as they last came; nothing changes on screen while they read the same. */
+    /** The strips and the land card, from the session's facts as they last came; nothing changes while they read the same. */
     fun strips(facts: SessionFacts?, live: Boolean, editing: Editing?) {
         val state = Triple(facts, live, editing)
         if (state == shownStrips) return
@@ -81,12 +68,15 @@ class AskDock(private val ui: Ui, private val host: DockHost) : ScrollView(ui.co
         editing?.let { edit ->
             val detail = if (edit.drops > 1) context.getString(R.string.chat_chat_pane_below_replaced_send, (edit.drops - 1).toString())
             else context.getString(R.string.chat_chat_pane_replaced_send)
-            add(strips, strip(R.drawable.ic_msg_edit, R.color.link, context.getString(R.string.chat_chat_pane_editing_message), detail,
+            add(strip(R.drawable.ic_msg_edit, R.color.link, context.getString(R.string.chat_chat_pane_editing_message), detail,
                 quiet(R.string.chat_chat_pane_cancel_edit) { host.cancelEdit() }))
         }
+        land(if (facts != null && !facts.archived && !live && facts.status == "ready") {
+            DeckItem.Land(facts.diffFiles?.toInt(), (facts.diffInsertions ?: 0u).toInt(), (facts.diffDeletions ?: 0u).toInt())
+        } else null)
         if (facts == null) return
         if (facts.archived) {
-            add(strips, strip(R.drawable.ic_session_archive, R.color.subtle, context.getString(R.string.chat_chat_pane_notices_archived),
+            add(strip(R.drawable.ic_session_archive, R.color.subtle, context.getString(R.string.chat_chat_pane_notices_archived),
                 context.getString(R.string.chat_chat_pane_notices_archived_detail), quiet(R.string.ui_action_restore) { host.restore() }))
             return
         }
@@ -98,7 +88,7 @@ class AskDock(private val ui: Ui, private val host: DockHost) : ScrollView(ui.co
                 wall.workspace -> context.getString(R.string.chat_way_out_workspace)
                 else -> context.getString(R.string.chat_way_out_repeated, count.toString())
             }
-            add(strips, strip(R.drawable.ic_status_warning, R.color.warning, said, null,
+            add(strip(R.drawable.ic_status_warning, R.color.warning, said, null,
                 quiet(R.string.chat_way_out_try_again) { host.carryOn() },
                 bright(R.string.chat_way_out_new_conversation) { host.newChat() }))
         } ?: facts.press?.let { press ->
@@ -110,135 +100,92 @@ class AskDock(private val ui: Ui, private val host: DockHost) : ScrollView(ui.co
                     EndingKind.Stopped -> R.string.chat_turn_break_stopped_status
                 },
             )
-            add(strips, strip(R.drawable.ic_status_stopped, R.color.subtle, said, null, bright(R.string.ui_action_continue) { host.carryOn() }))
+            add(strip(R.drawable.ic_status_stopped, R.color.subtle, said, null, bright(R.string.ui_action_continue) { host.carryOn() }))
         }
-        if (facts.jobs.isNotEmpty()) add(strips, jobs(facts.jobs))
+        if (facts.jobs.isNotEmpty()) jobs(facts.jobs)
         when (facts.status) {
-            "ready" -> {
-                val files = facts.diffFiles?.toInt()
-                val detail = files?.let {
-                    "${context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, it, it.toString())}  +${facts.diffInsertions ?: 0u}  −${facts.diffDeletions ?: 0u}"
-                }
-                add(strips, strip(R.drawable.ic_msg_fork, R.color.success, context.getString(R.string.agents_agent_status_ready_to_land), detail,
-                    quiet(R.string.shared_review) { host.review() }, bright(R.string.agents_words_land_now) { host.land() }))
-            }
-            "landing" -> add(strips, strip(null, R.color.link, context.getString(R.string.agents_words_landing), null))
-            "conflict" -> add(strips, strip(R.drawable.ic_status_warning, R.color.warning, context.getString(R.string.agents_agent_status_land_conflict), null,
+            "landing" -> add(strip(null, R.color.link, context.getString(R.string.agents_words_landing), null))
+            "conflict" -> add(strip(R.drawable.ic_status_warning, R.color.warning, context.getString(R.string.agents_agent_status_land_conflict), null,
                 quiet(R.string.agents_agent_status_see_what_blocked) { host.review() }))
         }
     }
 
-    /** The cards waiting, oldest first. A card the reader opened stays open while newer ones arrive. */
+    /** The cards waiting, oldest first. */
     fun asks(list: List<AskCard>) {
-        val ids = list.map { it.card.requestId }
-        // A card the reader has not seen opens the dock again: it is the next step there is.
-        if (ids.any { it !in seen }) folded = false
-        seen = ids.toHashSet()
-        if (list == shownAsks) return
-        shownAsks = list
-        draw()
+        if (list == asks) return
+        asks = list
+        deal()
     }
 
-    /** From a card's stub in the transcript: opens the dock on it. */
-    fun answer(requestId: String) {
-        picked = requestId
-        folded = false
-        draw()
-        post { fullScroll(View.FOCUS_DOWN) }
+    private fun land(item: DeckItem.Land?) {
+        if (item == land) return
+        land = item
+        deal()
     }
 
-    /** Folds the open card to its line, as asking to see where it was made asks for the transcript. */
-    fun fold() {
-        if (folded) return
-        folded = true
-        draw()
-    }
+    private fun deal() = deck.items(asks.map { DeckItem.Ask(it) } + listOfNotNull(land))
 
-    private fun draw() {
-        asks.removeAllViews()
-        val list = shownAsks
-        val open = if (folded) null else (list.firstOrNull { it.card.requestId == picked } ?: list.firstOrNull())
-        for (ask in list) {
-            val view = if (ask == open) cards.open(ask) { fold() }
-            else cards.line(ask) {
-                picked = ask.card.requestId
-                folded = false
-                draw()
-            }
-            add(asks, view.apply { background = ui.surface(R.color.primary_tint, radius = 12) })
-        }
-    }
+    /** From a card's stub in the transcript: opens the deck on it. */
+    fun answer(requestId: String) = deck.show(requestId)
 
-    // The jobs a turn left running, each with its press to end it.
-    private fun jobs(jobs: List<SessionJob>): View {
-        val stuck = jobs.any { it.waitingSince != null }
-        val column = ui.column()
-        column.addView(strip(R.drawable.ic_status_awaiting, if (stuck) R.color.warning else R.color.subtle, context.getString(R.string.chat_chat_left_running_title),
-            context.getString(if (stuck) R.string.chat_chat_left_running_stuck_at_prompt else R.string.chat_chat_left_running_left_for_you)).apply { background = null })
+    /** Folds the deck to its head, as asking to see where a card was made asks for the transcript. */
+    fun fold() = deck.fold(true)
+
+    // A strip per job a turn left running, each with its press to end it.
+    private fun jobs(jobs: List<SessionJob>) {
         val now = System.currentTimeMillis()
+        val title = context.getString(R.string.chat_chat_left_running_title)
         for (job in jobs) {
             val waiting = job.waitingSince
             val detail = if (waiting != null) context.getString(R.string.chat_chat_left_running_at_prompt, elapsed(now - waiting.toLong()), job.program.orEmpty())
             else context.getString(R.string.chat_chat_left_running_running, elapsed(now - job.startedAt.toLong()))
-            val words = ui.column(
-                ui.text(job.label, 14f, 500, R.color.content).apply {
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                },
-                ui.text(detail, 12f, 400, if (waiting != null) R.color.warning else R.color.subtle),
-            ).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-            column.addView(ui.row(words, quiet(R.string.ui_action_stop) { host.stopJob(job.id) }).apply {
-                setPadding(ui.dp(42), 0, ui.dp(8), ui.dp(4))
-            })
+            add(strip(R.drawable.ic_status_awaiting, if (waiting != null) R.color.warning else R.color.subtle, "$title · ${job.label}", detail,
+                quiet(R.string.ui_action_stop) { host.stopJob(job.id) }))
         }
-        column.background = ui.surface(R.color.line_subtle, radius = 12)
-        return column
     }
 
-    /** One line of the dock: a glyph (a spinner when null), what it says, and its presses at the foot. */
+    /**
+     * One line of the dock: a glyph (a spinner when null), what it says with its detail after it in the muted ink, cut
+     * to the line, and its presses at the end.
+     */
     private fun strip(icon: Int?, @ColorRes tint: Int, title: CharSequence, detail: CharSequence?, vararg presses: View): View {
         val mark: View = if (icon == null) ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(ui.color(tint))
         } else ImageView(context).apply { setImageDrawable(ui.icon(icon, tint)) }
         mark.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        mark.layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply {
-            marginEnd = ui.dp(12)
-            topMargin = ui.dp(2)
+        mark.layoutParams = LayoutParams(ui.dp(16), ui.dp(16)).apply { marginEnd = ui.dp(10) }
+        val line = SpannableStringBuilder(title)
+        detail?.let {
+            line.append("  ")
+            val start = line.length
+            line.append(it)
+            line.setSpan(ForegroundColorSpan(ui.color(R.color.muted)), start, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val words = ui.column(ui.text(title, 14f, 600, R.color.content)).apply {
-            detail?.let { addView(ui.text(it, 13f, 400, R.color.muted)) }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        // Its words are one TalkBack stop, whole however the line cuts them; then each press on its own.
+        val words = ui.text(line, Ui.Type.ITEM).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            contentDescription = line.toString()
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
-        val top = ui.row(mark, words).apply {
-            gravity = Gravity.TOP
-            // Its words are one TalkBack stop: what the strip says, then each press on its own.
-            isFocusable = true
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        return ui.row(mark, words, *presses).apply {
+            minimumHeight = ui.dp(48)
+            setPadding(ui.dp(14), 0, ui.dp(4), 0)
+            background = ui.surface(R.color.line_subtle, radius = 14)
         }
-        val column = ui.column(top).apply {
-            setPadding(ui.dp(12), ui.dp(10), ui.dp(4), ui.dp(if (presses.isEmpty()) 10 else 4))
-            background = ui.surface(R.color.line_subtle, radius = 12)
-        }
-        if (presses.isNotEmpty()) column.addView(ui.row(*presses).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL })
-        return column
     }
 
     private fun quiet(label: Int, onClick: () -> Unit): TextView =
-        ui.button(context.getString(label), Ui.Tone.QUIET, onClick).apply { setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10)) }
+        ui.button(context.getString(label), Ui.Tier.QUIET, onClick = onClick).apply { setPadding(ui.dp(10), 0, ui.dp(10), 0) }
 
     private fun bright(label: Int, onClick: () -> Unit): TextView =
-        ui.button(context.getString(label), Ui.Tone.PRIMARY, onClick).apply {
-            setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = ui.dp(4)
-                marginEnd = ui.dp(8)
-                bottomMargin = ui.dp(6)
-            }
+        ui.button(context.getString(label), Ui.Tier.ACCENT, onClick = onClick).apply {
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(4) }
         }
 
-    private fun add(into: LinearLayout, view: View) {
-        into.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(6) })
+    private fun add(view: View) {
+        strips.addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(6) })
     }
 
     // How long a job has run, in the largest unit that fits: "3m", "2h", as the board says ages.
@@ -249,10 +196,5 @@ class AskDock(private val ui: Ui, private val host: DockHost) : ScrollView(ui.co
             minutes < 60 -> units.format(android.icu.util.Measure(minutes, android.icu.util.MeasureUnit.MINUTE))
             else -> units.format(android.icu.util.Measure(minutes / 60, android.icu.util.MeasureUnit.HOUR))
         }
-    }
-
-    private companion object {
-        /** The most of the screen the dock takes before it scrolls. */
-        const val SHARE = 0.55f
     }
 }

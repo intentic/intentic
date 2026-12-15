@@ -518,4 +518,108 @@
     <string name="chat_picker_accounts_allowance_used_up">Quota épuisé</string>
     <string name="ui_code_copy_code">Copier le code</string>
     <string name="ui_action_copy">Copier</string>
+    <string name="chat_picture_viewer_position">%1$s sur %2$s</string>
+    <string name="chat_chat_tabs_previous">Précédent</string>
+    <string name="ui_action_next">Suivant</string>
+    <string name="capabilities_capabilities_recommended_title">Recommandé</string>
+    <plurals name="chat_transcript_view_new_below">
+        <item quantity="one">%1$s nouveau</item>
+        <item quantity="many">%1$s nouveaux</item>
+        <item quantity="other">%1$s nouveaux</item>
+    </plurals>
+    <string name="chat_transcript_view_to_newest">Aller au plus récent</string>
+    <string name="ui_search_bar_search">Rechercher</string>
+    <string name="shell_words_account">Compte</string>
+    <string name="shell_shell_desktop_more_sections">Autres zones</string>
+    <string name="ui_action_add">Ajouter</string>
+    <plurals name="agents_agents_view_waiting_in_sandbox">
+        <item quantity="one">%1$s en attente dans %2$s</item>
+        <item quantity="many">%1$s en attente dans %2$s</item>
+        <item quantity="other">%1$s en attente dans %2$s</item>
+    </plurals>
+    <plurals name="agents_agents_view_waiting_in_sandboxes">
+        <item quantity="one">%1$s en attente dans %2$s sandboxes</item>
+        <item quantity="many">%1$s en attente dans %2$s sandboxes</item>
+        <item quantity="other">%1$s en attente dans %2$s sandboxes</item>
+    </plurals>
+    <string name="agents_agents_view_show_them">Afficher</string>
+    <plurals name="sandbox_recently_deleted_to_restore">
+        <item quantity="one">%1$s sandbox à restaurer</item>
+        <item quantity="many">%1$s sandboxes à restaurer</item>
+        <item quantity="other">%1$s sandboxes à restaurer</item>
+    </plurals>
+    <string name="sandbox_access_profiles_sandbox">Réglages du sandbox</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="sandbox_sandbox_attention_disk_low">Le disque est presque plein : %1$s libres (%2$s %%)</string>
+    <string name="sandbox_sandbox_attention_gpu_paused">Le travail GPU est en pause : ton ordinateur a signalé une réinitialisation du GPU</string>
+    <string name="sandbox_sandbox_attention_computer_away">%1$s est absent, dernière connexion %2$s</string>
+    <string name="workspace_save_panel_not_backed_up">Non sauvegardées</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Une reconstruction est nécessaire pour finir d\'installer vos nouvelles capacités</string>
+    <string name="sandbox_sandbox_attention_agent_proposed_change_to">L\'agent a proposé un changement de votre environnement</string>
+    <plurals name="sandbox_sandbox_attention_extensions_waiting">
+        <item quantity="one">%1$s extension attend votre approbation</item>
+        <item quantity="many">%1$s extensions attendent votre approbation</item>
+        <item quantity="other">%1$s extensions attendent votre approbation</item>
+    </plurals>
+    <string name="sandbox_sandbox_attention_desktop_sync_stopped">Synchronisation du bureau arrêtée sur %1$s, son dossier ne se synchronise plus</string>
+    <plurals name="sandbox_sandbox_attention_people_ask_for_access">
+        <item quantity="one">%1$s personne demande l\'accès</item>
+        <item quantity="many">%1$s personnes demandent l\'accès</item>
+        <item quantity="other">%1$s personnes demandent l\'accès</item>
+    </plurals>
+    <plurals name="sandbox_sandbox_attention_messages_unread">
+        <item quantity="one">%1$s fil de messages non lu</item>
+        <item quantity="many">%1$s fils de messages non lus</item>
+        <item quantity="other">%1$s fils de messages non lus</item>
+    </plurals>
+    <plurals name="sandbox_sandbox_attention_contact_requests">
+        <item quantity="one">%1$s sandbox demande à devenir un contact</item>
+        <item quantity="many">%1$s sandboxes demandent à devenir des contacts</item>
+        <item quantity="other">%1$s sandboxes demandent à devenir des contacts</item>
+    </plurals>
+    <string name="chat_effort_scale_minimal">Minimal</string>
+    <string name="chat_effort_scale_xhigh">Très élevé</string>
+    <string name="chat_effort_scale_max">Maximal</string>
+    <string name="chat_effort_scale_ultra">Ultra</string>
+    <string name="agents_agent_status_review_plan">Relire le plan</string>
+    <string name="processes_action_deny">Refuser</string>
+    <string name="chat_card_status_answered">Répondu</string>
+    <string name="chat_card_status_approved">Approuvé</string>
+    <string name="chat_card_status_allowed">Autorisé</string>
+    <string name="chat_card_status_denied">Refusé</string>
+    <string name="shell_phone_notifications_reply">Répondre</string>
+    <string name="shell_phone_notifications_read_plan">Lire le plan</string>
+    <string name="shell_phone_notifications_answered_with">Répondu : %1$s</string>
+    <string name="shell_phone_notifications_sent_with">Envoyé : %1$s</string>
+    <string name="shell_phone_notifications_ready_to_land">%1$s est prêt à intégrer</string>
+    <string name="shell_phone_notifications_news_channel">Nouvelles des agents</string>
+    <string name="shell_phone_notifications_news_channel_hint">Tours terminés, mentions et autres nouvelles de vos agents.</string>
+    <string name="settings_settings_notifications_chime_asks">Quand quelque chose vous attend</string>
+    <string name="settings_settings_notifications_chime_asks_hint">Une question, une permission ou un plan à approuver, un tour qui a échoué.</string>
+    <string name="chat_seal_asks_failed">Impossible d’envoyer votre réponse.</string>
+    <string name="agents_agent_card_couldnt_send_land_request">Impossible d\'envoyer la demande d\'intégration.</string>
+    <string name="sandbox_messages_composer_failed">Impossible d\'envoyer</string>
+    <string name="needs_card_switch_off">Bloqué</string>
+    <string name="chat_chat_quick_bar_agent_waiting_for_you">Votre agent vous attend</string>
+    <string name="shell_desktop_signal_finished">Tour terminé</string>
+    <string name="chat_chat_attachment_strip_shared_from">Partagé depuis %1$s</string>
+    <string name="chat_composer_voice_dictate_new_agent">Dicter à un nouvel agent</string>
+    <string name="agents_board_night_begin">Commencer la nuit</string>
+    <string name="agents_board_night_until">jusqu\'à %1$s</string>
+    <string name="agents_board_night_heading_day">Commencer la nuit maintenant</string>
+    <string name="agents_board_night_heading_night">Nuit jusqu\'à %1$s</string>
+    <string name="agents_board_night_when_day">Jusqu\'à %1$s, dans %2$s</string>
+    <string name="agents_board_night_when_hand">Commencée à %1$s · se termine dans %2$s</string>
+    <string name="agents_board_night_when_hours">Vos heures de nuit · se terminent dans %1$s</string>
+    <string name="agents_board_night_decide">Les agents n\'attendront pas vos réponses : ils prennent l\'option qu\'ils recommandent et listent ce qu\'ils ont décidé pour vous.</string>
+    <string name="agents_board_night_defer">Les agents n\'attendront pas vos réponses : ils terminent ce qui n\'en dépend pas et gardent la question pour le matin.</string>
+    <string name="agents_board_night_still_asks">Seulement tant que personne n\'est dans l\'éditeur. Les autorisations vous attendent toujours.</string>
+    <string name="agents_board_night_all_settings">Tous les réglages</string>
+    <string name="agents_board_night_good_night">Bonne nuit</string>
+    <string name="agents_board_night_end">Terminer la nuit</string>
+    <plurals name="sandbox_device_board_live_count">
+        <item quantity="one">%1$s actif</item>
+        <item quantity="many">%1$s actifs</item>
+        <item quantity="other">%1$s actifs</item>
+    </plurals>
 </resources>

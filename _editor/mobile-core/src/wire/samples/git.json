@@ -37,6 +37,56 @@
                 },
                 { "repo": "intentic", "branch": "hotfix", "mainBranch": "develop", "conflicted": [], "staged": [], "unstaged": [] }
             ]
+        },
+        "with scratch folders, cut short": {
+            "repos": [
+                {
+                    "repo": "root",
+                    "branch": "main",
+                    "mainBranch": "main",
+                    "conflicted": [{ "path": "src/app.ts", "status": "conflicted" }],
+                    "operation": "merge",
+                    "staged": [
+                        { "path": "README.md", "status": "modified", "additions": 3, "deletions": 1 },
+                        { "path": "src/export.ts", "status": "added", "additions": 40, "deletions": 0 }
+                    ],
+                    "unstaged": [
+                        { "path": "src/lib.ts", "status": "modified", "additions": 2, "deletions": 2 },
+                        { "path": "distribution.txt", "status": "modified", "additions": 1, "deletions": 0 },
+                        { "path": ".env", "status": "added" },
+                        { "path": "dist/index.js", "status": "added" },
+                        { "path": "dist/index.js.map", "status": "added" }
+                    ],
+                    "truncated": { "staged": 0, "unstaged": 50 },
+                    "scratch": [
+                        { "path": ".env", "reason": "secrets" },
+                        { "path": "dist/", "reason": "bulk", "files": 40, "bytes": 1840000 },
+                        { "path": "vendor/sdk/", "reason": "checkout" }
+                    ]
+                },
+                {
+                    "repo": "site",
+                    "branch": "main",
+                    "mainBranch": "main",
+                    "conflicted": [],
+                    "staged": [
+                        { "path": "pages/index.md", "status": "modified", "additions": 1, "deletions": 1 },
+                        { "path": "pages/pricing.md", "status": "added", "additions": 60, "deletions": 0 },
+                        { "path": "pages/old.md", "status": "deleted", "additions": 0, "deletions": 12 }
+                    ],
+                    "unstaged": [{ "path": "public/build/app.js", "status": "added" }],
+                    "truncated": { "staged": 5, "unstaged": 10 },
+                    "scratch": [{ "path": "public/build/", "reason": "bulk", "files": 200, "bytes": 52000000 }]
+                },
+                {
+                    "repo": "intentic",
+                    "branch": "hotfix",
+                    "mainBranch": "develop",
+                    "conflicted": [],
+                    "staged": [],
+                    "unstaged": [{ "path": "CHANGELOG.md", "status": "modified", "additions": 4, "deletions": 0 }]
+                }
+            ]
         }
     }
 }

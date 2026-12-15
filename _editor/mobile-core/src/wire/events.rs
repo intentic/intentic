@@ -1,7 +1,8 @@
 //! `GET /events`: the sandbox's one long-lived stream (`SystemEventSchema`), an oRPC event iterator over SSE. The app
 //! reads the hello (which build answers, which routes it serves), the heartbeat (liveness, and the fleet revision that
-//! proves no roster was dropped), boot progress, presence, and the fleet roster. The workspace and account frames the
-//! web's file tree and settings live on arrive as [`SystemEvent::Other`].
+//! proves no roster was dropped), boot progress, presence, the fleet roster, and the change notices the bottom bar's
+//! counts are read again on (redesign area 2): files, refs and repositories that moved, and the runtime domains that
+//! did. The tree and account frames the web's file tree and settings live on arrive as [`SystemEvent::Other`].
 
 use super::agents::AgentSummary;
 use super::endpoint::{Endpoint, query};
@@ -37,6 +38,27 @@ pub enum SystemEvent {
     Agents {
         agents: Vec<AgentSummary>,
         rev: Seq,
+    },
+    /// Workspace paths that changed on disk, root-relative; none means anything may have.
+    WorkspaceChanged {
+        paths: Vec<String>,
+    },
+    /// Repositories whose refs moved (a commit, a checkout, a land); `conversations` when only theirs did.
+    RefsChanged {
+        repos: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversations: Option<Vec<String>>,
+    },
+    /// The whole set of repositories, on any change.
+    ReposChanged {
+        repos: Vec<String>,
+    },
+    /// Which running-thing domains moved (`messages`, `panels`, `hosts`, `landings`...): the reads they back are stale.
+    #[serde(rename_all = "camelCase")]
+    RuntimeChanged {
+        domains: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        drafts_generation: Option<u64>,
     },
     /// Every frame this build does not read, and a known one whose shape it cannot (a daemon bug, since the contract's
     /// frames only grow).

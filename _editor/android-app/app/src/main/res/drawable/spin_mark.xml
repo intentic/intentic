@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Redesign area 3 (shell): the Run tile's turning mark while something runs (the mock's `.spin-mark`): a ring in the
+     strong rule with a quarter of it in the fill, turning once a second. An animated vector, so it turns on the
+     RenderThread and never asks the main thread for a frame. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="11dp"
+            android:height="11dp"
+            android:viewportWidth="12"
+            android:viewportHeight="12">
+            <path
+                android:pathData="M6,1.5 A4.5,4.5 0 1,1 6,10.5 A4.5,4.5 0 1,1 6,1.5"
+                android:strokeColor="@color/line_strong"
+                android:strokeWidth="1.6" />
+            <group
+                android:name="arc"
+                android:pivotX="6"
+                android:pivotY="6">
+                <path
+                    android:pathData="M6,1.5 A4.5,4.5 0 0,1 10.5,6"
+                    android:strokeColor="@color/primary_fill"
+                    android:strokeWidth="1.6" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="arc">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1000"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="rotation"
+                android:repeatCount="infinite"
+                android:valueFrom="0"
+                android:valueTo="360" />
+        </aapt:attr>
+    </target>
+</animated-vector>

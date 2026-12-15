@@ -5,6 +5,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.widget.LinearLayout
 import dev.intentic.app.R
+import dev.intentic.app.ui.Ui
 import dev.intentic.app.board.AgeText
 import dev.intentic.app.board.ageOf
 import dev.intentic.app.core.BoardCard
@@ -50,16 +51,16 @@ class ChatsSheet(private val activity: Activity, private val current: String?, p
             val words = query.trim()
             val found = others.filter { words.isEmpty() || (it.title ?: untitled).contains(words, ignoreCase = true) }.take(SHOWN)
             if (found.isEmpty()) {
-                listed.addView(ui.text(activity.getString(R.string.chat_past_chat_list_no_matching_chats), 14f, 400, R.color.subtle).apply {
+                listed.addView(ui.text(activity.getString(R.string.chat_past_chat_list_no_matching_chats), Ui.Type.BODY, R.color.subtle).apply {
                     setPadding(ui.dp(20), ui.dp(16), ui.dp(20), ui.dp(16))
                 })
             }
             for (card in found) {
-                val title = ui.text(card.title ?: untitled, 16f, 400, R.color.content).apply {
+                val title = ui.text(card.title ?: untitled, Ui.Type.ITEM).apply {
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
-                val age = ui.text(ages.of(ageOf(card.updatedAt, now)), 13f, 400, R.color.subtle)
+                val age = ui.text(ages.of(ageOf(card.updatedAt, now)), Ui.Type.META, R.color.subtle)
                 listed.addView(ui.column(title, age).apply {
                     minimumHeight = ui.dp(56)
                     setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8))

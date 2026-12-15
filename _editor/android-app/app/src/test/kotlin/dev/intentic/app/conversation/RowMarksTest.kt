@@ -12,16 +12,32 @@ class RowMarksTest {
     @Test
     fun theViewKindIsSkippedAndEachQuadBecomesItsStyles() {
         assertEquals(listOf(Mark(0, 4, Style.BOLD)), marks(0, 4, Spans.BOLD, 0))
+        // Code's grounds are the look's (the wash and the well), never a colour from the core.
         assertEquals(
-            listOf(Mark(2, 9, Style.MONO), Mark(2, 9, Style.BACKGROUND, 0x33808080)),
-            marks(2, 9, Spans.CODE, 0x33808080),
+            listOf(Mark(2, 9, Style.MONO), Mark(2, 9, Style.BACKGROUND, 9)),
+            marks(2, 9, Spans.CODE, 0),
         )
         assertEquals(
-            listOf(Mark(0, 20, Style.MONO), Mark(0, 20, Style.SCALE, scale = 0.88f), Mark(0, 20, Style.BLOCK, -0xd0c0b)),
-            marks(0, 20, Spans.BLOCK, -0xd0c0b),
+            listOf(Mark(0, 20, Style.MONO), Mark(0, 20, Style.SCALE, scale = 0.88f), Mark(0, 20, Style.BLOCK, 9)),
+            marks(0, 20, Spans.BLOCK, 0),
         )
         assertEquals(listOf(Mark(0, 3, Style.INK, 5), Mark(0, 3, Style.UNDERLINE)), marks(0, 3, Spans.LINK, 0))
         assertEquals(listOf(Mark(0, 3, Style.SCALE, scale = 1.4f), Mark(0, 3, Style.BOLD)), marks(0, 3, Spans.HEADING, 1))
+    }
+
+    @Test
+    fun aCodeTokenTakesTheLooksInkForItsRole() {
+        val looked = inks.copy(well = 10, code = 11, keyword = 21, string = 22, function = 23, number = 24, comment = 25)
+        fun syntax(role: Int) = marksOf(intArrayOf(Spans.VIEW_ASSISTANT, 0, 4, Spans.SYNTAX, role), 1, 100, looked)
+        assertEquals(listOf(Mark(0, 4, Style.INK, 21)), syntax(Spans.SYNTAX_KEYWORD))
+        assertEquals(listOf(Mark(0, 4, Style.INK, 22)), syntax(Spans.SYNTAX_STRING))
+        assertEquals(listOf(Mark(0, 4, Style.INK, 23)), syntax(Spans.SYNTAX_FUNCTION))
+        assertEquals(listOf(Mark(0, 4, Style.INK, 24)), syntax(Spans.SYNTAX_NUMBER))
+        assertEquals(listOf(Mark(0, 4, Style.INK, 25)), syntax(Spans.SYNTAX_COMMENT))
+        // A role the app does not know keeps the text's own ink.
+        assertEquals(listOf(Mark(0, 4, Style.INK, 1)), syntax(99))
+        assertEquals(Mark(0, 4, Style.BLOCK, 10), marksOf(intArrayOf(Spans.VIEW_ASSISTANT, 0, 4, Spans.BLOCK, 0), 1, 100, looked).last())
+        assertEquals(Mark(0, 4, Style.BACKGROUND, 11), marksOf(intArrayOf(Spans.VIEW_ASSISTANT, 0, 4, Spans.CODE, 0), 1, 100, looked).last())
     }
 
     @Test

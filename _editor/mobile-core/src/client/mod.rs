@@ -3,16 +3,21 @@
 //! any network answers.
 
 mod act;
+mod asks;
 mod board;
 mod chrome;
 mod composer;
 mod conversations;
+mod counts;
 mod google;
 mod link;
 mod listed;
+mod notify;
 mod passkey;
 mod pickers;
 mod push;
+mod title;
+mod waiting;
 
 use crate::bridge::{Config, Event, Outcome, Placement, Request, SandboxRow, SessionState};
 use crate::conversation::Conversation;
@@ -111,6 +116,8 @@ struct State {
     sandboxes: Vec<SandboxSummary>,
     open: Option<String>,
     link: Option<JoinHandle<()>>,
+    /// The app is in sight (`Request::Visible`); a core a notification started is not until the app says so.
+    visible: bool,
 }
 
 pub(crate) struct Client {
@@ -128,6 +135,15 @@ pub(crate) struct Client {
     google_ask: Mutex<google::Ask>,
     /// Counts the app's answers to that ask: every sandbox waiting on one watches it.
     google_fresh: tokio::sync::watch::Sender<u64>,
+    // Redesign area 2 (core).
+    /// What the board lays over the roster: waiting cards' asks, answers given here, conversations just started.
+    overlay: Mutex<asks::Overlay>,
+    /// How many agents' asks are read at once, so a board of many waiting cards is not a burst of streams.
+    ask_reads: tokio::sync::Semaphore,
+    /// The bottom bar's counts for the open sandbox, and the reads that keep them.
+    tally: Mutex<counts::Tally>,
+    /// The other sandboxes' waiting counts, while the app watches them.
+    watch: Mutex<waiting::Watch>,
 }
 
 impl Client {
@@ -142,6 +158,10 @@ impl Client {
             daemon_known: tokio::sync::Notify::new(),
             google_ask: Mutex::new(google::Ask::default()),
             google_fresh: tokio::sync::watch::Sender::new(0),
+            overlay: Mutex::new(asks::Overlay::default()),
+            ask_reads: tokio::sync::Semaphore::new(2),
+            tally: Mutex::new(counts::Tally::default()),
+            watch: Mutex::new(waiting::Watch::default()),
         }
     }
 
@@ -458,7 +478,9 @@ impl Client {
             Request::Draft { agent } => return self.draft(agent.as_deref()).await,
             Request::Seal => return self.seal().await.unwrap_or_else(failed),
             Request::Stop { agent } => return self.stop(agent).await.unwrap_or_else(failed),
-            Request::Answer { answer } => return self.answer(answer).await.unwrap_or_else(failed),
+            Request::Answer { answer, sandbox } => {
+                return self.answer(answer, sandbox).await.unwrap_or_else(failed);
+            }
             // Area 1 (board & navigation).
             Request::Archive { agents } => {
                 return self.archive(agents).await.unwrap_or_else(failed);
@@ -469,7 +491,9 @@ impl Client {
             Request::Rename { agent, title } => {
                 return self.rename(agent, title).await.unwrap_or_else(failed);
             }
-            Request::Land { agent } => return self.land(agent).await.unwrap_or_else(failed),
+            Request::Land { agent, sandbox } => {
+                return self.land(agent, sandbox).await.unwrap_or_else(failed);
+            }
             Request::React { agent, emoji, on } => {
                 return self.react(agent, emoji, on).await.unwrap_or_else(failed);
             }
@@ -513,6 +537,42 @@ impl Client {
             Request::Visible { visible } => {
                 self.visible(visible).await;
                 Ok(())
+            }
+            // Redesign area 2 (core): asks.rs, waiting.rs.
+            Request::PendingAsks { sandbox, agent } => {
+                return self
+                    .pending_asks(sandbox, agent)
+                    .await
+                    .unwrap_or_else(failed);
+            }
+            Request::WatchSandboxes { on } => {
+                self.watch_sandboxes(on).await;
+                Ok(())
+            }
+            // Redesign area 3 (shell).
+            Request::DeletedSandboxes => {
+                return self.deleted_sandboxes().await.unwrap_or_else(failed);
+            }
+            // Redesign area 3b (shell): the board's moon, counts.rs.
+            Request::Night { begin } => {
+                return self.night(begin).await.unwrap_or_else(failed);
+            }
+            // Redesign area 7 (notifications): notify.rs.
+            Request::NotifyCard { sandbox, agent } => {
+                return self
+                    .notify_card(sandbox, agent)
+                    .await
+                    .unwrap_or_else(failed);
+            }
+            Request::NotifyMessage {
+                sandbox,
+                agent,
+                text,
+            } => {
+                return self
+                    .notify_message(sandbox, agent, text)
+                    .await
+                    .unwrap_or_else(failed);
             }
             // Area 4 (conversation chrome): chrome.rs.
             Request::SessionFacts { .. }
@@ -644,6 +704,25 @@ impl Client {
         }
     }
 
+    /// How many of the account's deleted sandboxes can still come back (redesign area 3).
+    async fn deleted_sandboxes(&self) -> Result<Outcome, SessionError> {
+        let cookie = self
+            .state
+            .lock()
+            .await
+            .platform
+            .clone()
+            .map(|platform| platform.cookie)
+            .ok_or(SessionError::SignedOut)?;
+        let now = link::now().0 as f64;
+        let trash = self.platform().trash(&cookie).await?;
+        let count = trash
+            .iter()
+            .filter(|deleted| deleted.recoverable(now))
+            .count() as u32;
+        Ok(Outcome::Deleted { count })
+    }
+
     async fn refresh_sandboxes(&self) -> Result<(), SessionError> {
         let cookie = self
             .state
@@ -696,6 +775,7 @@ impl Client {
         let cards: Vec<AgentSummary> = self
             .stored(|store| store.get_json(&board_key(&sandbox)))
             .unwrap_or_default();
+        self.counts_for(&sandbox).await;
         self.say_board(&sandbox, &cards);
         self.stored(|store| store.put(OPEN, &sandbox));
         let mut state = self.state.lock().await;
@@ -717,12 +797,19 @@ impl Client {
 
     async fn forget_everything(&self) {
         self.close_conversations();
+        self.forget_overlay();
+        self.forget_counts();
+        self.stop_watching_sandboxes();
         self.stored(|store| store.forget_all());
         let mut state = self.state.lock().await;
         if let Some(link) = state.link.take() {
             link.abort();
         }
-        *state = State::default();
+        let visible = state.visible;
+        *state = State {
+            visible,
+            ..State::default()
+        };
         self.say_session(&state);
         self.say_sandboxes(&state);
     }
@@ -747,9 +834,12 @@ impl Client {
 
     fn say_board(&self, sandbox: &str, agents: &[AgentSummary]) {
         let me: Option<String> = self.stored(|store| store.get(EMAIL));
+        let mut cards = board::cards(agents, me.as_deref());
+        self.dress(sandbox, agents, &mut cards);
+        self.count_board(sandbox, &cards);
         self.emit(Event::Board {
             sandbox: sandbox.to_owned(),
-            cards: board::cards(agents, me.as_deref()),
+            cards,
         });
     }
 
@@ -763,9 +853,11 @@ impl Client {
         self.say_board(sandbox, &agents);
     }
 
-    /// Keeps `agents` as `sandbox`'s board and says it.
-    fn board_changed(&self, sandbox: &str, agents: &[AgentSummary]) {
+    /// Keeps `agents` as `sandbox`'s board and says it, with the asks of waiting cards read again where their
+    /// attention moved (asks.rs).
+    fn board_changed(&'static self, sandbox: &str, agents: &[AgentSummary]) {
         self.stored(|store| store.put_json(&board_key(sandbox), &agents));
+        self.follow_asks(sandbox, agents);
         self.say_board(sandbox, agents);
         self.runs_changed(agents);
     }

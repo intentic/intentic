@@ -49,6 +49,8 @@ import dev.intentic.app.core.RequestSteerInner
 import dev.intentic.app.core.RequestStopInner
 import dev.intentic.app.core.RequestStopJobInner
 import dev.intentic.app.core.SessionFacts
+import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.newagent.Shortcuts
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.Ui
@@ -57,9 +59,11 @@ import dev.intentic.app.ui.padForBars
 import dev.intentic.app.web.WebActivity
 
 /**
- * One agent's conversation, laid out as the web's phone conversation: its bar ([ChatHeader]), its rows
- * ([TranscriptList]), the dock of strips and waiting cards over the composer ([AskDock]), and the composer. Without an
- * agent it is a new conversation, whose first Send names the agent; a fork's carries the conversation it was cut from.
+ * One agent's conversation, laid out as the approved mock's: its bar ([ChatHeader]) over its rows ([TranscriptList]),
+ * moving away while they are read with the turn's prompt pinned under it and "↓ 3 new" over the dock ([Reading]); the
+ * one-line strips and the deck of everything waiting on the person over the composer ([AskDock]); and the composer.
+ * It opens only for an agent that exists: a new one is the New agent sheet over the board (redesign area 6), a fork's
+ * first message too.
  */
 open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     protected var agent: String? = null
@@ -68,6 +72,7 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     private lateinit var composer: Composer
     private lateinit var header: ChatHeader
     private lateinit var dock: AskDock
+    private lateinit var reading: Reading
     private lateinit var loading: TextView
     private lateinit var speech: Speech
     private lateinit var messages: MessageMenu
@@ -80,8 +85,8 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     private var facts: SessionFacts? = null
     private var defaults: OutcomeSessionDefaultsInner? = null
     private var editing: Editing? = null
-    private var forkOf: ForkOf? = null
     private var rowsCame = false
+    private var shortcutTitle: String? = null
     private var factsAsking = false
     private var factsAgain = false
     private var asksAsking = false
@@ -99,7 +104,12 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
         super.onCreate(savedInstanceState)
         madeIn = Looks.generation
         agent = savedInstanceState?.getString(AGENT) ?: intent.getStringExtra(EXTRA_AGENT)
-        forkOf = (savedInstanceState?.let(::forkIn) ?: forkIn(intent.extras)).takeIf { agent == null }
+        if (agent == null) {
+            // No empty conversation screen: a new agent is the sheet over the board, with any words offered for it.
+            startActivity(NewAgent.intent(this, intent.getStringExtra(EXTRA_COMPOSE)))
+            finish()
+            return
+        }
         ui = Ui(this)
         speech = Speech(applicationContext)
         messages = MessageMenu(this, this, speech)
@@ -113,20 +123,22 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
         }
         header = ChatHeader(ui, ::finish, ::showChats, ::review, ::showSession)
         dock = AskDock(ui, this)
-        loading = ui.text(getString(R.string.ui_status_loading), 15f, 400, R.color.muted).apply {
+        loading = ui.text(getString(R.string.ui_status_loading), Ui.Type.BODY, R.color.muted).apply {
             gravity = Gravity.CENTER
             setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24))
             visibility = if (agent == null) View.GONE else View.VISIBLE
         }
-        val list = FrameLayout(this).apply {
+        // The rows fill the frame, under the bar that lies over them (Reading pads them once for it).
+        val body = FrameLayout(this).apply {
             addView(transcript.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(loading, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+        reading = Reading(ui, transcript, header).apply { lay(body) }
+        ui.ground(this)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
-            setBackgroundColor(ui.color(R.color.canvas))
-            addView(ui.column(header, list, dock, composer), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(ui.column(body, dock, composer), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         })
         val ages = AgeText(this)
         var board: Any? = null
@@ -173,12 +185,14 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (!::composer.isInitialized) return
         outState.putString(AGENT, agent)
         outState.putString(DRAFT, composer.draft)
-        forkOf?.let { fork -> forkOut(outState, fork) }
     }
 
     override fun onDestroy() {
+        // Sent on to the New agent sheet before anything was made.
+        if (!::transcript.isInitialized) return super.onDestroy()
         listening?.close()
         early?.close()
         watching?.close()
@@ -205,11 +219,25 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     // The header and the strips, from the session's facts and the run this screen follows.
     private fun render() {
         val to = agent
-        val card = AppState.snapshot.board?.firstOrNull { it.id == to }
-        val title = facts?.title ?: card?.title
-            ?: getString(if (to == null) R.string.chat_words_new_agent else R.string.agents_agent_status_untitled_agent)
-        val standing = if (to == null) ChatHeader.DRAFT else ChatHeader.standingOf(facts?.status ?: card?.status, transcript.live)
-        header.show(title, standing, draft = to == null)
+        val board = AppState.snapshot.board
+        val card = board?.firstOrNull { it.id == to }
+        val title = facts?.title ?: card?.title ?: getString(R.string.agents_agent_status_untitled_agent)
+        // The launcher's shortcut to this conversation (redesign area 6), named again once its title is known.
+        if (to != null && title != shortcutTitle) {
+            shortcutTitle = title
+            Shortcuts.opened(this, to, title, AppState.snapshot.open)
+        }
+        val children = if (to == null) 0 else board?.count { it.host == to } ?: 0
+        header.show(
+            title,
+            ring = card?.ring,
+            children = children,
+            added = (facts?.diffInsertions ?: card?.diffInsertions)?.toInt(),
+            removed = (facts?.diffDeletions ?: card?.diffDeletions)?.toInt(),
+            status = facts?.status ?: card?.status,
+            live = transcript.live,
+            draft = to == null,
+        )
         dock.strips(facts, transcript.live, editing)
         placeholder()
     }
@@ -236,7 +264,7 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
             return
         }
         factsAsking = true
-        Calls.send(Request.SessionFacts(RequestSessionFactsInner(to))) { outcome ->
+        readFacts(to) { outcome ->
             factsAsking = false
             if (outcome is Outcome.SessionFacts && to == agent) {
                 facts = outcome.content.facts
@@ -247,6 +275,11 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
                 askFacts()
             }
         }
+    }
+
+    /** The session's facts as the core reads them from the board. A preview build's fixture says its own. */
+    protected open fun readFacts(agent: String, read: (Outcome) -> Unit) {
+        Calls.send(Request.SessionFacts(RequestSessionFactsInner(agent)), read)
     }
 
     private fun askDefaults() {
@@ -315,33 +348,17 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
         val request = if (to != null && transcript.live && !booked) {
             Request.Steer(RequestSteerInner(agent = to, text = composed.text, attachments = composed.attachments, mentions = composed.options.mentions))
         } else {
-            Request.Send(RequestSendInner(agent = to, text = composed.text, attachments = composed.attachments, forkOf = forkOf.takeIf { to == null }, options = composed.options))
+            Request.Send(RequestSendInner(agent = to, text = composed.text, attachments = composed.attachments, options = composed.options))
         }
         composer.busy(true)
         Calls.send(request) { outcome ->
             composer.busy(false)
             when (outcome) {
                 is Outcome.Failed -> composer.say(outcome.content.message)
-                is Outcome.Sent -> {
-                    composer.sent(outcome.content.queued)
-                    if (to == null) adopt(outcome.content.agent)
-                }
+                is Outcome.Sent -> composer.sent(outcome.content.queued)
                 else -> composer.sent()
             }
         }
-    }
-
-    // A new conversation's first send named its agent: this screen is that agent's from now on.
-    private fun adopt(named: String) {
-        agent = named
-        forkOf = null
-        intent.putExtra(EXTRA_AGENT, named)
-        transcript.agent = named
-        composer.agent(named)
-        follow(named)
-        askFacts()
-        askDefaults()
-        render()
     }
 
     private fun stop() {
@@ -379,7 +396,7 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
 
     override fun showInChat(index: Int) {
         dock.fold()
-        transcript.view.scrollToPosition(index)
+        transcript.show(index)
     }
 
     override fun rowMenu(position: Int, text: CharSequence, select: () -> Unit) {
@@ -409,7 +426,8 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
 
     override fun fork(actions: MessageActions, files: ForkFiles, draft: String?) {
         val from = agent ?: return
-        startActivity(intent(this, null, draft, ForkOf(from, actions.keep, files)))
+        // The fork's first message is written in the New agent sheet over the board.
+        startActivity(NewAgent.intent(this, draft, ForkOf(from, actions.keep, files)))
     }
 
     override fun rewind(actions: MessageActions) {
@@ -475,7 +493,7 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     private fun showChats() {
         ChatsSheet(this, agent) { picked ->
             if (picked != agent) {
-                startActivity(intent(this, picked))
+                startActivity(if (picked == null) NewAgent.intent(this) else intent(this, picked))
                 // Switching, not stacking: back from the next chat is the board, as it is from this one.
                 finish()
             }
@@ -514,11 +532,6 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
 
     // Two screens can show one agent (opened again from the board, or a notification): the core stops following it
     // only when the last one closes, so closing one cannot empty the other.
-    private fun follow(agent: String) {
-        synchronized(following) { following[agent] = (following[agent] ?: 0) + 1 }
-        open(agent)
-    }
-
     private fun unfollow(agent: String) {
         val last = synchronized(following) {
             val left = (following[agent] ?: 1) - 1
@@ -536,9 +549,6 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
     companion object {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_COMPOSE = "compose"
-        private const val EXTRA_FORK_OF = "forkOf"
-        private const val EXTRA_FORK_KEEP = "forkKeep"
-        private const val EXTRA_FORK_FILES = "forkFiles"
         private const val AGENT = "agent"
         private const val DRAFT = "draft"
         /** The least time between two asks for the waiting cards while rows change. */
@@ -547,23 +557,11 @@ open class ConversationActivity : ComponentActivity(), DockHost, MessageHost {
         // thread that started the core.
         private val following = HashMap<String, Int>()
 
-        fun intent(context: Context, agent: String?, compose: String? = null, fork: ForkOf? = null): Intent =
+        /** [agent]'s conversation; [compose], words a page offered for it, added to its draft. */
+        fun intent(context: Context, agent: String, compose: String? = null): Intent =
             Intent(context, ConversationActivity::class.java).apply {
-                agent?.let { putExtra(EXTRA_AGENT, it) }
+                putExtra(EXTRA_AGENT, agent)
                 compose?.let { putExtra(EXTRA_COMPOSE, it) }
-                fork?.let { putExtras(Bundle().also { bundle -> forkOut(bundle, it) }) }
             }
-
-        private fun forkOut(into: Bundle, fork: ForkOf) {
-            into.putString(EXTRA_FORK_OF, fork.conversationId)
-            into.putLong(EXTRA_FORK_KEEP, fork.keep.toLong())
-            into.putString(EXTRA_FORK_FILES, fork.files.name)
-        }
-
-        private fun forkIn(from: Bundle?): ForkOf? {
-            val of = from?.getString(EXTRA_FORK_OF) ?: return null
-            val files = ForkFiles.entries.firstOrNull { it.name == from.getString(EXTRA_FORK_FILES) } ?: ForkFiles.Now
-            return ForkOf(of, from.getLong(EXTRA_FORK_KEEP).toUInt(), files)
-        }
     }
 }

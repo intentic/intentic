@@ -30,7 +30,6 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
         // A TextView makes a line with a fallback font's glyph (a bullet, a glyph's placeholder) taller; StaticLayout,
         // which drew the row, does not by default.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) isFallbackLineSpacing = false
-        setLineSpacing(0f, RowCache.LINE_SPACING)
         includeFontPadding = false
         customSelectionActionModeCallback = object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu) = true
@@ -55,13 +54,21 @@ class SelectableRow(context: Context, private val look: RowLook, private val don
         val gap = look.dp(RowView.GAP)
         // Framed and padded as the drawn row is, so the rows around it keep their places.
         val pad = if (user) look.dp(RowCache.BUBBLE_PADDING) else if (boxed) look.dp(RowCache.BOX_PADDING) else 0
+        val padY = if (user) look.dp(RowCache.BUBBLE_PADDING_Y) else pad
         text.text = row.text
         text.setTextSize(TypedValue.COMPLEX_UNIT_PX, look.paintFor(row.kind).textSize)
         text.setTextColor(look.paintFor(row.kind).color)
-        text.setPadding(pad, pad, pad, pad)
+        text.setLineSpacing(0f, look.lineSpacing(row.kind))
+        text.setPadding(pad, padY, pad, padY)
         text.background = if (user || boxed) android.graphics.drawable.GradientDrawable().apply {
-            setColor(look.bubble)
-            cornerRadius = look.dp(if (user) 14f else RowView.BOX_RADIUS).toFloat()
+            setColor(if (user) look.bubble else look.box)
+            if (user) {
+                val round = look.dp(RowView.BUBBLE_RADIUS).toFloat()
+                val tight = look.dp(RowView.BUBBLE_TIGHT).toFloat()
+                cornerRadii = floatArrayOf(round, round, tight, tight, round, round, round, round)
+            } else {
+                cornerRadius = look.dp(RowView.BOX_RADIUS).toFloat()
+            }
             if (boxed) setStroke(look.dp(1f), look.cardLine)
         } else null
         text.layoutParams = LayoutParams(if (user) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {

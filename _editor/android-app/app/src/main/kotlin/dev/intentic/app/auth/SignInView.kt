@@ -23,12 +23,12 @@ class SignInView(private val activity: Activity, private val browser: BrowserSig
     private val ui = Ui(activity)
     private val status = ui.body("").apply { visibility = View.GONE }
     private val email = EmailSignIn(ui, ::say, ::busy)
-    private val google = ui.button(activity.getString(R.string.auth_words_continue_google)) { withGoogle() }
-    private val inBrowser = ui.button(activity.getString(R.string.sandbox_sign_in_wall_continue_in_browser), Ui.Tone.QUIET) { openBrowser() }
+    private val google = ui.button(activity.getString(R.string.auth_words_continue_google), Ui.Tier.ACCENT, wide = true) { withGoogle() }
+    private val inBrowser = ui.button(activity.getString(R.string.sandbox_sign_in_wall_continue_in_browser), Ui.Tier.QUIET) { openBrowser() }
 
     init {
         isFillViewport = true
-        val or = ui.text(activity.getString(R.string.auth_login_or), 14f, 400, R.color.subtle).apply { gravity = Gravity.CENTER }
+        val or = ui.text(activity.getString(R.string.auth_login_or), Ui.Type.META, R.color.subtle).apply { gravity = Gravity.CENTER }
         val content = ui.column(
             ui.title(activity.getString(R.string.auth_login_welcome_to_intentic)),
             ui.lead(activity.getString(R.string.auth_login_workspace_coding_agents)),

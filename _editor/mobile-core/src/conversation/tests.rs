@@ -147,6 +147,53 @@ fn a_sent_row_shows_at_once_and_gives_way_to_the_daemons_copy() {
 }
 
 #[test]
+fn a_row_sent_during_a_run_stays_below_the_runs_rows_and_out_of_its_patches() {
+    let mut conversation = Conversation::default();
+    conversation.attached("r".into(), vec![row(Role::User, "go", Some("r"))]);
+    let mut mine = row(Role::User, "also this", None);
+    mine.message_id = Some("m1".into());
+    assert_eq!(
+        conversation.sent(mine.clone()),
+        Change::Inserted { at: 1, count: 1 }
+    );
+    // The run's next row goes in ahead of the sent one, and its words reach that row, not the sent one.
+    let changes = conversation.apply(TranscriptPatch::Append {
+        row: Box::new(row(Role::Assistant, "", Some("r"))),
+    });
+    assert_eq!(changes[0], Change::Inserted { at: 1, count: 1 });
+    conversation.apply(TranscriptPatch::Text {
+        index: 1,
+        text: "Working".into(),
+    });
+    let texts = |conversation: &Conversation| -> Vec<String> {
+        conversation
+            .rows
+            .iter()
+            .map(|row| row.text.clone())
+            .collect()
+    };
+    assert_eq!(texts(&conversation), ["go", "Working", "also this"]);
+    // The daemon's copy takes the sent row's place at the run's end, and patches still count from the run's first row.
+    let mut theirs = mine;
+    theirs.run = Some("r".into());
+    conversation.apply(TranscriptPatch::Append {
+        row: Box::new(theirs),
+    });
+    assert_eq!(texts(&conversation), ["go", "Working", "also this"]);
+    conversation.apply(TranscriptPatch::Append {
+        row: Box::new(row(Role::Assistant, "", Some("r"))),
+    });
+    conversation.apply(TranscriptPatch::Text {
+        index: 3,
+        text: "On it".into(),
+    });
+    assert_eq!(
+        texts(&conversation),
+        ["go", "Working", "also this", "On it"]
+    );
+}
+
+#[test]
 fn a_row_read_outside_the_lock_is_kept_only_while_its_row_is_unchanged() {
     let rows = std::sync::Mutex::new(Conversation::default());
     rows.lock()
@@ -259,4 +306,27 @@ fn a_row_arriving_redraws_the_rows_of_its_turn_that_read_it() {
         receipt.contains("Done") && receipt.contains("Landed"),
         "{receipt}"
     );
+}
+
+// Redesign area 4 (conversation): the prompt pinned over the turn being read.
+#[test]
+fn a_row_names_the_prompt_its_turn_started_with() {
+    let mut conversation = Conversation::default();
+    conversation.reset(page(
+        vec![
+            row(Role::Assistant, "an earlier turn's tail", None),
+            row(Role::User, "first", Some("r1")),
+            row(Role::Assistant, "one", Some("r1")),
+            row(Role::Assistant, "two", Some("r1")),
+            row(Role::User, "second", Some("r2")),
+            row(Role::Assistant, "three", Some("r2")),
+        ],
+        0,
+        true,
+    ));
+    assert_eq!(conversation.turn_start(0), None);
+    assert_eq!(conversation.turn_start(1), Some(1));
+    assert_eq!(conversation.turn_start(3), Some(1));
+    assert_eq!(conversation.turn_start(5), Some(4));
+    assert_eq!(conversation.turn_start(6), None);
 }

@@ -602,6 +602,8 @@
             "noAgentsWorkingStart": "Keine Agenten am Arbeiten. Starten Sie einen und delegieren Sie.",
             "noMatchesInLane": "Keine Treffer in dieser Spur.",
             "needYouElsewhere": "Man braucht Sie in anderen Projekten",
+            "waitingInSandbox": "{count} wartet in {name} | {count} warten in {name}",
+            "waitingInSandboxes": "{count} wartet in {sandboxes} Sandboxes | {count} warten in {sandboxes} Sandboxes",
             "showThem": "Anzeigen",
             "nothingArchivedYetFinished": "Noch nichts archiviert. Fertige Agenten landen nach ein paar ruhigen Tagen von selbst hier.",
             "nothingNeedsRightNow": "Gerade braucht Sie nichts.",
@@ -5092,6 +5094,7 @@
         "composerVoice": {
             "failed": "Das ließ sich nicht transkribieren, versuch es noch einmal.",
             "dictate": "Diktieren",
+            "dictateNewAgent": "Einem neuen Agenten diktieren",
             "fetchFailed": "Das Sprachmodell ließ sich nicht herunterladen. Prüfe die Verbindung der Sandbox und versuch es erneut.",
             "listening": "Ich höre zu: Pause sendet, Esc stoppt",
             "listeningBridged": "Ich höre zu: bis Sprache bereit ist, schreibt dein Browser auf diesem Gerät",
@@ -5204,7 +5207,8 @@
             "renameUnreachable": "Ihre Sandbox war nicht erreichbar, um dieses Konto umzubenennen."
         },
         "chatAttachmentStrip": {
-            "uploadFailed": "Hochladen fehlgeschlagen"
+            "uploadFailed": "Hochladen fehlgeschlagen",
+            "sharedFrom": "Geteilt aus {app}"
         },
         "chatAttachments": {
             "uploadFailed": "Hochladen fehlgeschlagen."
@@ -5276,12 +5280,14 @@
         "transcriptView": {
             "editedDropped": "Bearbeitet: {count} spätere Nachricht verworfen, Dateien zurückgesetzt. | Bearbeitet: {count} spätere Nachrichten verworfen, Dateien zurückgesetzt.",
             "messageGone": "Diese Nachricht ist nicht mehr in dieser Unterhaltung.",
+            "newBelow": "{count} neue | {count} neue",
             "placeBusy": "Dieser Agent führt gerade einen Zug aus: Warten Sie, bis er fertig ist, bevor Sie als er sprechen.",
             "placeFailed": "Die Nachricht konnte nicht eingefügt werden, {reason}",
             "placeNoTurnYet": "Die Nachricht konnte nicht eingefügt werden: In dieser Unterhaltung lief noch kein Zug.",
             "rewindBusy": "Dieser Agent führt gerade einen Zug aus, stoppen Sie ihn, bevor Sie zurückgehen.",
             "rewindGone": "Zu dieser Nachricht kann nicht mehr zurückgegangen werden.",
             "rewindMovedOn": "Diese Unterhaltung hat sich seit dem Öffnen weiterentwickelt: Laden Sie sie neu und versuchen Sie es erneut.",
+            "toNewest": "Zu den neuesten",
             "wentBackDropped": "Zurückgegangen: {count} Nachricht verworfen, Dateien zurückgesetzt. | Zurückgegangen: {count} Nachrichten verworfen, Dateien zurückgesetzt.",
             "workspaceRestored": "Der Workspace wurde auf einen früheren Stand zurückgesetzt; Dateien unten geändert."
         },
@@ -8567,6 +8573,7 @@
             "byState": "Geräte nach Zustand anzeigen",
             "all": "Alle",
             "live": "Live",
+            "liveCount": "{count} live | {count} live",
             "attention": "Braucht Aufmerksamkeit",
             "offline": "Offline",
             "noneAtState": "Gerade ist kein Gerät {state}.",
@@ -15305,6 +15312,15 @@
             "registerFailed": "Dieses Gerät ließ sich nicht bei der Plattform registrieren. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
             "serviceRefusedDevice": "Der Push-Dienst hat dieses Gerät abgelehnt: {error}",
             "serviceSilent": "Der Push-Dienst hat nicht geantwortet. Prüfen Sie die Verbindung des Telefons und versuchen Sie es erneut."
+        },
+        "phoneNotifications": {
+            "reply": "Antworten",
+            "readPlan": "Plan lesen",
+            "answeredWith": "Beantwortet: {answer}",
+            "sentWith": "Gesendet: {message}",
+            "readyToLand": "{title} ist bereit zum Landen",
+            "newsChannel": "Neues von Agenten",
+            "newsChannelHint": "Fertige Durchläufe, Erwähnungen und andere Neuigkeiten deiner Agenten."
         },
         "pushQuestionBody": {
             "syncAndRetry": "Synchronisieren und erneut versuchen",

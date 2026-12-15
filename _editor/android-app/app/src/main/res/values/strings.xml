@@ -505,4 +505,99 @@
     <string name="chat_picker_accounts_allowance_used_up">Allowance used up</string>
     <string name="ui_code_copy_code">Copy code</string>
     <string name="ui_action_copy">Copy</string>
+    <string name="chat_picture_viewer_position">%1$s of %2$s</string>
+    <string name="chat_chat_tabs_previous">Previous</string>
+    <string name="ui_action_next">Next</string>
+    <string name="capabilities_capabilities_recommended_title">Recommended</string>
+    <plurals name="chat_transcript_view_new_below">
+        <item quantity="one">%1$s new</item>
+        <item quantity="other">%1$s new</item>
+    </plurals>
+    <string name="chat_transcript_view_to_newest">Go to the newest</string>
+    <string name="ui_search_bar_search">Search</string>
+    <string name="shell_words_account">Account</string>
+    <string name="shell_shell_desktop_more_sections">More sections</string>
+    <string name="ui_action_add">Add</string>
+    <plurals name="agents_agents_view_waiting_in_sandbox">
+        <item quantity="one">%1$s waiting in %2$s</item>
+        <item quantity="other">%1$s waiting in %2$s</item>
+    </plurals>
+    <plurals name="agents_agents_view_waiting_in_sandboxes">
+        <item quantity="one">%1$s waiting in %2$s sandboxes</item>
+        <item quantity="other">%1$s waiting in %2$s sandboxes</item>
+    </plurals>
+    <string name="agents_agents_view_show_them">Show</string>
+    <plurals name="sandbox_recently_deleted_to_restore">
+        <item quantity="one">%1$s sandbox to restore</item>
+        <item quantity="other">%1$s sandboxes to restore</item>
+    </plurals>
+    <string name="sandbox_access_profiles_sandbox">Sandbox settings</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="sandbox_sandbox_attention_disk_low">The disk is nearly full: %1$s free (%2$s%%)</string>
+    <string name="sandbox_sandbox_attention_gpu_paused">GPU work is paused after your computer reported a GPU reset</string>
+    <string name="sandbox_sandbox_attention_computer_away">%1$s has been away, last connected %2$s</string>
+    <string name="workspace_save_panel_not_backed_up">Not backed up</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Rebuild needed to finish setting up your new capabilities</string>
+    <string name="sandbox_sandbox_attention_agent_proposed_change_to">The agent proposed a change to your environment</string>
+    <plurals name="sandbox_sandbox_attention_extensions_waiting">
+        <item quantity="one">%1$s extension waiting for your approval</item>
+        <item quantity="other">%1$s extensions waiting for your approval</item>
+    </plurals>
+    <string name="sandbox_sandbox_attention_desktop_sync_stopped">Desktop sync stopped on %1$s, its folder isn\'t syncing</string>
+    <plurals name="sandbox_sandbox_attention_people_ask_for_access">
+        <item quantity="one">%1$s person asks for access</item>
+        <item quantity="other">%1$s people ask for access</item>
+    </plurals>
+    <plurals name="sandbox_sandbox_attention_messages_unread">
+        <item quantity="one">%1$s unread message thread</item>
+        <item quantity="other">%1$s unread message threads</item>
+    </plurals>
+    <plurals name="sandbox_sandbox_attention_contact_requests">
+        <item quantity="one">%1$s sandbox asks to be a contact</item>
+        <item quantity="other">%1$s sandboxes ask to be contacts</item>
+    </plurals>
+    <string name="chat_effort_scale_minimal">Minimal</string>
+    <string name="chat_effort_scale_xhigh">X-High</string>
+    <string name="chat_effort_scale_max">Max</string>
+    <string name="chat_effort_scale_ultra">Ultra</string>
+    <string name="agents_agent_status_review_plan">Review plan</string>
+    <string name="processes_action_deny">Deny</string>
+    <string name="chat_card_status_answered">Answered</string>
+    <string name="chat_card_status_approved">Approved</string>
+    <string name="chat_card_status_allowed">Allowed</string>
+    <string name="chat_card_status_denied">Denied</string>
+    <string name="shell_phone_notifications_reply">Reply</string>
+    <string name="shell_phone_notifications_read_plan">Read plan</string>
+    <string name="shell_phone_notifications_answered_with">Answered: %1$s</string>
+    <string name="shell_phone_notifications_sent_with">Sent: %1$s</string>
+    <string name="shell_phone_notifications_ready_to_land">%1$s is ready to land</string>
+    <string name="shell_phone_notifications_news_channel">Agent updates</string>
+    <string name="shell_phone_notifications_news_channel_hint">Finished turns, mentions and other news from your agents.</string>
+    <string name="settings_settings_notifications_chime_asks">When something needs you</string>
+    <string name="settings_settings_notifications_chime_asks_hint">A question, a permission or a plan to approve, a turn that failed.</string>
+    <string name="chat_seal_asks_failed">Couldn\'t send your answer.</string>
+    <string name="agents_agent_card_couldnt_send_land_request">Couldn\'t send the land request.</string>
+    <string name="sandbox_messages_composer_failed">Couldn\'t send</string>
+    <string name="needs_card_switch_off">Blocked</string>
+    <string name="chat_chat_quick_bar_agent_waiting_for_you">Your agent is waiting for you</string>
+    <string name="shell_desktop_signal_finished">Turn finished</string>
+    <string name="chat_chat_attachment_strip_shared_from">Shared from %1$s</string>
+    <string name="chat_composer_voice_dictate_new_agent">Dictate to a new agent</string>
+    <string name="agents_board_night_begin">Begin the night</string>
+    <string name="agents_board_night_until">until %1$s</string>
+    <string name="agents_board_night_heading_day">Begin the night now</string>
+    <string name="agents_board_night_heading_night">Night until %1$s</string>
+    <string name="agents_board_night_when_day">Until %1$s, in %2$s</string>
+    <string name="agents_board_night_when_hand">You began it at %1$s · ends in %2$s</string>
+    <string name="agents_board_night_when_hours">Your night hours · end in %1$s</string>
+    <string name="agents_board_night_decide">Agents won\'t wait for your answers: they take the option they recommend and list what they decided for you.</string>
+    <string name="agents_board_night_defer">Agents won\'t wait for your answers: they finish what doesn\'t depend on one and save the question for the morning.</string>
+    <string name="agents_board_night_still_asks">Only while nobody is at the editor. Permissions still wait for you.</string>
+    <string name="agents_board_night_all_settings">All settings</string>
+    <string name="agents_board_night_good_night">Good night</string>
+    <string name="agents_board_night_end">End night</string>
+    <plurals name="sandbox_device_board_live_count">
+        <item quantity="one">%1$s live</item>
+        <item quantity="other">%1$s live</item>
+    </plurals>
 </resources>

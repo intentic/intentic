@@ -6,7 +6,9 @@
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::sync::OnceLock;
 use syntect::easy::HighlightLines;
-use syntect::highlighting::{Theme, ThemeSet};
+use syntect::highlighting::{
+    Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
+};
 use syntect::parsing::SyntaxSet;
 
 #[rustfmt::skip]
@@ -16,12 +18,11 @@ pub mod words;
 // The span kinds. The app's `Spans.kt` holds the same numbers; change both together.
 pub const SPAN_BOLD: i32 = 1;
 pub const SPAN_ITALIC: i32 = 2;
-/// Inline code; `arg` is its background, ARGB.
+/// Inline code, on the wash the app gives it in each look.
 pub const SPAN_CODE: i32 = 3;
-/// A fenced code block's lines; `arg` is its background, ARGB.
+/// A fenced code block's lines, on the well the app gives them in each look.
 pub const SPAN_BLOCK: i32 = 4;
-/// A foreground colour, ARGB in `arg`: what highlighting produces.
-pub const SPAN_COLOR: i32 = 5;
+// 5 was a literal foreground colour, which code no longer carries (`SPAN_SYNTAX`).
 pub const SPAN_LINK: i32 = 6;
 /// `arg` is the heading level, 1 to 6.
 pub const SPAN_HEADING: i32 = 7;
@@ -57,6 +58,33 @@ pub const SPAN_OUTPUT: i32 = 22;
 pub const SPAN_DIFF: i32 = 23;
 /// Text pushed to the far edge of its line, after the tab the row put before it: a tool's "3 matches".
 pub const SPAN_END: i32 = 24;
+/// A token of highlighted code; `arg` is its role, a `SYNTAX_*`, which the app draws in that look's colour for it.
+pub const SPAN_SYNTAX: i32 = 25;
+
+// What a code token is (`SPAN_SYNTAX`'s `arg`): the approved mock's `.code` classes (keyword, string, function, number)
+// and the web's comment. Roles rather than colours, so the app paints them per look and a look change renders nothing
+// again. Anything else in a block keeps the text's own ink, as the mock leaves it. The app's `Spans.kt` holds the same.
+pub const SYNTAX_KEYWORD: i32 = 1;
+pub const SYNTAX_STRING: i32 = 2;
+pub const SYNTAX_FUNCTION: i32 = 3;
+pub const SYNTAX_NUMBER: i32 = 4;
+pub const SYNTAX_COMMENT: i32 = 5;
+
+/// The TextMate scopes each role covers, as selectors over syntect's grammars. An operator (`=`, `=>`) is a keyword's
+/// scope there but plain text in the mock and on the web (light-plus), so it is left out.
+const SYNTAX_SCOPES: [(i32, &str); 5] = [
+    (SYNTAX_COMMENT, "comment"),
+    (SYNTAX_STRING, "string"),
+    (SYNTAX_NUMBER, "constant.numeric"),
+    (
+        SYNTAX_FUNCTION,
+        "entity.name.function, support.function, variable.function",
+    ),
+    (
+        SYNTAX_KEYWORD,
+        "keyword - keyword.operator, storage, constant.language, variable.language",
+    ),
+];
 
 // What a press does (`SPAN_PRESS`'s action). The app's `Spans.kt` holds the same numbers.
 /// Opens or folds part `value` of the row (`Request::Fold`).
@@ -86,8 +114,6 @@ pub const META: i32 = 87;
 /// What an icon stands on: U+FFFC, which a text view draws nothing for unless a span replaces it.
 pub const GLYPH_PLACE: &str = "\u{FFFC}";
 
-const INLINE_CODE_BACKGROUND: i32 = 0x33_80_80_80_u32 as i32;
-
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Rendered {
     pub text: String,
@@ -104,32 +130,46 @@ struct Highlighting {
 static HIGHLIGHTING: OnceLock<Highlighting> = OnceLock::new();
 
 fn highlighting() -> &'static Highlighting {
-    HIGHLIGHTING.get_or_init(|| {
-        let mut themes = ThemeSet::load_defaults();
-        let theme = themes
-            .themes
-            .remove("base16-ocean.dark")
-            .unwrap_or_default();
-        Highlighting {
-            syntaxes: SyntaxSet::load_defaults_newlines(),
-            theme,
-        }
+    HIGHLIGHTING.get_or_init(|| Highlighting {
+        syntaxes: SyntaxSet::load_defaults_newlines(),
+        theme: roles(),
     })
 }
 
-/// Loads the grammars and the theme, tens of milliseconds the first row with code would otherwise pay. The app calls
-/// it on a background thread as it starts.
+/// A theme whose every "colour" is a role: its red channel is the `SYNTAX_*` a token's scopes select, zero for none.
+fn roles() -> Theme {
+    let role = |role: i32| Color {
+        r: role as u8,
+        g: 0,
+        b: 0,
+        a: 0xFF,
+    };
+    Theme {
+        settings: ThemeSettings {
+            foreground: Some(role(0)),
+            ..ThemeSettings::default()
+        },
+        scopes: SYNTAX_SCOPES
+            .iter()
+            .map(|&(kind, scopes)| ThemeItem {
+                scope: scopes.parse::<ScopeSelectors>().unwrap_or_default(),
+                style: StyleModifier {
+                    foreground: Some(role(kind)),
+                    background: None,
+                    font_style: None,
+                },
+            })
+            .collect(),
+        ..Theme::default()
+    }
+}
+
+/// Loads the grammars, tens of milliseconds the first row with code would otherwise pay. The app calls it on a
+/// background thread as it starts.
 pub fn warm() {
     let _ = highlighting();
     // Compiles the grammar most of a transcript's code is in, which the first screen's rows would otherwise wait on.
     let _ = markdown("```ts\nexport const a = async (b: string) => b;\n```\n");
-}
-
-fn argb(color: syntect::highlighting::Color) -> i32 {
-    ((u32::from(color.a) << 24)
-        | (u32::from(color.r) << 16)
-        | (u32::from(color.g) << 8)
-        | u32::from(color.b)) as i32
 }
 
 /// Text and spans being assembled; `utf16` is the text's length in UTF-16 units, where the next span starts.
@@ -276,6 +316,24 @@ impl Builder {
         }
     }
 
+    /// A code token from `start` to here in `role` (none for 0): one span with the token before it where the two touch
+    /// in the same role, so a run of a keyword's pieces is one span.
+    fn syntax(&mut self, start: usize, role: i32) {
+        if role == 0 || self.utf16 <= start {
+            return;
+        }
+        let at = self.spans.len();
+        if at >= 4
+            && self.spans[at - 2] == SPAN_SYNTAX
+            && self.spans[at - 1] == role
+            && self.spans[at - 3] == start as i32
+        {
+            self.spans[at - 3] = self.utf16 as i32;
+            return;
+        }
+        self.span(start, self.utf16, SPAN_SYNTAX, role);
+    }
+
     fn open(&mut self, kind: i32, arg: i32) {
         self.open.push((kind, self.utf16, arg));
     }
@@ -351,11 +409,6 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
         .syntaxes
         .find_syntax_by_token(language(fence))
         .unwrap_or_else(|| highlighting.syntaxes.find_syntax_plain_text());
-    let background = highlighting
-        .theme
-        .settings
-        .background
-        .map_or(0xFF_2B_30_3B_u32 as i32, argb);
     let mut lines = HighlightLines::new(syntax, &highlighting.theme);
     let start = builder.utf16;
     for line in syntect::util::LinesWithEndings::from(code) {
@@ -364,7 +417,7 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
                 for (style, piece) in ranges {
                     let from = builder.utf16;
                     builder.push(piece);
-                    builder.span(from, builder.utf16, SPAN_COLOR, argb(style.foreground));
+                    builder.syntax(from, i32::from(style.foreground.r));
                 }
             }
             Err(_) => builder.push(line),
@@ -384,7 +437,7 @@ fn code_block(builder: &mut Builder, fence: &str, code: &str) {
         kept.extend_from_slice(quad);
     }
     builder.spans = kept;
-    builder.span(start, builder.utf16, SPAN_BLOCK, background);
+    builder.span(start, builder.utf16, SPAN_BLOCK, 0);
 }
 
 fn table(builder: &mut Builder, rows: &[Vec<String>]) {
@@ -531,7 +584,7 @@ impl Builder {
                 Event::Code(text) => {
                     let start = builder.utf16;
                     builder.push(&text);
-                    builder.span(start, builder.utf16, SPAN_CODE, INLINE_CODE_BACKGROUND);
+                    builder.span(start, builder.utf16, SPAN_CODE, 0);
                 }
                 Event::Text(text) => {
                     if builder.open.iter().any(|(kind, _, _)| *kind == SPAN_LINK) {
@@ -586,10 +639,51 @@ mod tests {
             ["file      │ change\n──────────┼───────\nschema.ts │ +3    "]
         );
         assert_eq!(spans_of(&rendered, SPAN_BLOCK), ["const a = 1;"]);
+        assert_eq!(syntax_of(&rendered, SYNTAX_KEYWORD), ["const"]);
+        assert_eq!(syntax_of(&rendered, SYNTAX_NUMBER), ["1"]);
         assert!(
-            spans_of(&rendered, SPAN_COLOR).len() > 2,
-            "the keyword, the name and the number are coloured apart"
+            syntax_of(&rendered, 0).is_empty(),
+            "a token with no role carries no span"
         );
+    }
+
+    #[test]
+    fn colours_code_by_role_as_the_mock_does() {
+        let rendered = markdown(
+            "```ts\n// open it\nasync function go() {\n  const session = await stripe.sessions.create({ mode: \"sub\", n: 1 });\n}\n```\n",
+        );
+        // A line comment runs to its newline, as the grammar scopes it.
+        assert_eq!(syntax_of(&rendered, SYNTAX_COMMENT), ["// open it\n"]);
+        // syntect's bundled JavaScript grammar predates `await`, which it reads as a name.
+        assert_eq!(
+            syntax_of(&rendered, SYNTAX_KEYWORD),
+            ["async", "function", "const"]
+        );
+        assert_eq!(syntax_of(&rendered, SYNTAX_FUNCTION), ["go", "create"]);
+        assert_eq!(syntax_of(&rendered, SYNTAX_STRING), ["\"sub\""]);
+        assert_eq!(syntax_of(&rendered, SYNTAX_NUMBER), ["1"]);
+        // The rest, the operator `=` included, keeps the text's own ink.
+        let coloured: usize = [
+            SYNTAX_COMMENT,
+            SYNTAX_KEYWORD,
+            SYNTAX_FUNCTION,
+            SYNTAX_STRING,
+            SYNTAX_NUMBER,
+        ]
+        .iter()
+        .map(|role| syntax_of(&rendered, *role).len())
+        .sum();
+        assert_eq!(coloured, spans_of(&rendered, SPAN_SYNTAX).len());
+    }
+
+    fn syntax_of(rendered: &Rendered, role: i32) -> Vec<String> {
+        let units: Vec<u16> = rendered.text.encode_utf16().collect();
+        rendered
+            .spans
+            .chunks(4)
+            .filter(|quad| quad[2] == SPAN_SYNTAX && quad[3] == role)
+            .map(|quad| String::from_utf16_lossy(&units[quad[0] as usize..quad[1] as usize]))
+            .collect()
     }
 
     #[test]

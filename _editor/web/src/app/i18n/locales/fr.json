@@ -602,6 +602,8 @@
             "noAgentsWorkingStart": "Aucun agent au travail. Lancez-en un et déléguez.",
             "noMatchesInLane": "Aucune correspondance dans ce couloir.",
             "needYouElsewhere": "On a besoin de vous dans d'autres projets",
+            "waitingInSandbox": "{count} en attente dans {name} | {count} en attente dans {name}",
+            "waitingInSandboxes": "{count} en attente dans {sandboxes} sandboxes | {count} en attente dans {sandboxes} sandboxes",
             "showThem": "Afficher",
             "nothingArchivedYetFinished": "Rien d'archivé pour l'instant. Les agents terminés atterrissent ici tout seuls après quelques jours calmes.",
             "nothingNeedsRightNow": "Rien n'a besoin de vous en ce moment.",
@@ -5092,6 +5094,7 @@
         "composerVoice": {
             "failed": "Impossible de transcrire cela, réessayez.",
             "dictate": "Dicter",
+            "dictateNewAgent": "Dicter à un nouvel agent",
             "fetchFailed": "Impossible de télécharger le modèle vocal. Vérifiez la connexion de la sandbox et réessayez.",
             "listening": "À l'écoute : une pause envoie, Échap arrête",
             "listeningBridged": "À l'écoute : en attendant que la voix soit prête, votre navigateur écrit, sur cet appareil",
@@ -5204,7 +5207,8 @@
             "renameUnreachable": "Impossible de joindre votre sandbox pour renommer ce compte."
         },
         "chatAttachmentStrip": {
-            "uploadFailed": "Échec de l'envoi"
+            "uploadFailed": "Échec de l'envoi",
+            "sharedFrom": "Partagé depuis {app}"
         },
         "chatAttachments": {
             "uploadFailed": "Échec de l'envoi."
@@ -5276,12 +5280,14 @@
         "transcriptView": {
             "editedDropped": "Modifié : {count} message suivant retiré, fichiers restaurés. | Modifié : {count} messages suivants retirés, fichiers restaurés.",
             "messageGone": "Ce message ne fait plus partie de cette conversation.",
+            "newBelow": "{count} nouveau | {count} nouveaux",
             "placeBusy": "Cet agent exécute un tour : attendez qu'il termine avant de parler en son nom.",
             "placeFailed": "Impossible de placer le message, {reason}",
             "placeNoTurnYet": "Impossible de placer le message : cette conversation n'a encore exécuté aucun tour.",
             "rewindBusy": "Cet agent exécute un tour ; arrêtez-le avant de revenir en arrière.",
             "rewindGone": "Il n'est plus possible de revenir à ce message.",
             "rewindMovedOn": "Cette conversation a avancé depuis son ouverture : rechargez-la et réessayez.",
+            "toNewest": "Aller au plus récent",
             "wentBackDropped": "Retour ici : {count} message retiré, fichiers restaurés. | Retour ici : {count} messages retirés, fichiers restaurés.",
             "workspaceRestored": "L'espace de travail a été restauré à un point antérieur ; les fichiers ci-dessous ont changé."
         },
@@ -8567,6 +8573,7 @@
             "byState": "Afficher les appareils par état",
             "all": "Tous",
             "live": "Actifs",
+            "liveCount": "{count} actif | {count} actifs",
             "attention": "À vérifier",
             "offline": "Hors ligne",
             "noneAtState": "Aucun appareil n'est {state} pour le moment.",
@@ -15305,6 +15312,15 @@
             "registerFailed": "L'enregistrement de cet appareil auprès de la plateforme a échoué. Vérifiez la connexion et réessayez.",
             "serviceRefusedDevice": "Le service push a refusé cet appareil : {error}",
             "serviceSilent": "Le service push n'a pas répondu. Vérifiez la connexion du téléphone et réessayez."
+        },
+        "phoneNotifications": {
+            "reply": "Répondre",
+            "readPlan": "Lire le plan",
+            "answeredWith": "Répondu : {answer}",
+            "sentWith": "Envoyé : {message}",
+            "readyToLand": "{title} est prêt à intégrer",
+            "newsChannel": "Nouvelles des agents",
+            "newsChannelHint": "Tours terminés, mentions et autres nouvelles de vos agents."
         },
         "pushQuestionBody": {
             "syncAndRetry": "Synchroniser et réessayer",

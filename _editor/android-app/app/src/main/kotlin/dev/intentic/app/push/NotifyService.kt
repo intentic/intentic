@@ -1,31 +1,33 @@
 package dev.intentic.app.push
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
+import android.os.SystemClock
+import android.util.Log
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import dev.intentic.app.BuildConfig
 import dev.intentic.app.R
+import dev.intentic.app.core.AskCard
+import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CoreStart
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestNotificationInner
-import dev.intentic.app.ui.MainActivity
+import dev.intentic.app.core.RequestNotifyCardInner
+import dev.intentic.app.core.RequestPendingAsksInner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
  * The relay's data-only `{kind: "notify", tag, url, sandbox, requireInteraction?, silent?}`: no words ride through
  * Google. The core fetches them from the sandbox over the person's own session (`GET /push/notification`), and the
- * notification is drawn here under the message's tag, so a newer one under the same tag replaces it. When the sandbox
- * no longer has the words (or cannot be reached), generic ones stand in: a high-priority message must show something.
+ * notification is drawn under the message's tag, so a newer one under the same tag replaces it. When the sandbox no
+ * longer has the words (or cannot be reached), generic ones stand in: a high-priority message must show something.
+ *
+ * Beside the words, and at the same time, the core reads what the notification can answer (redesign area 7): the asks
+ * its agent waits on (`PendingAsks`) for a waiting one, or the agent's card (`NotifyCard`) for news, whose work may be
+ * ready to land. The notification is posted as soon as its words are here, and drawn again with its buttons when that
+ * read comes, so the read never holds it back. An ask the read no longer finds was answered elsewhere: the notification
+ * goes. The daemon's withdrawal of an ask (the same tag, no longer waiting) takes its notification away.
  */
 class NotifyService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = PushSupport.tokenIs(token)
@@ -35,81 +37,88 @@ class NotifyService : FirebaseMessagingService() {
         if (data["kind"] != "notify") {
             return
         }
+        val began = SystemClock.elapsedRealtime()
         val tag = data["tag"] ?: "intentic"
         val sandbox = data["sandbox"].orEmpty()
-        val waiting = data["requireInteraction"] == "true"
-        val silent = data["silent"] == "true"
-        // Runs on Firebase's worker thread, which may wait: this is the window Android gives a message to be handled.
-        val done = CountDownLatch(1)
-        var words: Outcome? = null
-        CoreStart.then {
-            Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag))) { outcome ->
-                words = outcome
-                done.countDown()
-            }
-        }
-        done.await(8, TimeUnit.SECONDS)
-        val said = (words as? Outcome.Notification)?.content
-        show(
+        val shade = Shade(this)
+        val sent = Notice(
             tag = tag,
-            title = said?.title ?: getString(R.string.app_name),
-            body = said?.body ?: if (waiting) "An agent is waiting for you." else "An agent has news for you.",
-            url = said?.url ?: data["url"],
             sandbox = sandbox,
-            waiting = waiting || said?.requireInteraction == true,
-            silent = silent || said?.silent == true,
+            title = getString(R.string.app_name),
+            body = "",
+            url = data["url"],
+            waiting = data["requireInteraction"] == "true",
+            silent = data["silent"] == "true",
         )
-    }
-
-    private fun show(tag: String, title: String, body: String, url: String?, sandbox: String, waiting: Boolean, silent: Boolean) {
-        val manager = NotificationManagerCompat.from(this)
-        if (!manager.areNotificationsEnabled()) {
+        if (sent.withdrawn) {
+            shade.cancel(sent)
             return
         }
-        val channel = if (waiting) WAITING else NEWS
-        channels(this)
-        val notification = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(silent)
-            .setOngoing(false)
-            .setPriority(if (waiting) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(opening(url, sandbox, tag))
-            .build()
-        try {
-            manager.notify(tag, 0, notification)
-        } catch (denied: SecurityException) {
-            // POST_NOTIFICATIONS not granted (Android 13+): nothing to show.
+        // Runs on Firebase's worker thread, which may wait: this is the window Android gives a message to be handled.
+        val words = Waiting<Outcome>()
+        val read = Waiting<Pair<List<AskCard>?, BoardCard?>>()
+        val agent = sent.agent
+        CoreStart.then {
+            Calls.send(Request.Notification(RequestNotificationInner(sandbox = sandbox, tag = tag)), words::put)
+            when {
+                agent == null || sandbox.isEmpty() -> read.put(null to null)
+                sent.asked != null -> Calls.send(Request.PendingAsks(RequestPendingAsksInner(agent = agent, sandbox = sandbox))) { outcome ->
+                    read.put((outcome as? Outcome.Asks)?.content?.asks to null)
+                }
+                sent.tag.startsWith(Notice.NEED) -> read.put(null to null)
+                else -> Calls.send(Request.NotifyCard(RequestNotifyCardInner(sandbox = sandbox, agent = agent))) { outcome ->
+                    read.put(null to (outcome as? Outcome.Cards)?.content?.cards?.firstOrNull())
+                }
+            }
         }
+        val said = (words.take(WORDS_MS) as? Outcome.Notification)?.content
+        val notice = sent.copy(
+            title = said?.title ?: sent.title,
+            body = said?.body ?: when {
+                sent.waiting -> getString(R.string.chat_chat_quick_bar_agent_waiting_for_you)
+                tag.startsWith(TURN) -> getString(R.string.shell_desktop_signal_finished)
+                else -> ""
+            },
+            url = said?.url ?: sent.url,
+            waiting = sent.waiting || said?.requireInteraction == true,
+            silent = sent.silent || said?.silent == true,
+        )
+        // A moment's grace, so a read that comes with the words is drawn with them rather than a frame after.
+        val early = read.take(GRACE_MS)
+        shade.post(notice, early?.let { offer(notice, it) })
+        if (early == null) {
+            val late = read.take(READ_MS - (SystemClock.elapsedRealtime() - began))
+            shade.post(notice, late?.let { offer(notice, it) } ?: Offers.OPEN_ONLY)
+        }
+        Log.i(TAG, "${notice.tag.substringBefore('-')} drawn in ${SystemClock.elapsedRealtime() - began} ms")
     }
 
-    /** The in-app path as the web link the app already routes: a conversation opens natively, the rest on the web. */
-    private fun opening(url: String?, sandbox: String, tag: String): PendingIntent {
-        val conversation = url?.let { Uri.parse("${BuildConfig.WEB_URL}$it").getQueryParameter("conversation") }
-        val link = when {
-            conversation != null -> "${BuildConfig.WEB_URL}/agents/${Uri.encode(conversation)}?sandbox=${Uri.encode(sandbox)}"
-            else -> null
+    private fun offer(notice: Notice, read: Pair<List<AskCard>?, BoardCard?>): Offer =
+        Offers.of(notice, asks = read.first, card = read.second, canLand = Shade.canLand(notice.sandbox))
+
+    /** One answer from the core's thread, taken by the worker thread within a deadline. */
+    private class Waiting<T : Any> {
+        private val done = CountDownLatch(1)
+        @Volatile private var value: T? = null
+
+        fun put(answer: T) {
+            value = answer
+            done.countDown()
         }
-        val intent = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            link?.let { data = Uri.parse(it) }
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+        fun take(ms: Long): T? {
+            if (ms > 0) done.await(ms, TimeUnit.MILLISECONDS)
+            return value
         }
-        return PendingIntent.getActivity(this, tag.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     companion object {
-        private const val WAITING = "waiting"
-        private const val NEWS = "news"
+        private const val TAG = "IntenticNotify"
+        private const val WORDS_MS = 8_000L
+        private const val GRACE_MS = 250L
+        private const val TURN = "turn-"
 
-        fun channels(context: Context) {
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            manager.createNotificationChannel(NotificationChannel(WAITING, "Agents waiting for you", NotificationManager.IMPORTANCE_HIGH))
-            manager.createNotificationChannel(NotificationChannel(NEWS, "Agent updates", NotificationManager.IMPORTANCE_DEFAULT))
-        }
+        /** Everything within the window Android gives a message (ten seconds): words, then the buttons. */
+        private const val READ_MS = 9_000L
     }
 }

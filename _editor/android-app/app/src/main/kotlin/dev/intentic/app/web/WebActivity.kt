@@ -26,7 +26,7 @@ import dev.intentic.app.ui.padForBars
  * once (a conversation opened from one, Changes opened from that): the WebView is in the one in front, and moves back
  * when an earlier one is shown again, to the route it last showed.
  */
-class WebActivity : ComponentActivity() {
+class WebActivity : ComponentActivity(), WebScreen {
     private lateinit var ui: Ui
     private lateinit var title: TextView
     private lateinit var holder: FrameLayout
@@ -56,9 +56,9 @@ class WebActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             padForBars(top = false)
         }
+        ui.ground(this)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
-            setBackgroundColor(ui.color(R.color.canvas))
             addView(ui.column(bar(), holder))
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -90,8 +90,12 @@ class WebActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override val activity: ComponentActivity get() = this
+
+    override fun pageGone() = finish()
+
     /** The page moved: its title on the bar, and the route to come back to. */
-    fun routed(path: String, title: String) {
+    override fun routed(path: String, title: String, canGoBack: Boolean) {
         shown = path
         if (title.isNotEmpty()) {
             named = title
@@ -100,7 +104,7 @@ class WebActivity : ComponentActivity() {
     }
 
     /** The page's file input: the system's picker, answered back to the page. */
-    fun choose(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+    override fun choose(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
         chosen?.onReceiveValue(null)
         chosen = callback
         try {
@@ -113,6 +117,7 @@ class WebActivity : ComponentActivity() {
 
     private fun attach() = WebHost.attach(this).also { page ->
         holder.addView(page, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        WebHost.shown(true)
     }
 
     private fun stepBack() = WebHost.back { stepped -> if (!stepped) finish() }
@@ -140,8 +145,15 @@ class WebActivity : ComponentActivity() {
         fun intent(context: Context, path: String, title: String = ""): Intent =
             Intent(context, WebActivity::class.java).putExtra(PATH, path).putExtra(TITLE, title)
 
-        /** [path] on [sandbox], the one the board has open, so the page shows the same sandbox the app does. */
-        fun onSandbox(path: String, sandbox: String?): String =
-            if (sandbox == null) path else "$path${if ('?' in path) '&' else '?'}sandbox=${Uri.encode(sandbox)}"
+        /**
+         * [path] on [sandbox], the one the board has open, so the page shows the same sandbox the app does. The query
+         * goes before a `#card` the path ends with, which a query after it would be part of.
+         */
+        fun onSandbox(path: String, sandbox: String?): String {
+            if (sandbox == null) return path
+            val route = path.substringBefore('#')
+            val card = path.substring(route.length)
+            return "$route${if ('?' in route) '&' else '?'}sandbox=${Uri.encode(sandbox)}$card"
+        }
     }
 }

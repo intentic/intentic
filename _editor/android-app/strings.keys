@@ -485,3 +485,86 @@ chat.pickerAccounts.allowanceUsedUp
 # Transcript rows (the parity work's area 2): a code block's Copy, and what it says once copied.
 ui.code.copyCode
 ui.action.copy
+
+# Redesign area 4 (conversation): the deck's place and arrows, its land row, a choice's mark, the new-rows pill.
+chat.pictureViewer.position
+chat.chatTabs.previous
+ui.action.next
+capabilities.capabilities.recommendedTitle
+chat.transcriptView.newBelow
+chat.transcriptView.toNewest
+
+# Redesign area 3 (shell): the bottom bar, the board's top bar and search, the account and sandbox sheets, More.
+ui.searchBar.search
+shell.words.account
+shell.shellDesktop.moreSections
+ui.action.add
+agents.agentsView.waitingInSandbox
+agents.agentsView.waitingInSandboxes
+agents.agentsView.showThem
+sandbox.recentlyDeleted.toRestore
+sandbox.accessProfiles.sandbox
+settings.section.notifications
+sandbox.sandboxAttention.diskLow
+sandbox.sandboxAttention.gpuPaused
+sandbox.sandboxAttention.computerAway
+workspace.savePanel.notBackedUp
+sandbox.sandboxAttention.rebuildNeededToFinish
+sandbox.sandboxAttention.agentProposedChangeTo
+sandbox.sandboxAttention.extensionsWaiting
+sandbox.sandboxAttention.desktopSyncStopped
+sandbox.sandboxAttention.peopleAskForAccess
+sandbox.sandboxAttention.messagesUnread
+sandbox.sandboxAttention.contactRequests
+
+# Redesign area 4b (composer): the rest of the effort ladder's names, for the rungs and the effort sheet.
+chat.effortScale.minimal
+chat.effortScale.xhigh
+chat.effortScale.max
+chat.effortScale.ultra
+
+# Redesign area 5 (board answers): a waiting card's Review plan and Deny, and what its press did, in the receipt.
+agents.agentStatus.reviewPlan
+processes.action.deny
+chat.cardStatus.answered
+chat.cardStatus.approved
+chat.cardStatus.allowed
+chat.cardStatus.denied
+
+# Redesign area 7 (notifications): the answers a notification offers, what it says once answered or not, its two
+# channels and group summary, and This phone's Notifications row. (Deny and the card statuses are area 5's, above.)
+shell.phoneNotifications.reply
+shell.phoneNotifications.readPlan
+shell.phoneNotifications.answeredWith
+shell.phoneNotifications.sentWith
+shell.phoneNotifications.readyToLand
+shell.phoneNotifications.newsChannel
+shell.phoneNotifications.newsChannelHint
+settings.settingsNotifications.chimeAsks
+settings.settingsNotifications.chimeAsksHint
+chat.seal.asks.failed
+agents.agentCard.couldntSendLandRequest
+sandbox.messages.composer.failed
+needs.card.switchOff
+chat.chatQuickBar.agentWaitingForYou
+shell.desktopSignal.finished
+
+# Redesign area 6 (new agent): the sheet's staged file line, and the launcher's Dictate shortcut.
+chat.chatAttachmentStrip.sharedFrom
+chat.composerVoice.dictateNewAgent
+
+# Redesign area 3b (shell): the board's moon and its sheet, More's Devices count.
+agents.boardNight.begin
+agents.boardNight.until
+agents.boardNight.headingDay
+agents.boardNight.headingNight
+agents.boardNight.whenDay
+agents.boardNight.whenHand
+agents.boardNight.whenHours
+agents.boardNight.decide
+agents.boardNight.defer
+agents.boardNight.stillAsks
+agents.boardNight.allSettings
+agents.boardNight.goodNight
+agents.boardNight.end
+sandbox.deviceBoard.liveCount

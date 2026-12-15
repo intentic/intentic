@@ -3,6 +3,8 @@ package dev.intentic.app.board
 import dev.intentic.app.boardCard
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.SandboxWaiting
+import dev.intentic.app.sandboxRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -144,5 +146,33 @@ class BoardRowsTest {
         assertEquals(750L + 20, nextTick(listOf(resting(45_000), running), now))
         // Nothing on the board: once a minute, in case one arrives.
         assertEquals(60_020L, nextTick(emptyList(), now))
+    }
+
+    @Test
+    fun whatWaitsElsewhereHeadsTheAttentionLaneOrTheBoard() {
+        val asking = card("a1", BoardLane.Attention)
+        val busy = card("v1", BoardLane.Active)
+        val elsewhere = BoardRow.Elsewhere(2, "website", 1)
+        assertEquals(
+            listOf(BoardRow.Lane(BoardLane.Attention, 1), elsewhere, BoardRow.Card(asking), BoardRow.Lane(BoardLane.Active, 1), BoardRow.Card(busy)),
+            boardRows(listOf(asking, busy), elsewhere = elsewhere),
+        )
+        // No Attention lane: it heads the board; nothing on the board: it is the board.
+        assertEquals(listOf(elsewhere, BoardRow.Lane(BoardLane.Active, 1), BoardRow.Card(busy)), boardRows(listOf(busy), elsewhere = elsewhere))
+        assertEquals(listOf<BoardRow>(elsewhere), boardRows(emptyList(), elsewhere = elsewhere))
+        // A filter narrows this sandbox alone: the line is off while it filters.
+        assertEquals(emptyList<BoardRow>(), boardRows(listOf(busy), BoardFilter(query = "nothing here"), elsewhere = elsewhere))
+    }
+
+    @Test
+    fun whatWaitsElsewhereCountsTheOtherSandboxesThatAsk() {
+        val sandboxes = listOf(sandboxRow("s1", "acme-shop"), sandboxRow("s2", "website"), sandboxRow("s3", "docs-site"))
+        fun waits(id: String, needs: UInt?) = SandboxWaiting(sandbox = id, needsYou = needs, asleep = false)
+        // The open one's own, and those asking nothing (or not read yet), are not counted.
+        assertNull(elsewhereOf(listOf(waits("s1", 3u), waits("s2", 0u), waits("s3", null)), sandboxes, open = "s1"))
+        // One sandbox asking: named.
+        assertEquals(BoardRow.Elsewhere(2, "website", 1), elsewhereOf(listOf(waits("s1", 3u), waits("s2", 2u)), sandboxes, open = "s1"))
+        // Several: counted together, by how many sandboxes.
+        assertEquals(BoardRow.Elsewhere(5, null, 2), elsewhereOf(listOf(waits("s2", 2u), waits("s3", 3u)), sandboxes, open = "s1"))
     }
 }

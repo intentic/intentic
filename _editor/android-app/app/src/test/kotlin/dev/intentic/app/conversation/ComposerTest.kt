@@ -103,6 +103,21 @@ class ComposerTest {
     }
 
     @Test
+    fun aNewConversationRunsAtTheWebsStartingTierClampedToItsModel() {
+        val claude = listOf("low", "medium", "high", "xhigh", "max")
+        val picks = Picks()
+        assertEquals("xhigh", picks.effortInForce(claude, running = null, opening = true))
+        // A model whose ladder stops short runs at the strongest tier under it.
+        assertEquals("high", picks.effortInForce(listOf("low", "medium", "high"), running = null, opening = true))
+        // A conversation that named none says none; one that ran at a tier, that tier.
+        assertNull(picks.effortInForce(claude, running = null, opening = false))
+        assertEquals("medium", picks.effortInForce(claude, running = "medium", opening = false))
+        assertNull(picks.effortInForce(emptyList(), running = null, opening = true))
+        picks.effort = "low"
+        assertEquals("low", picks.effortInForce(claude, running = "medium", opening = true))
+    }
+
+    @Test
     fun aControlRidesTheRowOnceSetAndWaitsInMoreUntilThen() {
         val picks = Picks()
         assertEquals(emptyList<Control>(), picks.chips(opening = true))

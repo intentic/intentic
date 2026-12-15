@@ -70,8 +70,11 @@
                 }
             ]
         },
-        "a workspace change this build ignores": { "kind": "workspaceChanged", "paths": ["src/invoices/repository.ts"] },
-        "a runtime change this build ignores": { "kind": "runtimeChanged", "domains": ["ports"] }
+        "a workspace change": { "kind": "workspaceChanged", "paths": ["src/invoices/repository.ts"] },
+        "a runtime change": { "kind": "runtimeChanged", "domains": ["ports"] },
+        "messages moved, with the drafts' count": { "kind": "runtimeChanged", "domains": ["messages", "drafts"], "draftsGeneration": 7 },
+        "a land moved a conversation's refs": { "kind": "refsChanged", "repos": ["root"], "conversations": ["cnv_soft_deletes"] },
+        "a repository appeared": { "kind": "reposChanged", "repos": ["apps/web", "root"] }
     },
     "unschemed:SystemEvent": {
         "a frame from a newer daemon": { "kind": "weather", "sky": "clear" }

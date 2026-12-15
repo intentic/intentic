@@ -19,12 +19,10 @@ object Spans {
     // A span's kind, the third int of each quad; what its fourth (`arg`) means is noted where it means anything.
     const val BOLD = 1
     const val ITALIC = 2
-    /** arg: the background, ARGB. */
+    /** Inline code, on [RowLook]'s wash for it. */
     const val CODE = 3
-    /** A fenced block; arg: the background, ARGB. */
+    /** A fenced block's lines, on [RowLook]'s well. */
     const val BLOCK = 4
-    /** arg: the colour, ARGB. */
-    const val COLOR = 5
     const val LINK = 6
     /** arg: the level, 1 to 6. */
     const val HEADING = 7
@@ -58,6 +56,8 @@ object Spans {
     const val DIFF = 23
     /** Pushed to the far edge of its line, after the tab before it. */
     const val END = 24
+    /** A code token; arg: its role, a SYNTAX_*, drawn in this look's colour for it ([Inks.syntax]). */
+    const val SYNTAX = 25
 
     // What a press does.
     /** Opens or folds part `value` of the row: Request.Fold. */
@@ -66,6 +66,13 @@ object Spans {
     const val ACT_TARGET = 2
     /** Shows every run's steps (`value` 1) or folds them again (0): the app's own setting, sent as RowSettings. */
     const val ACT_STEPS = 3
+
+    // What a code token is: the approved mock's `.code` classes, and the web's comment.
+    const val SYNTAX_KEYWORD = 1
+    const val SYNTAX_STRING = 2
+    const val SYNTAX_FUNCTION = 3
+    const val SYNTAX_NUMBER = 4
+    const val SYNTAX_COMMENT = 5
 
     // The theme's inks.
     const val TONE_CONTENT = 0

@@ -75,6 +75,10 @@ pub struct Conversation {
     more: bool,
     /// The run streaming in, and the index of its head's first row.
     run: Option<(String, usize)>,
+    /// How many rows the run holds from its first. A row this phone sent during the run waits after them for the
+    /// daemon's copy, and the run's next rows go in ahead of it: the run's patches count from its first row, so they
+    /// reach its own rows, not the sent one, and no row of the run stays empty.
+    run_rows: usize,
     live: bool,
     /// Message ids of rows this phone sent and shows ahead of the daemon's copy, which replaces each as it arrives.
     pending: Vec<String>,
@@ -207,6 +211,7 @@ impl Conversation {
         self.from = page.from;
         self.more = page.more;
         self.run = None;
+        self.run_rows = 0;
         self.live = false;
         self.pending.clear();
         Change::Reset
@@ -260,6 +265,14 @@ impl Conversation {
             {
                 self.rows.remove(index);
                 self.rendered.remove(index);
+                // The run's rows keep counting from its first.
+                if let Some((_, start)) = &mut self.run {
+                    if index < *start {
+                        *start -= 1;
+                    } else if index < *start + self.run_rows {
+                        self.run_rows -= 1;
+                    }
+                }
                 changes.push(Change::Removed {
                     at: index,
                     count: 1,
@@ -311,6 +324,7 @@ impl Conversation {
         }
         self.rendered.extend(slots);
         self.run = Some((run, start));
+        self.run_rows = after;
         self.live = true;
         if before.min(after) > 0 {
             changes.push(Change::Changed {
@@ -388,13 +402,13 @@ impl Conversation {
         let at = |index: u64| start + index as usize;
         match patch {
             TranscriptPatch::Append { row } => {
-                self.rows.push(*row);
+                // After the run's own rows, ahead of any this phone sent that wait for the daemon's copy.
+                let at = (start + self.run_rows).min(self.rows.len());
+                self.rows.insert(at, *row);
                 let slot = self.slot();
-                self.rendered.push(slot);
-                Some(Change::Inserted {
-                    at: self.rows.len() - 1,
-                    count: 1,
-                })
+                self.rendered.insert(at, slot);
+                self.run_rows += 1;
+                Some(Change::Inserted { at, count: 1 })
             }
             TranscriptPatch::Replace { index, row } => {
                 let index = at(index);
@@ -408,6 +422,9 @@ impl Conversation {
                 }
                 self.rows.remove(index);
                 self.rendered.remove(index);
+                if index < start + self.run_rows {
+                    self.run_rows -= 1;
+                }
                 Some(Change::Removed {
                     at: index,
                     count: 1,
@@ -475,6 +492,17 @@ impl Conversation {
     /// Row `index` as the record holds it, for what a row's actions and the dock over the composer read.
     pub fn row(&self, index: usize) -> Option<&TranscriptRow> {
         self.rows.get(index)
+    }
+
+    // Redesign area 4 (conversation): the prompt a conversation pins over the turn being read.
+    /// The person's message that starts the turn holding row `index`; `None` when the turn has none here (the page
+    /// opens partway into it) or the row is not there. Read apart from a row's drawing, as the list scrolls.
+    pub fn turn_start(&self, index: usize) -> Option<usize> {
+        if index >= self.rows.len() {
+            return None;
+        }
+        let (start, _) = layout::turn_of(&self.rows, index);
+        layout::starts_turn(&self.rows[start]).then_some(start)
     }
 
     /// Row `index` drawn: its view kind (`row::KIND_*`) and its text and spans, rendered once per change.

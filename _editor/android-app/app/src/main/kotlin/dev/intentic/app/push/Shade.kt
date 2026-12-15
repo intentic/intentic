@@ -1,0 +1,277 @@
+package dev.intentic.app.push
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import dev.intentic.app.BuildConfig
+import dev.intentic.app.R
+import dev.intentic.app.board.SandboxSheet
+import dev.intentic.app.core.BoardCard
+import dev.intentic.app.state.AppState
+import dev.intentic.app.ui.MainActivity
+
+/**
+ * Draws this app's notifications (redesign area 7): one per daemon tag, in a group per sandbox under its summary, on
+ * the waiting channel (high importance) or the news one (default). A notification is drawn whole from its
+ * [Notice] each time, asking (its [Offer]'s buttons), answered (its words for a moment, then gone) or failed (why, and
+ * Open), so the receiver needs nothing but what its press carried. Nothing here inflates a View.
+ */
+class Shade(private val context: Context) {
+    private val manager = NotificationManagerCompat.from(context)
+    private val system: NotificationManager? = context.getSystemService(NotificationManager::class.java)
+
+    /** [notice] with [offer]'s buttons (none yet while its ask is read). */
+    fun post(notice: Notice, offer: Offer?) {
+        if (offer?.settled == true) {
+            cancel(notice)
+            return
+        }
+        // Work ready to land is worded as its card would be; its buttons carry those words to what follows a press.
+        val shown = offer?.ready?.let { card -> notice.copy(title = readyTitle(card) ?: notice.title, body = readyBody(card)) } ?: notice
+        val builder = base(shown, shown.title, shown.body)
+        offer?.acts?.forEachIndexed { index, act -> builder.addAction(action(shown, act, index)) }
+        show(shown, builder.build())
+        if (notice.waiting) Settle.posted(notice)
+    }
+
+    /** What became of a press: its words for a moment then gone, gone at once, or why not with Open kept. */
+    fun settled(notice: Notice, settled: Settled) {
+        when (settled) {
+            is Settled.Gone -> cancel(notice)
+            is Settled.Answered -> {
+                val words = say(settled.words)
+                val builder = base(notice, notice.title, words)
+                    .setSilent(true)
+                    .setOngoing(false)
+                    .setTimeoutAfter(ANSWERED_MS)
+                show(notice, builder.build(), going = true)
+                Settle.gone(notice.tag)
+            }
+            is Settled.Failed -> {
+                val why = say(settled.why)
+                val body = listOfNotNull(why, settled.detail).joinToString("\n")
+                val builder = base(notice, notice.title, why)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setSilent(true)
+                    .addAction(action(notice, Act(Move.OPEN, Words(R.string.ui_action_open)), 0))
+                show(notice, builder.build())
+            }
+        }
+    }
+
+    /** Takes [notice] away, and its sandbox's summary with the last of them. */
+    fun cancel(notice: Notice) = cancel(notice.tag, notice.sandbox)
+
+    fun cancel(tag: String, sandbox: String) {
+        manager.cancel(tag, ID)
+        Settle.gone(tag)
+        if (children(sandbox, except = tag).isEmpty()) manager.cancel(summaryTag(sandbox), ID)
+    }
+
+    /** Every notification of ours on screen now that waits on the person: its tag, sandbox, agent and the card it asks. */
+    fun waitingOnScreen(): List<Settle.Shown> =
+        active().filter { it.notification.extras.getBoolean(EXTRA_WAITING) }.mapNotNull { shown ->
+            val extras = shown.notification.extras
+            val sandbox = extras.getString(EXTRA_SANDBOX) ?: return@mapNotNull null
+            Settle.Shown(shown.tag ?: return@mapNotNull null, sandbox, extras.getString(EXTRA_AGENT), extras.getString(EXTRA_ASKED))
+        }
+
+    private fun base(notice: Notice, title: String, body: String): NotificationCompat.Builder {
+        channels(context)
+        val extras = Bundle().apply {
+            putString(EXTRA_SANDBOX, notice.sandbox)
+            putString(EXTRA_AGENT, notice.agent)
+            putString(EXTRA_ASKED, notice.asked)
+            putBoolean(EXTRA_WAITING, notice.waiting)
+        }
+        return NotificationCompat.Builder(context, if (notice.waiting) WAITING else NEWS)
+            .setSmallIcon(R.drawable.glyph_robot)
+            .setColor(BRAND)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSubText(sandboxName(notice.sandbox))
+            .setGroup(group(notice.sandbox))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(notice.silent)
+            .setCategory(if (notice.waiting) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
+            .setPriority(if (notice.waiting) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(opening(notice, review = false))
+            .addExtras(extras)
+    }
+
+    @SuppressLint("MissingPermission") // Checked: areNotificationsEnabled is false without POST_NOTIFICATIONS on 13+.
+    private fun show(notice: Notice, notification: Notification, going: Boolean = false) {
+        if (!manager.areNotificationsEnabled()) return
+        try {
+            manager.notify(notice.tag, ID, notification)
+            summarize(notice, going)
+        } catch (denied: SecurityException) {
+            // POST_NOTIFICATIONS was taken back between the check and the post: nothing to show.
+        }
+    }
+
+    // The sandbox's summary, posted with each of its notifications: Android bundles a group of two or more under it, and
+    // draws a group of one as that one alone. The system's list may not hold a notification posted a moment ago, so the
+    // one just drawn is counted by hand. One that is going (answered) takes the summary with it when nothing else is
+    // left, as a summary would otherwise outlive its last child alone.
+    @SuppressLint("MissingPermission")
+    private fun summarize(notice: Notice, going: Boolean) {
+        val others = children(notice.sandbox, except = notice.tag)
+        val name = sandboxName(notice.sandbox)
+        val lines = NotificationCompat.InboxStyle().also { style ->
+            if (!going) style.addLine(notice.title)
+            others.forEach { child -> child.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.let(style::addLine) }
+            name?.let(style::setSummaryText)
+        }
+        val waiting = notice.waiting || others.any { it.notification.extras.getBoolean(EXTRA_WAITING) }
+        val summary = NotificationCompat.Builder(context, if (waiting) WAITING else NEWS)
+            .setSmallIcon(R.drawable.glyph_robot)
+            .setColor(BRAND)
+            .setContentTitle(name ?: context.getString(R.string.app_name))
+            .setStyle(lines)
+            .setSubText(name)
+            .setGroup(group(notice.sandbox))
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setContentIntent(opening(notice.copy(url = null), review = false))
+        if (going && others.isEmpty()) summary.setTimeoutAfter(ANSWERED_MS)
+        manager.notify(summaryTag(notice.sandbox), ID, summary.build())
+    }
+
+    private fun active() = try {
+        system?.activeNotifications.orEmpty().toList()
+    } catch (error: RuntimeException) {
+        emptyList()
+    }
+
+    private fun children(sandbox: String, except: String?) =
+        active().filter { shown ->
+            shown.notification.group == group(sandbox) &&
+                shown.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+                shown.tag != except
+        }
+
+    private fun action(notice: Notice, act: Act, index: Int): NotificationCompat.Action {
+        val label = say(act.label)
+        val code = "${notice.tag}#$index".hashCode()
+        return when (act.move) {
+            Move.OPEN -> NotificationCompat.Action.Builder(0, label, opening(notice, review = false, code = code)).build()
+            Move.REVIEW -> NotificationCompat.Action.Builder(0, label, opening(notice, review = true, code = code)).build()
+            Move.ANSWER, Move.LAND -> {
+                val intent = AnswerReceiver.intent(context, Press(notice, act), settled = act.settled?.let(::say))
+                val pending = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                NotificationCompat.Action.Builder(0, label, pending)
+                    .setShowsUserInterface(false)
+                    .build()
+            }
+            Move.REPLY -> {
+                // The one mutable intent: Android writes the typed words into it.
+                val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val intent = AnswerReceiver.intent(context, Press(notice, act), settled = null)
+                val pending = PendingIntent.getBroadcast(context, code, intent, mutable or PendingIntent.FLAG_UPDATE_CURRENT)
+                val input = RemoteInput.Builder(AnswerReceiver.REPLY)
+                    .setLabel(context.getString(if (act.question != null) R.string.chat_chat_question_card_type_answer else R.string.shell_phone_notifications_reply))
+                    .build()
+                NotificationCompat.Action.Builder(0, label, pending)
+                    .addRemoteInput(input)
+                    .setAllowGeneratedReplies(false)
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                    .setShowsUserInterface(false)
+                    .build()
+            }
+        }
+    }
+
+    /** The in-app path as the web link the app already routes: a conversation opens natively, its changes over it. */
+    private fun opening(notice: Notice, review: Boolean, code: Int = notice.tag.hashCode()): PendingIntent {
+        val agent = notice.agent
+        val link = when {
+            agent == null -> null
+            review -> "${BuildConfig.WEB_URL}/agents/${Uri.encode(agent)}?view=changes&sandbox=${Uri.encode(notice.sandbox)}"
+            else -> "${BuildConfig.WEB_URL}/agents/${Uri.encode(agent)}?sandbox=${Uri.encode(notice.sandbox)}"
+        }
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            link?.let { data = Uri.parse(it) }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun readyTitle(card: BoardCard): String? = card.title?.let { context.getString(R.string.shell_phone_notifications_ready_to_land, it) }
+
+    // `+64 −12 · 7 files · annual-copy`: what it wrote and where, as the mock's shade and the session's name say it.
+    private fun readyBody(card: BoardCard): String {
+        val parts = ArrayList<String>()
+        val added = card.diffInsertions
+        val removed = card.diffDeletions
+        if (added != null || removed != null) parts.add("+${added ?: 0u} −${removed ?: 0u}")
+        card.diffFiles?.let { files -> parts.add(context.resources.getQuantityString(R.plurals.chat_chat_land_strip_files, files.toInt(), files.toInt())) }
+        card.branch?.let { parts.add(it.removePrefix("agent/")) }
+        return parts.joinToString(" · ").ifEmpty { context.getString(R.string.agents_agent_status_ready_to_land) }
+    }
+
+    private fun say(words: Words): String =
+        words.text ?: if (words.arg != null) context.getString(words.res, words.arg) else context.getString(words.res)
+
+    private fun sandboxName(sandbox: String): String? = AppState.snapshot.sandboxes.firstOrNull { it.id == sandbox }?.name
+
+    companion object {
+        /** Every notification is its tag's: a newer one under the same tag replaces it, as the daemon means it to. */
+        const val ID = 0
+
+        /** How long "Answered: Hosted page" stays before it goes by itself. */
+        const val ANSWERED_MS = 2_500L
+
+        private const val WAITING = "waiting"
+        private const val NEWS = "news"
+        private const val EXTRA_SANDBOX = "dev.intentic.app.notify.sandbox"
+        private const val EXTRA_AGENT = "dev.intentic.app.notify.agent"
+        private const val EXTRA_ASKED = "dev.intentic.app.notify.asked"
+        private const val EXTRA_WAITING = "dev.intentic.app.notify.waiting"
+
+        /** The launcher icon's orange, which the mock's shade shows the app's notifications in. */
+        private const val BRAND = 0xFFC25600.toInt()
+
+        fun group(sandbox: String) = "sandbox:$sandbox"
+
+        fun summaryTag(sandbox: String) = "summary:$sandbox"
+
+        /** The reader may land work there (the web's `canShip`), as the board's Land now asks. */
+        fun canLand(sandbox: String): Boolean =
+            SandboxSheet.atLeast(AppState.snapshot.sandboxes.firstOrNull { it.id == sandbox }?.role, "maintainer")
+
+        /**
+         * The two channels, named and described in the reader's language each time a notification is drawn (Android
+         * keeps a channel's importance as first made, and takes a new name or description): what waits on the person,
+         * high, so it shows over what they are doing; and news, default.
+         */
+        fun channels(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.createNotificationChannel(
+                NotificationChannel(WAITING, context.getString(R.string.settings_settings_notifications_chime_asks), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = context.getString(R.string.settings_settings_notifications_chime_asks_hint)
+                },
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(NEWS, context.getString(R.string.shell_phone_notifications_news_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = context.getString(R.string.shell_phone_notifications_news_channel_hint)
+                },
+            )
+        }
+    }
+}

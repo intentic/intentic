@@ -45,6 +45,14 @@ object Core {
      */
     @JvmStatic external fun rowTarget(agent: String, index: Int, n: Int): String?
 
+    // Redesign area 4 (conversation).
+    /**
+     * The row of the person's message that starts the turn holding row [index], which the conversation pins while that
+     * turn is read; -1 when the turn has none in the rows held, or there is no such row. Not a row read: asked when
+     * the row at the list's top edge changes.
+     */
+    @JvmStatic external fun turnStart(agent: String, index: Int): Int
+
     /** Called by the core, on its own thread, with one event as JSON. */
     fun interface Listener {
         fun onEvent(eventJson: String)

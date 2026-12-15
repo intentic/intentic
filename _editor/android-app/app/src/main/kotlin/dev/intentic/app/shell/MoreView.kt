@@ -1,0 +1,374 @@
+package dev.intentic.app.shell
+
+import android.annotation.SuppressLint
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
+import android.text.format.DateUtils
+import android.text.format.Formatter
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import dev.intentic.app.R
+import dev.intentic.app.board.SandboxSheet
+import dev.intentic.app.board.avatarFace
+import dev.intentic.app.core.NeedsKind
+import dev.intentic.app.core.NeedsRow
+import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.push.NotifyPermission
+import dev.intentic.app.state.Snapshot
+import dev.intentic.app.ui.Lift
+import dev.intentic.app.ui.Plate
+import dev.intentic.app.ui.Shadow
+import dev.intentic.app.ui.Ui
+import dev.intentic.app.ui.padForBars
+
+/**
+ * More, the bar's last tab (redesign area 3): the web phone's Menu page (`MobileMenu.vue`) drawn natively, in its
+ * labelled groups of rows (the mock's `.group`, `.mrow`). Needs you first, the rows behind the tile's badge in the web's
+ * own sentences (`sandboxAttention.ts`); then the open sandbox's places the bar has no tile for, each opening its web
+ * screen, Devices saying how many computers are live; then This phone, whose Notifications row says whether this phone
+ * is told; then the Account, the avatar's sheet's own places ([AccountPlaces], redesign area 3b), as the mock lists
+ * them. The avatar in the header still opens that sheet, with the address and Sign out; sandboxes are the board's
+ * sandbox sheet.
+ */
+@SuppressLint("ViewConstructor")
+class MoreView(
+    private val activity: ComponentActivity,
+    private val place: (path: String, title: String) -> Unit,
+    account: () -> Unit,
+    private val places: AccountPlaces,
+) : LinearLayout(activity) {
+    private val ui = Ui(activity)
+    private val needsGroup = group()
+    private val needsLabel = label(activity.getString(R.string.shared_needs))
+    private val sandboxLabel = label("")
+    private val sandboxGroup = group()
+    private val phoneGroup = group()
+    private val notificationsValue = value("")
+    private var needs: List<NeedsRow> = emptyList()
+    private var sandbox: SandboxRow? = null
+    // Redesign area 3b: the Account group, and the Devices row's count of live computers.
+    private val accountGroup = group()
+    private var live: UInt? = null
+    private var devicesRow: View? = null
+    private var devicesValue: TextView? = null
+
+    /**
+     * What the Notifications row's press does (redesign area 7): asks for Android's leave to notify while Android lets the
+     * app ask, else opens Android's notification settings for the app; the row says the state again after either.
+     */
+    var notificationsPressed: () -> Unit = { NotifyPermission.press(activity, ::sayNotifications) }
+
+    init {
+        orientation = VERTICAL
+        activity.lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && isShown) sayNotifications() })
+        val title = ui.barTitle(activity.getString(R.string.browsers_browsers_more)).apply {
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(ui.dp(6), 0, 0, 0)
+        }
+        val avatar = ui.iconButton(R.drawable.glyph_user, activity.getString(R.string.shell_words_account)) { account() }.apply {
+            setImageDrawable(avatarFace(ui))
+        }
+        addView(
+            ui.row(title, avatar).apply {
+                minimumHeight = ui.dp(56)
+                setPadding(ui.dp(14), 0, ui.dp(2), 0)
+                padForBars(bottom = false)
+            },
+        )
+        phoneGroup.addView(
+            menuRow(R.drawable.glyph_bell, activity.getString(R.string.settings_section_notifications), notificationsValue) { notificationsPressed() },
+        )
+        divide(phoneGroup)
+        fillNeeds(needs)
+        fillPlaces(sandbox)
+        fillAccount()
+        places.observe(::fillAccount)
+        val column = ui.column(
+            needsLabel,
+            needsGroup,
+            sandboxLabel,
+            sandboxGroup,
+            label(activity.getString(R.string.shell_mobile_menu_phone)),
+            phoneGroup,
+            label(activity.getString(R.string.shell_words_account)),
+            accountGroup,
+        ).apply {
+            setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(24))
+            // The groups' drops fall past their edges.
+            clipChildren = false
+            clipToPadding = false
+        }
+        addView(
+            ScrollView(activity).apply {
+                clipToPadding = false
+                isVerticalScrollBarEnabled = false
+                addView(column)
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
+        )
+    }
+
+    /** Redraws only the group whose words moved: Needs you on a new count, the places on another sandbox or tier. */
+    fun render(snapshot: Snapshot) {
+        val nextNeeds = snapshot.barCounts?.needs.orEmpty()
+        if (nextNeeds != needs) {
+            needs = nextNeeds
+            fillNeeds(nextNeeds)
+        }
+        val open = snapshot.openSandbox
+        if (open?.id != sandbox?.id || open?.name != sandbox?.name || open?.role != sandbox?.role) {
+            sandbox = open
+            fillPlaces(open)
+        }
+        val nextLive = snapshot.barCounts?.live
+        if (nextLive != live) {
+            live = nextLive
+            sayLive()
+        }
+    }
+
+    // The app's notifications can be turned off in Android's settings while it is away: said again each time More shows,
+    // and as the app comes back from those settings with More on screen.
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) return
+        sayNotifications()
+        // Asked each time More shows, as the avatar's sheet asks: a sandbox deleted elsewhere is a row at once.
+        places.count()
+    }
+
+    // Redesign area 7: on, off (a press asks), or blocked (only Android's settings can turn them on).
+    private fun sayNotifications() {
+        val word = activity.getString(
+            when (NotifyPermission.state(activity)) {
+                NotifyPermission.State.ON -> R.string.chat_composer_more_on
+                NotifyPermission.State.OFF -> R.string.chat_composer_more_off
+                NotifyPermission.State.BLOCKED -> R.string.needs_card_switch_off
+            },
+        )
+        if (notificationsValue.text.toString() == word) return
+        notificationsValue.text = word
+        phoneGroup.getChildAt(0)?.contentDescription = "${activity.getString(R.string.settings_section_notifications)}, $word"
+    }
+
+    private fun fillNeeds(rows: List<NeedsRow>) {
+        needsGroup.removeAllViews()
+        val shown = if (rows.isEmpty()) GONE else VISIBLE
+        needsLabel.visibility = shown
+        needsGroup.visibility = shown
+        for (row in rows) {
+            val (icon, path) = whereNeeds(row.kind)
+            val words = sentence(row)
+            needsGroup.addView(menuRow(icon, words, null, wrap = true) { place(path, words) })
+        }
+        divide(needsGroup)
+    }
+
+    private fun fillPlaces(open: SandboxRow?) {
+        sandboxGroup.removeAllViews()
+        val shown = if (open == null) GONE else VISIBLE
+        sandboxLabel.visibility = shown
+        sandboxGroup.visibility = shown
+        if (open == null) return
+        sandboxLabel.text = open.name
+        sandboxLabel.contentDescription = "${open.name}, ${SandboxSheet.placement(activity, open)}"
+        devicesRow = null
+        devicesValue = null
+        for (screen in PLACES) {
+            if (!SandboxSheet.atLeast(open.role, screen.floor)) continue
+            val title = activity.getString(screen.label)
+            // A guest's one business in the sandbox's settings is its own card in Access.
+            val path = if (screen.path == SETTINGS && open.role == "guest") "$SETTINGS/access" else screen.path
+            val count = if (screen.path == DEVICES) value("") else null
+            val row = menuRow(screen.icon, title, count) { place(path, title) }
+            if (count != null) {
+                devicesRow = row
+                devicesValue = count
+            }
+            sandboxGroup.addView(row)
+        }
+        divide(sandboxGroup)
+        sayLive()
+    }
+
+    // "3 live" on Devices (redesign area 3b): the computers that answer, as the core last read them; nothing until then.
+    private fun sayLive() {
+        val value = devicesValue ?: return
+        val count = live?.toInt()
+        val words = count?.let { activity.resources.getQuantityString(R.plurals.sandbox_device_board_live_count, it, it) }.orEmpty()
+        if (value.text.toString() == words) return
+        value.text = words
+        val title = activity.getString(R.string.sandbox_words_devices_section)
+        devicesRow?.contentDescription = if (words.isEmpty()) null else "$title, $words"
+    }
+
+    // The account's places, from the sheet's own list: drawn again only when its rows change (a new count).
+    private fun fillAccount() {
+        accountGroup.removeAllViews()
+        for (row in places.rows()) {
+            val count = row.count?.let { value(it.toString()).apply { fontFeatureSettings = "tnum" } }
+            accountGroup.addView(
+                menuRow(row.icon, row.title, count, outward = row.outward) { row.open() }.apply {
+                    row.described?.let { contentDescription = "${row.title}, $it" }
+                },
+            )
+        }
+        divide(accountGroup)
+    }
+
+    // The web's sentence for each row, the count or name it carries put in.
+    private fun sentence(row: NeedsRow): String {
+        val res = activity.resources
+        val count = row.count.toInt()
+        return when (row.kind) {
+            NeedsKind.Disk -> activity.getString(R.string.sandbox_sandbox_attention_disk_low, Formatter.formatShortFileSize(activity, row.bytes?.toLong() ?: 0L), count.toString())
+            NeedsKind.Gpu -> activity.getString(R.string.sandbox_sandbox_attention_gpu_paused)
+            NeedsKind.Away -> activity.getString(
+                R.string.sandbox_sandbox_attention_computer_away,
+                row.subject.orEmpty(),
+                row.since?.let { DateUtils.getRelativeTimeSpanString(it.toLong(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }.orEmpty(),
+            )
+            NeedsKind.Backup -> listOfNotNull(activity.getString(R.string.workspace_save_panel_not_backed_up), row.subject).joinToString(" · ")
+            NeedsKind.Rebuild -> activity.getString(R.string.sandbox_sandbox_attention_rebuild_needed_to_finish)
+            NeedsKind.Proposal -> activity.getString(R.string.sandbox_sandbox_attention_agent_proposed_change_to)
+            NeedsKind.Extensions -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_extensions_waiting, count, count)
+            NeedsKind.Sync -> activity.getString(R.string.sandbox_sandbox_attention_desktop_sync_stopped, row.subject.orEmpty())
+            NeedsKind.Access -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_people_ask_for_access, count, count)
+            NeedsKind.Unread -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_messages_unread, count, count)
+            NeedsKind.Contacts -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_contact_requests, count, count)
+        }
+    }
+
+    // One row of a group (the mock's `.mrow`): its glyph in the accent, its words, a value, and a chevron (the web's
+    // external-link mark on one that leaves the app, as the avatar's sheet draws it); 50 tall.
+    private fun menuRow(icon: Int, title: String, value: TextView?, wrap: Boolean = false, outward: Boolean = false, onClick: () -> Unit): View {
+        val glyph = ImageView(activity).apply {
+            setImageDrawable(ui.icon(icon, R.color.accent))
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(12) }
+        }
+        val words = ui.text(title, Ui.Type.ITEM).apply {
+            maxLines = if (wrap) 3 else 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val chevron = ImageView(activity).apply {
+            setImageDrawable(ui.icon(if (outward) R.drawable.glyph_external_link else R.drawable.glyph_chevron_right, R.color.faint))
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LayoutParams(ui.dp(14), ui.dp(14)).apply { marginStart = ui.dp(10) }
+        }
+        return ui.row(glyph, words).apply {
+            value?.let(::addView)
+            addView(chevron)
+            minimumHeight = ui.dp(50)
+            setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun value(text: String): TextView = ui.text(text, Ui.Type.META, R.color.muted).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    // A group's label, the lane's (`.lane`): muted, a heading to TalkBack.
+    private fun label(text: String): TextView =
+        ui.text(text, Ui.Type.LABEL, R.color.muted).apply {
+            ViewCompat.setAccessibilityHeading(this, true)
+            setPadding(ui.dp(4), ui.dp(14), ui.dp(4), ui.dp(8))
+        }
+
+    // A group: the card's face, 18 round, its rows clipped to it, with the card's drop baked in (no elevation).
+    private fun group(): LinearLayout =
+        LinearLayout(activity).apply {
+            orientation = VERTICAL
+            background = Plate(
+                corners = FloatArray(4) { ui.px(GROUP_RADIUS) },
+                colors = intArrayOf(ui.color(R.color.card_face_top), ui.color(R.color.card_face_bottom)),
+                angle = 145f,
+                lip = ui.color(R.color.card_lip),
+                hair = ui.px(1f),
+                shadow = Shadow.of(activity, Lift.CARD, GROUP_RADIUS, ui.night),
+            )
+        }
+
+    // The hairline under every row but the last (`.mrow` and its `:last-child`), and each row's press in the group's
+    // shape: the first one's top corners round, the last one's bottom ones.
+    private fun divide(group: LinearLayout) {
+        val last = group.childCount - 1
+        for (index in 0..last) {
+            val row = group.getChildAt(index)
+            row.background = press(top = index == 0, bottom = index == last)
+            if (index < last) row.foreground = Hairline(ui.color(R.color.line_subtle), ui.px(1f))
+        }
+    }
+
+    private fun press(top: Boolean, bottom: Boolean): RippleDrawable {
+        val t = if (top) ui.px(GROUP_RADIUS) else 0f
+        val b = if (bottom) ui.px(GROUP_RADIUS) else 0f
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
+        }
+        return RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), null, mask)
+    }
+
+    /** One of the open sandbox's places the bar has no tile for: its words, glyph, route, and the tier it asks for. */
+    private data class Place(val label: Int, val icon: Int, val path: String, val floor: String = "viewer")
+
+    private companion object {
+        const val GROUP_RADIUS = 18f
+        const val SETTINGS = "/sandbox"
+        const val DEVICES = "/devices"
+
+        // The legacy routes the web reads (sandbox-contract app-routes/legacy.ts), `?sandbox=` added by the shell.
+        val PLACES = listOf(
+            Place(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal"),
+            Place(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
+            Place(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers"),
+            Place(R.string.shared_capabilities, R.drawable.glyph_plug, "/capabilities"),
+            Place(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
+        )
+
+        // Each row's glyph and where it is answered, as `sandboxAttention.ts` points them.
+        fun whereNeeds(kind: NeedsKind): Pair<Int, String> =
+            when (kind) {
+                NeedsKind.Disk -> R.drawable.glyph_database to "/sandbox#sandbox-storage"
+                NeedsKind.Gpu -> R.drawable.glyph_exclamation_triangle to "/sandbox"
+                NeedsKind.Away, NeedsKind.Sync -> R.drawable.glyph_desktop to "/devices"
+                NeedsKind.Backup -> R.drawable.glyph_cloud_upload to "/workspace?panel=changes"
+                NeedsKind.Rebuild -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment#sandbox-rebuild"
+                NeedsKind.Proposal -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment"
+                NeedsKind.Extensions -> R.drawable.glyph_sliders_h to "/sandbox/extensions"
+                NeedsKind.Access -> R.drawable.glyph_users to "/sandbox/access"
+                NeedsKind.Unread -> R.drawable.glyph_envelope to "/messages"
+                NeedsKind.Contacts -> R.drawable.glyph_users to "/messages"
+            }
+    }
+}
+
+/** A 1 px rule along a row's foot, drawn as its foreground so the row needs no extra view. */
+private class Hairline(color: Int, private val height: Float) : android.graphics.drawable.Drawable() {
+    private val paint = android.graphics.Paint().apply { this.color = color }
+
+    override fun draw(canvas: android.graphics.Canvas) {
+        val box = bounds
+        canvas.drawRect(box.left.toFloat(), box.bottom - height, box.right.toFloat(), box.bottom.toFloat(), paint)
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) = Unit
+
+    @Deprecated("Deprecated in Java", ReplaceWith("PixelFormat.TRANSLUCENT", "android.graphics.PixelFormat"))
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}

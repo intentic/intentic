@@ -55,8 +55,13 @@ enum class CardRowKind(val string: String) {
 
 @Serializable
 data class CardOption (
+	/// As the card offered it: what an answer names.
 	val label: String,
-	val description: String? = null
+	val description: String? = null,
+	/// The label to draw: `label` without its "(Recommended)" mark.
+	val shown: String? = null,
+	/// The card recommends this one.
+	val recommended: Boolean? = null
 )
 
 @Serializable
@@ -99,6 +104,125 @@ data class AskCard (
 	val keepLabel: String? = null,
 	/// A permission no standing yes answers (a hard rule): no "allow everything".
 	val alwaysAsks: Boolean
+)
+
+@Serializable
+enum class NeedsKind(val string: String) {
+	/// The history volume is under 10% free.
+	@SerialName("Disk")
+	Disk("Disk"),
+	/// GPU work paused after a GPU reset.
+	@SerialName("Gpu")
+	Gpu("Gpu"),
+	/// One of the owner's computers is away.
+	@SerialName("Away")
+	Away("Away"),
+	/// A repository's work did not reach its remote.
+	@SerialName("Backup")
+	Backup("Backup"),
+	/// An approved environment waits for a rebuild.
+	@SerialName("Rebuild")
+	Rebuild("Rebuild"),
+	/// An agent proposed a change to the environment.
+	@SerialName("Proposal")
+	Proposal("Proposal"),
+	/// Workspace extensions wait for a maintainer's approval.
+	@SerialName("Extensions")
+	Extensions("Extensions"),
+	/// Desktop sync stopped on a computer.
+	@SerialName("Sync")
+	Sync("Sync"),
+	/// People ask the owner for access.
+	@SerialName("Access")
+	Access("Access"),
+	/// Message threads with something unread.
+	@SerialName("Unread")
+	Unread("Unread"),
+	/// Sandboxes asking to be a contact.
+	@SerialName("Contacts")
+	Contacts("Contacts"),
+}
+
+/// One row of the "Needs you" list (redesign area 3), for the app to word in the web's own sentences.
+@Serializable
+data class NeedsRow (
+	val kind: NeedsKind,
+	/// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking; for
+	/// [`NeedsKind::Disk`], the percent of the disk still free.
+	val count: UInt,
+	/// What the sentence names: an away computer, the computers whose sync stopped (joined), a repository not backed
+	/// up.
+	val subject: String? = null,
+	/// An away computer's last connection, epoch milliseconds.
+	val since: Double? = null,
+	/// The disk's free bytes.
+	val bytes: Double? = null
+)
+
+/// A sandbox's night hours (redesign area 3b; `NightHoursSchema`), as the web's board reads them for its moon. The
+/// times are wall-clock times on the sandbox's clock: the app works out whether it is night with the phone's zone data.
+@Serializable
+data class NightHours (
+	/// The night comes by itself every day from `from` to `to`.
+	val on: Boolean,
+	/// `HH:MM`.
+	val from: String,
+	/// `HH:MM`: also the morning that ends a night begun by hand.
+	val to: String,
+	/// A question asked at night waits for the morning (`defer`) rather than being decided for the owner.
+	val defer: Boolean,
+	/// A night begun by hand, epoch milliseconds.
+	val asleepSince: Double? = null,
+	/// The IANA zone the times are meant in: `UTC` where the sandbox names none, and read as UTC where the phone does
+	/// not know it, as the web reads it (`asZone(…) ?? UTC`).
+	val timezone: String
+)
+
+/// The bottom bar's counts for the open sandbox (redesign area 2), as the web's rail tiles count them.
+@Serializable
+data class BarCounts (
+	/// Agents: what needs the reader, the board's Attention cards and the automation wakes held for a yes.
+	val agents: UInt,
+	/// Workspace: files changed and not committed yet; absent until the sandbox has said.
+	val workspace: UInt? = null,
+	/// Messages: unread threads and what else waits there; absent where this reader is shown no threads.
+	val messages: UInt? = null,
+	/// Run: something this sandbox started runs now.
+	val running: Boolean,
+	/// More: what the web's "Needs you" holds beside these.
+	val more: UInt,
+	/// The rows of the web's "Needs you" list (`sandboxAttention.ts`) the core reads, worst first as the web orders
+	/// them: the ones [`BarCounts::more`] counts, then the messages waiting (which the Messages tile counts). Empty for
+	/// a guest.
+	val needs: List<NeedsRow>? = null,
+	/// How many of the owner's computers answer (`machinePresence` online), for More's Devices row; absent until read,
+	/// and below a maintainer, who is shown no Devices.
+	val live: UInt? = null,
+	/// The open sandbox's night hours, for the board's moon; absent until read, and below a maintainer, who may not
+	/// change them (the web's `settings.set`).
+	val night: NightHours? = null
+)
+
+/// A waiting card's ask as the board card answers it where it is drawn (redesign area 2). The answer sheet reads the
+/// whole of it with [`Request::PendingAsks`].
+@Serializable
+data class BoardAsk (
+	/// `Plan`, `Question` or `Permission`.
+	val kind: CardRowKind,
+	/// What an answer names ([`CardAnswer`]).
+	val requestId: String,
+	/// What it asks, in a line: the question, the plan's title, what the permission would do.
+	val title: String,
+	/// A single-select question's choices, the first three.
+	val options: List<CardOption>,
+	/// The card can answer it in place: one single-select question of at most three short choices.
+	val inline: Boolean,
+	/// A plan's first three steps, as plain lines.
+	val steps: List<String>,
+	/// A permission's command, whole.
+	val program: String? = null,
+	/// What a permission's "always" allows, in the card's words; absent until its whole card has been read.
+	val alwaysLabel: String? = null
 )
 
 /// The board's three lanes, as the web board draws them (`agent-lanes.ts`).
@@ -313,7 +437,19 @@ data class BoardCard (
 	val reactions: List<CardReaction>,
 	/// The tool a running turn is in (Edit, Bash, Read, Grep, ...), which picks the clock's icon (`activityIcon`);
 	/// absent while it is on a checklist line with no tool.
-	val tool: String? = null
+	val tool: String? = null,
+	/// What it waits on the reader for, compact enough to answer on the card: the ask its corner names (a plan, a
+	/// question, a permission). Absent while nothing of those waits, and from the moment it is answered here.
+	val ask: BoardAsk? = null,
+	/// Everything it has written, measured from where it started: files, lines added, lines removed.
+	val diffFiles: UInt? = null,
+	val diffInsertions: UInt? = null,
+	val diffDeletions: UInt? = null,
+	/// A conversation this phone just started that the roster does not hold yet: when it was sent, epoch milliseconds.
+	/// The card stands in, titled from its first words, until the roster's own replaces it.
+	val startedHere: Double? = null,
+	/// The effort its last turn ran at, as the sandbox says it (`high`); absent when it named none.
+	val effort: String? = null
 )
 
 @Serializable
@@ -420,7 +556,15 @@ data class ModelProvider (
 	/// In the provider's own order. Empty when it publishes no catalog (an ACP agent).
 	val models: List<ModelChoice>,
 	/// The connected accounts that pay for it, where the reader may see them.
-	val accounts: List<AccountChoice>
+	val accounts: List<AccountChoice>,
+	/// What the composer's model press wears, as the web's `ProviderLogo`: a native sign-in's brand (`claude`), the
+	/// brand a vendor's API key sits beside, else the glyph standing in for one (`gift` for the free trial, `cpu` for a
+	/// model the sandbox runs, `server` for another endpoint, `sparkles` for an installed agent).
+	val mark: String? = null,
+	/// The effort tiers, weakest first, its models climb where their own row names none (`effortScale.ts`): Claude's
+	/// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an
+	/// installed agent or an endpoint no vendor owns, which take no effort from the composer.
+	val ladder: List<String>? = null
 )
 
 @Serializable
@@ -472,6 +616,19 @@ data class SandboxRow (
 	val hostedState: String? = null,
 	/// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
 	val unfinished: Boolean
+)
+
+/// What waits in a sandbox other than the open one (redesign area 2), as the web's Home reads it.
+@Serializable
+data class SandboxWaiting (
+	val sandbox: String,
+	/// What needs this reader there, counted over their own conversations; kept from the last read that answered,
+	/// absent until one has.
+	val needsYou: UInt? = null,
+	/// How many of its agents work, as the last read said; absent once a read failed.
+	val working: UInt? = null,
+	/// Its machine sleeps, or did not answer the last read: the count is the one from before.
+	val asleep: Boolean
 )
 
 /// How much a turn may do before asking (the contract's `permissionMode`).
@@ -761,6 +918,19 @@ data class EventRowsInner (
 	val more: Boolean
 )
 
+/// Generated type representing the anonymous struct variant `Counts` of the `Event` Rust enum
+@Serializable
+data class EventCountsInner (
+	val sandbox: String,
+	val counts: BarCounts
+)
+
+/// Generated type representing the anonymous struct variant `Waiting` of the `Event` Rust enum
+@Serializable
+data class EventWaitingInner (
+	val sandboxes: List<SandboxWaiting>
+)
+
 /// What the core tells the app, on a core thread: the app moves it to the main thread itself. Each state event
 /// carries the whole of its state, not a change to it, so the app never has to merge.
 @Serializable
@@ -795,6 +965,16 @@ sealed class Event {
 	@Serializable
 	@SerialName("Rows")
 	data class Rows(val content: EventRowsInner): Event()
+	/// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
+	/// of the counts changes.
+	@Serializable
+	@SerialName("Counts")
+	data class Counts(val content: EventCountsInner): Event()
+	/// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
+	/// sight: every sandbox read so far, said again after each round of reads that changed one.
+	@Serializable
+	@SerialName("Waiting")
+	data class Waiting(val content: EventWaitingInner): Event()
 }
 
 /// Generated type representing the anonymous struct variant `Reconnecting` of the `LinkState` Rust enum
@@ -995,6 +1175,12 @@ data class OutcomeCardsInner (
 	val cards: List<BoardCard>
 )
 
+/// Generated type representing the anonymous struct variant `Deleted` of the `Outcome` Rust enum
+@Serializable
+data class OutcomeDeletedInner (
+	val count: UInt
+)
+
 /// Generated type representing the anonymous struct variant `Failed` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeFailedInner (
@@ -1083,6 +1269,10 @@ sealed class Outcome {
 	@Serializable
 	@SerialName("Cards")
 	data class Cards(val content: OutcomeCardsInner): Outcome()
+	/// How many deleted sandboxes can still come back.
+	@Serializable
+	@SerialName("Deleted")
+	data class Deleted(val content: OutcomeDeletedInner): Outcome()
 	/// `code` is the server's own name for what went wrong when it gave one (Better Auth's `INVALID_OTP`,
 	/// `OTP_EXPIRED`, `TOO_MANY_ATTEMPTS`; oRPC's `NOT_FOUND`, `FORBIDDEN`), for the app to say in its own words.
 	@Serializable
@@ -1200,7 +1390,8 @@ data class RequestStopInner (
 /// Generated type representing the anonymous struct variant `Answer` of the `Request` Rust enum
 @Serializable
 data class RequestAnswerInner (
-	val answer: CardAnswer
+	val answer: CardAnswer,
+	val sandbox: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `Archive` of the `Request` Rust enum
@@ -1225,7 +1416,8 @@ data class RequestRenameInner (
 /// Generated type representing the anonymous struct variant `Land` of the `Request` Rust enum
 @Serializable
 data class RequestLandInner (
-	val agent: String
+	val agent: String,
+	val sandbox: String? = null
 )
 
 /// Generated type representing the anonymous struct variant `React` of the `Request` Rust enum
@@ -1439,6 +1631,40 @@ data class RequestOpenSpecimenInner (
 	val json: String
 )
 
+/// Generated type representing the anonymous struct variant `PendingAsks` of the `Request` Rust enum
+@Serializable
+data class RequestPendingAsksInner (
+	val agent: String,
+	val sandbox: String? = null
+)
+
+/// Generated type representing the anonymous struct variant `WatchSandboxes` of the `Request` Rust enum
+@Serializable
+data class RequestWatchSandboxesInner (
+	val on: Boolean
+)
+
+/// Generated type representing the anonymous struct variant `NotifyCard` of the `Request` Rust enum
+@Serializable
+data class RequestNotifyCardInner (
+	val sandbox: String,
+	val agent: String
+)
+
+/// Generated type representing the anonymous struct variant `NotifyMessage` of the `Request` Rust enum
+@Serializable
+data class RequestNotifyMessageInner (
+	val sandbox: String,
+	val agent: String,
+	val text: String
+)
+
+/// Generated type representing the anonymous struct variant `Night` of the `Request` Rust enum
+@Serializable
+data class RequestNightInner (
+	val begin: Boolean
+)
+
 /// What the app asks the core to do. Each call is numbered; its answer comes back as [`Event::Reply`].
 @Serializable
 sealed class Request {
@@ -1505,7 +1731,9 @@ sealed class Request {
 	@Serializable
 	@SerialName("Stop")
 	data class Stop(val content: RequestStopInner): Request()
-	/// Answers the card a turn is parked on.
+	/// Answers the card a turn is parked on. `sandbox` absent means the open one; named, it answers in that sandbox
+	/// with no conversation open, from a core a notification started too (redesign area 2). The card's ask on the
+	/// board clears at once, and comes back if the daemon refuses the answer.
 	@Serializable
 	@SerialName("Answer")
 	data class Answer(val content: RequestAnswerInner): Request()
@@ -1523,7 +1751,8 @@ sealed class Request {
 	@SerialName("Rename")
 	data class Rename(val content: RequestRenameInner): Request()
 	/// Merges a conversation's work into the workspace. Failed with code `LAND_REFUSED` when the daemon applied
-	/// nothing; the message then names the files that would not merge.
+	/// nothing; the message then names the files that would not merge. `sandbox` absent means the open one; named, it
+	/// lands there with nothing open (redesign area 2: a notification's Land).
 	@Serializable
 	@SerialName("Land")
 	data class Land(val content: RequestLandInner): Request()
@@ -1704,6 +1933,41 @@ sealed class Request {
 	@Serializable
 	@SerialName("OpenSpecimen")
 	data class OpenSpecimen(val content: RequestOpenSpecimenInner): Request()
+	/// Everything `agent` waits on a person for, oldest first, without opening its conversation: answered with
+	/// [`Outcome::Asks`]. `sandbox` absent means the open one; named, it reads that sandbox with its kept session (or
+	/// one minted for it), from a core a notification started too. Read from the conversation's open rows when it is
+	/// open, else from the daemon (its live run, else its newest turn); an [`AskCard`]'s `index` then counts from that
+	/// run's first row.
+	@Serializable
+	@SerialName("PendingAsks")
+	data class PendingAsks(val content: RequestPendingAsksInner): Request()
+	/// The board or the sandbox sheet came on screen (`true`) or left it. While it is on screen and the app is in
+	/// sight, every other sandbox is asked what waits there once, then every 45 s ([`Event::Waiting`]).
+	@Serializable
+	@SerialName("WatchSandboxes")
+	data class WatchSandboxes(val content: RequestWatchSandboxesInner): Request()
+	/// How many sandboxes this account deleted can still come back (`GET /rpc/sandbox/trash`, those whose recovery
+	/// window is open): answered with [`Outcome::Deleted`]. The account sheet's "Recently deleted" row shows it.
+	@Serializable
+	@SerialName("DeletedSandboxes")
+	object DeletedSandboxes: Request()
+	/// `agent`'s card in `sandbox`, read fresh from its daemon (`GET /agents/{id}`), for a notification to offer what
+	/// the card would (Land on work ready to land): answered with [`Outcome::Cards`], holding that one card, or none
+	/// when the daemon lists no such live agent.
+	@Serializable
+	@SerialName("NotifyCard")
+	data class NotifyCard(val content: RequestNotifyCardInner): Request()
+	/// A notification's Reply that answers no card: `text` goes to `agent` in `sandbox` as a message. Answered with
+	/// [`Outcome::Sent`]; nothing is kept to go later, so a failure says so at once.
+	@Serializable
+	@SerialName("NotifyMessage")
+	data class NotifyMessage(val content: RequestNotifyMessageInner): Request()
+	/// Begins a night by hand in the open sandbox (`begin`), or ends the one begun by hand, as the web board's moon
+	/// does (`BoardNight.vue`): the settings read fresh, `nightHours.asleepSince` set to now or taken out, and written
+	/// back whole. Answered with [`Outcome::Done`]; [`BarCounts::night`] says the hours again at once.
+	@Serializable
+	@SerialName("Night")
+	data class Night(val content: RequestNightInner): Request()
 }
 
 /// Generated type representing the anonymous struct variant `Inserted` of the `RowChange` Rust enum

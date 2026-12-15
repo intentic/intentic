@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Redesign area 6: the launcher's static shortcuts, the New agent sheet over the board and the same with dictation
+     started. The template of res/xml/shortcuts.xml, which the build writes for each variant with its application id
+     (build.gradle.kts, ShortcutsXml): a shortcut's intent names its package literally, and the bench build's id is not
+     the release build's. The conversations opened last are the dynamic ones (newagent/Shortcuts.kt). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new_agent"
+        android:shortcutId="new_agent"
+        android:shortcutLongLabel="@string/chat_words_new_agent"
+        android:shortcutShortLabel="@string/chat_words_new_agent">
+        <intent
+            android:action="dev.intentic.app.action.NEW_AGENT"
+            android:targetClass="dev.intentic.app.ui.MainActivity"
+            android:targetPackage="${applicationId}" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_dictate"
+        android:shortcutId="dictate_new_agent"
+        android:shortcutLongLabel="@string/chat_composer_voice_dictate_new_agent"
+        android:shortcutShortLabel="@string/chat_composer_voice_dictate">
+        <intent
+            android:action="dev.intentic.app.action.DICTATE_NEW_AGENT"
+            android:targetClass="dev.intentic.app.ui.MainActivity"
+            android:targetPackage="${applicationId}" />
+    </shortcut>
+</shortcuts>

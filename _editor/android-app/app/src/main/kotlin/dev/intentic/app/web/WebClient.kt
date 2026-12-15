@@ -23,7 +23,7 @@ internal class WebClient(private val origin: String) : WebViewClient() {
         if (!request.isForMainFrame) return false
         val url = request.url
         if ("${url.scheme}://${url.authority}" == origin) return false
-        val context = WebHost.screen ?: return true
+        val context = WebHost.screen?.activity ?: return true
         try {
             if (url.scheme == "http" || url.scheme == "https") {
                 CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, url)
@@ -46,8 +46,9 @@ internal class WebClient(private val origin: String) : WebViewClient() {
         Log.w("WebHost", "the page's renderer is gone (crashed: ${detail.didCrash()})")
         (view.parent as? android.view.ViewGroup)?.removeView(view)
         view.destroy()
+        val screen = WebHost.screen
         WebHost.gone()
-        WebHost.screen?.finish()
+        screen?.pageGone()
         return true
     }
 }

@@ -2,40 +2,120 @@ package dev.intentic.app
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
+import dev.intentic.app.board.AskSource
+import dev.intentic.app.board.BoardAsks
+import dev.intentic.app.core.AskCard
+import dev.intentic.app.conversation.Catalog
+import dev.intentic.app.core.AccountChoice
 import dev.intentic.app.core.AutoApproveMark
+import dev.intentic.app.core.BarCounts
+import dev.intentic.app.core.BoardAsk
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.BoardLane
+import dev.intentic.app.core.CardAnswer
+import dev.intentic.app.core.CardOption
+import dev.intentic.app.core.CardQuestion
+import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CardReaction
+import dev.intentic.app.core.CardRow
+import dev.intentic.app.core.CardRowKind
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
+import dev.intentic.app.core.EventCountsInner
 import dev.intentic.app.core.EventLinkInner
 import dev.intentic.app.core.EventSandboxesInner
 import dev.intentic.app.core.EventSessionInner
+import dev.intentic.app.core.EventWaitingInner
 import dev.intentic.app.core.FailureKind
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.LinkStatePasskeyRequiredInner
 import dev.intentic.app.core.LinkStateReconnectingInner
+import dev.intentic.app.core.ModelChoice
+import dev.intentic.app.core.ModelProvider
+import dev.intentic.app.core.NeedsKind
+import dev.intentic.app.core.NeedsRow
+import dev.intentic.app.core.Outcome
+import dev.intentic.app.core.OutcomeDraftInner
+import dev.intentic.app.core.OutcomeModelsInner
+import dev.intentic.app.core.OutcomeRunnersInner
+import dev.intentic.app.core.OutcomeSealInner
+import dev.intentic.app.core.OutcomeSentInner
+import dev.intentic.app.core.OutcomeUploadedInner
+import dev.intentic.app.core.NightHours
 import dev.intentic.app.core.Placement
+import dev.intentic.app.core.Request
 import dev.intentic.app.core.Ring
 import dev.intentic.app.core.RingSeal
+import dev.intentic.app.core.RunnerChoice
 import dev.intentic.app.core.SandboxRow
+import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.core.SessionState
 import dev.intentic.app.core.SessionStateSignedInInner
 import dev.intentic.app.core.Standing
+import dev.intentic.app.newagent.NewAgent
+import dev.intentic.app.shell.AccountPlaces
 import dev.intentic.app.state.AppState
 import dev.intentic.app.ui.MainActivity
+import dev.intentic.app.web.WebHost
+import java.io.File
+import java.util.UUID
 
 /**
  * Debug builds only. Says a made-up signed-in state into AppState, as the core would, and opens the app on it, so the
  * board's layout can be looked at without signing in to anything:
  * `adb shell am start -n dev.intentic.app/.PreviewBoard`. The core itself stays signed out, so nothing here reaches
  * the network, and the next real Session event puts the app back where the core says it is. `--es link passkey` (or
- * `addPasskey`) shows the banner of a sandbox that asks for a passkey.
+ * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link live` no banner at all.
+ * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb
+ * does. `--ez night true` lights the board's moon: a night begun by hand an hour ago (redesign area 3b).
+ *
+ * The Attention lane holds a waiting card of each kind with its answer (redesign area 5): a question whose choices fit,
+ * a plan, work ready to land, a failure, a permission, a question that does not fit and an offer. The board's answers
+ * read and answer them here ([FixtureAsks]), so the answer sheet walks them and an answer moves its card on.
+ *
+ * Redesign area 6: the fixture is said once the core has said its own first word (that nobody is signed in), so a cold
+ * start shows it too. `--ez newagent true` opens the New agent sheet over it, `--ez dictate true` the sheet with
+ * dictation; a share sent here (`-a android.intent.action.SEND …`) is handed on to the app as another app's would be.
+ * The requests the sheet makes of a sandbox (who reads a new agent, the models, the runners, an upload, the draft, the
+ * first message) are answered here ([Calls.preview]): a sent one puts its card at the top of Active, as the core does.
  */
 class PreviewBoard : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("web")?.let {
+            WebHost.base = it
+            WebHost.sessionless = true
+        }
+        if (Catalog.providers.isEmpty()) Catalog.providers = MODELS
+        Calls.preview = ::answer
+        // After the core's first word, which would otherwise come after the fixture and sign it out.
+        if (AppState.snapshot.session != null) {
+            show()
+            return
+        }
+        var heard = false
+        var watch: AutoCloseable? = null
+        watch = AppState.watch { snapshot ->
+            if (snapshot.session != null && !heard) {
+                heard = true
+                Handler(Looper.getMainLooper()).post {
+                    watch?.close()
+                    show()
+                }
+            }
+        }
+    }
+
+    private fun show() {
         val now = System.currentTimeMillis().toDouble()
         val minute = 60_000.0
         fun ring(segments: Int = 1, filled: Int = 0, active: Int = 0, asking: Boolean = false, seal: RingSeal = RingSeal.Open) =
@@ -47,15 +127,26 @@ class PreviewBoard : Activity() {
                 answeredAt = now - ago, calls = false, archived = false, canArchive = true, clearable = lane == BoardLane.Finished,
                 familyGoing = false, watching = false, reactions = emptyList(), branch = "agent/$id",
             )
+        val asks = FixtureAsks.reset()
         val cards = listOf(
-            card("a1", "Review the store migration plan", BoardLane.Attention, 2 * minute, "awaiting")
-                .copy(standing = Standing.Question, ring = ring(4, 1, 1, asking = true), checklistDone = 1u, checklistTotal = 4u),
-            card("a2", "Regenerate the OpenAPI client", BoardLane.Attention, 3 * minute, "error")
+            // The mock's Attention lane: a question answered on the card, a plan, work ready to land, a failure.
+            card("q1", "Pick the checkout flow for annual plans", BoardLane.Attention, 2 * minute, "awaiting")
+                .copy(standing = Standing.Question, ring = ring(4, 1, 1, asking = true), checklistDone = 1u, checklistTotal = 4u, ask = asks.getValue("q1").board),
+            card("p1", "Soft deletes for users", BoardLane.Attention, 6 * minute, "awaiting")
+                .copy(standing = Standing.ApprovalNeeded, ring = ring(active = 1, asking = true), ask = asks.getValue("p1").board),
+            card("r1", "Annual pricing copy", BoardLane.Attention, 12 * minute, "ready")
+                .copy(standing = Standing.Updated, unread = true, ring = ring(3, 3, seal = RingSeal.Open), checklistDone = 3u, checklistTotal = 3u),
+            card("a2", "Regenerate the OpenAPI client", BoardLane.Attention, 18 * minute, "error")
                 .copy(standing = Standing.Error, failure = "Claude Code process exited with code 1"),
-            card("a3", "Retry with backoff in the upload client", BoardLane.Attention, 3 * minute, "error")
+            // The other kinds of waiting: a permission, a question too wide for the card, an offer (the conversation's).
+            card("m1", "Run the staging migration", BoardLane.Attention, 21 * minute, "awaiting")
+                .copy(standing = Standing.Permission, ring = ring(active = 1, asking = true), ask = asks.getValue("m1").board),
+            card("n1", "Name the billing module", BoardLane.Attention, 24 * minute, "awaiting")
+                .copy(standing = Standing.Question, ring = ring(active = 1, asking = true), ask = asks.getValue("n1").board),
+            card("o1", "Charge annual plans in test mode", BoardLane.Attention, 27 * minute, "awaiting")
+                .copy(standing = Standing.SetupNeeded, ring = ring(active = 1, asking = true)),
+            card("a3", "Retry with backoff in the upload client", BoardLane.Attention, 30 * minute, "error")
                 .copy(standing = Standing.Held, failure = "The workspace copy can't be set up", failureKind = FailureKind.Held),
-            card("r1", "Annual pricing copy", BoardLane.Attention, 6 * minute, "ready")
-                .copy(standing = Standing.New, unread = true, ring = ring(3, 3, seal = RingSeal.Open), checklistDone = 3u, checklistTotal = 3u),
             card("w1", "Bridge the conversation rows", BoardLane.Active, 0.5 * minute, "working")
                 .copy(working = true, startedAt = now - 245_000, tool = "Edit", activity = "Edit src/conversation/row.rs", checklistDone = 2u, checklistTotal = 5u,
                     ring = ring(5, 2, 1), autoApprove = AutoApproveMark.Own, familyGoing = true,
@@ -72,24 +163,327 @@ class PreviewBoard : Activity() {
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
         )
         val sandboxes = listOf(
-            SandboxRow(id = "sb1", name = "intentic", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false),
+            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false),
             SandboxRow(id = "sb2", name = "website", role = "maintainer", asleep = true, placement = Placement.Cloud, placementDetail = "fra", shared = true, hostedState = "asleep", unfinished = false),
             SandboxRow(id = "sb3", name = "side-project", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = true),
+            SandboxRow(id = "sb4", name = "docs-site", role = "writer", asleep = false, placement = Placement.Cloud, shared = true, unfinished = false),
         )
+        // The bottom bar's counts and More's Needs you, and what waits in the other sandboxes (redesign area 3). The open
+        // one is the demo's own (id `demo`), so `--es web` shows its pages. Agents counts the Attention lane as the core
+        // does (FixtureAsks.counted); More's Devices says three computers live, and the moon has the hours (area 3b).
+        val night = NightHours(
+            on = false, from = "23:00", to = "07:00", defer = false, timezone = java.util.TimeZone.getDefault().id,
+            asleepSince = if (intent.getBooleanExtra("night", false)) now - 60 * minute else null,
+        )
+        val counts = BarCounts(
+            agents = 0u, workspace = 6u, messages = 2u, running = true, more = 0u,
+            needs = listOf(NeedsRow(kind = NeedsKind.Unread, count = 2u), NeedsRow(kind = NeedsKind.Contacts, count = 1u)),
+            live = 3u, night = night,
+        )
+        FixtureAsks.counts = counts
+        // The account's deleted sandboxes that can still come back, as the platform would say them.
+        AccountPlaces.ask = { answered -> answered(DELETED) }
+        val waiting = listOf(SandboxWaiting(sandbox = "sb2", needsYou = 2u, working = 0u, asleep = true), SandboxWaiting(sandbox = "sb4", needsYou = 0u, asleep = false))
         listOf(
             Event.Session(EventSessionInner(SessionState.SignedIn(SessionStateSignedInInner("preview@example.com")))),
-            Event.Board(EventBoardInner(sandbox = "sb1", cards = cards)),
-            Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "sb1")),
-            Event.Link(EventLinkInner(sandbox = "sb1", state = link(intent.getStringExtra("link")))),
+            Event.Board(EventBoardInner(sandbox = "demo", cards = cards)),
+            Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo")),
+            Event.Link(EventLinkInner(sandbox = "demo", state = link(intent.getStringExtra("link")))),
+            Event.Counts(EventCountsInner(sandbox = "demo", counts = FixtureAsks.counted(cards))),
+            Event.Waiting(EventWaitingInner(sandboxes = waiting)),
         ).forEach(AppState::apply)
-        startActivity(Intent(this, MainActivity::class.java))
+        FixtureAsks.board = cards
+        BoardAsks.source = FixtureAsks
+        // The core's own first word on the watch of other sandboxes (signed out here: nothing waits) comes once the board
+        // shows, after this fixture: what waits is said again past it.
+        Handler(Looper.getMainLooper()).postDelayed({ AppState.apply(Event.Waiting(EventWaitingInner(sandboxes = waiting))) }, WAITING_AGAIN)
+        try {
+            startActivity(forward())
+        } catch (_: SecurityException) {
+            // A share whose file this app was never let read (`am start --grant-read-uri-permission` cannot grant a
+            // media URI): handed on without it, as a sender's own refusal would leave it.
+            startActivity(forward().apply {
+                clipData = null
+                removeExtra(Intent.EXTRA_STREAM)
+                flags = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION.inv()
+            })
+        }
         finish()
     }
 
-    // `--es link passkey` or `addPasskey`: the banner of a sandbox that wants one; anything else, a reconnecting link.
+    // The app's own start, or what this preview was asked to open in it: the New agent sheet, or a share handed on with
+    // its words, files (this app's to read already) and the app it came from. `--es picture <name>` shares a made-up
+    // screenshot under that name through the app's own FileProvider, with `android.intent.extra.TEXT` and
+    // `android.intent.extra.REFERRER_NAME` as a sender would give them: a staged picture for a screenshot of the sheet.
+    private fun forward(): Intent {
+        val app = Intent(this, MainActivity::class.java)
+        when {
+            intent.getStringExtra("picture") != null -> {
+                app.action = Intent.ACTION_SEND
+                app.type = "image/png"
+                app.putExtra(Intent.EXTRA_STREAM, picture(intent.getStringExtra("picture").orEmpty()))
+                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { app.putExtra(Intent.EXTRA_TEXT, it) }
+                intent.getStringExtra(Intent.EXTRA_REFERRER_NAME)?.let { app.putExtra(Intent.EXTRA_REFERRER_NAME, it) }
+                app.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE -> {
+                app.action = intent.action
+                app.setDataAndType(intent.data, intent.type)
+                intent.extras?.let(app::putExtras)
+                app.clipData = intent.clipData
+                if (!app.hasExtra(Intent.EXTRA_REFERRER_NAME)) referrer?.let { app.putExtra(Intent.EXTRA_REFERRER_NAME, it.toString()) }
+            }
+            intent.getBooleanExtra("dictate", false) -> app.action = NewAgent.ACTION_DICTATE
+            intent.getBooleanExtra("newagent", false) -> app.action = NewAgent.ACTION
+        }
+        return app
+    }
+
+    // A phone screenshot as the mock's thumbnail draws one: a pale page, three grey lines and one in the accent, written
+    // where the composer's FileProvider serves from.
+    private fun picture(name: String): android.net.Uri {
+        val bitmap = createBitmap(PICTURE_W, PICTURE_H)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        listOf(0xFFE4E0DB, 0xFFE4E0DB, 0xFFF4C7A4, 0xFFE4E0DB).forEachIndexed { index, ink ->
+            paint.color = ink.toInt()
+            val top = 60f + index * 110f
+            canvas.drawRoundRect(40f, top, PICTURE_W - 40f, top + if (index == 2) 90f else 40f, 12f, 12f, paint)
+        }
+        val file = File(cacheDir, "camera/${name.substringAfterLast('/').ifEmpty { "screenshot.png" }}").apply { parentFile?.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return FileProvider.getUriForFile(this, "$packageName.files", file)
+    }
+
+    // What a sandbox would answer the New agent sheet; anything else goes to the core.
+    private fun answer(request: Request): Outcome? = when (request) {
+        Request.Seal -> Outcome.Seal(OutcomeSealInner(offered = true, startsPrivate = false))
+        Request.Models -> Outcome.Models(OutcomeModelsInner(MODELS))
+        Request.Runners -> Outcome.Runners(OutcomeRunnersInner(listOf(
+            RunnerChoice(id = "z440", label = "z440", online = true, detail = "16 cores · idle"),
+            RunnerChoice(id = "omen", label = "omen", online = false),
+        )))
+        is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
+        is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent].orEmpty()))
+        is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.text }
+        is Request.Send -> if (request.content.agent == null) started(request.content.text) else null
+        else -> null
+    }
+
+    // The core's card for a conversation this phone just started, at the top of Active, titled from its first words.
+    private fun started(text: String): Outcome {
+        val now = System.currentTimeMillis().toDouble()
+        val id = UUID.randomUUID().toString()
+        val title = text.trim().split(Regex("\\s+")).take(TITLE_WORDS).joinToString(" ").trimEnd('.', ',', ':')
+        val card = BoardCard(
+            id = id, title = title, lane = BoardLane.Active, status = "running", working = true, unread = false, updatedAt = now,
+            familyCalls = 0u, failureOwn = false, ring = Ring(segments = 1u, filled = 0u, active = 1u, asking = false, seal = RingSeal.Open),
+            startedAt = now, answeredAt = now, calls = false, archived = false, canArchive = false, clearable = false, familyGoing = false,
+            watching = false, reactions = emptyList(), startedHere = now,
+        )
+        val sandbox = AppState.snapshot.open ?: "demo"
+        AppState.apply(Event.Board(EventBoardInner(sandbox = sandbox, cards = listOf(card) + AppState.snapshot.boards[sandbox].orEmpty())))
+        return Outcome.Sent(OutcomeSentInner(agent = id, queued = false))
+    }
+
+    // `--es link passkey` or `addPasskey`: the banner of a sandbox that wants one; `live`, no banner, as the approved
+    // mock draws the board; anything else, a reconnecting link.
     private fun link(asked: String?): LinkState = when (asked) {
         "passkey" -> LinkState.PasskeyRequired(LinkStatePasskeyRequiredInner(enrolled = true))
         "addPasskey" -> LinkState.PasskeyRequired(LinkStatePasskeyRequiredInner(enrolled = false))
+        "live" -> LinkState.Live
         else -> LinkState.Reconnecting(LinkStateReconnectingInner(retryInMs = 4_000u))
     }
+
+    private companion object {
+        const val WAITING_AGAIN = 2_000L
+        const val PICTURE_W = 540
+        const val PICTURE_H = 1140
+        const val TITLE_WORDS = 7
+        val drafts = HashMap<String?, String>()
+        /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */
+        val CLAUDE_LADDER = listOf("low", "medium", "high", "xhigh", "max")
+        val MODELS = listOf(
+            ModelProvider(
+                id = "claude",
+                label = "Claude Code",
+                runnable = true,
+                defaultModel = "claude-opus-4-5",
+                models = listOf(
+                    ModelChoice("claude-opus-4-5", "Opus 4.5", "Hard problems, long tasks", reasoning = true, fast = false, efforts = CLAUDE_LADDER),
+                    ModelChoice("claude-sonnet-4-5", "Sonnet 4.5", "Everyday coding", reasoning = true, fast = false, efforts = listOf("low", "medium", "high")),
+                ),
+                accounts = listOf(AccountChoice("work", "Work", "work@example.com", used = 0.35, needsSignIn = false)),
+                mark = "claude",
+                ladder = CLAUDE_LADDER,
+            ),
+        )
+        const val DELETED = 4
+    }
+}
+
+/**
+ * What the preview board's waiting cards ask, whole (as `PendingAsks` reads it) and compact (as `BoardCard.ask` carries
+ * it), and an answer's effect: the ask is gone and its card back at work in Active, as the core would say it.
+ */
+object FixtureAsks : AskSource {
+    class Waiting(val board: BoardAsk?, val whole: List<AskCard>)
+
+    var board: List<BoardCard> = emptyList()
+
+    /** The bar's counts but Agents, which [counted] works out from the board. */
+    var counts: BarCounts? = null
+
+    /**
+     * The counts with Agents as the core counts it (`count_board`, counts.rs): the Attention lane's own cards, a rider
+     * counted through its host, none archived or only just started here. The fixture holds no automation wakes.
+     */
+    fun counted(cards: List<BoardCard>): BarCounts {
+        val attention = cards.count { it.lane == BoardLane.Attention && !it.archived && it.host == null && it.startedHere == null }
+        return requireNotNull(counts).copy(agents = attention.toUInt())
+    }
+
+    private fun option(label: String, description: String, recommended: Boolean = false) =
+        CardOption(label = if (recommended) "$label (Recommended)" else label, description = description, shown = label, recommended = recommended)
+
+    private fun row(kind: CardRowKind, request: String, questions: List<CardQuestion> = emptyList(), always: String? = null) =
+        CardRow(kind = kind, requestId = request, pending = true, questions = questions, alwaysLabel = always)
+
+    private val checkout = CardQuestion(
+        question = "Which checkout should annual plans use?",
+        multiSelect = false,
+        options = listOf(
+            option("Hosted page", "Stripe hosts the page and the card form.", recommended = true),
+            option("Embedded form", "Stays on our page; we own the form."),
+        ),
+    )
+    private val naming = listOf(
+        CardQuestion(
+            question = "What should the billing module be called?",
+            header = "Name",
+            multiSelect = false,
+            options = listOf(
+                option("billing (matches the route)", "The folder, the route and the table prefix agree.", recommended = true),
+                option("payments (what Stripe calls it)", "Reads as Stripe's own word in the code."),
+                option("subscriptions (the plans only)", "Narrower: one-off charges live elsewhere."),
+            ),
+        ),
+        CardQuestion(
+            question = "Move the old invoices too?",
+            header = "Invoices",
+            multiSelect = false,
+            options = listOf(option("Yes", "One module for everything billed."), option("No", "Leave them where they are for now.")),
+        ),
+    )
+    private val plan = listOf(
+        "Add `deletedAt` to the users table",
+        "Filter deleted users out of every query",
+        "Restore button on the admin page",
+    )
+
+    private val all: Map<String, Waiting> = mapOf(
+        "q1" to Waiting(
+            BoardAsk(kind = CardRowKind.Question, requestId = "q1-ask", title = checkout.question, options = checkout.options, inline = true, steps = emptyList()),
+            listOf(AskCard(index = 0u, card = row(CardRowKind.Question, "q1-ask", listOf(checkout)), label = checkout.question, alwaysAsks = false)),
+        ),
+        "p1" to Waiting(
+            BoardAsk(kind = CardRowKind.Plan, requestId = "p1-ask", title = "Soft deletes for users", options = emptyList(), inline = false, steps = plan.map { it.replace("`", "") }),
+            listOf(
+                AskCard(
+                    index = 0u,
+                    card = row(CardRowKind.Plan, "p1-ask"),
+                    label = "Soft deletes for users",
+                    body = plan.mapIndexed { index, step -> "${index + 1}. ${step.replace("`", "")}" }.joinToString("\n") +
+                        "\n\nThe users table keeps every row; a deleted one carries the moment it was deleted. Every query the app " +
+                        "runs on users gains the filter in one place, the repository's base query, so no screen can forget it. " +
+                        "The admin page lists deleted users under their own tab, each with Restore.\n\nTests: a deleted user " +
+                        "cannot sign in, does not show in search, and comes back whole after Restore.",
+                    alwaysAsks = false,
+                ),
+            ),
+        ),
+        "m1" to Waiting(
+            BoardAsk(
+                kind = CardRowKind.Permission, requestId = "m1-ask", title = "Run a shell command", options = emptyList(), inline = false, steps = emptyList(),
+                program = "pnpm --filter @acme/db migrate --env staging && pnpm --filter @acme/db seed",
+            ),
+            listOf(
+                AskCard(
+                    index = 0u,
+                    card = row(CardRowKind.Permission, "m1-ask", always = "pnpm --filter @acme/db *"),
+                    label = "Run a shell command",
+                    body = "Applies the two pending migrations to the staging database.",
+                    program = "pnpm --filter @acme/db migrate --env staging && pnpm --filter @acme/db seed",
+                    alwaysAsks = false,
+                ),
+            ),
+        ),
+        "n1" to Waiting(
+            BoardAsk(kind = CardRowKind.Question, requestId = "n1-ask", title = naming[0].question, options = naming[0].options, inline = false, steps = emptyList()),
+            listOf(AskCard(index = 0u, card = row(CardRowKind.Question, "n1-ask", naming), label = naming[0].question, alwaysAsks = false)),
+        ),
+        "o1" to Waiting(
+            null,
+            listOf(
+                AskCard(
+                    index = 0u,
+                    card = row(CardRowKind.CapabilityOffer, "o1-ask"),
+                    label = "Use the Stripe test account",
+                    body = "Checkout runs end to end against Stripe's test mode.",
+                    alwaysAsks = false,
+                ),
+            ),
+        ),
+    )
+
+    // What still waits, by agent: every fixture ask again each time the preview opens.
+    private var asks = HashMap<String, Waiting>()
+
+    fun reset(): Map<String, Waiting> {
+        asks = HashMap(all)
+        return all
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun pending(agent: String, done: (List<AskCard>?) -> Unit) {
+        val whole = asks[agent]?.whole.orEmpty()
+        // A daemon's read takes a moment.
+        main.postDelayed({ done(whole) }, READ_MS)
+    }
+
+    override fun answer(answer: CardAnswer, done: (failed: String?) -> Unit) {
+        val request = when (answer) {
+            is CardAnswer.Plan -> answer.content.requestId
+            is CardAnswer.Question -> answer.content.requestId
+            is CardAnswer.Permission -> answer.content.requestId
+            is CardAnswer.Help -> answer.content.requestId
+            is CardAnswer.Offer -> answer.content.requestId
+            is CardAnswer.Page -> answer.content.requestId
+        }
+        val agent = asks.entries.firstOrNull { (_, waiting) -> waiting.whole.any { it.card.requestId == request } }?.key
+        main.postDelayed({
+            done(null)
+            if (agent == null) return@postDelayed
+            asks.remove(agent)
+            // Answered: back at work, in Active, on what it does next.
+            board = board.map { card ->
+                if (card.id != agent) {
+                    card
+                } else {
+                    card.copy(
+                        ask = null, standing = null, lane = BoardLane.Active, status = "working", working = true,
+                        startedAt = System.currentTimeMillis().toDouble(), tool = "Edit", activity = "Edit src/billing/plans.ts",
+                    )
+                }
+            }
+            AppState.apply(Event.Board(EventBoardInner(sandbox = "demo", cards = board)))
+            // The core says the counts again with every board.
+            AppState.apply(Event.Counts(EventCountsInner(sandbox = "demo", counts = counted(board))))
+        }, ANSWER_MS)
+    }
+
+    private const val READ_MS = 120L
+    private const val ANSWER_MS = 150L
 }

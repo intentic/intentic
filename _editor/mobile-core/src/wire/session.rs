@@ -77,6 +77,20 @@ open_enum! {
     }
 }
 
+impl MemberTier {
+    /// Its rank, lowest first; a tier this build does not know ranks as a viewer's, which shows the least.
+    pub fn rank(&self) -> u8 {
+        match self {
+            MemberTier::Guest => 0,
+            MemberTier::Viewer | MemberTier::Other(_) => 1,
+            MemberTier::Collaborator => 2,
+            MemberTier::Writer => 3,
+            MemberTier::Maintainer => 4,
+            MemberTier::Owner => 5,
+        }
+    }
+}
+
 /// What a refused exchange means for the person, read the way the web reads it (`sandboxSession.ts` `exchange`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionRefusal {

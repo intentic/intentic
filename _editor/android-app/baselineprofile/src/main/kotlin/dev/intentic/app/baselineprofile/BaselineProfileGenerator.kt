@@ -14,10 +14,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * What the profile is recorded on: a cold start to the sign-in screen (what the launcher opens with nobody signed in),
- * the conversation over the spike's fixture opened cold and scrolled, the same conversation streaming, and the board.
- * The conversation and the board come from the preview screens (src/preview), which need no account; the classes they
- * run are the app's own, and the preview's are filtered out of the profile (app/build.gradle.kts).
+ * What the profile is recorded on: a cold start to the sign-in screen (what the launcher opens with nobody signed in);
+ * the shell over the board (its bottom bar, the cards, and the sheets it builds once the board is idle), a card's
+ * conversation opened from it, and the New agent sheet over it; then the conversation over the spike's fixture opened
+ * cold and scrolled, and the same conversation streaming. The board and the conversation come from the preview screens
+ * (src/preview), which need no account; the classes they run are the app's own, and the preview's own few rules match
+ * nothing in a release build (app/build.gradle.kts).
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -28,18 +30,32 @@ class BaselineProfileGenerator {
         ?: error("no targetAppId: run this through :app:generateBaselineProfile")
 
     @Test
-    fun generate() = rule.collect(packageName = app, includeInStartupProfile = true) {
+    // Up to six passes, stopping once three in a row find nothing new: about five minutes on the API 31 emulator.
+    fun generate() = rule.collect(packageName = app, maxIterations = 6, includeInStartupProfile = true) {
         pressHome()
         startActivityAndWait()
+
+        // The shell's start: the board and its bar, then what it builds at idle (the sheets, the web page warmed).
+        startActivityAndWait(preview("PreviewBoard"))
+        device.wait(Until.hasObject(By.text(CARD)), 10_000)
+        SystemClock.sleep(IDLE)
+        // A card's conversation, opened from the board, and back.
+        device.findObject(By.text(CARD))?.click()
+        SystemClock.sleep(IDLE)
+        device.pressBack()
+        device.waitForIdle()
+
+        // The New agent sheet over the board.
+        startActivityAndWait(preview("PreviewBoard").putExtra("newagent", true))
+        SystemClock.sleep(IDLE)
+        device.pressBack()
+        device.waitForIdle()
 
         startActivityAndWait(preview("PreviewConversation"))
         scrollConversation()
 
         startActivityAndWait(preview("PreviewConversation").putExtra("stream", true).putExtra("streamDelayMs", 500).putExtra("streamMs", 6_000))
         SystemClock.sleep(7_000)
-
-        startActivityAndWait(preview("PreviewBoard"))
-        device.wait(Until.hasObject(By.scrollable(true)), 5_000)
     }
 
     private fun MacrobenchmarkScope.preview(screen: String) = Intent().setClassName(packageName, "dev.intentic.app.$screen")
@@ -51,5 +67,12 @@ class BaselineProfileGenerator {
         rows.setGestureMargin(device.displayWidth / 5)
         repeat(3) { rows.fling(Direction.UP); device.waitForIdle() }
         repeat(3) { rows.fling(Direction.DOWN); device.waitForIdle() }
+    }
+
+    private companion object {
+        // A card the board's fixture always shows near its top (PreviewBoard's Attention lane).
+        const val CARD = "Annual pricing copy"
+        // Long enough for the board's idle work and a screen's first frames.
+        const val IDLE = 3_000L
     }
 }

@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.widget.GridLayout
 import android.widget.Toast
 import dev.intentic.app.R
+import dev.intentic.app.ui.Ui
 import dev.intentic.app.core.AutoApproveMark
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.Calls
@@ -162,7 +163,7 @@ class CardMenu(private val activity: Activity, private val host: MenuHost) {
         val font = android.graphics.Paint()
         for (emoji in PICKER.filter(font::hasGlyph)) {
             grid.addView(
-                ui.text(emoji, 22f, 400, R.color.content).apply {
+                ui.text(emoji, Ui.Type.EMOJI).apply {
                     gravity = Gravity.CENTER
                     minWidth = ui.dp(48)
                     minHeight = ui.dp(48)

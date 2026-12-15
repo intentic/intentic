@@ -133,7 +133,7 @@ impl Client {
     }
 
     /// A daemon session for any sandbox, not only the open one: the held one, or one minted and kept.
-    async fn daemon_for(
+    pub(super) async fn daemon_for(
         &self,
         cookie: &str,
         sandbox: &SandboxSummary,
@@ -160,27 +160,8 @@ impl Client {
         sandbox: &str,
         tag: &str,
     ) -> Result<Outcome, SessionError> {
-        let (cookie, mut sandboxes) = {
-            let state = self.state.lock().await;
-            let cookie = state.platform.clone().map(|platform| platform.cookie);
-            (cookie, state.sandboxes.clone())
-        };
-        let cookie = match cookie {
-            Some(cookie) => cookie,
-            None => self
-                .stored(|store| store.secret(super::PLATFORM))
-                .ok_or(SessionError::SignedOut)?,
-        };
-        if sandboxes.is_empty() {
-            sandboxes = self
-                .stored(|store| store.get_json(super::SANDBOXES))
-                .unwrap_or_default();
-        }
-        let summary = sandboxes
-            .iter()
-            .find(|summary| summary.id == sandbox)
-            .ok_or(SessionError::NoAddress)?;
-        let (base, session) = self.daemon_for(&cookie, summary).await?;
+        let (cookie, summary) = self.kept_sandbox(sandbox).await?;
+        let (base, session) = self.daemon_for(&cookie, &summary).await?;
         let url = format!("{base}{}{}", NOTIFICATION.path, notification_query(tag));
         let sent = self
             .http
@@ -250,7 +231,11 @@ impl Client {
 
     /// The app came into sight or left it: the open sandbox's link runs only while it is in sight.
     pub(super) async fn visible(&'static self, visible: bool) {
+        self.state.lock().await.visible = visible;
+        // Redesign area 2: other sandboxes are asked only in sight, and the counts asked for out of it go now.
+        self.follow_watch().await;
         if visible {
+            self.counts_in_sight();
             let open = self.state.lock().await.open.clone();
             let running = self
                 .state

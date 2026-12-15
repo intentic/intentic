@@ -30,7 +30,8 @@ import kotlinx.serialization.json.put
 
 /**
  * The one WebView every screen the app does not draw shares (`_editor/web`, `app/environments/nativeApp.ts`). It is made
- * once, after the board's first frame, and moved into whichever [WebActivity] shows it; its page is loaded once and
+ * once, after the board's first frame, and moved into whichever [WebScreen] shows it (the shell's web tabs and places,
+ * or a [WebActivity] over a conversation); its page is loaded once and
  * then moved between routes with `intenticEmbed.open` (`router/nativeHandoff.ts`), so a second web screen opens without
  * a reload.
  *
@@ -59,10 +60,23 @@ object WebHost {
     var heard: ((String) -> Unit)? = null
 
     /** The screen showing the page, which hears its title and answers its file chooser. */
-    var screen: WebActivity? = null
+    var screen: WebScreen? = null
         private set
 
     private val origin: String get() = Uri.parse(base).let { "${it.scheme}://${it.authority}" }
+
+    // Whether a screen shows the page now. While none does, the WebView is paused: a page nobody sees went on drawing,
+    // its animations asking the main thread for a frame every vsync (60 a second over a board at rest)
+    // and its renderer drawing frames the hidden pane threw away. Paused, it still loads and runs its scripts.
+    private var showing = false
+
+    /** A screen showed the page, or stopped showing it: the WebView draws only while one does. */
+    fun shown(on: Boolean) {
+        val page = view ?: return
+        if (on == showing) return
+        showing = on
+        if (on) page.onResume() else page.onPause()
+    }
 
     /** Makes the WebView ahead of the first web screen and, when someone is signed in, loads the page into it. */
     fun warm(context: Context, path: String) {
@@ -71,19 +85,21 @@ object WebHost {
         load(path)
     }
 
-    fun attach(activity: WebActivity): WebView {
+    fun attach(screen: WebScreen): WebView {
+        val activity = screen.activity
         val page = view ?: make(activity.applicationContext).also { view = it }
         wrapper?.baseContext = activity
         (page.parent as? ViewGroup)?.removeView(page)
-        screen = activity
+        this.screen = screen
         return page
     }
 
-    fun detach(activity: WebActivity) {
-        if (screen !== activity) return
+    fun detach(screen: WebScreen) {
+        if (this.screen !== screen) return
+        shown(false)
         (view?.parent as? ViewGroup)?.removeView(view)
-        wrapper?.baseContext = activity.applicationContext
-        screen = null
+        wrapper?.baseContext = screen.activity.applicationContext
+        this.screen = null
     }
 
     /** Shows [path]: the first load, or a move inside the page once it is up. */
@@ -230,6 +246,9 @@ object WebHost {
             webViewClient = WebClient(origin)
             webChromeClient = WebChrome()
             setDownloadListener(Downloads(this))
+            // Made ahead of any screen that shows it: paused until one does ([shown]).
+            onPause()
+            showing = false
             // Injected only into frames of the web editor's own origin, unlike addJavascriptInterface, which every frame
             // would see, the sandbox's own apps under Browsers included.
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {

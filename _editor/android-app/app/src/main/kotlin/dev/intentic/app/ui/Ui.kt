@@ -1,40 +1,114 @@
 package dev.intentic.app.ui
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.FontRes
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.TypefaceCompat
 import androidx.core.view.ViewCompat
+import androidx.core.widget.TextViewCompat
 import dev.intentic.app.R
 import kotlin.math.roundToInt
 
 /**
- * The screens are built in code from plain Views, with no layout files: this is the vocabulary they share. Colours
- * are the generated roles (res/values/colors.xml), type is the bundled Public Sans and JetBrains Mono.
+ * The screens are built in code from plain Views, with no layout files: this is the vocabulary they share. Colours are
+ * the generated roles and faces (res/values/colors.xml, scripts/theme.mjs), type is the bundled Public Sans and
+ * JetBrains Mono at the web's sizes ([Type]), and raised things are [Plate]s: a card, a button's tier, the land pill, the
+ * composer's tray, a sheet, a picked row.
  */
 class Ui(val context: Context) {
     private val density = context.resources.displayMetrics.density
 
-    enum class Tone { PRIMARY, SECONDARY, QUIET }
+    /** Whether this context wears the night look (Sanctum): dark colours, and every weight one step lighter. */
+    val night: Boolean = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * A text style: the web's size at phone width (its rem is 17.6px there, and 412 CSS px are 412 dp, so a px is a dp
+     * and an sp), its weight as the light look writes it, and its line height as a multiple of the size. Night writes
+     * every weight one step lighter (the kit's `html[data-mode="dark"]` weights: 300/400/500 for 400/500/600), which
+     * [face] applies, so a style names the light weight only.
+     */
+    class Type(val sp: Float, val weight: Int, val line: Float, @FontRes val font: Int = R.font.public_sans) {
+        /** The same size at another (light) weight: a meta line in medium, a clock. */
+        fun weighted(weight: Int) = Type(sp, weight, line, font)
+
+        companion object {
+            /** The sign-in screen's welcome. */
+            val DISPLAY = Type(26.4f, 600, 1.24f)
+            /** A screen's name in its bar (`.pg-title`, text-base). */
+            val PAGE_TITLE = Type(17.6f, 600, 1.3f)
+            /** The question a sheet asks (`.q`). */
+            val QUESTION = Type(16f, 600, 1.35f)
+            /** The composer's words (`.ctext`, 16.5 so the phone never zooms into it). */
+            val COMPOSER = Type(16.5f, 400, 1.5f)
+            /** A conversation's or a sheet's title, the sandbox's name (`.ctitle`, `.sh-title`, `.sbx-name`; text-sm). */
+            val HEADER = Type(15.4f, 600, 1.3f)
+            /** The line under a screen's welcome, and words typed into a field. */
+            val LEAD = Type(15.4f, 400, 1.5f)
+            /** A wide button's label (the sign-in screen's ways in). */
+            val WIDE_BUTTON = Type(15.4f, 500, 1.3f)
+            /** A card's title (`.title`, text-xs semibold). */
+            val CARD_TITLE = Type(13.2f, 600, 1.375f)
+            /** A row's, a choice's or a strip's name (`.ct`, `.ml`, `.dk-q`). */
+            val ITEM = Type(13.2f, 500, 1.45f)
+            /** Words: a question's text, a notice (`.ask`; the transcript's body is the same size at 1.625). */
+            val BODY = Type(13.2f, 400, 1.5f)
+            /** A lane's or a group's label, a chip's word (`.lane`, `.chip`; text-2xs semibold). */
+            val LABEL = Type(12.1f, 600, 1.45f)
+            /** Age, failure, step, a hint under a row, a count (`.meta`, `.cd`; text-2xs). */
+            val META = Type(12.1f, 400, 1.45f)
+            /** A button's label (`.btn`, 12.1, regular; the accent tier writes it medium). */
+            val BUTTON = Type(12.1f, 400, 1.2f)
+            /** Code and commands (`.well`, `.mono`). */
+            val CODE = Type(12f, 400, 1.5f, R.font.jetbrains_mono)
+            /** An emoji to pick, sized for a thumb. */
+            val EMOJI = Type(22f, 400, 1.2f)
+        }
+    }
+
+    /** A button's tier, by what it does (the web's `button.ts`; the ux-redesign skill's §3a). */
+    enum class Tier {
+        /** The step this surface asks for: one per surface. Peach tint by day, limestone by night. */
+        ACCENT,
+
+        /** Tools and alternatives beside the accent: the content's wash by day, basalt by night. */
+        BORING,
+
+        /** Show, hide, leave, cancel: words with no plate. */
+        QUIET,
+    }
 
     fun dp(value: Int): Int = (value * density).roundToInt()
 
+    fun px(value: Float): Float = value * density
+
     fun color(@ColorRes id: Int): Int = context.getColor(id)
+
+    /** A weight as this look writes it: one step lighter by night. */
+    fun weight(light: Int): Int = if (night) light - 100 else light
 
     fun column(vararg children: View): LinearLayout =
         LinearLayout(context).apply {
@@ -49,13 +123,42 @@ class Ui(val context: Context) {
             children.forEach(::addView)
         }
 
-    fun title(text: CharSequence): TextView = text(text, 26f, 600, R.color.content).apply {
+    // --- Type -------------------------------------------------------------------------------------------------------
+
+    fun text(text: CharSequence, type: Type, @ColorRes ink: Int = R.color.content): TextView =
+        TextView(context).apply {
+            this.text = text
+            setTextColor(color(ink))
+            style(this, type)
+        }
+
+    /** Sets [view]'s size, face and line height to [type]: a field's, or a view made elsewhere. */
+    fun style(view: TextView, type: Type) {
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, type.sp)
+        view.typeface = face(type.font, weight(type.weight))
+        // No font padding: the web's line box is the line height alone, so a label sits where the mock puts it.
+        view.includeFontPadding = false
+        TextViewCompat.setLineHeight(view, (sp(type.sp) * type.line).roundToInt())
+    }
+
+    /** A paint in [type], for text drawn straight onto a canvas (a transcript row, a swipe's word). */
+    fun paint(type: Type, @ColorInt ink: Int): TextPaint =
+        TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+            typeface = face(type.font, weight(type.weight))
+            textSize = sp(type.sp)
+            color = ink
+        }
+
+    fun sp(value: Float): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
+
+    /** The sign-in screen's welcome, a heading to TalkBack. */
+    fun title(text: CharSequence): TextView = text(text, Type.DISPLAY).apply {
         setPadding(0, 0, 0, dp(8))
         ViewCompat.setAccessibilityHeading(this, true)
     }
 
     /** A screen's name in its bar: one line, a heading to TalkBack. */
-    fun barTitle(text: CharSequence): TextView = text(text, 17f, 600, R.color.content).apply {
+    fun barTitle(text: CharSequence, type: Type = Type.PAGE_TITLE): TextView = text(text, type).apply {
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         gravity = Gravity.CENTER_VERTICAL
@@ -73,53 +176,259 @@ class Ui(val context: Context) {
             setOnClickListener(onClick)
         }
 
-    fun lead(text: CharSequence): TextView = text(text, 17f, 400, R.color.muted).apply { setPadding(0, 0, 0, dp(24)) }
+    fun lead(text: CharSequence): TextView = text(text, Type.LEAD, R.color.muted).apply { setPadding(0, 0, 0, dp(24)) }
 
-    fun body(text: CharSequence, muted: Boolean = false): TextView =
-        text(text, 15f, 400, if (muted) R.color.muted else R.color.content)
+    fun body(text: CharSequence, muted: Boolean = false): TextView = text(text, Type.BODY, if (muted) R.color.muted else R.color.content)
 
-    fun mono(text: CharSequence): TextView = text(text, 13f, 400, R.color.muted, R.font.jetbrains_mono)
+    fun mono(text: CharSequence): TextView = text(text, Type.CODE, R.color.muted)
 
-    fun text(text: CharSequence, sp: Float, weight: Int, @ColorRes ink: Int, @FontRes font: Int = R.font.public_sans) =
-        TextView(context).apply {
-            this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
-            setTextColor(color(ink))
-            typeface = face(font, weight)
+    // TypefaceCompat picks a weight out of a font family on API 26-27 too, where Typeface.create(family, weight) is
+    // missing. Public Sans is one variable file, and public_sans.xml names a point on its weight axis for each weight.
+    fun face(@FontRes font: Int, weight: Int): Typeface = TypefaceCompat.create(context, ResourcesCompat.getFont(context, font), weight, false)
+
+    // --- Buttons ----------------------------------------------------------------------------------------------------
+
+    /**
+     * A button of [tier]: its plate 32dp tall inside the 48dp target a finger is promised (44dp for a [wide] one, which
+     * fills its row: the sign-in screen's ways in), its label at the web's 12.1. A quiet one is its words alone.
+     */
+    fun button(text: CharSequence, tier: Tier, wide: Boolean = false, onClick: () -> Unit): TextView {
+        val ink = when (tier) {
+            Tier.ACCENT -> R.color.button_accent_content
+            Tier.BORING -> R.color.button_boring_content
+            Tier.QUIET -> R.color.muted
         }
-
-    /** A full-width button: the filled primary, an outlined secondary, or quiet text that reads as a link. */
-    fun button(text: CharSequence, tone: Tone = Tone.PRIMARY, onClick: () -> Unit): TextView {
-        val ink = when (tone) {
-            Tone.PRIMARY -> R.color.fill_content
-            Tone.SECONDARY -> R.color.content
-            Tone.QUIET -> R.color.link
-        }
-        return text(text, 15f, if (tone == Tone.QUIET) 500 else 600, ink).apply {
+        val type = if (wide) Type.WIDE_BUTTON else if (tier == Tier.ACCENT) Type.BUTTON.weighted(500) else Type.BUTTON
+        return text(text, type, ink).apply {
             gravity = Gravity.CENTER
-            minimumHeight = dp(48)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            val ground = when (tone) {
-                Tone.PRIMARY -> surface(R.color.primary_fill)
-                Tone.SECONDARY -> surface(R.color.card, stroke = R.color.line_strong)
-                Tone.QUIET -> null
-            }
-            background = RippleDrawable(ColorStateList.valueOf(color(R.color.primary_tint)), ground, ground ?: surface(R.color.content))
+            maxLines = 1
+            height = dp(48)
+            background = press(if (tier == Tier.QUIET) null else buttonFace(tier, wide), radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS, insetY = (48 - if (wide) 44 else 32) / 2)
+            val side = if (tier == Tier.QUIET && !wide) 8 else if (wide) 16 else 14
+            setPadding(dp(side), 0, dp(side), 0)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
         }
     }
 
+    /** A tier's plate alone, for a press shaped otherwise (the composer's send, a split button's halves). */
+    fun buttonFace(tier: Tier, wide: Boolean = false, corners: FloatArray? = null): Plate {
+        val radius = if (wide) WIDE_RADIUS else BUTTON_RADIUS
+        val shape = corners ?: FloatArray(4) { px(radius) }
+        return when (tier) {
+            Tier.ACCENT -> plate(shape, R.color.button_accent, R.color.button_accent_sheen, R.color.button_accent_shade, 0.55f, R.color.button_accent_line, R.color.button_accent_lip, Lift.COMMIT, radius)
+            // A quiet button has no plate of its own; asked for one, it is the boring tier's.
+            Tier.BORING, Tier.QUIET -> plate(shape, R.color.button_boring, R.color.button_boring_sheen, null, 0.6f, R.color.button_boring_line, R.color.button_boring_lip, Lift.BUTTON, radius)
+        }
+    }
+
+    /** Land now: the accent tier in the success tone, 28dp tall inside a 48dp target, its tick before its words. */
+    fun land(label: CharSequence, onClick: () -> Unit): TextView =
+        text(label, Type.BUTTON, R.color.land_content).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            height = dp(48)
+            setCompoundDrawablesRelative(icon(R.drawable.ic_check, R.color.land_content).apply { setBounds(0, 0, dp(14), dp(14)) }, null, null, null)
+            compoundDrawablePadding = dp(6)
+            val face = plate(FloatArray(4) { px(BUTTON_RADIUS) }, R.color.land, R.color.land_sheen, R.color.land_shade, 0.55f, R.color.land_line, R.color.land_lip, Lift.COMMIT, BUTTON_RADIUS)
+            background = press(face, radius = BUTTON_RADIUS, insetY = 10)
+            setPadding(dp(11), 0, dp(11), 0)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+
+    /**
+     * A press's ground: [face] set in by [insetX] and [insetY] dp to its visible size inside the target, under the
+     * accent's ripple in the face's shape. The two are layered rather than the face held in the ripple, because a
+     * ripple clips whatever it holds to its bounds and a plate's drop falls past them; and set in by layer insets rather
+     * than an InsetDrawable, whose insets a view takes as its padding when it is given the drawable.
+     */
+    fun press(face: Drawable?, radius: Float, insetX: Int = 0, insetY: Int = 0): Drawable {
+        val x = dp(insetX)
+        val y = dp(insetY)
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = px(radius)
+        }
+        val ripple = RippleDrawable(ColorStateList.valueOf(color(R.color.primary_tint)), null, mask).apply { setLayerInset(0, x, y, x, y) }
+        if (face == null) return ripple
+        return LayerDrawable(arrayOf(face, ripple)).apply { setLayerInset(0, x, y, x, y) }
+    }
+
+    // A plate whose fill falls from a sheen at its top through the plain fill at [middle] to a shade at its foot (a
+    // tier's `linear-gradient(180deg, sheen, transparent middle, shade)` over its colour), ringed and lit.
+    private fun plate(
+        corners: FloatArray,
+        @ColorRes fill: Int,
+        @ColorRes sheen: Int,
+        @ColorRes shade: Int?,
+        middle: Float,
+        @ColorRes edge: Int,
+        @ColorRes lip: Int,
+        lift: Lift,
+        radius: Float,
+    ): Plate {
+        val base = color(fill)
+        val top = ColorUtils.compositeColors(color(sheen), base)
+        val foot = shade?.let { ColorUtils.compositeColors(color(it), base) } ?: base
+        val flat = top == base && foot == base
+        return Plate(
+            corners = corners,
+            colors = if (flat) intArrayOf(base) else intArrayOf(top, base, foot),
+            stops = if (flat) null else floatArrayOf(0f, middle, 1f),
+            lip = color(lip),
+            edge = color(edge),
+            hair = px(1f),
+            shadow = Shadow.of(context, lift, radius, night),
+        )
+    }
+
+    // --- Faces ------------------------------------------------------------------------------------------------------
+
+    /**
+     * A board card's face: radius 20, its paint at 145° from the lit top left, a lip along its top and the card's drop
+     * (baked once, [Shadow]). The drop falls outside the card, so its list must not clip children. Pad the card by
+     * [CARD_PADDING].
+     */
+    fun cardFace(): Plate =
+        Plate(
+            corners = FloatArray(4) { px(CARD_RADIUS) },
+            colors = intArrayOf(color(R.color.card_face_top), color(R.color.card_face_bottom)),
+            angle = 145f,
+            lip = color(R.color.card_lip),
+            hair = px(1f),
+            shadow = Shadow.of(context, Lift.CARD, CARD_RADIUS, night),
+        )
+
+    /** A ripple clipped to a card's corners, [top] and [bottom] rounded or square: a press on part of a card. */
+    fun cardPress(top: Boolean = true, bottom: Boolean = true): RippleDrawable {
+        val radius = px(CARD_RADIUS)
+        val t = if (top) radius else 0f
+        val b = if (bottom) radius else 0f
+        return RippleDrawable(
+            ColorStateList.valueOf(color(R.color.primary_tint)),
+            null,
+            GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
+            },
+        )
+    }
+
+    /** A standing chip: a pill of the tone's tint with its word in the tone's ink, 12.1 semibold, 1 by 9 dp round it. */
+    fun chip(): TextView = text("", Type.LABEL, R.color.warning).apply {
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding(dp(9), dp(1), dp(9), dp(1))
+        background = GradientDrawable().apply { cornerRadius = px(999f) }
+    }
+
+    /** Repaints a [chip] in a tone, without making it anew: a card's chip as the card binds. */
+    fun tone(chip: TextView, @ColorRes ink: Int, @ColorRes wash: Int) {
+        chip.setTextColor(color(ink))
+        (chip.background as? GradientDrawable)?.setColor(color(wash))
+    }
+
+    /** The composer's tray: radius 22, the overlay (by night with the face's light falling down it), the strong rule, a lip and a drop. */
+    fun composerFace(): Plate =
+        Plate(
+            corners = FloatArray(4) { px(COMPOSER_RADIUS) },
+            // The face's light falls down it by night only: the approved mock leaves the light look's tray flat.
+            colors = if (night) intArrayOf(ColorUtils.compositeColors(color(R.color.face_sheen), color(R.color.overlay)), color(R.color.overlay), color(R.color.overlay)) else intArrayOf(color(R.color.overlay)),
+            stops = if (night) floatArrayOf(0f, 0.4f, 1f) else null,
+            lip = color(R.color.lip),
+            edge = color(R.color.line_strong),
+            hair = px(1f),
+            shadow = Shadow.of(context, Lift.TRAY, COMPOSER_RADIUS, night),
+        )
+
+    /**
+     * A picked thing, raised out of its tray (the web's "a picked thing is raised"): the raised gradient with the fine
+     * hatch on it, a hairline round it, a lip and a small drop. The bottom bar's picked tile, a picked choice, the open
+     * sandbox. Over an opaque ground only: the plate itself is translucent, as the web's is. Hatched, it is baked whole
+     * per size ([Plate]).
+     */
+    fun raisedFace(radius: Float = 14f): Plate =
+        Plate(
+            corners = FloatArray(4) { px(radius) },
+            colors = intArrayOf(color(R.color.raised_top), color(R.color.raised_bottom)),
+            lip = color(R.color.raised_lip),
+            edge = color(R.color.raised_edge),
+            hatch = color(R.color.hatch),
+            hair = px(1f),
+            shadow = Shadow.of(context, Lift.RAISED, radius, night),
+        )
+
+    /** The floating New agent: the accent's plate made opaque over the canvas it floats on, round, and lifted high. */
+    fun floatFace(): Plate {
+        val canvas = color(R.color.canvas)
+        val base = ColorUtils.compositeColors(color(R.color.button_accent), canvas)
+        return Plate(
+            corners = FloatArray(4) { px(FLOAT_RADIUS) },
+            colors = intArrayOf(ColorUtils.compositeColors(color(R.color.button_accent_sheen), base), base, base),
+            stops = floatArrayOf(0f, 0.55f, 1f),
+            lip = color(R.color.button_accent_lip),
+            hair = px(1f),
+            shadow = Shadow.of(context, Lift.FLOAT, FLOAT_RADIUS, night),
+        )
+    }
+
+    /** A bottom sheet's face: the overlay, its top corners 24 round. */
+    fun sheetFace(): Drawable =
+        GradientDrawable().apply {
+            setColor(color(R.color.overlay))
+            val radius = px(SHEET_RADIUS)
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        }
+
+    /** The grabber at a sheet's top: 36 by 4, in the strong rule, with 8dp above it. */
+    fun handle(): View =
+        View(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = surface(R.color.line_strong, radius = 2)
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(8)
+                bottomMargin = dp(6)
+            }
+        }
+
+    /**
+     * Makes [window] a bottom sheet's: across the bottom, sliding up, over a plain scrim (the system's dim at the
+     * `scrim` colour's strength; no blur), so opening it costs no layer over what it covers.
+     */
+    fun sheetWindow(window: Window) {
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.setGravity(Gravity.BOTTOM)
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        window.setWindowAnimations(android.R.style.Animation_InputMethod)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(Color.alpha(color(R.color.scrim)) / 255f)
+    }
+
+    /**
+     * Lays [activity]'s ground: by night Sanctum's room light (the canvas with gold from the top left), drawn once as
+     * the window's background; by day the plain canvas the theme already gives it. Called before its content is set;
+     * nothing over it paints the canvas again.
+     */
+    fun ground(activity: Activity) {
+        if (night) activity.window.setBackgroundDrawable(RoomLight(context, color(R.color.canvas), color(R.color.room_light), color(R.color.room_light_far)))
+    }
+
+    /** A card waiting on the reader (the dock's ask, the mock's `.deck`): its warm fill, 18 round, inside a faint accent ring. */
+    fun askFace(): GradientDrawable = surface(R.color.ask, radius = ASK_RADIUS.toInt(), stroke = R.color.ask_line)
+
     /** A text field on the design system's well: the card's fill inside the strong rule. */
     fun field(hint: CharSequence, type: Int = InputType.TYPE_CLASS_TEXT): EditText =
         EditText(context).apply {
             this.hint = hint
             inputType = type
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            style(this, Type.LEAD)
             setTextColor(color(R.color.content))
             setHintTextColor(color(R.color.subtle))
-            typeface = face(R.font.public_sans, 400)
             isSingleLine = true
             // The view's own minimum, not TextView's: setting single line (or lines at all) replaces TextView's, and the
             // field came out a pixel short of the 48dp a target is promised.
@@ -128,7 +437,7 @@ class Ui(val context: Context) {
             background = surface(R.color.card, stroke = R.color.line_strong)
         }
 
-    /** A rounded fill, optionally ringed: the one shape every surface here is cut from. */
+    /** A rounded fill, optionally ringed: a flat surface (a well, a tint, a strip). */
     fun surface(@ColorRes fill: Int, radius: Int = 10, @ColorRes stroke: Int? = null): GradientDrawable =
         GradientDrawable().apply {
             setColor(color(fill))
@@ -161,7 +470,17 @@ class Ui(val context: Context) {
             }
         }
 
-    // TypefaceCompat picks a weight out of a font family on API 26-27 too, where Typeface.create(family, weight) is
-    // missing.
-    fun face(@FontRes font: Int, weight: Int): Typeface = TypefaceCompat.create(context, ResourcesCompat.getFont(context, font), weight, false)
+    companion object {
+        /** A board card's corner and its padding (the web's 20px and 0.75rem). */
+        const val CARD_RADIUS = 20f
+        const val CARD_PADDING = 13
+        /** The gap between a card's rows (0.5rem). */
+        const val CARD_GAP = 8
+        const val BUTTON_RADIUS = 9f
+        const val WIDE_RADIUS = 10f
+        const val COMPOSER_RADIUS = 22f
+        const val ASK_RADIUS = 18f
+        const val SHEET_RADIUS = 24f
+        const val FLOAT_RADIUS = 26f
+    }
 }

@@ -602,6 +602,8 @@
             "noAgentsWorkingStart": "No agents working. Start one and delegate.",
             "noMatchesInLane": "No matches in this lane.",
             "needYouElsewhere": "Needs you in other projects",
+            "waitingInSandbox": "{count} waiting in {name} | {count} waiting in {name}",
+            "waitingInSandboxes": "{count} waiting in {sandboxes} sandboxes | {count} waiting in {sandboxes} sandboxes",
             "showThem": "Show",
             "nothingArchivedYetFinished": "Nothing archived yet. Finished agents land here on their own after a few quiet days.",
             "nothingNeedsRightNow": "Nothing needs you right now.",
@@ -5092,6 +5094,7 @@
         "composerVoice": {
             "failed": "Couldn't transcribe that, try again.",
             "dictate": "Dictate",
+            "dictateNewAgent": "Dictate to a new agent",
             "fetchFailed": "Voice couldn't download its speech model. Check the sandbox's connection and retry.",
             "listening": "Listening, pause to send, Esc to stop",
             "listeningBridged": "Listening: your browser writes, on this device, until voice is ready",
@@ -5204,7 +5207,8 @@
             "renameUnreachable": "Couldn't reach your sandbox to rename that account."
         },
         "chatAttachmentStrip": {
-            "uploadFailed": "Upload failed"
+            "uploadFailed": "Upload failed",
+            "sharedFrom": "Shared from {app}"
         },
         "chatAttachments": {
             "uploadFailed": "Upload failed."
@@ -5276,12 +5280,14 @@
         "transcriptView": {
             "editedDropped": "Edited: {count} later message dropped, files restored. | Edited: {count} later messages dropped, files restored.",
             "messageGone": "That message is no longer in this conversation.",
+            "newBelow": "{count} new | {count} new",
             "placeBusy": "This agent is running a turn: wait for it to finish before speaking as it.",
             "placeFailed": "Could not place the message, {reason}",
             "placeNoTurnYet": "Could not place the message: this conversation hasn't run a turn yet.",
             "rewindBusy": "This agent is running a turn, stop it before going back.",
             "rewindGone": "That message can no longer be gone back to.",
             "rewindMovedOn": "This conversation has moved on since you opened it: reload it and try again.",
+            "toNewest": "Go to the newest",
             "wentBackDropped": "Went back: {count} message dropped, files restored. | Went back: {count} messages dropped, files restored.",
             "workspaceRestored": "The workspace was restored to an earlier point; files below changed."
         },
@@ -8567,6 +8573,7 @@
             "byState": "Show devices by state",
             "all": "All",
             "live": "Live",
+            "liveCount": "{count} live | {count} live",
             "attention": "Needs attention",
             "offline": "Offline",
             "noneAtState": "No device is {state} right now.",
@@ -15305,6 +15312,15 @@
             "registerFailed": "Registering this device with the platform failed. Check the connection and try again.",
             "serviceRefusedDevice": "The push service refused this device: {error}",
             "serviceSilent": "The push service did not answer. Check the phone's connection and try again."
+        },
+        "phoneNotifications": {
+            "reply": "Reply",
+            "readPlan": "Read plan",
+            "answeredWith": "Answered: {answer}",
+            "sentWith": "Sent: {message}",
+            "readyToLand": "{title} is ready to land",
+            "newsChannel": "Agent updates",
+            "newsChannelHint": "Finished turns, mentions and other news from your agents."
         },
         "pushQuestionBody": {
             "syncAndRetry": "Sync and retry",
