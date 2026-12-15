@@ -473,6 +473,7 @@ test("Grok receives the connected browser granted to its role, and no other acco
     // Builtin extension tools ride before the browser and the daemon's own servers after it.
     const daemonOwn = new Set([
         "chatgpt",
+        "forge-inbox",
         "pipelines",
         "product-health",
         "ui",
