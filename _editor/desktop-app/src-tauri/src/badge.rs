@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -5,10 +6,17 @@ use tauri::image::Image;
 use tauri::{AppHandle, Manager, Webview, Window};
 
 use crate::setup_link::BadgeArgs;
+use crate::windows::WORKSPACE;
 
 /* Mirror tabSignal.ts on the native tray/taskbar/dock: needs-you count, away completion check, running dot or unreachable grey.
  * The page supplies both drawings through intentic://badge so native and web marks agree; tray tooltip explains the state.
  * Windows uses a taskbar overlay; Linux counts use com.canonical.Unity.LauncherEntry. Avoid redundant flashing or progress bars. */
+
+/* The frame's taskbar button belongs to the face it draws, as its title does (frame.rs `TITLES`): the workspace's
+ * button is the open sandbox's, with that sandbox's mark on it, and This computer's is the app's own (2026-12-15, the
+ * owner: in This computer the taskbar kept the logo of the sandbox last open, while This computer counts as a sandbox
+ * of its own). Each face's button is kept as its page last said and put back when the face is drawn again; the tray and
+ * a dock's count are the app's, whichever face is drawn. */
 
 /// The tray's id (lib.rs `create_tray`).
 pub const TRAY: &str = "main";
@@ -27,16 +35,56 @@ pub struct Badge(Mutex<Standing>);
 
 #[derive(Default)]
 struct Standing {
-    /// The mark alone, for the overlay of each face's taskbar button. Read on Windows only, kept everywhere: one shape.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    overlay: Option<Image<'static>>,
-    /// The open sandbox's logo for the window's icon, or none for the app's own.
-    window: Option<Image<'static>>,
+    /// Each face's taskbar button as its page last marked it, by the face's label.
+    buttons: HashMap<&'static str, Button>,
     /// The count a Linux dock was last told.
     count: Option<u32>,
     /// The taskbar identity the frame's button was last given (Windows), so a badge that names the same sandbox with
     /// the same logo leaves the button where it is.
     identity: Option<Identity>,
+}
+
+impl Standing {
+    /// The button the face `label` wears. The workspace's before its page has said anything is none: the frame keeps
+    /// the button it was given at launch (a pin's sandbox, [`starting_identity`]) rather than jumping to the app's own
+    /// and back once the page has loaded. Every other face (This computer) is the app's own until its page says else.
+    fn button_of(&self, label: &str) -> Option<Button> {
+        match self.buttons.get(label) {
+            Some(button) => Some(button.clone()),
+            None if label == WORKSPACE => None,
+            None => Some(Button::app()),
+        }
+    }
+
+    /// What the frame's button wears now: the drawn face's, or the app's own when no face has said or none is drawn.
+    fn worn(&self) -> Button {
+        crate::frame::shown()
+            .and_then(|label| self.button_of(label))
+            .unwrap_or_else(Button::app)
+    }
+}
+
+/// One face's taskbar button.
+#[derive(Clone)]
+struct Button {
+    /// The mark alone, for the overlay. Read on Windows only, kept everywhere: one shape.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    overlay: Option<Image<'static>>,
+    /// The open sandbox's logo for the window's icon, or none for the app's own.
+    window: Option<Image<'static>>,
+    /// Whose button it is (Windows).
+    identity: Identity,
+}
+
+impl Button {
+    /// The app's own button: its icon, no mark, under the app's identity.
+    fn app() -> Self {
+        Self {
+            overlay: None,
+            window: None,
+            identity: Identity::APP,
+        }
+    }
 }
 
 /// A PNG the page drew, read as an image, or nothing for one that is not a PNG or is too large to be an icon.
@@ -53,9 +101,11 @@ fn tooltip_of(said: Option<&str>) -> String {
     }
 }
 
-/// Put the workspace tab's mark on the app's icon. An image that will not decode is the app's own icon, never a
-/// blank one.
-pub fn show(app: &AppHandle, args: BadgeArgs) {
+/// Put the workspace tab's mark on the app's icon: the tray at once, the taskbar button as the button of the face whose
+/// page sent it (`from`, a webview's label; any window but a face counts as the workspace), worn while that face is
+/// drawn. An image that will not decode is the app's own icon, never a blank one.
+pub fn show(app: &AppHandle, args: BadgeArgs, from: Option<&str>) {
+    let face = from.and_then(crate::frame::face_label).unwrap_or(WORKSPACE);
     let icon = args.icon.as_deref().and_then(image_of);
     if let Some(tray) = app.tray_by_id(TRAY) {
         let icon = icon.or_else(|| app.default_window_icon().cloned().map(Image::to_owned));
@@ -72,27 +122,55 @@ pub fn show(app: &AppHandle, args: BadgeArgs) {
         args.sandbox.as_ref(),
         args.window.as_deref().filter(|_| window.is_some()),
     );
-    let (tell_dock, moved) = {
+    let tell_dock = {
         let badge = app.state::<Badge>();
         let mut standing = badge.0.lock().unwrap();
-        standing.overlay = overlay;
-        standing.window = window;
-        let moved = standing.identity.as_ref() != Some(&identity);
-        standing.identity = Some(identity.clone());
-        (standing.count.replace(count) != Some(count), moved)
+        standing.buttons.insert(
+            face,
+            Button {
+                overlay,
+                window,
+                identity,
+            },
+        );
+        standing.count.replace(count) != Some(count)
     };
-    if let Some(frame) = crate::frame::frame(app) {
-        if moved {
-            identity_now(app, &frame, identity);
-        }
-        window_icon_now(app, &frame);
-        overlay_now(app, &frame);
-        if moved {
-            overlay_later(app);
+    if crate::frame::shown() == Some(face) {
+        if let Some(frame) = crate::frame::frame(app) {
+            wear(app, &frame);
         }
     }
     if tell_dock {
         dock(app, count);
+    }
+}
+
+/// The frame has just drawn another face (frame.rs `show`): its button is that face's now.
+pub fn face_shown(app: &AppHandle, frame: &Window) {
+    wear(app, frame);
+}
+
+/// The frame's taskbar button as the drawn face's: its identity, its icon and its overlay. A workspace whose page has
+/// not said yet leaves the button as it is ([`Standing::button_of`]).
+fn wear(app: &AppHandle, frame: &Window) {
+    let moved = {
+        let badge = app.state::<Badge>();
+        let mut standing = badge.0.lock().unwrap();
+        let Some(button) = crate::frame::shown().and_then(|label| standing.button_of(label)) else {
+            return;
+        };
+        let moved = standing.identity.as_ref() != Some(&button.identity);
+        standing.identity = Some(button.identity.clone());
+        moved.then_some(button.identity)
+    };
+    let moved_at_all = moved.is_some();
+    if let Some(identity) = moved {
+        identity_now(app, frame, identity);
+    }
+    window_icon_now(app, frame);
+    overlay_now(app, frame);
+    if moved_at_all {
+        overlay_later(app);
     }
 }
 
@@ -131,7 +209,7 @@ fn is_face(label: &str) -> bool {
 
 /// The frame's own icon, which the taskbar button and the dock tile show: the open sandbox's logo, or the app's.
 fn window_icon_now(app: &AppHandle, window: &Window) {
-    let logo = app.state::<Badge>().0.lock().unwrap().window.clone();
+    let logo = app.state::<Badge>().0.lock().unwrap().worn().window;
     taskbar_icon_now(window, logo.clone());
     let Some(icon) = logo.or_else(|| app.default_window_icon().cloned().map(Image::to_owned))
     else {
@@ -532,7 +610,7 @@ fn overlay_now(app: &AppHandle, window: &Window) {
     if !matches!(window.is_visible(), Ok(true)) {
         return;
     }
-    let overlay = app.state::<Badge>().0.lock().unwrap().overlay.clone();
+    let overlay = app.state::<Badge>().0.lock().unwrap().worn().overlay;
     let _ = window.set_overlay_icon(overlay);
 }
 
@@ -584,6 +662,38 @@ mod tests {
         assert!(is_face(crate::windows::HOME));
         assert!(!is_face("floating-chat"));
         assert!(!is_face("files-1"));
+    }
+
+    /// This computer is a place of its own, not the sandbox last open: its button is the app's own whatever the
+    /// workspace's was, and the workspace's comes back as it was when the workspace is drawn again.
+    #[test]
+    fn each_face_wears_a_button_of_its_own() {
+        let mut standing = Standing::default();
+        // Before its page has said anything the workspace keeps the button the frame was given at launch.
+        assert!(standing.button_of(crate::windows::WORKSPACE).is_none());
+        let home = standing
+            .button_of(crate::windows::HOME)
+            .expect("This computer's own");
+        assert_eq!(home.identity, Identity::APP);
+        assert!(home.window.is_none() && home.overlay.is_none());
+        standing.buttons.insert(
+            crate::windows::WORKSPACE,
+            Button {
+                overlay: None,
+                window: image_of(include_bytes!("../icons/32x32.png")),
+                identity: sandbox("sbx_1", None),
+            },
+        );
+        let home = standing
+            .button_of(crate::windows::HOME)
+            .expect("This computer's own");
+        assert_eq!(home.identity, Identity::APP);
+        assert!(home.window.is_none());
+        let workspace = standing
+            .button_of(crate::windows::WORKSPACE)
+            .expect("marked");
+        assert_eq!(workspace.identity, sandbox("sbx_1", None));
+        assert!(workspace.window.is_some());
     }
 
     fn sandbox(id: &str, icon: Option<&str>) -> Identity {

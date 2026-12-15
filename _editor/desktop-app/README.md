@@ -490,7 +490,8 @@ flowchart LR
   speaks only while Unity runs) (`src-tauri/src/badge.rs`, `intentic://badge`). The page draws both images with the
   tab icon's own drawing. On Windows the taskbar button is the open sandbox's own, so pinning it pins that sandbox:
   the pin wears the sandbox's logo, is labelled with its name and opens it, and switching sandboxes moves the window
-  to the other sandbox's button. Windows draws a pinned button with its shortcut's icon whatever the window wears, so
+  to the other sandbox's button. This computer is a place of its own: while it is drawn the button is the app's,
+  with no sandbox's logo or mark on it, and the workspace's comes back with the workspace (2026-12-15). Windows draws a pinned button with its shortcut's icon whatever the window wears, so
   one button for every sandbox meant the lotus on a pinned app in every sandbox (2026-11-07). And the same news the chimes ring for, as the system's notifications (a toast on Windows,
   the desktop's `org.freedesktop.Notifications` on Linux, `src-tauri/src/notice.rs`, `intentic://notice`): one when
   an agent needs you and one when a turn somebody started finishes, only while no window of the app has the focus,

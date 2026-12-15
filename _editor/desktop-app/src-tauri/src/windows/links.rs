@@ -138,7 +138,7 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             crate::folder_setup::account_changed();
         }
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
-        Some(Link::Badge(args)) => crate::badge::show(app, args),
+        Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
         Some(Link::Notice(NoticeVerb::Show(args))) => crate::notice::show(app, args),
         Some(Link::Notice(NoticeVerb::Withdraw(key))) => crate::notice::withdraw(app, &key),
         Some(Link::Notice(NoticeVerb::Clear)) => crate::notice::clear(app),

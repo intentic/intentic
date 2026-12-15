@@ -291,6 +291,8 @@ pub fn show(
         crate::shown::tell(&each, false);
     }
     crate::shell::face_shown(&frame);
+    // The taskbar button is the drawn face's, as the title is: This computer's is never the sandbox last open.
+    crate::badge::face_shown(app, &frame);
     Some(face)
 }
 
