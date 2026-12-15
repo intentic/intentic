@@ -1,4 +1,4 @@
-<!-- Plan limits before the connections are read: the section under its real heading, the fleet-wide card beside provider cards. -->
+<!-- Plan limits before the connections are read: the section as it will land, the fleet-wide card beside provider cards. -->
 <script lang="ts">
 // The one grid both the panel and its skeleton stand on: provider cards on the left, the fleet-wide card on the right
 // once the panel is wide enough for both. One string, so the outline cannot promise a column the panel never draws.
@@ -16,7 +16,7 @@ const t = useT();
 </script>
 
 <template>
-    <Section class="@container" :label="t(`shared.planLimits`)" role="status" aria-busy="true" :aria-label="t(`sandbox.words.readingConnections`)">
+    <Section class="@container" role="status" aria-busy="true" :aria-label="t(`sandbox.words.readingConnections`)">
         <div :class="SPLIT" aria-hidden="true">
             <Card class="flex flex-col gap-3 @2xl:col-start-2 @2xl:row-start-1">
                 <div class="flex flex-col gap-1.5">

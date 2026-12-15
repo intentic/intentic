@@ -494,10 +494,12 @@ const environmentContents = (): EnvironmentContents => ({
     ],
 });
 
-// Spend ledger the Usage tab projects: two providers, two accounts, the models the fleet actually runs. A month of it,
-// since the tab opens on thirty days and two weeks of rows left the chart's first half bare. Each model's spend is
+// Spend ledger the Usage tab projects: two providers, two accounts, the models the fleet actually runs. Four months of
+// it, so every range but All time is full and the previous-period deltas have a baseline; quiet Sundays and a few days
+// off, so the activity map has gaps and its streaks something to count. Each model's spend is
 // shared among the board's agents that run it (`agentsFor`), the first-listed taking the biggest share, so Cost by agent
 // names the work and reads differently from Cost by model beside it; a model no agent on the board runs stays unbooked.
+const DEMO_LEDGER_DAYS = 120;
 export const demoUsageRollup = (now: number, agentsFor: (model: string) => readonly string[] = () => []): UsageRollupRow[] => {
     const rows: UsageRollupRow[] = [];
     const shape = [
@@ -515,10 +517,16 @@ export const demoUsageRollup = (now: number, agentsFor: (model: string) => reado
             spentOn: { job: `pipeline-fix`, extension: `intentic.pipelines` },
         },
     ];
-    // A month with a weekend dip; rows are per day × provider × account × model × agent.
-    for (let back = 29; back >= 0; back -= 1) {
+    // A weekend dip, Sundays mostly off, a long weekend away, and a load that grows toward today; rows are per day ×
+    // provider × account × model × agent.
+    for (let back = DEMO_LEDGER_DAYS - 1; back >= 0; back -= 1) {
         const weekday = new Date(now - back * 86_400_000).getUTCDay();
-        const load = weekday === 0 || weekday === 6 ? 0.2 : 0.7 + ((back * 37) % 60) / 100;
+        const away = (back >= 38 && back <= 41) || (weekday === 0 && back % 3 !== 0);
+        const growth = 0.75 + (0.35 * (DEMO_LEDGER_DAYS - back)) / DEMO_LEDGER_DAYS;
+        const load = away ? 0 : (weekday === 6 || weekday === 0 ? 0.2 : 0.7 + ((back * 37) % 60) / 100) * growth;
+        if (load === 0) {
+            continue;
+        }
         for (const row of shape) {
             const agents = agentsFor(row.model);
             // Harmonic shares (1, 1/2, 1/3…), normalised: one undivided share when no agent runs the model.

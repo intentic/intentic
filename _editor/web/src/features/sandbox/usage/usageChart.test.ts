@@ -16,19 +16,16 @@ import {
     previousWindow,
     PROVIDER_SERIES,
     providersIn,
-    rankByCost,
-    rankedAccent,
-    rankedKey,
     providerColor,
-    sessionCostsOf,
+    sessionsOf,
     shiftDay,
-    sparkPoints,
     totalsOf,
     totalTokens,
     usageCsv,
     usageSeries,
     windowFor,
 } from "./usageChart";
+import { breakdownOf } from "./usageInsights";
 
 // Pins the cases where a plausible implementation would lie: a window dropping its edges, a delta with no
 // baseline, ranked bars not summing to the headline, a CSV shifting columns on a comma.
@@ -127,7 +124,7 @@ describe(`totals`, () => {
     });
 });
 
-describe(`session costs`, () => {
+describe(`sessions`, () => {
     it(`combines a conversation's rows before taking the mean and the odd median`, () => {
         const rows = [
             row({ conversationId: `a`, costUsd: 1, turns: 10 }),
@@ -135,53 +132,53 @@ describe(`session costs`, () => {
             row({ conversationId: `b`, costUsd: 100 }),
             row({ conversationId: `c`, costUsd: 20 }),
         ];
-        expect(sessionCostsOf(rows)).toEqual({ count: 3, averageCostUsd: 41, medianCostUsd: 20, costKnown: true });
+        expect(sessionsOf(rows)).toEqual({ count: 3, average: 41, median: 20, known: true });
     });
 
     it(`averages the two central session totals for an even median, sorted numerically`, () => {
         const rows = [10, 2, 100, 4].map((costUsd, index) => row({ conversationId: String(index), costUsd }));
-        expect(sessionCostsOf(rows)).toEqual({ count: 4, averageCostUsd: 29, medianCostUsd: 7, costKnown: true });
+        expect(sessionsOf(rows)).toEqual({ count: 4, average: 29, median: 7, known: true });
     });
 
     it(`counts a known zero-cost session and gives a lone session its own cost for both figures`, () => {
-        expect(sessionCostsOf([row({ conversationId: `free`, costUsd: 0 })])).toEqual({
+        expect(sessionsOf([row({ conversationId: `free`, costUsd: 0 })])).toEqual({
             count: 1,
-            averageCostUsd: 0,
-            medianCostUsd: 0,
-            costKnown: true,
+            average: 0,
+            median: 0,
+            known: true,
         });
-        expect(sessionCostsOf([row({ conversationId: `only`, costUsd: 5 })])).toEqual({
+        expect(sessionsOf([row({ conversationId: `only`, costUsd: 5 })])).toEqual({
             count: 1,
-            averageCostUsd: 5,
-            medianCostUsd: 5,
-            costKnown: true,
+            average: 5,
+            median: 5,
+            known: true,
         });
     });
 
     it(`excludes main-tree spend and its missing-cost marker from session figures`, () => {
-        expect(sessionCostsOf([row({ costUsd: 100, costKnown: false }), row({ conversationId: `a`, costUsd: 2 })])).toEqual({
+        expect(sessionsOf([row({ costUsd: 100, costKnown: false }), row({ conversationId: `a`, costUsd: 2 })])).toEqual({
             count: 1,
-            averageCostUsd: 2,
-            medianCostUsd: 2,
-            costKnown: true,
+            average: 2,
+            median: 2,
+            known: true,
         });
     });
 
     it(`has no average or median when there are no identified sessions`, () => {
-        const empty = { count: 0, averageCostUsd: undefined, medianCostUsd: undefined, costKnown: true };
-        expect(sessionCostsOf([])).toEqual(empty);
-        expect(sessionCostsOf([row()])).toEqual(empty);
+        const empty = { count: 0, average: undefined, median: undefined, known: true };
+        expect(sessionsOf([])).toEqual(empty);
+        expect(sessionsOf([row()])).toEqual(empty);
     });
 
     it(`keeps sessions with unpriced turns in the distribution and marks the figures as floors`, () => {
         expect(
-            sessionCostsOf([
+            sessionsOf([
                 row({ conversationId: `a`, costUsd: 3 }),
                 row({ conversationId: `a`, costUsd: 0, costKnown: false }),
                 row({ conversationId: `b`, costUsd: 0, costKnown: false }),
                 row({ conversationId: `c`, costUsd: 6 }),
             ]),
-        ).toEqual({ count: 3, averageCostUsd: 3, medianCostUsd: 3, costKnown: false });
+        ).toEqual({ count: 3, average: 3, median: 3, known: false });
     });
 
     it(`uses only the supplied date, provider and conversation scope`, () => {
@@ -192,13 +189,19 @@ describe(`session costs`, () => {
             row({ conversationId: `b`, costUsd: 9 }),
         ];
         const selected = inWindow(rows, windowFor(`7d`, `2026-07-26`)).filter((entry) => entry.provider === `claude`);
-        expect(sessionCostsOf(selected)).toEqual({ count: 2, averageCostUsd: 6, medianCostUsd: 6, costKnown: true });
-        expect(sessionCostsOf(selected.filter((entry) => entry.conversationId === `a`))).toEqual({
+        expect(sessionsOf(selected)).toEqual({ count: 2, average: 6, median: 6, known: true });
+        expect(sessionsOf(selected.filter((entry) => entry.conversationId === `a`))).toEqual({
             count: 1,
-            averageCostUsd: 3,
-            medianCostUsd: 3,
-            costKnown: true,
+            average: 3,
+            median: 3,
+            known: true,
         });
+    });
+
+    it(`reads the same sessions in tokens, where nothing is a floor`, () => {
+        // row(): 100 input + 50 output + 300 cache read + 20 cache write = 470 tokens a row; a holds two, b one.
+        const rows = [row({ conversationId: `a`, costKnown: false }), row({ conversationId: `a` }), row({ conversationId: `b` })];
+        expect(sessionsOf(rows, `tokens`)).toEqual({ count: 2, average: 705, median: 705, known: true });
     });
 });
 
@@ -315,78 +318,20 @@ describe(`usage series`, () => {
     });
 });
 
-describe(`sparkline`, () => {
-    it(`passes a short series through untouched`, () => {
-        expect(sparkPoints([3, 1, 4])).toEqual([3, 1, 4]);
-    });
-
-    it(`averages a long series down to the point budget`, () => {
-        const points = sparkPoints(
-            Array.from({ length: 24 }, (_, index) => index),
-            12,
-        );
-        expect(points).toHaveLength(12);
-        // Averaged, not sampled: the first pair (0,1) -> 0.5.
-        expect(points[0]).toBeCloseTo(0.5);
-    });
-});
-
-describe(`ranked bars`, () => {
-    const label = (key: string): string => key;
-
-    it(`ranks by cost, biggest first`, () => {
-        const rows = [row({ model: `opus-5`, costUsd: 3 }), row({ model: `sonnet-5`, costUsd: 9 })];
-        expect(rankByCost(rows, (entry) => entry.model, label, `Provider default`, asIs).map((entry) => entry.label)).toEqual([`sonnet-5`, `opus-5`]);
-    });
-
-    it(`names rows with no value for the dimension instead of dropping their spend`, () => {
-        const ranked = rankByCost([row({ costUsd: 4 })], (entry) => entry.model, label, `Provider default`, asIs);
-        expect(ranked).toEqual([{ key: undefined, kind: `unattributed`, label: `Provider default`, value: 4, providers: [`claude`] }]);
-        expect(rankedKey(ranked[0]!)).toBe(`unattributed:`);
-    });
-
-    it(`slots a bar by its provider, and only when the bar has exactly one`, () => {
-        const [single] = rankByCost([row({ model: `opus-5` })], (entry) => entry.model, label, `default`, asIs);
-        expect(rankedAccent(single!)).toBe(`1`);
-
-        // A dimension value served by two providers (e.g. a routed model) has no single identity to colour it.
-        const rows = [row({ model: `shared` }), row({ model: `shared`, provider: `codex` })];
-        const [mixed] = rankByCost(rows, (entry) => entry.model, label, `default`, asIs);
-        expect(mixed?.providers).toEqual([`claude`, `codex`]);
-        expect(rankedAccent(mixed!)).toBe(`neutral`);
-
-        // Folded to one series, this counts as one identity, unlike a genuinely mixed bar.
-        const local = [row({ model: `qwen`, provider: `endpoint/qwen-3-8` }), row({ model: `qwen`, provider: `endpoint/qwen-3-8-200k` })];
-        expect(rankByCost(local, (entry) => entry.model, label, `default`, folded)[0]?.providers).toEqual([`local-models`]);
-    });
-
-    it(`keeps a dimension value literally named "other" distinct from the fold bucket`, () => {
-        const rows = Array.from({ length: 10 }, (_, index) => row({ model: index === 0 ? `other` : `m${index}`, costUsd: 10 - index }));
-        const ranked = rankByCost(rows, (entry) => entry.model, label, `default`, asIs, 8);
-        expect(ranked[0]).toMatchObject({ key: `other`, kind: `value`, value: 10 });
-        expect(ranked.at(-1)).toMatchObject({ key: undefined, kind: `other` });
-        expect(new Set(ranked.map(rankedKey)).size).toBe(ranked.length);
-    });
-
-    it(`folds the tail into one bucket so the bars still sum to the headline`, () => {
-        const rows = Array.from({ length: 12 }, (_, index) => row({ model: `m${index}`, costUsd: 12 - index }));
-        const ranked = rankByCost(rows, (entry) => entry.model, label, `default`, asIs, 8);
-        expect(ranked).toHaveLength(8);
-        expect(ranked.at(-1)).toMatchObject({ label: `5 more`, value: 5 + 4 + 3 + 2 + 1 });
-        expect(ranked.reduce((sum, entry) => sum + entry.value, 0)).toBe(totalsOf(rows).costUsd);
-    });
-
-    it(`drops a zero-cost dimension rather than drawing an invisible bar`, () => {
-        expect(rankByCost([row({ model: `free`, costUsd: 0 })], (entry) => entry.model, label, `default`, asIs)).toEqual([]);
-    });
-});
-
 describe(`axis and formatting`, () => {
     it(`rounds an axis top to a number a person would say`, () => {
-        expect(niceMax(0.4)).toBe(0.5);
+        expect(niceMax(0.4)).toBe(0.4);
+        expect(niceMax(0.45)).toBe(0.5);
         expect(niceMax(47.2)).toBe(50);
         expect(niceMax(230)).toBe(250);
-        expect(niceMax(1_100)).toBe(2_000);
+        expect(niceMax(1_100)).toBe(1_200);
+        expect(niceMax(7_000_000)).toBe(8_000_000);
+    });
+
+    it(`keeps the tallest column filling most of the plot: a $10.40 day gets a $12 top, not $20`, () => {
+        expect(niceMax(10.41)).toBe(12);
+        expect(niceMax(12)).toBe(12);
+        expect(niceMax(16)).toBe(20);
     });
 
     it(`never returns a zero axis top: a flat chart still needs somewhere to draw`, () => {
@@ -394,9 +339,10 @@ describe(`axis and formatting`, () => {
         expect(niceMax(-5)).toBe(1);
     });
 
-    it(`signs a delta with a real minus and one decimal only while it is small`, () => {
-        expect(formatDelta(18.4)).toBe(`+18%`);
-        expect(formatDelta(-4.25)).toBe(`−4.3%`);
+    it(`arrows a delta, with one decimal only while it is small`, () => {
+        expect(formatDelta(18.4)).toBe(`↑ 18%`);
+        expect(formatDelta(-4.25)).toBe(`↓ 4.3%`);
+        expect(formatDelta(0)).toBe(`0%`);
         expect(formatDelta(undefined)).toBeUndefined();
     });
 });
@@ -412,12 +358,12 @@ describe(`cost by job`, () => {
             row({ extension: `acme.audit`, costUsd: 2 }),
             row({ costUsd: 5 }),
         ];
-        const ranked = rankByCost(rows, jobKeyOf, (key) => jobLabelOf(key, name), `Chats and other work`, asIs);
-        expect(ranked.map((entry) => [entry.label, entry.value, entry.kind])).toEqual([
-            [`Chats and other work`, 5, `unattributed`],
-            [`Pipeline fixes · pipelines`, 4, `value`],
-            [`audit`, 2, `value`],
-            [`Commit messages`, 0.5, `value`],
+        const ranked = breakdownOf(rows, jobKeyOf, (key) => jobLabelOf(key, name), `Chats and other work`, asIs, `cost`);
+        expect(ranked.map((entry) => [entry.label, entry.value, entry.key === undefined])).toEqual([
+            [`Chats and other work`, 5, true],
+            [`Pipeline fixes · pipelines`, 4, false],
+            [`audit`, 2, false],
+            [`Commit messages`, 0.5, false],
         ]);
     });
 

@@ -2,13 +2,8 @@
 // stack would get wrong silently, with no thrown error or type failure.
 import "@intentic/testing/dom";
 import { type App, createApp, h } from "vue";
-import { BarChart } from "@intentic/ui";
 import UsageColumnChart from "./UsageColumnChart.vue";
-import UsageSparkline from "./UsageSparkline.vue";
-import { type RankedEntry, rankedBars, type SpendBucket, type UsageTotals } from "./usageChart";
-
-// Importing `<BarChart>` pulls in `useDevice`, which reads `window.matchMedia` at module scope; jsdom doesn't
-// ship it, bun.setup.ts polyfills it package-wide.
+import type { SpendBucket, UsageTotals } from "./usageChart";
 
 const totals = (over: Partial<UsageTotals> = {}): UsageTotals => ({
     costUsd: 0,
@@ -24,6 +19,7 @@ const totals = (over: Partial<UsageTotals> = {}): UsageTotals => ({
 
 const bucket = (start: string, costUsd: number, segments: { key: string; value: number }[]): SpendBucket => ({
     start,
+    bucket: `day`,
     label: start,
     totals: totals({ costUsd, turns: 1 }),
     segments,
@@ -64,23 +60,22 @@ describe(`UsageColumnChart`, () => {
             { key: `claude`, value: 3 },
             { key: `codex`, value: 1 },
         ]),
-        bucket(`2026-07-22`, 8, [
-            { key: `claude`, value: 8 },
+        bucket(`2026-07-22`, 7, [
+            { key: `claude`, value: 7 },
             { key: `codex`, value: 0 },
         ]),
     ];
+    const columnsOf = (element: HTMLElement): Element[] => [...element.querySelectorAll(`.max-w-6`)];
 
     it(`scales columns against the axis top, never against the tallest column`, () => {
         const element = mount(UsageColumnChart, { series, providers: [`claude`, `codex`] });
-        const columns = [...element.querySelectorAll(`[style*="height"]`)].filter((node) => node.classList.contains(`max-w-6`));
-        // niceMax(8) = 10, so $8 is 80% tall, not 100% (which scaling to the leader would give).
-        expect(columns.map((node) => percent(node.getAttribute(`style`) ?? ``, `height`))).toEqual([0, 40, 80]);
+        // niceMax(7) = 8, so $7 is 87.5% tall, not 100% (which scaling to the leader would give).
+        expect(columnsOf(element).map((node) => percent(node.getAttribute(`style`) ?? ``, `height`))).toEqual([0, 50, 87.5]);
     });
 
     it(`stacks bottom-up in slot order, so the first provider sits on the baseline`, () => {
         const element = mount(UsageColumnChart, { series, providers: [`claude`, `codex`] });
-        const tallest = [...element.querySelectorAll(`.max-w-6`)].at(-2); // the $4 column, the only one with two segments
-        const segments = [...(tallest?.children ?? [])];
+        const segments = [...(columnsOf(element)[1]?.children ?? [])]; // the $4 column, the only one with two segments
         expect(segments).toHaveLength(2);
         // A flex column paints its first child at the top, so DOM order is top-down: codex above claude.
         expect(segments[0]?.getAttribute(`style`)).toContain(`--color-series-2`);
@@ -92,7 +87,7 @@ describe(`UsageColumnChart`, () => {
 
     it(`draws no segment at all for a period nothing ran: a gap, not a zero-height sliver`, () => {
         const element = mount(UsageColumnChart, { series, providers: [`claude`, `codex`] });
-        expect([...element.querySelectorAll(`.max-w-6`)][0]?.children).toHaveLength(0);
+        expect(columnsOf(element)[0]?.children).toHaveLength(0);
     });
 
     it(`never emits a NaN dimension, whatever the totals are`, () => {
@@ -100,67 +95,60 @@ describe(`UsageColumnChart`, () => {
         expect(element.innerHTML).not.toContain(`NaN`);
     });
 
-    it(`shows a legend for two series and none for one: a single swatch would just restate the title`, () => {
-        expect(mount(UsageColumnChart, { series, providers: [`claude`, `codex`] }).querySelector(`figcaption`)).not.toBeNull();
-        app?.unmount();
-        app = undefined;
-        const single = mount(UsageColumnChart, { series: [bucket(`2026-07-21`, 4, [{ key: `claude`, value: 4 }])], providers: [`claude`] });
-        expect(single.querySelector(`figcaption`)).toBeNull();
+    it(`names each period for a screen reader with its figure and, past one provider, every provider's`, () => {
+        const element = mount(UsageColumnChart, { series, providers: [`claude`, `codex`] });
+        const names = [...element.querySelectorAll(`[role="img"]`)].map((node) => node.getAttribute(`aria-label`));
+        expect(names[1]).toBe(`2026-07-21: $4.00, Claude Code $3.00, Codex $1.00`);
+        expect(names[0]).toBe(`2026-07-20: $0.00`);
     });
 
-    it(`labels only the ends of the axis`, () => {
+    it(`labels the ends of the axis and its middle, not every column`, () => {
         const element = mount(UsageColumnChart, { series, providers: [`claude`] });
-        const ends = element.querySelector(`.justify-between.pl-13`);
-        expect(ends?.children).toHaveLength(2);
-        expect(ends?.textContent).toContain(`2026-07-20`);
-        expect(ends?.textContent).toContain(`2026-07-22`);
-    });
-});
-
-// Asserts the projection into `<BarChart>` (`rankedBars`) plus the geometry the figure owes: scaling, colour,
-// labeling, zero-safety.
-describe(`ranked cost bars`, () => {
-    const entry = (label: string, value: number, providers: string[]): RankedEntry => ({ key: label, kind: `value`, label, value, providers });
-
-    it(`scales bars against the leader, which fills the track`, () => {
-        const element = mount(BarChart, { items: rankedBars([entry(`opus-5`, 10, [`claude`]), entry(`sonnet-5`, 2.5, [`claude`])]) });
-        const bars = [...element.querySelectorAll(`[style*="width"]`)];
-        expect(bars.map((node) => percent(node.getAttribute(`style`) ?? ``, `width`))).toEqual([100, 25]);
+        const ticks = element.querySelector(`.ml-13`);
+        expect([...(ticks?.children ?? [])].map((node) => node.textContent)).toEqual([`2026-07-20`, `2026-07-21`, `2026-07-22`]);
     });
 
-    it(`colors each bar by its own provider, not by its rank`, () => {
-        const element = mount(BarChart, { items: rankedBars([entry(`opus-5`, 10, [`claude`]), entry(`gpt`, 2, [`codex`])]) });
-        const bars = [...element.querySelectorAll(`[style*="width"]`)];
-        expect(bars[0]?.getAttribute(`style`)).toContain(`--color-series-1`);
-        expect(bars[1]?.getAttribute(`style`)).toContain(`--color-series-2`);
+    it(`draws the window's average as a line once there are periods to average`, () => {
+        const element = mount(UsageColumnChart, { series, providers: [`claude`] });
+        const line = element.querySelector(`.border-dashed`);
+        // ($0 + $4 + $7) / 3 periods = $3.67, on an $8 axis.
+        expect(percent(line?.getAttribute(`style`) ?? ``, `bottom`)).toBeCloseTo((11 / 3 / 8) * 100);
+        expect(line?.textContent).toContain(`$3.67`);
     });
 
-    it(`directly labels every bar with its value: the relief the low-contrast fills owe`, () => {
-        const element = mount(BarChart, { items: rankedBars([entry(`opus-5`, 12.5, [`claude`])]) });
-        expect(element.textContent).toContain(`$12.50`);
+    it(`says which period is pointed at, pins one on a press, and lets go of a pressed one`, () => {
+        const pointed: (number | undefined)[] = [];
+        const pins: (number | undefined)[] = [];
+        const element = mount(UsageColumnChart, {
+            series,
+            providers: [`claude`],
+            pinned: 2,
+            onPoint: (index: number | undefined) => pointed.push(index),
+            onPin: (index: number | undefined) => pins.push(index),
+        });
+        const columns = [...element.querySelectorAll(`[role="img"]`)];
+        columns[1]?.dispatchEvent(new Event(`pointerenter`));
+        (columns[1] as HTMLElement).click();
+        (columns[2] as HTMLElement).click();
+        expect(pointed).toEqual([1]);
+        expect(pins).toEqual([1, undefined]);
     });
 
-    it(`survives an all-zero set without dividing by zero`, () => {
-        const element = mount(BarChart, { items: rankedBars([entry(`free`, 0, [`claude`])]) });
-        expect(element.innerHTML).not.toContain(`NaN`);
-    });
-});
-
-describe(`UsageSparkline`, () => {
-    it(`plots the highest point at the top and the lowest at the bottom`, () => {
-        const element = mount(UsageSparkline, { points: [0, 10] });
-        expect(element.querySelector(`path`)?.getAttribute(`d`)).toBe(`M0.00,19.00 L100.00,1.00`);
-    });
-
-    it(`sits a flat series on the baseline rather than dividing by zero`, () => {
-        const path = mount(UsageSparkline, { points: [0, 0, 0] })
-            .querySelector(`path`)
-            ?.getAttribute(`d`);
-        expect(path).not.toContain(`NaN`);
-        expect(path).toBe(`M0.00,19.00 L50.00,19.00 L100.00,19.00`);
-    });
-
-    it(`draws nothing from a single point: one dot is not a trend`, () => {
-        expect(mount(UsageSparkline, { points: [5] }).querySelector(`svg`)).toBeNull();
+    it(`walks the periods by keyboard and pins the one walked to`, () => {
+        const pointed: (number | undefined)[] = [];
+        const pins: (number | undefined)[] = [];
+        const element = mount(UsageColumnChart, {
+            series,
+            providers: [`claude`],
+            active: 1,
+            onPoint: (index: number | undefined) => pointed.push(index),
+            onPin: (index: number | undefined) => pins.push(index),
+        });
+        const plot = element.querySelector(`[role="group"]`)!;
+        for (const key of [`ArrowRight`, `ArrowLeft`, `End`, `Enter`]) {
+            plot.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true }));
+        }
+        expect(pointed).toEqual([2, 0, 2]);
+        expect(pins).toEqual([1]);
     });
 });

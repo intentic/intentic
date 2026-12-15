@@ -1,10 +1,9 @@
 import type { FigureAccent } from "@intentic/ui/markdown";
-import type { BarItem } from "@intentic/ui";
 import { seriesColor } from "@intentic/ui/series";
 import type { UsageRollupRow } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { utcDayOf } from "@intentic/sandbox-contract/time";
 import { activeLocale, t } from "@intentic/ui/i18n";
-import { formatMoney, formatPercent } from "@intentic/ui/format";
+import { formatCompact, formatMoney, formatPercent } from "@intentic/ui/format";
 
 // Every number and mark on the Usage tab, as pure functions over the daemon's rollup rows; the screen only binds.
 // Same split as toolPresentation.ts, so a money readout's arithmetic is testable without mounting a component.
@@ -98,40 +97,49 @@ export const totalsOf = (rows: readonly UsageRollupRow[]): UsageTotals =>
         EMPTY_TOTALS,
     );
 
-export interface SessionCosts {
+export interface SessionStats {
     readonly count: number;
-    readonly averageCostUsd: number | undefined;
-    readonly medianCostUsd: number | undefined;
-    readonly costKnown: boolean;
+    readonly average: number | undefined;
+    readonly median: number | undefined;
+    // False once a session's cost includes an unpriced turn: both statistics are then floors. Always true for tokens.
+    readonly known: boolean;
 }
 
 // One session is one conversation, even across days, models, accounts and runtimes. Call with the filtered rows:
-// these are costs within the selected window, not lifetime totals. Main-tree rows cannot identify a session.
-export const sessionCostsOf = (rows: readonly UsageRollupRow[]): SessionCosts => {
-    const costs = new Map<string, number>();
-    let costKnown = true;
+// these are within the selected window, not lifetime totals. Main-tree rows cannot identify a session.
+export const sessionsOf = (rows: readonly UsageRollupRow[], measure: UsageMeasure = `cost`): SessionStats => {
+    const sessions = new Map<string, UsageRollupRow[]>();
     for (const row of rows) {
-        if (row.conversationId === undefined) {
-            continue;
+        if (row.conversationId !== undefined) {
+            sessions.set(row.conversationId, [...(sessions.get(row.conversationId) ?? []), row]);
         }
-        costs.set(row.conversationId, (costs.get(row.conversationId) ?? 0) + row.costUsd);
-        costKnown = costKnown && row.costKnown !== false;
     }
-    const sorted = [...costs.values()].toSorted((left, right) => left - right);
+    const totals = [...sessions.values()].map(totalsOf);
+    const sorted = totals.map((total) => measureOf(total, measure)).toSorted((left, right) => left - right);
     const count = sorted.length;
     const middle = Math.floor(count / 2);
     return {
         count,
-        averageCostUsd: count === 0 ? undefined : sorted.reduce((sum, cost) => sum + cost, 0) / count,
-        medianCostUsd: count === 0 ? undefined : count % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!,
+        average: count === 0 ? undefined : sorted.reduce((sum, value) => sum + value, 0) / count,
+        median: count === 0 ? undefined : count % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!,
         // Replacing an unpriced cost with its eventual price can only raise either statistic, so both are floors.
-        costKnown,
+        known: measure === `tokens` || totals.every((total) => total.costKnown),
     };
 };
 
 // Every token the request carried, cached or not, the "18.4M tokens" headline.
 export const totalTokens = (totals: UsageTotals): number =>
     totals.inputTokens + totals.outputTokens + totals.cacheReadTokens + totals.cacheCreationTokens;
+
+// What the chart, the breakdown and the activity map count: dollars at API rates, or every token the requests carried.
+// Turns are always on screen as a figure of their own, so they are not a third choice.
+export type UsageMeasure = "cost" | "tokens";
+
+export const measureOf = (totals: UsageTotals, measure: UsageMeasure): number => (measure === `cost` ? totals.costUsd : totalTokens(totals));
+
+// A measure's figure: dollars as money, tokens compact ("18.4M"). The floor's "≥" is the caller's, since only it knows.
+export const formatMeasure = (value: number, measure: UsageMeasure, { compact = false }: { compact?: boolean } = {}): string =>
+    measure === `cost` ? formatMoney(value, { compact }) : formatCompact(value);
 
 // Prefix-cache hit over prompt input (creation excluded); undefined when idle, not a false 0%.
 export const cacheHitRate = (totals: UsageTotals): number | undefined => {
@@ -181,10 +189,11 @@ export const bucketFor = (days: number): Bucket => (days <= 92 ? `day` : days <=
 export interface SpendBucket {
     // The bucket's first day (YYYY-MM-DD), its identity and sort key.
     readonly start: string;
+    readonly bucket: Bucket;
     readonly label: string;
     // Every measure for the bucket, so columns and stat-tile trends share one pass and can't disagree.
     readonly totals: UsageTotals;
-    // Cost by provider, slot-ordered; zero-value segments kept so the stack's colour order matches every column.
+    // The measure by provider, slot-ordered; zero-value segments kept so the stack's colour order matches every column.
     readonly segments: readonly { readonly key: string; readonly value: number }[];
 }
 
@@ -198,6 +207,11 @@ const utcDate = (day: string, options: Intl.DateTimeFormatOptions): string => {
 };
 const monthLabel = (day: string): string => utcDate(day, { month: `short`, year: `numeric` });
 const dayLabel = (day: string): string => utcDate(day, { month: `short`, day: `numeric` });
+// "Tue, Dec 9": a day singled out (the chart's pinned column, the busiest day), where the weekday is part of the story.
+export const weekdayDayLabel = (day: string): string => utcDate(day, { weekday: `short`, month: `short`, day: `numeric` });
+export const monthShortLabel = (day: string): string => utcDate(day, { month: `short` });
+// The weekday's own name, Monday-first index (0 = Monday), from a known Monday so no zone can move it.
+export const weekdayName = (index: number, width: "long" | "short" | "narrow" = `long`): string => utcDate(shiftDay(`2024-01-01`, index), { weekday: width });
 
 // Days anchor to themselves; weeks grid back from the window's last day; months to the 1st.
 const bucketStart = (day: string, bucket: Bucket, window: { from: string; to: string }): string => {
@@ -217,6 +231,7 @@ export const usageSeries = (
     window: DayWindow,
     providers: readonly string[],
     groupOf: ProviderGroup,
+    measure: UsageMeasure = `cost`,
 ): SpendBucket[] => {
     const from = window.from ?? rows.map((row) => row.day).toSorted()[0];
     if (from === undefined || from > window.to) {
@@ -241,100 +256,18 @@ export const usageSeries = (
         .toSorted(([left], [right]) => left.localeCompare(right))
         .map(([start, bucketRows]) => ({
             start,
+            bucket,
             label: bucket === `month` ? monthLabel(start) : dayLabel(start),
             totals: totalsOf(bucketRows),
             segments: providers.map((key) => ({
                 key,
-                value: bucketRows.reduce((sum, row) => (groupOf(row.provider) === key ? sum + row.costUsd : sum), 0),
+                value: measureOf(
+                    totalsOf(bucketRows.filter((row) => groupOf(row.provider) === key)),
+                    measure,
+                ),
             })),
         }));
 };
-
-// Down-samples to a shape cue, not a plot; averages (not max) so a spike doesn't read as a plateau.
-export const sparkPoints = (values: readonly number[], count = 12): number[] => {
-    if (values.length <= count) {
-        return [...values];
-    }
-    const size = values.length / count;
-    return Array.from({ length: count }, (_, index) => {
-        const slice = values.slice(Math.floor(index * size), Math.floor((index + 1) * size));
-        return slice.reduce((sum, value) => sum + value, 0) / Math.max(1, slice.length);
-    });
-};
-
-// ranked bars
-
-// `kind`, not a sentinel key, so an entity actually named "other" can't collide with the fold bucket.
-// `unattributed` covers rows with no value for this dimension; kept, not dropped, since that spend is real.
-export interface RankedEntry {
-    readonly key: string | undefined;
-    readonly kind: "value" | "unattributed" | "other";
-    readonly label: string;
-    readonly value: number;
-    // Distinct providers behind this bar; exactly one colours it, more than one falls back to achromatic.
-    readonly providers: readonly string[];
-}
-
-// A stable, collision-free v-for key, the kind disambiguates, so no reserved string is needed.
-export const rankedKey = (entry: RankedEntry): string => `${entry.kind}:${entry.key ?? ``}`;
-
-// Cost by dimension, biggest first, tail folded so a reader sees how much was folded in.
-export const rankByCost = (
-    rows: readonly UsageRollupRow[],
-    keyOf: (row: UsageRollupRow) => string | undefined,
-    labelOf: (key: string) => string,
-    unattributedLabel: string,
-    groupOf: ProviderGroup,
-    limit = 8,
-): RankedEntry[] => {
-    const totals = new Map<string | undefined, { value: number; providers: Set<string> }>();
-    for (const row of rows) {
-        const key = keyOf(row);
-        const current = totals.get(key) ?? { value: 0, providers: new Set<string>() };
-        current.value += row.costUsd;
-        current.providers.add(groupOf(row.provider));
-        totals.set(key, current);
-    }
-    const ranked = [...totals.entries()]
-        .map(([key, { value, providers }]): RankedEntry => ({
-            key,
-            kind: key === undefined ? `unattributed` : `value`,
-            label: key === undefined ? unattributedLabel : labelOf(key),
-            value,
-            providers: [...providers],
-        }))
-        .filter((entry) => entry.value > 0)
-        .toSorted((left, right) => right.value - left.value);
-    if (ranked.length <= limit) {
-        return ranked;
-    }
-    const tail = ranked.slice(limit - 1);
-    return [
-        ...ranked.slice(0, limit - 1),
-        {
-            key: undefined,
-            kind: `other`,
-            label: t(`sandbox.words.more`, { count: tail.length }),
-            value: tail.reduce((sum, entry) => sum + entry.value, 0),
-            // The fold mixes providers by construction, so it takes the achromatic slot.
-            providers: [],
-        },
-    ];
-};
-
-// Palette slot, not a colour (`<BarChart>` owns slot->var): the provider's if singular, else achromatic.
-export const rankedAccent = (entry: RankedEntry): FigureAccent => (entry.providers.length === 1 ? providerAccent(entry.providers[0]!) : `neutral`);
-
-// Money formatting, muted fold/unattributed styling, and the key all live here, not in the chart.
-export const rankedBars = (entries: readonly RankedEntry[]): BarItem[] =>
-    entries.map((entry) => ({
-        label: entry.label,
-        value: entry.value,
-        display: formatMoney(entry.value),
-        accent: rankedAccent(entry),
-        key: rankedKey(entry),
-        muted: entry.kind !== `value`,
-    }));
 
 // by job
 
@@ -366,22 +299,27 @@ export const jobSpendIn = (rows: readonly UsageRollupRow[], job: string, window:
 
 // axis
 
-// Rounds up to a clean top (1/2/2.5/5 x10^n); zero data still yields a positive top to draw against.
+// Rounds up to a clean top whose half is clean too (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 x10^n), fine enough that the
+// tallest column fills most of the plot: a $10.40 day under a $20 top left half the chart empty. Zero data still yields
+// a positive top to draw against.
+const NICE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as const;
 export const niceMax = (max: number): number => {
     if (max <= 0) {
         return 1;
     }
     const magnitude = 10 ** Math.floor(Math.log10(max));
     const normalized = max / magnitude;
-    const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
-    return step * magnitude;
+    // A hair of float slack, so 1.2 x 10 reads as 1.2 and not as just past it.
+    const step = NICE_STEPS.find((candidate) => normalized <= candidate + 1e-9) ?? 10;
+    return Math.round(step * magnitude * 1e6) / 1e6;
 };
 
 // formatting
 
-// A change against the previous window, signed: "+18%", "−4.3%" (a true minus), the percentage the kit's.
+// A change against the previous window, arrowed rather than signed: "↑ 18%", "↓ 4.3%", "0%" level. The arrow carries the
+// direction a colour also tints, so neither has to be read alone; the percentage is the kit's.
 export const formatDelta = (value: number | undefined): string | undefined =>
-    value === undefined ? undefined : `${value >= 0 ? `+` : `−`}${formatPercent(Math.abs(value))}`;
+    value === undefined ? undefined : value === 0 ? formatPercent(0, 0) : `${value > 0 ? `↑ ` : `↓ `}${formatPercent(Math.abs(value))}`;
 
 // export
 

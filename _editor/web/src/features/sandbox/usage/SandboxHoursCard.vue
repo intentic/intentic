@@ -25,30 +25,26 @@ const machine = computed(() => plan.value?.hosted?.machines.find((row) => row.sa
 
 <template>
     <template v-if="lane">
-        <!-- On the owner's own computer: the question a limit anywhere else raises, answered where it is asked. Drawn
-             like the charges banner above it, since it is the same kind of statement: what intentic never counts. -->
-        <div v-if="!onOurMachine" class="flex items-center gap-3 rounded-xl bg-card shadow-sm px-4 py-3">
-            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-content/5 text-muted" aria-hidden="true">
-                <Icon name="desktop" class="text-xl" />
+        <!-- On the owner's own computer: the question a limit anywhere else raises, answered where it is asked, in one
+             line over the plans' limits, since it is a statement of what intentic never counts rather than a limit. -->
+        <p v-if="!onOurMachine" class="flex items-start gap-2 text-xs leading-relaxed">
+            <Icon name="desktop" class="shrink-0 text-muted" aria-hidden="true" />
+            <span class="flex min-w-0 flex-wrap gap-x-1.5">
+                <span class="font-medium text-content">{{ t(`sandbox.sandboxHours.ownComputer`) }}</span>
+                <span class="text-muted">{{ t(`sandbox.sandboxHours.ownComputerNeverMetered`) }}</span>
             </span>
-            <div class="min-w-0">
-                <p class="text-xs font-medium leading-relaxed text-content">{{ t(`sandbox.sandboxHours.ownComputer`) }}</p>
-                <p class="mt-0.5 text-xs leading-relaxed text-muted">{{ t(`sandbox.sandboxHours.ownComputerNeverMetered`) }}</p>
-            </div>
-        </div>
+        </p>
 
         <!-- Hosted, read by its owner: its plan, whose hours these are (SandboxPlanCard.vue, the Overview's card too). -->
         <SandboxPlanCard v-else-if="owner && machine && active" :sandbox-id="active.id" />
 
         <!-- Hosted, read by a guest: the hours are the owner's to spend and to buy, never the reader's. -->
-        <div v-else-if="!owner" class="flex items-center gap-3 rounded-xl bg-card shadow-sm px-4 py-3">
-            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-content/5 text-muted" aria-hidden="true">
-                <Icon name="server" class="text-xl" />
+        <p v-else-if="!owner" class="flex items-start gap-2 text-xs leading-relaxed">
+            <Icon name="server" class="shrink-0 text-muted" aria-hidden="true" />
+            <span class="flex min-w-0 flex-wrap gap-x-1.5">
+                <span class="font-medium text-content">{{ t(`sandbox.sandboxHours.hostedForOwner`) }}</span>
+                <span class="text-muted">{{ t(`sandbox.sandboxHours.ownersHours`) }}</span>
             </span>
-            <div class="min-w-0">
-                <p class="text-xs font-medium leading-relaxed text-content">{{ t(`sandbox.sandboxHours.hostedForOwner`) }}</p>
-                <p class="mt-0.5 text-xs leading-relaxed text-muted">{{ t(`sandbox.sandboxHours.ownersHours`) }}</p>
-            </div>
-        </div>
+        </p>
     </template>
 </template>

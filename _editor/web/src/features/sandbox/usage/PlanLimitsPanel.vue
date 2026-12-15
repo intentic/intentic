@@ -235,7 +235,8 @@ const roster = computed(() => {
         <template #fallback><PlanLimitsSkeleton /></template>
 
         <!-- `@container` over the section: the columns follow the panel's width, not the window's. -->
-        <Section v-if="rows.length > 0" id="accounts" class="@container" :label="t(`shared.planLimits`)">
+        <!-- Unlabelled: the part of the Usage tab it fills is named for it. -->
+        <Section v-if="rows.length > 0" id="accounts" class="@container">
 
             <div class="flex flex-col gap-3">
                 <!-- Summary first in the document, so it is read first and stacks on top when narrow; wide, it takes the
