@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     arm64) asset=arm64; sha="${LLAMACPP_SHA256_ARM64}" ;; \
     *) echo "llamacpp pack: unsupported architecture $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac \
-    && curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMACPP_VERSION}/llama-${LLAMACPP_VERSION}-bin-ubuntu-${asset}.tar.gz" -o /tmp/llamacpp.tgz \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMACPP_VERSION}/llama-${LLAMACPP_VERSION}-bin-ubuntu-${asset}.tar.gz" -o /tmp/llamacpp.tgz \
     && echo "${sha}  /tmp/llamacpp.tgz" | sha256sum -c - \
     && tar xzf /tmp/llamacpp.tgz -C /tmp \
     && install -m 0755 "/tmp/llama-${LLAMACPP_VERSION}/llama-server" /opt/llamacpp/ \

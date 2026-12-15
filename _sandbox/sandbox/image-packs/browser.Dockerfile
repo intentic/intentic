@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       arm64) label=linux-arm64; cua_sha=5c12fcbc68c249e831fac6f1073afee173ea83990fb7f01a89d72bf848a34dc4 ;; \
       *) echo "Unsupported architecture for cua-driver: $arch" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL "https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}/cua-driver-rs-${CUA_DRIVER_VERSION}-${label}-binary.tar.gz" -o /tmp/cua-driver.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}/cua-driver-rs-${CUA_DRIVER_VERSION}-${label}-binary.tar.gz" -o /tmp/cua-driver.tar.gz; \
     echo "$cua_sha  /tmp/cua-driver.tar.gz" | sha256sum -c -; \
     mkdir -p /opt/cua-driver; \
     tar -xzf /tmp/cua-driver.tar.gz -C /opt/cua-driver cua-driver; \

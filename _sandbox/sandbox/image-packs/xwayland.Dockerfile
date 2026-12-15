@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$' || build="$build $package"; \
     done; \
     [ -z "$build" ] || apt-get install -y --no-install-recommends $build; \
-    curl -fsSL "https://github.com/Supreeeme/xwayland-satellite/archive/refs/tags/v${XWAYLAND_SATELLITE_VERSION}.tar.gz" -o /tmp/xwayland-satellite.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/Supreeeme/xwayland-satellite/archive/refs/tags/v${XWAYLAND_SATELLITE_VERSION}.tar.gz" -o /tmp/xwayland-satellite.tar.gz; \
     echo "${XWAYLAND_SATELLITE_SHA256}  /tmp/xwayland-satellite.tar.gz" | sha256sum -c -; \
     mkdir /tmp/xwayland-satellite; \
     tar -xzf /tmp/xwayland-satellite.tar.gz -C /tmp/xwayland-satellite --strip-components=1; \

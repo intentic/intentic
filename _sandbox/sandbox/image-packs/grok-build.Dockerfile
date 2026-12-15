@@ -9,6 +9,8 @@
 RUN version=1.0.106 \
     && arch="$(uname -m)" \
     && case "$arch" in arm64) arch="aarch64" ;; esac \
-    && curl -fsSL "https://x.ai/cli/grok-${version}-linux-${arch}.gz" | gzip -dc > /usr/local/bin/grok \
+    && curl -fsSL --retry 5 --retry-all-errors "https://x.ai/cli/grok-${version}-linux-${arch}.gz" -o /tmp/grok.gz \
+    && gzip -dc /tmp/grok.gz > /usr/local/bin/grok \
+    && rm -f /tmp/grok.gz \
     && chmod 0755 /usr/local/bin/grok \
     && grok --version

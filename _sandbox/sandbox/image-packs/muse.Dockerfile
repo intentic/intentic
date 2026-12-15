@@ -15,10 +15,10 @@ RUN set -eu; version=1.4.28-R10562.1; \
         *) echo "Muse Code has no Linux build for $(uname -m)" >&2; exit 1 ;; \
     esac; \
     base="https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${version}"; \
-    curl -fsSL "${base}&file=manifest.json" -o /tmp/muse-manifest.json; \
+    curl -fsSL --retry 5 --retry-all-errors "${base}&file=manifest.json" -o /tmp/muse-manifest.json; \
     url="$(node -p "require('/tmp/muse-manifest.json').artifacts['${platform}'].url")"; \
     sum="$(node -p "require('/tmp/muse-manifest.json').artifacts['${platform}'].checksum")"; \
-    curl -fsSL "${url}" -o /usr/local/bin/muse; \
+    curl -fsSL --retry 5 --retry-all-errors "${url}" -o /usr/local/bin/muse; \
     echo "${sum}  /usr/local/bin/muse" | sha256sum -c -; \
     chmod 0755 /usr/local/bin/muse; \
     rm -f /tmp/muse-manifest.json; \

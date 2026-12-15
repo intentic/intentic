@@ -215,8 +215,10 @@ build flags, an ENV, a download the daemon cannot infer.
    theirs, so don't rely on another layer's compilers.
 5. **Mount the build caches — this is the one rule with teeth.** Every `RUN` that installs with apt must
    carry both apt cache mounts, and must NOT delete `/var/lib/apt/lists` (see below for why). Every `RUN`
-   that compiles with cmake must mount ccache and route the compilers through it. The published packs are
-   held to the same rule by `_tools/checks/build-cache-mounts.mjs`; copy the shapes below verbatim.
+   that compiles with cmake must mount ccache and route the compilers through it. Every `curl` download
+   retries (`curl -fsSL --retry 5 --retry-all-errors … -o <file>`) into a file, never a pipe, so one dropped
+   connection does not fail the rebuild. The published packs are held to the same rules by
+   `_tools/checks/build-cache-mounts.mjs`; copy the shapes below verbatim.
 
 ### Why the mounts matter more than they look
 
@@ -246,7 +248,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends build-essential
 RUN --mount=type=cache,target=/root/.cargo/registry \
-    curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    curl -fsSL --retry 5 --retry-all-errors https://sh.rustup.rs -o /tmp/rustup.sh \
+    && sh /tmp/rustup.sh -y --profile minimal && rm -f /tmp/rustup.sh
 ENV PATH="/root/.cargo/bin:${PATH}"
 ```
 
@@ -304,8 +307,9 @@ RUN --mount=type=cache,id=toolchain-flutter,target=/var/cache/toolchain,sharing=
         cp -a "$cache/flutter" /opt/flutter; \
     else \
         rm -rf /var/cache/toolchain/* /opt/flutter; \
-        curl -fsSL https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.7-stable.tar.xz \
-            | tar -xJ -C /opt; \
+        curl -fsSL --retry 5 --retry-all-errors -o /tmp/flutter.tar.xz \
+            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.7-stable.tar.xz; \
+        tar -xJf /tmp/flutter.tar.xz -C /opt && rm -f /tmp/flutter.tar.xz; \
         /opt/flutter/bin/flutter precache --android; \
         mkdir -p "$cache" && cp -a /opt/flutter "$cache/flutter" && touch "$cache/.complete"; \
     fi

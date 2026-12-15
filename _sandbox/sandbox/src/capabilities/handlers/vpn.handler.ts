@@ -36,9 +36,9 @@ const TAILSCALE_FRAGMENT = `# vpn capability (tailscale): tailscaled and its CLI
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \\
     . /etc/os-release \\
-    && curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.noarmor.gpg" \\
+    && curl -fsSL --retry 5 --retry-all-errors "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.noarmor.gpg" \\
         -o /usr/share/keyrings/tailscale-archive-keyring.gpg \\
-    && curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.tailscale-keyring.list" \\
+    && curl -fsSL --retry 5 --retry-all-errors "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.tailscale-keyring.list" \\
         -o /etc/apt/sources.list.d/tailscale.list \\
     && apt-get update && apt-get install -y --no-install-recommends tailscale`;
 

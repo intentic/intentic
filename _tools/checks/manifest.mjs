@@ -158,7 +158,7 @@ export const CHECKS = [
         about: "the daemon's state registry, raw route index and slice registry read back what scripts/write-indexes.mjs writes from its source",
     },
     { id: "scripts-kit", file: "scripts-kit.mjs", needs: "checkout", gate: "code", about: "each install script's generated regions read back their one source in _site/site/scripts-kit" },
-    { id: "build-cache", file: "build-cache-mounts.mjs", needs: "checkout", gate: "code", about: "sandbox image fragments keep the build-cache contract" },
+    { id: "build-cache", file: "build-cache-mounts.mjs", needs: "checkout", gate: "code", about: "sandbox image fragments keep the build-cache contract, and every download in them retries" },
     { id: "mirror-roots", file: "mirror-roots.mjs", needs: "checkout", gate: "code", about: "build output an agent turn overlays is emptied, never removed" },
     { id: "paths", file: "path-literals.mjs", needs: "checkout", gate: "tidy", scoped: true, ratchet: true, about: "no hand-spelled roots and no counted ones (ratcheted)" },
     { id: "vocabulary", file: "vocabulary.mjs", needs: "checkout", gate: "tidy", scoped: true, ratchet: true, about: "a word this repo retired is not spelled again (ratcheted)" },

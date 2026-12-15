@@ -6,6 +6,7 @@
 set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
+. "$(dirname "$0")/../lib/buildkit-retry.sh"
 cd "$(repo_root)"
 
 tag="${1:-intentic-sandbox:dev}"
@@ -31,13 +32,15 @@ if docker info --format '{{json .DriverStatus}}' 2>/dev/null | grep -q 'io.conta
 fi
 tools_iid="$(mktemp)"
 trap 'rm -f "$tools_iid"' EXIT
-DOCKER_BUILDKIT=1 docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard --target tools \
+# Both through buildkit_retry, as netd's, castd's and the starter's builds already are: a registry the engine could not
+# reach while resolving a base image is retried rather than failing the rebuild.
+DOCKER_BUILDKIT=1 buildkit_retry docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard --target tools \
     --provenance=false --sbom=false "${tools_out[@]}" --iidfile "$tools_iid" .
 tools_id="$(cat "$tools_iid")"
 tools_tag="$repo:tools-${tools_id#sha256:}"
 tools_tag="${tools_tag:0:$((${#repo} + 7 + 12))}"
 docker tag "$tools_id" "$tools_tag"
-DOCKER_BUILDKIT=1 docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard \
+DOCKER_BUILDKIT=1 buildkit_retry docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard \
     --label "dev.intentic.tools=$tools_tag" "${image_out[@]}" .
 
 # Earlier `tools` tags of this repository name nothing the new image needs: an environment built on one keeps its layers

@@ -23,6 +23,10 @@ LABEL org.opencontainers.image.source=https://github.com/intentic/intentic
 # mount it is meant to fill, but with it gone an UNMOUNTED apt block would commit its .debs into the image.
 RUN rm -f /etc/apt/apt.conf.d/docker-clean \
     && printf 'Binary::apt::APT::Keep-Downloaded-Packages "true";\n' > /etc/apt/apt.conf.d/99intentic-keep-downloads
+# EVERY DOWNLOAD RETRIES, the same files' other rule: `curl -fsSL --retry 5 --retry-all-errors … -o <file>`, never curl
+# piped into tar or sh. Plain --retry skips a refused connect, and a retry can't rewind a pipe, only a file. Measured
+# 2026-12-15 on rog: one refused connect to github.com mid-`tools` failed a rebuild while the engine's network was
+# degrading, on a build whose `tools` cache was gone and so re-ran every download. The same check enforces it.
 # Core runtime, terminal, sync, search and native-build tools; heavy or privilege-coupled capabilities belong in packs/overlays.
 # SSH is key-only; generate host keys on persistent /history at boot, never in the image. tmux keeps processes alive across web disconnects.
 # Python venv/pip plus Debian PyYAML/Pillow avoid PEP 668 failures for common scripts; uncommon toolchains remain overlay additions.
@@ -41,12 +45,12 @@ RUN set -eu; arch="$(dpkg --print-architecture)"; \
       arm64) target=aarch64-unknown-linux-musl; rg_sha=374f1886be881e8e8683d7107278f7af1b6017fda75eb97de71f5783f42b0110; jq_sha=8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309 ;; \
       *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/ripgrep-${RIPGREP_VERSION}-${target}.tar.gz" -o /tmp/ripgrep.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/ripgrep-${RIPGREP_VERSION}-${target}.tar.gz" -o /tmp/ripgrep.tar.gz; \
     echo "$rg_sha  /tmp/ripgrep.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/ripgrep.tar.gz -C /tmp; \
     install -m 0755 "/tmp/ripgrep-${RIPGREP_VERSION}-${target}/rg" /usr/local/bin/rg; \
     rm -rf /tmp/ripgrep.tar.gz "/tmp/ripgrep-${RIPGREP_VERSION}-${target}"; \
-    curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-${arch}" -o /usr/local/bin/jq; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-${arch}" -o /usr/local/bin/jq; \
     echo "$jq_sha  /usr/local/bin/jq" | sha256sum -c -; \
     chmod +x /usr/local/bin/jq; \
     rg --version; jq --version
@@ -74,10 +78,11 @@ RUN mkdir -p /run/sshd /root/.ssh && chmod 700 /root/.ssh \
 # Disable OMZ titles: tmux control mode exposes ESC-k payloads as visible xterm text.
 # Register busy-dot hooks after OMZ; missing /run/intentic/shell must stay silent.
 RUN mkdir -p /root/.oh-my-zsh /root/.oh-my-zsh/custom/plugins/zsh-autosuggestions \
-    && curl -fsSL https://github.com/ohmyzsh/ohmyzsh/archive/refs/heads/master.tar.gz \
-        | tar -xz -C /root/.oh-my-zsh --strip-components=1 \
-    && curl -fsSL https://github.com/zsh-users/zsh-autosuggestions/archive/refs/heads/master.tar.gz \
-        | tar -xz -C /root/.oh-my-zsh/custom/plugins/zsh-autosuggestions --strip-components=1 \
+    && curl -fsSL --retry 5 --retry-all-errors https://github.com/ohmyzsh/ohmyzsh/archive/refs/heads/master.tar.gz -o /tmp/omz.tar.gz \
+    && curl -fsSL --retry 5 --retry-all-errors https://github.com/zsh-users/zsh-autosuggestions/archive/refs/heads/master.tar.gz -o /tmp/zsh-autosuggestions.tar.gz \
+    && tar -xzf /tmp/omz.tar.gz -C /root/.oh-my-zsh --strip-components=1 \
+    && tar -xzf /tmp/zsh-autosuggestions.tar.gz -C /root/.oh-my-zsh/custom/plugins/zsh-autosuggestions --strip-components=1 \
+    && rm -f /tmp/omz.tar.gz /tmp/zsh-autosuggestions.tar.gz \
     && printf '%s\n' \
         'export ZSH="$HOME/.oh-my-zsh"' \
         'ZSH_THEME="bira"' \
@@ -146,8 +151,9 @@ RUN printf '%s\n' \
 # ponytail: bump together with package.json's packageManager field.
 ENV PNPM_HOME=/usr/local/share/pnpm
 ENV PATH=$PNPM_HOME/bin:$PATH
-RUN curl -fsSL https://get.pnpm.io/install.sh | env PNPM_VERSION=12.29.0 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh - \
-    && rm -f /tmp/pnpm-env.sh \
+RUN curl -fsSL --retry 5 --retry-all-errors https://get.pnpm.io/install.sh -o /tmp/pnpm-install.sh \
+    && env PNPM_VERSION=12.29.0 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh /tmp/pnpm-install.sh \
+    && rm -f /tmp/pnpm-install.sh /tmp/pnpm-env.sh \
     && pnpm --version
 # bun on PATH. Every package's tests run on Bun (`suites` is `bun test`), every typecheck is `bun check`, and the
 # release cross-compiles the machine agent with `bun build --compile`, so a sandbox without it could not check its
@@ -177,7 +183,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # Placed HERE, before the tree COPYs below, so the layer stays cache-stable across source changes.
 ARG CLOUDFLARED_VERSION=2026.12.0
 RUN arch="$(dpkg --print-architecture)" \
-    && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${arch}" -o /usr/local/bin/cloudflared \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${arch}" -o /usr/local/bin/cloudflared \
     && chmod +x /usr/local/bin/cloudflared \
     && /usr/local/bin/cloudflared --version
 # Small generic CLIs agents and terminal users commonly reach for; keep heavy/task-specific tools and language toolchains in overlays.
@@ -202,7 +208,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # version-checked like cloudflared, same rationale.
 ARG YQ_VERSION=4.54.3
 RUN arch="$(dpkg --print-architecture)" \
-    && curl -fsSL "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${arch}" -o /usr/local/bin/yq \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${arch}" -o /usr/local/bin/yq \
     && chmod +x /usr/local/bin/yq \
     && yq --version
 # gh, the GitHub CLI. Claude Code's own Bash guidance tells every turn to "use the gh CLI for GitHub operations", and
@@ -218,7 +224,7 @@ RUN set -eu; arch="$(dpkg --print-architecture)"; \
       arm64) gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;; \
       *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" -o /tmp/gh.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" -o /tmp/gh.tar.gz; \
     echo "$gh_sha  /tmp/gh.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/gh.tar.gz -C /tmp; \
     install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh; \

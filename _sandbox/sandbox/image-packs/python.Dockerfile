@@ -22,10 +22,11 @@ RUN version=0.13.13 \
         arm64) triple=aarch64-unknown-linux-gnu ;; \
         *) echo "python pack: unsupported architecture $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac \
-    && curl -fsSL "https://github.com/astral-sh/uv/releases/download/${version}/uv-${triple}.tar.gz" \
-        | tar -xz -C /usr/local/bin --strip-components=1 "uv-${triple}/uv" "uv-${triple}/uvx" \
-    && curl -fsSL "https://github.com/astral-sh/ruff/releases/download/${ruff_version}/ruff-${triple}.tar.gz" \
-        | tar -xz -C /usr/local/bin --strip-components=1 "ruff-${triple}/ruff" \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/astral-sh/uv/releases/download/${version}/uv-${triple}.tar.gz" -o /tmp/uv.tar.gz \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/astral-sh/ruff/releases/download/${ruff_version}/ruff-${triple}.tar.gz" -o /tmp/ruff.tar.gz \
+    && tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 "uv-${triple}/uv" "uv-${triple}/uvx" \
+    && tar -xzf /tmp/ruff.tar.gz -C /usr/local/bin --strip-components=1 "ruff-${triple}/ruff" \
+    && rm -f /tmp/uv.tar.gz /tmp/ruff.tar.gz \
     && uv --version && uvx --version && ruff --version
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g pyright@1.1.414 && pyright --version

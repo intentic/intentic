@@ -12,10 +12,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && mkdir -p "$ocr/det" "$ocr/rec" \
     && det="https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det_onnx/resolve/${PRIVACY_OCR_DET_REVISION}" \
     && rec="https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/${PRIVACY_OCR_REC_REVISION}" \
-    && curl -fsSL --retry 3 -o "$ocr/det/inference.onnx" "$det/inference.onnx" \
-    && curl -fsSL --retry 3 -o "$ocr/det/inference.yml" "$det/inference.yml" \
-    && curl -fsSL --retry 3 -o "$ocr/rec/inference.onnx" "$rec/inference.onnx" \
-    && curl -fsSL --retry 3 -o "$ocr/rec/inference.yml" "$rec/inference.yml" \
+    && curl -fsSL --retry 5 --retry-all-errors -o "$ocr/det/inference.onnx" "$det/inference.onnx" \
+    && curl -fsSL --retry 5 --retry-all-errors -o "$ocr/det/inference.yml" "$det/inference.yml" \
+    && curl -fsSL --retry 5 --retry-all-errors -o "$ocr/rec/inference.onnx" "$rec/inference.onnx" \
+    && curl -fsSL --retry 5 --retry-all-errors -o "$ocr/rec/inference.yml" "$rec/inference.yml" \
     && printf '%s  %s\n' \
         eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1 "$ocr/det/inference.onnx" \
         7298d5ead546584af2504d03355f881ac7a7bc0eb1e282d3e159277c1d0af871 "$ocr/det/inference.yml" \
@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && mkdir -p "$model/onnx" \
     && base="https://huggingface.co/ArkadiuszPawlak/pczarnik-herbert-ner-polish-pii/resolve/${PRIVACY_NER_REVISION}" \
     && for file in config.json tokenizer.json tokenizer_config.json special_tokens_map.json; do \
-           curl -fsSL --retry 3 -o "$model/$file" "$base/$file"; \
+           curl -fsSL --retry 5 --retry-all-errors -o "$model/$file" "$base/$file"; \
        done \
-    && curl -fsSL --retry 3 -o "$model/onnx/model_quantized.onnx" "$base/onnx/model_quantized.onnx" \
+    && curl -fsSL --retry 5 --retry-all-errors -o "$model/onnx/model_quantized.onnx" "$base/onnx/model_quantized.onnx" \
     && test "$(stat -c %s "$model/onnx/model_quantized.onnx")" -gt 100000000

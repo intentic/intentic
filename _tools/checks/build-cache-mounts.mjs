@@ -3,6 +3,8 @@
 // apt must mount /var/cache/apt and /var/lib/apt/lists; npm must mount ~/.npm. Neither cache may be cleared.
 // cmake must mount ccache, use COMPILER_LAUNCHER and bound -j/--parallel to avoid exhausting the host.
 // BuildKit caches preserve downloads and compilation across overlay rebuilds after sandbox image publishes.
+// Every curl download retries every failure (--retry <n> --retry-all-errors) into a file, never a pipe: a rebuild that
+// misses the cache re-runs them all, and one refused connect used to fail it (rog, 2026-12-15).
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -27,7 +29,7 @@ const DELETES_NPM_CACHE = /(?:rm\s+(?:-\S+\s+)*[^\n]*\/root\/\.npm\b|npm\s+cache
 // Every Dockerfile fragment in a sandbox image or overlay: the core Dockerfile, its packs, and any *.Dockerfile under
 // _extensions, discovered rather than listed so a new extension is covered automatically.
 const fragmentFiles = () => {
-    const files = [join(root, "_sandbox/sandbox/Dockerfile")];
+    const files = [join(root, "_sandbox/sandbox/Dockerfile"), join(root, "_sandbox/sandbox/starter/starter.Dockerfile")];
     const packs = join(root, "_sandbox/sandbox/image-packs");
     files.push(
         ...readdirSync(packs)
@@ -131,6 +133,43 @@ const LINE_RULES = [
         message: "clears the npm cache, which empties the cache mount the next build reads (and is a no-op now that the cache lives in a mount)",
     },
 ];
+// A curl at a command's start (`curl` named as an apt package sits after a word, so it is not one), through to the
+// first unquoted `;`, `&`, `|`, `)` or line end, and the operator that ended it. Continuations are joined first.
+const CURL_START = /(?:^|\bRUN(?:\s+--\S+)*|&&|\|\||[;|(]|\b(?:then|do|else)\b)\s*(?=curl\s)/gm;
+const RETRIES = /\s--retry\s+\d+\b/;
+const RETRIES_ALL = /\s--retry-all-errors\b/;
+const curlCalls = (code) => {
+    const joined = code.replace(/\\+[ \t]*\n/g, " ");
+    const calls = [];
+    for (const match of joined.matchAll(CURL_START)) {
+        let at = match.index + match[0].length;
+        let quote;
+        let text = "";
+        for (; at < joined.length; at++) {
+            const char = joined[at];
+            if (quote !== undefined) {
+                quote = char === quote ? undefined : quote;
+            } else if (char === "'" || char === '"') {
+                quote = char;
+            } else if (";&|)\n".includes(char)) {
+                break;
+            }
+            text += char;
+        }
+        calls.push({ text, piped: joined[at] === "|" && joined[at + 1] !== "|" });
+    }
+    return calls;
+};
+const curlFindings = (code) =>
+    curlCalls(code).flatMap(({ text, piped }) => [
+        ...(RETRIES.test(text) && RETRIES_ALL.test(text)
+            ? []
+            : [
+                  "downloads with curl without `--retry <n> --retry-all-errors`, so one refused connect fails the whole build (plain --retry skips it)",
+              ]),
+        ...(piped ? ["pipes curl into another command; download to a file with -o, which a retry starts over, then read the file"] : []),
+    ]);
+
 const breaks = (rule, code) => rule.when.test(code) && (rule.missing === undefined ? rule.present.test(code) : !rule.missing.test(code));
 
 // One piece of Dockerfile text, its findings reported against the file's own line numbers.
@@ -144,6 +183,9 @@ const checkText = (where, content, startLine) => {
         if (/^\s*RUN\b/i.test(code)) {
             for (const rule of RUN_RULES.filter((candidate) => breaks(candidate, code))) {
                 findings.push({ where, line: line + startLine - 1, message: rule.message });
+            }
+            for (const message of curlFindings(code)) {
+                findings.push({ where, line: line + startLine - 1, message });
             }
         }
     }
@@ -169,7 +211,8 @@ if (findings.length > 0) {
     console.error(
         `\n${findings.length} breach(es) of the sandbox build-cache contract. Every overlay layer is rebuilt whenever the\n` +
             `sandbox image is published, so a fragment without these mounts re-downloads and recompiles on every update,\n` +
-            `for every sandbox that enables it. The canonical shape is in _sandbox/sandbox/Dockerfile's build-cache header.`,
+            `for every sandbox that enables it, and a download that does not retry fails that rebuild on one dropped\n` +
+            `connection. The canonical shapes are in _sandbox/sandbox/Dockerfile's header.`,
     );
     process.exit(1);
 }

@@ -20,7 +20,7 @@ RUN version=8.1.23 \
         *) echo "translator: CLIProxyAPI publishes no Linux build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac \
     && mkdir -p /tmp/cliproxy \
-    && curl -fsSL "https://github.com/router-for-me/CLIProxyAPI/releases/download/v${version}/CLIProxyAPI_${version}_linux_${arch}.tar.gz" -o /tmp/cliproxy.tar.gz \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/router-for-me/CLIProxyAPI/releases/download/v${version}/CLIProxyAPI_${version}_linux_${arch}.tar.gz" -o /tmp/cliproxy.tar.gz \
     && echo "${sha}  /tmp/cliproxy.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/cliproxy.tar.gz --no-same-owner -C /tmp/cliproxy \
     && install -m 0755 "$(find /tmp/cliproxy -type f -name cli-proxy-api | head -n1)" /usr/local/bin/cli-proxy-api \

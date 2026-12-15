@@ -31,7 +31,7 @@ RUN set -eu; v=0.10.0; \
       *) echo "rust-cache: sccache publishes no build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     name="sccache-v$v-$arch-unknown-linux-musl"; \
-    curl -fsSL "https://github.com/mozilla/sccache/releases/download/v$v/$name.tar.gz" -o /tmp/sccache.tar.gz; \
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/mozilla/sccache/releases/download/v$v/$name.tar.gz" -o /tmp/sccache.tar.gz; \
     echo "$sha  /tmp/sccache.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/sccache.tar.gz --no-same-owner -C /usr/local/bin --strip-components=1 "$name/sccache"; \
     rm -f /tmp/sccache.tar.gz; \
