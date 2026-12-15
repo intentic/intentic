@@ -59,8 +59,17 @@ const doubleQuoted = (line, start) => {
         if (character === "`" || (character === "$" && line[index + 1] === "(")) {
             return undefined;
         }
-        index += character === "\\" && index + 1 < line.length ? 1 : 0;
-        value += line[index];
+        // POSIX double quotes remove a backslash only before $, `, ", \ or a newline; every other backslash is literal.
+        if (character === "\\" && index + 1 < line.length) {
+            const escaped = line[index + 1];
+            index += 1;
+            if (escaped === "\n") {
+                continue;
+            }
+            value += '$`"\\'.includes(escaped) ? escaped : `\\${escaped}`;
+            continue;
+        }
+        value += character;
     }
     return undefined;
 };

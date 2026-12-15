@@ -92,6 +92,26 @@ test("a run on a clean tree at main is recorded as that commit's baseline, and s
     ]);
 });
 
+test("a double-quoted backslash in cd is preserved when the run's repository is resolved", () => {
+    const root = tempDir();
+    const actual = join(root, "actual\\dir");
+    const other = join(root, "actualdir");
+    for (const repo of [actual, other]) {
+        git(root, "init", "-q", "-b", "main", repo);
+        writeFileSync(join(repo, "lib.rs"), "fn main() {}\n");
+        git(repo, "add", ".");
+        git(repo, "commit", "-q", "-m", `first ${repo}`);
+    }
+    const actualSha = git(actual, "rev-parse", "HEAD");
+    const otherSha = git(other, "rev-parse", "HEAD");
+    const record = join(root, "record");
+    const command = String.raw`cd "actual\dir" && cargo test`;
+    const digest = testDigest(cargo({ "scenery::a": "FAILED" }).split("\n"), { command, cwd: root, dir: record, now: T0 });
+    expect(digest).toContain(`main@${short(actualSha)}`);
+    expect(baselinesAt(record, actualSha)).toHaveLength(1);
+    expect(baselinesAt(record, otherSha)).toHaveLength(0);
+});
+
 // A machine at rest and one under the load cider-644m's ten "new" failures ran at (11-16 on 16 cores).
 const CALM = { one: 2.1, cores: 16 };
 const LOADED = { one: 14.3, cores: 16 };
