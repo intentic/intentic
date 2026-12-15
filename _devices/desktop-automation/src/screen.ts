@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
+import { screenshotThroughPortal } from "./linux/screenshot-portal.js";
 import { parseDisplaysJson, parseSwayOutputs, parseXrandrMonitors } from "./parse.js";
 import { environment, has, run } from "./run.js";
 import { DesktopError, type DisplayInfo, type Rect, type ScreenFrame } from "./types.js";
@@ -132,11 +134,25 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
             }
             failures.push(`${grabber.command}: exited cleanly without writing an image`);
         }
+        // Wayland with no tool that worked: the desktop's Screenshot portal, which needs nothing installed and asks the
+        // person once (linux/screenshot-portal.ts). After the tools, which answer without any question.
+        let portal = "";
+        if (process.platform === "linux" && isWayland()) {
+            try {
+                const png = await screenshotThroughPortal(environment());
+                if (isPng(png)) {
+                    return remember(png);
+                }
+                portal = "the desktop's Screenshot portal answered an image that is not a PNG";
+            } catch (error) {
+                portal = errorMessage(error);
+            }
+        }
         if (failures.length > 0) {
-            throw new DesktopError(`Could not capture the screen. ${failures.join("; ")}`);
+            throw new DesktopError(`Could not capture the screen. ${[...failures, ...(portal === "" ? [] : [`Screenshot portal: ${portal}`])].join("; ")}`);
         }
         throw new DesktopError(
-            "No screenshot tool on this device.",
+            portal === "" ? "No screenshot tool on this device." : `No screenshot tool on this device, and ${portal}.`,
             grabbers()
                 .map((grabber) => grabber.install)
                 .join(", or — "),

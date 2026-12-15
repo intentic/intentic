@@ -123,15 +123,15 @@ const nextToken = (): string => `intentic_${process.pid}_${++tokens}`;
 export const requestPath = (uniqueName: string, token: string): string =>
     `/org/freedesktop/portal/desktop/request/${uniqueName.replace(/^:/, "").replaceAll(".", "_")}/${token}`;
 
-interface Answer {
+export interface Answer {
     // 0 the request was granted, 1 the person said no, 2 it ended some other way.
     readonly code: number;
     readonly results: Map<DBusScalar, DBusValue>;
 }
 
-class Unanswered extends Error {}
+export class Unanswered extends Error {}
 
-interface PortalRequest {
+export interface PortalRequest {
     readonly interface: string;
     readonly member: string;
     readonly signature: string;
@@ -141,7 +141,7 @@ interface PortalRequest {
 /* One portal method that answers through a Request object: the answer comes as that object's Response signal, so it is
    listened for before the call, on the path the portal will use. A portal older than 0.9 names its own path in the
    reply, and that one is listened to as well. A request still open at `waitMs` is closed, which takes its dialog down. */
-const request = async (bus: DBusConnection, call: PortalRequest, waitMs: number): Promise<Answer> => {
+export const request = async (bus: Pick<DBusConnection, "uniqueName" | "call" | "subscribe" | "notify" | "ended">, call: PortalRequest, waitMs: number): Promise<Answer> => {
     const token = nextToken();
     let answer: (value: Answer) => void = () => undefined;
     const answered = new Promise<Answer>((resolve) => {
@@ -180,7 +180,7 @@ const request = async (bus: DBusConnection, call: PortalRequest, waitMs: number)
     }
 };
 
-const text = (value: string): Variant => new Variant("s", value);
+export const text = (value: string): Variant => new Variant("s", value);
 const uint = (value: number): Variant => new Variant("u", value);
 
 const TokenFileSchema = z.object({ restoreToken: z.string().min(1) });

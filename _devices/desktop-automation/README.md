@@ -109,6 +109,13 @@ flowchart LR
   cleanly with a black frame, which used to come back as the screenshot. Every Linux capture is of the whole screen, so
   each leaves the screen's size behind, and `frame()` answers from one taken in the last 30 s: under Wayland nothing
   else says the size, and every click used to capture the screen once more to map its point.
+- (2026-12-15) **Where no Wayland tool answers, the desktop's Screenshot portal does** (`linux/screenshot-portal.ts`):
+  `org.freedesktop.portal.Screenshot` with `interactive` off, on the same D-Bus client as the input portal, so a stock
+  Ubuntu 24.04 needs nothing installed. xdg-desktop-portal asks the person once, for every program outside a Flatpak
+  ("Allow Applications to Take Screenshots?"), waits up to 2 minutes for them, and remembers the answer; a Deny is said
+  with how to clear it. The portal writes the image to a file (GNOME: `~/Pictures/Screenshots`), which is read and
+  deleted. It comes after the installed tools, which ask nothing, so a desktop that captured before captures the same
+  way. Tried against a stand-in portal on a private bus, not yet on a real GNOME or KDE desktop.
 - (2026-12-04) **Wayland input on GNOME and KDE goes through the Remote Desktop portal** (`linux/portal.ts`). Mutter and
   KWin let no client synthesise input: wtype needs a virtual-keyboard protocol they lack, and ydotool needs root's
   `/dev/uinput`. Both implement `org.freedesktop.portal.RemoteDesktop`, whose session lives exactly as long as the D-Bus
@@ -184,5 +191,6 @@ flowchart LR
 - [src/windows/notice-windows.ts](src/windows/notice-windows.ts) — the on-screen notice and its hotkey.
 - [src/linux/input-linux.ts](src/linux/input-linux.ts) — Linux input: xdotool on X11; the portal, wtype or ydotool on Wayland.
 - [src/linux/portal.ts](src/linux/portal.ts) — the Remote Desktop portal session: consent, restore token, its end.
+- [src/linux/screenshot-portal.ts](src/linux/screenshot-portal.ts) — a Wayland screenshot through the Screenshot portal, where no tool answers.
 - [src/linux/layouts.ts](src/linux/layouts.ts) — the characters a typed text may lose to the keyboard layout, named to the agent.
 - [src/linux/dbus.ts](src/linux/dbus.ts) — the session D-Bus connection the portal session lives on.
