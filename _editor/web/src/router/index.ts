@@ -37,7 +37,7 @@ import { receiveTaskHandoff } from "../features/chat/drafts/localTaskHandoff";
 import { noteFound } from "../lib/foundOnComputer";
 import { homeViewGuard } from "../lib/routes/homeDetour";
 import { setPageTitle } from "../shell/browser-tab/tabTitle";
-import { coldStartAtRoot, lastRoute, rememberRoute, resumesLastPage } from "./recentRoute";
+import { rememberRoute, resumeLastPageOnce, resumesLastPage } from "./recentRoute";
 import { afterPaint } from "../lib/afterPaint";
 import { installNavigation } from "../workbench/navigation/navigation";
 import { HOME_PATH, rootLanding, sandboxLanding } from "../lib/routes/firstScreens";
@@ -305,8 +305,9 @@ router.beforeEach((_to, from) => {
 });
 
 // The installed app's or the desktop app's cold start at "/" goes back to the page it was on (recentRoute.ts). Only the
-// first navigation: "/" chosen inside a running app means home.
-router.beforeEach((to, from) => (coldStartAtRoot(to, from === START_LOCATION) && resumesLastPage() ? (lastRoute(Date.now()) ?? true) : true));
+// first navigation, and once: "/" chosen inside a running app means home, and the redirect it makes is that same first
+// navigation, which asked again would loop (`resumeLastPageOnce`).
+router.beforeEach(resumeLastPageOnce());
 // Removal receipts and links from before the account page still name the Devices board's old foot (`/devices#deleted`),
 // which needs an active sandbox; they reach recovery from anywhere.
 router.beforeEach((to) => (linkOf(to.path)?.page === `devices` && to.hash === `#deleted` ? here(page.deletedSandboxes(), to) : true));

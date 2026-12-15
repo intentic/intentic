@@ -7,6 +7,7 @@
 // on). Home saved no wake for it: the workspace shell dials the active sandbox from Home too, and wakes it when it
 // sleeps (useSandbox.ts), so Home cost the same wake and the reader's place besides.
 import { parseJsonWith } from "@intentic/base/json";
+import { type RouteLocationNormalized, START_LOCATION } from "vue-router";
 import { z } from "zod";
 import { LAST_ROUTE_KEY, storedValue, storeValue } from "../app/storage/browserStorage";
 import { desktopApp } from "../app/environments/desktop";
@@ -46,3 +47,20 @@ export const lastRoute = (now: number): string | undefined =>
 // runs, so a guard sees where it went, and the address it was opened at is `redirectedFrom`.
 export const coldStartAtRoot = (to: { readonly fullPath: string; readonly redirectedFrom?: { readonly fullPath: string } | undefined }, first: boolean): boolean =>
     first && (to.redirectedFrom ?? to).fullPath === `/`;
+
+// The guard that sends the cold start there (index.ts), and it asks once a page load. The last page is a redirect of the
+// same first navigation, which still has "/" as its `redirectedFrom` and START_LOCATION as its `from`: asked again, the
+// guard would send it to the last page again, and again. vue-router stops a guard's redirect loop only in a development
+// build; in production the page spun in promise callbacks and never drew. _(2026-12-15) The desktop app opened to a
+// blank window on every launch once its last page stopped expiring (above); before that only an installed app opened
+// within 30 minutes of its last page could hit it._
+export const resumeLastPageOnce = (): ((to: RouteLocationNormalized, from: RouteLocationNormalized) => string | true) => {
+    let asked = false;
+    return (to, from) => {
+        if (asked || from !== START_LOCATION) {
+            return true;
+        }
+        asked = true;
+        return coldStartAtRoot(to, true) && resumesLastPage() ? (lastRoute(Date.now()) ?? true) : true;
+    };
+};
