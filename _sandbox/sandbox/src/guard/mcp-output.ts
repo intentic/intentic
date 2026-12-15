@@ -147,12 +147,21 @@ export const cleanMcpResult = (tool: string, result: ToolOutput, options?: McpOu
             return result;
         }
         const parts = parsed.data.content;
-        const content = parts.map((part) => {
-            const item = TextPartSchema.safeParse(part);
-            if (!item.success) {
+        const textParts = parts.map((part) => TextPartSchema.safeParse(part));
+        const totalChars = textParts.reduce((sum, part) => sum + (part.success ? part.data.text.length : 0), 0);
+        const multipleTexts = textParts.filter((part) => part.success).length > 1;
+        const ceiling = options.resultChars ?? MCP_RESULT_CHARS;
+        const content = parts.map((part, index) => {
+            const item = textParts[index];
+            if (item?.success !== true) {
                 return part;
             }
-            const text = cappedText(item.data.text, tool, options);
+            // The CLI sizes the result's text together, so its parts share one ceiling rather than earning one each.
+            const scoped =
+                multipleTexts && totalChars > ceiling
+                    ? { ...options, resultChars: Math.floor((item.data.text.length * ceiling) / totalChars) }
+                    : options;
+            const text = cappedText(item.data.text, tool, scoped);
             return text === item.data.text ? part : { ...item.data, text };
         });
         return content.some((part, index) => part !== parts[index]) ? { ...parsed.data, content } : result;

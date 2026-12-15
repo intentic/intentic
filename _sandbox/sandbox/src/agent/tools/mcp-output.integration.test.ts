@@ -51,6 +51,18 @@ test("strict threshold; only text changes, with original retention and accounted
     expect(stat.tool).toBe("mcp__diagnostics__logs");
 });
 
+test("multi-part text shares the result's ceiling instead of applying it to every part", () => {
+    const opts = options();
+    const input = { content: Array.from({ length: 5 }, (_, index) => ({ type: "text", text: `${index}:${"x".repeat(9_998)}` })) };
+    // SAFETY: the cleaner preserves the text-part envelope; only each part's text changes.
+    const output = cleanMcpResult("mcp__device__run_command", input, opts) as typeof input;
+    const chars = (value: typeof input) => value.content.reduce((sum, part) => sum + part.text.length, 0);
+    expect(chars(input)).toBe(50_000);
+    expect(chars(input)).toBeGreaterThan(MCP_RESULT_CHARS);
+    expect(chars(output)).toBeLessThanOrEqual(MCP_RESULT_CHARS);
+    expect(output).not.toBe(input);
+});
+
 test("off, holdout and structural tools return the same reference", () => {
     const opts = options();
     const input = result(long);
