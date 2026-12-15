@@ -31,7 +31,7 @@ const run = (over: Partial<DevRebuildRun> = {}): DevRebuildRun => ({
     swapping: false,
     tasks: undefined,
     waitingSince: undefined,
-    waitedMs: 0,
+    waits: [],
     ...over,
 });
 

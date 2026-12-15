@@ -80,12 +80,12 @@ it(`opens on the card right-clicked, with that card's rows, and points the chat 
     board.querySelector(`[aria-label="Focus agent: agent a2"]`)!.dispatchEvent(new MouseEvent(`contextmenu`, { bubbles: true, cancelable: true }));
     await settle();
 
-    // A card that wrote nothing offers no page to view it on, under any name.
     expect(menuRows()).toEqual([
         t(`agents.agentStatus.openChat`),
         t(`ui.action.rename`),
         t(`agents.agentReactions.addReaction`),
         t(`agents.agentsView.copySessionName`),
+        t(`chat.chatTabList.share`),
         t(`agents.agentsView.archive`),
     ]);
     await pressRow(t(`agents.agentStatus.openChat`));

@@ -182,7 +182,7 @@ export class StreamMux {
                   // The reader let go of it (an iterator returned, a body cancelled): the daemon stops the call.
                   cancel: () => this.abort(id, new DOMException(`The reader let go of the answer.`, `AbortError`)),
               });
-        channel.answered(new Response(body, { status, headers: headers.map(([name, value]) => [name, value]) }));
+        channel.answered(new Response(body, { status, headers: headers.map(([name, value]): [string, string] => [name, value]) }));
     }
 
     // The caller stopped listening: the daemon is told, and whoever still reads hears why.

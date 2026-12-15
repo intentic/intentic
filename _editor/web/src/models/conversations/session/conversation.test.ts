@@ -1200,7 +1200,7 @@ describe(`Conversation`, () => {
         ]);
         // Named by the id the words went out under, so a mirror written now holds a bubble the run's own row matches.
         expect(conversation.transcript.messages.value[0]?.messageId).toEqual(expect.any(String));
-        expect(conversation.transcript.messages.value[0]?.messageId).toBe(turnBodies()[0]?.messageId);
+        expect(turnBodies()[0]?.[`messageId`]).toBe(conversation.transcript.messages.value[0]?.messageId);
         expect(conversation.draft.value).toBe(``);
 
         ack({ delivered: `started`, run: `r1` });
