@@ -44,7 +44,7 @@ The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-rou
 - **A misdirected message goes on by the person's press, never by the agent** (2026-11-25). Two alternatives were rejected:
   - Forwarding it on the agent's word, as a task routed as the person (`delegate(to)`). It would arrive over there as an agent's words and stay a child of the wrong conversation, with its report coming back here. Making it arrive as the person's words instead would let any agent, a misled one included, speak as them in every sandbox they are in.
   - Prefilling the composer over there and leaving the send to a second press. The card already shows the words verbatim, so a second press adds nothing. The owner chose one press.
-- **The redirect is taught in every turn's guidance** (2026-11-25). The links skill alone was the alternative. An agent that cannot find what a message names searches harder rather than asking whether it is in the wrong sandbox, so it would rarely load the skill. The owner chose a line in every turn.
+- **Redirect capability.** Turn guidance names `agents redirect`, which prepares a card for the owner to send the original message to another sandbox.
 - **No `operate` over a person route.** Operating a sandbox is a link's term, set by that sandbox's owner, so neither a person route nor the contact a pairing becomes carries it.
 - **Fleet keeps its own token** (2026-11-24). Moving the `fleet` card to a grant checked with the connect token would let anyone holding that token and the grantor's address make and remove sandboxes, against the deliberate split between the two credentials ([capabilities.md](capabilities.md#credentials)).
 

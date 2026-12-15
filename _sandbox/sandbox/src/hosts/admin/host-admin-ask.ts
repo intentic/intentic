@@ -31,23 +31,23 @@ export const ADMIN_SENTENCE = "It runs as this computer's administrator.";
 
 const unsupported = (machine: string): string =>
     `Refused: the agent on "${machine}" cannot run commands as administrator: it is not on Windows, or older than administrator runs. ` +
-    `It was not run. Ask the owner to update that device's agent; do not run it without admin or raise Windows' own prompt instead.`;
+    `It was not run. Only the owner can update that device's agent. Do not raise Windows' own prompt instead.`;
 
 // The device's own words for why (its owner step, as it says it after a refused run), where it gave them.
 const notSetUp = (machine: string, adminRuns: AdminRunsFacts): string => {
     const why =
         adminRuns.text ??
-        `The device says administrator runs are not possible there${adminRuns.reason === undefined ? "" : ` (${adminRuns.reason})`}; ask the owner to check "Lock screen and admin prompts" in its Remote access section.`;
+        `The device says administrator runs are not possible there${adminRuns.reason === undefined ? "" : ` (${adminRuns.reason})`}; the owner can check "Lock screen and admin prompts" in its Remote access section.`;
     return `Refused before asking the owner: an administrator run cannot happen on "${machine}" whatever they answer, so it was not run and no card went up. ${why}`;
 };
 
 const alsoSwitchedOff = (machine: string): string =>
-    `"Run commands as administrator" is switched off for "${machine}" as well: ask for both at once (\`capabilities request ${machine} --set admin=on --why "…"\`).`;
+    `"Run commands as administrator" is switched off for "${machine}" as well: \`capabilities request ${machine} --set admin=on --why "…"\` asks the owner for both at once.`;
 
 const switchedOff = (machine: string): string =>
     `Refused: "Run commands as administrator" is switched off for "${machine}", so it was not run. ` +
-    `Ask the owner to turn it on (\`capabilities request ${machine} --set admin=on --why "…"\`), and say why; ` +
-    `do not raise Windows' own prompt (Start-Process -Verb RunAs) instead, since nobody may be at that computer to answer it.`;
+    `Only the owner can turn it on: \`capabilities request ${machine} --set admin=on --why "…"\` asks them. ` +
+    `Do not raise Windows' own prompt (Start-Process -Verb RunAs) instead: nobody may be at that computer to answer it.`;
 
 /**
  * Why an admin run cannot happen on `machine` whatever the owner answered, or undefined when it may be asked about.

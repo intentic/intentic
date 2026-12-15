@@ -72,7 +72,6 @@ describe("turnCheckHooks", () => {
             [
                 "As this turn ends, the checks the repositories you changed declare for that moment ran once on your change, and attribute these findings to it:",
                 `"${LABEL}" in intentic:\n${FOUND}`,
-                "Fix the ones that are yours now, or say plainly why one is not. Nothing is refused, and this is said once.",
             ].join("\n\n"),
         );
         expect(ran).toEqual([{ command: VERIFY_TURN, timeoutMs: TURN_CHECK_CEILING_MS, repo: "intentic" }]);
@@ -131,7 +130,6 @@ describe("turnCheckHooks", () => {
             [
                 "As this turn ends, the checks the repositories you changed declare for that moment were to run once on your change, and could not:",
                 `"${LABEL}" in intentic could not run (\`${VERIFY_TURN}\`): did not finish within 180s. That is not a verdict on the change.`,
-                "Nothing is refused, and this is said once.",
             ].join("\n\n"),
         );
         expect(fired).toEqual([TURN_CHECK!.id]);
@@ -158,7 +156,12 @@ describe("turnCheckHooks", () => {
     // An owner's rule left at turn.ending from before the moment came back is selected out where the turn's rules are
     // chosen (harness-plan.ts), the same way here, so its command never runs.
     it("never runs an owner's rule left standing at turn.ending, only what a repository declared", async () => {
-        const owners: Rule = { ...TURN_CHECK!, id: "my-turn-check", label: "Mine", action: { kind: "command", command: "rm -rf build", timeoutMs: 900_000 } };
+        const owners: Rule = {
+            ...TURN_CHECK!,
+            id: "my-turn-check",
+            label: "Mine",
+            action: { kind: "command", command: "rm -rf build", timeoutMs: 900_000 },
+        };
         const rules = declaredChecks(standing(withRepoChecks([owners], [TURN_CHECK!]), "turn.ending"));
         const { hooks, ran } = armed({ rules });
         await stop(hooks);
@@ -168,7 +171,7 @@ describe("turnCheckHooks", () => {
     it("caps what rides back, keeping the end of what each check printed", () => {
         const output = `${"x".repeat(TURN_CHECK_OUTPUT_BYTES * 2)}\nthe summary line`;
         const note = turnChecksNote([{ rule: TURN_CHECK!, run: { status: "failed", output } }]);
-        expect(note).toContain(`"${LABEL}" in intentic:\n…${output.slice(-TURN_CHECK_OUTPUT_BYTES)}\n\n`);
+        expect(note).toContain(`"${LABEL}" in intentic:\n…${output.slice(-TURN_CHECK_OUTPUT_BYTES)}`);
         expect(note).not.toContain(output.slice(0, TURN_CHECK_OUTPUT_BYTES + 1));
     });
 
@@ -181,7 +184,10 @@ describe("turnCheckHooks", () => {
         });
         expect(await stop(hooks)).toBeUndefined();
         expect(ran).toEqual([]);
-        expect(warn).toHaveBeenCalledWith({ err: new Error("EACCES") }, "turn checks: could not run the repositories' turn checks, so the turn ends without them");
+        expect(warn).toHaveBeenCalledWith(
+            { err: new Error("EACCES") },
+            "turn checks: could not run the repositories' turn checks, so the turn ends without them",
+        );
     });
 
     it("says the turn-end type check beside the repositories' checks, in one note, once", async () => {

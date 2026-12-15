@@ -199,17 +199,15 @@ const themeVariablesSaid = (): string => {
         .join(`, `);
 };
 
-// What a tool description tells the agent about the variables, spelled from the list above. Shortened on 2026-11-30 with
-// the show_page description it closes, which every turn with pages on sends with every request.
+// CSS variables and change events available to a page.
 export const PAGE_THEME_GUIDE =
-    `Style with the live theme's CSS variables on :root, which follow light/dark: ${themeVariablesSaid()}. A canvas, or a ` +
-    `chart library handed colour values, does not follow: read them with getComputedStyle(document.documentElement) and ` +
-    `draw again on the document's \`intentic:theme\` event.`;
+    `The live theme's CSS variables on :root follow light/dark: ${themeVariablesSaid()}. A canvas, or a ` +
+    `chart library handed colour values, does not follow automatically. getComputedStyle(document.documentElement) returns them, and the document's \`intentic:theme\` event reports changes.`;
 
-// How a page sits in a reply, for the same description.
+// Where a page is drawn, which the model has no other way to know.
 export const PAGE_LAYOUT_GUIDE =
-    `It sits borderless in the ${PAGE_COLUMN_WIDTH}px reply column (360px on a phone): no background on html or body, no ` +
-    `outer card or title, no 100vh. Give charts fixed pixel heights and draw them again when their container resizes.`;
+    `The page is drawn borderless over the chat's own background, in the ${PAGE_COLUMN_WIDTH}px reply column (360px on a ` +
+    `phone), in a frame that takes the page's own height.`;
 
 // The base every page starts from: the theme's colours and fonts (native controls in the accent too), no margin, no
 // scrollbar (the frame fits the page).
@@ -319,7 +317,9 @@ const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
 // Blanks comments and raw-text elements to the same length, so a tag written inside one is never taken for the real one.
 const blanked = (html: string): string =>
-    html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, (match) => ` `.repeat(match.length));
+    html.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|template|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, (match) =>
+        ` `.repeat(match.length),
+    );
 
 // `inner` placed first inside the document's head, making the head (and the html) where the page wrote none.
 export const intoHead = (html: string, inner: string): string => {
@@ -411,7 +411,9 @@ export const readMcpAppData = (html: string): McpAppData | undefined => {
     // A block that does not parse is not an app's, as the comment on this function says.
     // SAFETY: server and tool are checked by type below; input and result are opaque to this reader.
     const data = parseJsonOr(match[1] ?? ``, undefined) as Partial<McpAppData> | null | undefined;
-    return typeof data?.server === `string` && typeof data.tool === `string` ? { server: data.server, tool: data.tool, input: data.input, result: data.result } : undefined;
+    return typeof data?.server === `string` && typeof data.tool === `string`
+        ? { server: data.server, tool: data.tool, input: data.input, result: data.result }
+        : undefined;
 };
 
 // The video and audio files a page named on disk (agent/pages/page-assets.ts), far too large to carry inside it as

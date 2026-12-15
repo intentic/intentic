@@ -64,8 +64,7 @@ const failureWords = (actors: Actors, failed: readonly Member[]): string =>
         .join(", ");
 
 const brokenWords = (actors: Actors, failed: readonly Member[]): string =>
-    `This task has failed ${failed.length} times in a row: ${failureWords(actors, failed)}. So this retry was refused and nothing was started. ` +
-    "Stop retrying it: report what failed and why, with the errors above, to whoever you work for, and let them decide what comes next.";
+    `This task has failed ${failed.length} times in a row: ${failureWords(actors, failed)}. So this retry was refused and nothing was started.`;
 
 /** Whether a chain is broken: its failures in a row, latest first, where they reach CHAIN_FAILURES_MOST. */
 export const brokenChain = (actors: Actors, parent: string, task: string): readonly string[] | undefined => {
@@ -91,7 +90,7 @@ const lookalike = (actors: Actors, parent: string, spec: ChildSpawnSpec): string
         if (failed.length >= CHAIN_FAILURES_MOST) {
             return (
                 `Warning: this task reads like one that has already failed ${failed.length} times in a row (${failureWords(actors, failed)}), ` +
-                "which a retry would be refused for. If it is that task again, cancel this child and report what failed instead of retrying it."
+                "which a retry would be refused for."
             );
         }
     }

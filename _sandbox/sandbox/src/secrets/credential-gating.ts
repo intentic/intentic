@@ -114,11 +114,9 @@ export const gatedCredentialsNote = (withheld: readonly CredentialGate[]): TurnN
         title: GATED_CREDENTIALS_TITLE,
         text:
             `These are connected and working, but the owner put them behind a named person, so they are not loaded into this turn. ` +
-            `They are NOT missing or broken — do not try to connect them again, and do not treat this as the account being unavailable.\n\n` +
+            `They are not missing or broken.\n\n` +
             `${lines.join("\n")}\n\n` +
-            `Running that raises a card in this chat for the people named; if one of them releases it, the account is loaded from the NEXT turn, ` +
-            `so finish this turn and ask the user to continue. A \`cli\` connector is the exception: you can use it right now by writing a ` +
-            `\`{{secret:<id>/<field>}}\` reference in a command, which asks for approval for that one use. If nobody releases it, carry on ` +
-            `without it and say plainly what you left undone.`,
+            `Running that raises a card in this chat for the people named; if one of them releases it, the account is loaded from the next turn. ` +
+            `A \`cli\` connector can be used right now by writing a \`{{secret:<id>/<field>}}\` reference in a command, which asks for approval for that one use.`,
     };
 };

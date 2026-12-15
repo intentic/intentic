@@ -160,9 +160,9 @@ const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
     [
         `Asked a person: ${need.title} (need ${need.id}).`,
         unattended
-            ? "This turn is unattended, so nobody will answer while it runs: carry on with everything that does not need it, and say plainly what is waiting on it."
-            : "They have not answered yet. Carry on with everything that does not need it.",
-        "The answer reaches this conversation by itself, so do not poll and do not ask again. `needs` lists what is still waiting; `needs cancel " +
+            ? "This turn is unattended, so nobody will answer while it runs."
+            : "They have not answered yet.",
+        "The answer reaches this conversation by itself. `needs` lists what is still waiting; `needs cancel " +
             `${need.id}\` withdraws it if the task stops needing it.`,
         ...(kinds[need.subject.kind].agentMayClose?.(need) === true
             ? [
@@ -398,7 +398,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 state: "refused",
                 code: "declined",
                 need,
-                message: `A person declined: ${need.title}.${need.outcome === undefined ? "" : ` ${need.outcome}`} Carry on without it, say plainly what it would have enabled, and do not ask for it again in this conversation.`,
+                message: `A person declined: ${need.title}.${need.outcome === undefined ? "" : ` ${need.outcome}`}`,
             };
         }
         return { state: "open", need, message: openAsk(need, false, deps.kinds) };

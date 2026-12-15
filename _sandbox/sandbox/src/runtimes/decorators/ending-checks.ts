@@ -10,8 +10,8 @@ import { type TurnCheckReport, turnCheckReports, turnChecksNote, turnChecksNotic
 
    The repositories' `turn` checks (agent/run/turn-checks.ts) and, for a loop with no hook after a call
    (AgentCapabilities.editChecks "turn-end"), the owner's per-edit checks on the files its edit calls touched. What they
-   found goes back to the loop as one more prompt on the same session, which it fixes or answers, as the Claude Code loop
-   hears it from its Stop hook and Codex from its gate's stop. Once per turn, never after a run that failed or was
+   found goes back to the loop as one more prompt on the same session. Claude Code receives it through its Stop hook
+   and Codex through its gate's stop. Once per turn, never after a run that failed or was
    stopped, and nothing waits on them past that one prompt. 2026-10-25: before this only Claude Code, Codex and Pi heard
    either, so a Cursor, OpenCode, Muse or ACP turn ended past a failing check the owner's repository declared. */
 

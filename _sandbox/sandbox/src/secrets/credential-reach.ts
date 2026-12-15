@@ -209,10 +209,10 @@ export const reachWho = (who: readonly string[]): string => naming(who);
 /** The refusal an exit answers with for a subject outside the reach: final, and nothing to ask anybody for. */
 export const outOfReachReason = (reach: Extract<ConversationReach, { kind: "some" }>, subject: string): string =>
     reach.unreadable !== undefined
-        ? `"${subject}" was not used: the sandbox's record of who this conversation acts for (its roster, services or access profiles) could not be read, so what it may spend is unknown and nothing is spent on a guess. Do not retry: tell the user that record is unreadable.`
+        ? `"${subject}" was not used: the sandbox's record of who this conversation acts for (its roster, services or access profiles) could not be read, so what it may spend is unknown and nothing is spent on a guess.`
         : `"${subject}" is not available in this conversation: ${naming(reach.who)} ${reach.who.length > 1 ? "were" : "was"} not given it, and a conversation can use only what everyone it acts for may. ` +
           `No card can release it and \`secrets request\` cannot ask for it: only the sandbox owner can change who may use what, on the Access page, and where a role holds it back, another role may have it (\`grants request\` offers the switch). ` +
-          `Do not retry and do not look for another way to it: carry on without it and say plainly what you left undone.`;
+          `Do not look for another way to it.`;
 
 /** A turn's shell environment without the variables of the cli connectors a reach withholds, gateway addresses and all. */
 export const reachCliEnv = (
@@ -245,7 +245,7 @@ export const outOfReachNote = (
                 ? `${naming(reach.who)} ${reach.who.length > 1 ? "were" : "was"} given access to only some of this sandbox's connected accounts and stored secrets, and a conversation can use only what everyone it acts for may. `
                 : "The sandbox's record of who this conversation acts for could not be read, so no connected account or stored secret is available in this conversation until it can be. ") +
             (names === "" ? "" : `Not loaded here: ${names}. They are connected and working; they are left out on purpose. `) 
-            }A \`{{secret:…}}\` reference to anything outside what this conversation may use is refused. Do not ask to connect these again, do not raise \`secrets request\` or \`capabilities request\` for them, and do not look for another way to them: ` +
-            `only the sandbox owner decides who may use what, on the Access page. Carry on without them and say plainly what you left undone.`,
+            }A \`{{secret:…}}\` reference to anything outside what this conversation may use is refused. \`secrets request\` and \`capabilities request\` cannot add these: ` +
+            `only the sandbox owner decides who may use what, on the Access page. Do not look for another way to them.`,
     };
 };

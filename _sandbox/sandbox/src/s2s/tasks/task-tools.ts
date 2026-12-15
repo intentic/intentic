@@ -15,7 +15,7 @@ type ToolAnswer = { content: { type: "text"; text: string }[] };
 const answer = <Payload extends object>(payload: Payload): ToolAnswer => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
 
 const NOT_HERE =
-    "This turn may not hand work on: it was started by outside content, or its role does not delegate. Do the work here, or say what you left undone.";
+    "This turn may not hand work on: it was started by outside content, or its role does not delegate.";
 
 export const contactTaskTools: ContactToolGroup = (contact, turn) => {
     const grant = contact.row.theirGrants?.task;

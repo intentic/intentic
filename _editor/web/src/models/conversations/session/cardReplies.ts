@@ -95,7 +95,7 @@ export const afterReply = (answer: CardAnswer): "end" | "stop" | "go on" => {
 export const SKIP_CALL: Extract<CardAnswer, { kind: "permission" }> = {
     kind: `permission`,
     decision: `deny`,
-    feedback: `The user declined this one call but wants you to keep going. Do not retry it: carry on another way, or without it, and say what you left undone.`,
+    feedback: `The user declined this one call but wants you to keep going.`,
 };
 
 // A plan's rejection feedback: what was typed, and the staged files as `@`-prefixed workspace paths, the one text field

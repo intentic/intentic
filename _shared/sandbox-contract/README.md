@@ -241,10 +241,7 @@ intentic skill. `capabilityUse` says which of those capabilities a turn reached 
 lookups before the first call that worked; `SavingsReport.guidanceOnDemand` holds the reading: its saving on a
 conversation's first request (`firstPrompt`), and its price judged over the conversations that used one. Usage rows
 carry `actor`, which names a spawned child's parent, so the experiments whose arm a child takes from its root count the
-root and its children as one sample. The lean guidance settings (`guidanceLean`, `guidanceLeanHoldout`) and the usage stamps
-`guidanceLeanArm` and `guidanceChars` (the guidance block's length as composed, on both arms) compare the block that
-describes the sandbox without rules on how to work against the full one, on turns nobody reads along whose model
-`src/models/model-order.ts` lists as its vendor's frontier; no `SavingsReport` reading exists for it yet. The context prune settings (`contextPrune`, `contextPruneHoldout`) decide which Claude
+root and its children as one sample. Guidance now has one form containing tools, environment facts, boundaries and owner settings. Historical usage rows retain `guidanceLeanArm` and `guidanceChars` from the retired experiment. The context prune settings (`contextPrune`, `contextPruneHoldout`) decide which Claude
 Code conversations get a tool for clearing tool results from their own context; `contextPruneArm` stamps the arm and
 `contextPrune` what the turn's prunes did: calls, results cleared, estimated context before and after, and fallbacks.
 

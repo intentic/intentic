@@ -108,7 +108,7 @@ it(`sends the skip as a denial with words for the agent to steer by`, () => {
         {
             kind: `permission`,
             decision: `deny`,
-            feedback: `The user declined this one call but wants you to keep going. Do not retry it: carry on another way, or without it, and say what you left undone.`,
+            feedback: `The user declined this one call but wants you to keep going.`,
         },
     ]);
 });

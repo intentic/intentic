@@ -511,7 +511,7 @@ flowchart LR
   Devices read marks this sandbox's own row `egress.hostShell` when one of its device cards runs commands on the
   machine it runs on (`hosts/egress/host-shell.ts`), which reaches past any fence there. While
   `/run/intentic/egress.json` says the fence is enforced, every turn's guidance says so in one line
-  (`agent/prompt/guidance/egress-fence.ts`), so an agent asks for an exception instead of debugging a refused connection.
+  (`agent/prompt/guidance/egress-fence.ts`), with the policy file and the owner’s authority over exceptions.
 - (2026-11-10) A network disk can be reached through one of the owner's computers (its card's "Reach it through",
   `via`). The sandbox's own packets leave through Docker's NAT and its names resolve on public DNS, so a share the PC
   opens through its own VPN client, or by a name only the PC's resolvers know, does not answer from here. With `via`,
@@ -1952,6 +1952,9 @@ flowchart LR
   netd door has dialled them, and the tmux server's, so no agent-spawned child inherits them (2026-10-05).
 
 - `agent/` runs one turn: its prompt, tools, provider seam and the pipeline in `agent/run/stream-agent.ts`.
+  Guidance has one factual form describing tools, environment, enforced boundaries and owner settings.
+  Hooks deliver check findings and enforce gates; they do not prescribe how the model works.
+  There is no lean/full guidance experiment, checklist reminder, search-use notice, install reminder or rule-saving note.
   `conversations/` is what turns belong to: the actors, the registry, each conversation's worktree and its land.
   `system/` is this container and its link to the platform: boot, resources and memory admission, TLS, listeners and
   the platform client. `sandboxes/` creates other sandboxes on the owner's account, removes them, and (2026-11-11, `sandboxes move`,

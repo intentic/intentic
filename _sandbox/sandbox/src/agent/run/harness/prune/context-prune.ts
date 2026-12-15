@@ -1,5 +1,13 @@
 import { cp } from "node:fs/promises";
-import type { HookCallbackMatcher, HookEvent, HookInput, McpSdkServerConfigWithInstance, Options, SDKUserMessage, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
+import type {
+    HookCallbackMatcher,
+    HookEvent,
+    HookInput,
+    McpSdkServerConfigWithInstance,
+    Options,
+    SDKUserMessage,
+    SyncHookJSONOutput,
+} from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { ContextPrune } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { toolAnnotations } from "@intentic/sandbox-contract/protocol/peer-mcp-server";
@@ -52,8 +60,7 @@ const DESCRIPTION =
     "its call stays, with long arguments cut to their first 600 characters, and everything you and the user wrote stays. " +
     "After this call the session restarts from the trimmed copy and the work goes on in this same turn: the next request " +
     "rebuilds the prompt cache once, and every request after it reads the smaller context. If the API refuses the trimmed " +
-    "copy, you go on in the untrimmed session and are told so. Every request re-reads the whole context, so what stays in " +
-    "it is paid for on each call and competes for attention with what the work needs now.";
+    "copy, you go on in the untrimmed session and are told so.";
 
 const roughly = (tokens: number | undefined): string => {
     if (tokens === undefined) {
@@ -64,7 +71,9 @@ const roughly = (tokens: number | undefined): string => {
 
 const measured = (measure: PruneMeasure): string => {
     const results = `${measure.cleared} tool result${measure.cleared === 1 ? "" : "s"}`;
-    return measure.tokensBefore === undefined ? results : `${results}, context about ${roughly(measure.tokensBefore)} → ${roughly(measure.tokensAfter)} tokens`;
+    return measure.tokensBefore === undefined
+        ? results
+        : `${results}, context about ${roughly(measure.tokensBefore)} → ${roughly(measure.tokensAfter)} tokens`;
 };
 
 const answer = (body: string) => ({ content: [{ type: "text" as const, text: body }] });
@@ -243,7 +252,9 @@ export class ContextPruneTurn {
             if (copy !== undefined) {
                 // The CLI keeps a session's checklist under its id, so the copy's starts as the original's stood; a session
                 // with no checklist has no folder to copy.
-                await cp(taskStoreDir(this.deps.sessionStore, session), taskStoreDir(this.deps.sessionStore, copy.sessionId), { recursive: true }).catch(undefinedIfMissing);
+                await cp(taskStoreDir(this.deps.sessionStore, session), taskStoreDir(this.deps.sessionStore, copy.sessionId), {
+                    recursive: true,
+                }).catch(undefinedIfMissing);
                 this.notice(`The agent cleared ${measured(copy)} from its own context.`);
                 return { kind: "copy", copy: copy.sessionId, origin: session, measure: copy };
             }
@@ -268,13 +279,22 @@ export class ContextPruneTurn {
             return { ...first, prompt: channel === undefined ? prompt : legInput(userMessage(prompt, false), channel) };
         }
         const resume = leg.kind === "copy" ? leg.copy : leg.session;
-        const note = leg.kind === "copy" ? `Your context prune took effect: ${measured(leg.measure)}. This session goes on from the trimmed copy; carry on with the work.` : leg.note;
+        const note =
+            leg.kind === "copy"
+                ? `Your context prune took effect: ${measured(leg.measure)}. This session goes on from the trimmed copy; carry on with the work.`
+                : leg.note;
         const { resumeSessionAt: _cut, title: _title, ...options } = first.options;
         // With the servers the session has now, not the ones the turn started with: `devices`, once its loader added it
         // (devices-on-demand.ts), is listed in the session this leg resumes, and a CLI started without it would tell the
         // model the computers had disconnected.
         const mcpServers = first.session?.current()?.servers ?? options.mcpServers;
-        const resumed: Options = { ...options, resume, permissionMode: first.posture.mode, ...opt("mcpServers", mcpServers), ...opt("abortController", controller) };
+        const resumed: Options = {
+            ...options,
+            resume,
+            permissionMode: first.posture.mode,
+            ...opt("mcpServers", mcpServers),
+            ...opt("abortController", controller),
+        };
         const spec = { sessionId: resume, sessionStore: this.deps.sessionStore };
         return {
             ...first,
@@ -291,7 +311,9 @@ export class ContextPruneTurn {
     private async call(ask: PruneAsk) {
         const { conversationId, conversations, sessionStore } = this.deps;
         if (conversationId !== undefined && subagentInParentTree(conversations, conversationId)) {
-            return refusal("Nothing was cleared: a prune restarts this session's process, which would end the subagents still running in it. Prune once they have finished.");
+            return refusal(
+                "Nothing was cleared: a prune restarts this session's process, which would end the subagents still running in it. Prune once they have finished.",
+            );
         }
         const session = this.callSession;
         let measure: PruneMeasure | undefined;
@@ -357,7 +379,12 @@ export const contextPruneOf = (
 ): ContextPruneTurn | undefined =>
     request.tools.contextPrune !== true || request.spec.sessionStore === undefined
         ? undefined
-        : new ContextPruneTurn({ sessionStore: request.spec.sessionStore, conversationId: request.spec.conversationId, conversations, signal: request.signal });
+        : new ContextPruneTurn({
+              sessionStore: request.spec.sessionStore,
+              conversationId: request.spec.conversationId,
+              conversations,
+              signal: request.signal,
+          });
 
 // The turn's options with the prune's hooks after every other, timed as the rest are (hook-timing.ts).
 export const withPruneHooks = (prune: ContextPruneTurn | undefined, request: Pick<AgentRequest, "hooks">, options: Options): Options =>

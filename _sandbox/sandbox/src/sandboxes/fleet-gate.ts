@@ -53,7 +53,7 @@ export interface CreateAsk {
 }
 
 const NO_CAPABILITY =
-    'This sandbox is not connected to your intentic account, so it cannot create sandboxes on it. Ask the owner to connect one: `capabilities request fleet --why "..."`.';
+    'This sandbox is not connected to your intentic account, so it cannot create sandboxes on it. Only the owner can connect one: `capabilities request fleet --why "..."` asks them.';
 
 // A sandbox's slug is the first label of the public hostname the platform minted for it, and that is also the name
 // docker will know its container by — which is what the device has to check is free before spending the claim.
@@ -195,15 +195,14 @@ const createCard = (ask: CreateAsk, machineId: string): OwnerCard => ({
     decline: { label: DECLINE, description: "Nothing is created and nothing is spent." },
     waiting:
         `Still waiting for the owner: a card asks them to create "${ask.name}", and nothing has been created yet. The card stays up until they answer. ` +
-        "Make exactly the same call again to collect their answer, or carry on with other work and end your turn: if they say yes after, you are woken to make the call again.",
-    declined: `The owner did not want that sandbox created. Carry on without it, and do not ask again for "${ask.name}".`,
-    unanswered: "The turn ended before the owner answered: nothing was created. Continue without it.",
+        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
+    declined: `The owner did not want that sandbox created: nothing was created.`,
+    unanswered: "The turn ended before the owner answered: nothing was created.",
     told: {
         doing: `creating the sandbox "${ask.name}" on ${machineId}`,
         notYet: "Nothing has been created yet",
         again: "Make the same call now, with the same name, machine and definition.",
         declinedSo: "nothing was created",
-        refrain: `Carry on without it, and do not ask again for "${ask.name}".`,
     },
 });
 
@@ -319,15 +318,14 @@ const removeCard = (ask: RemoveAsk, sandbox: FleetSandbox, removal: Removal): Ow
     decline: { label: KEEP, description: "Nothing is removed." },
     waiting:
         `Still waiting for the owner: a card asks them to remove "${sandbox.name}", and nothing has been removed yet. The card stays up until they answer. ` +
-        "Make exactly the same call again to collect their answer, or carry on and end your turn: if they say yes after, you are woken to make the call again.",
-    declined: `The owner wants "${sandbox.name}" kept. Leave it, and do not ask again to remove it.`,
+        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
+    declined: `The owner wants "${sandbox.name}" kept: nothing was removed.`,
     unanswered: "The turn ended before the owner answered: nothing was removed.",
     told: {
         doing: `removing the sandbox "${sandbox.name}"`,
         notYet: "Nothing has been removed yet",
         again: "Make the same call now, with the same name.",
         declinedSo: "nothing was removed",
-        refrain: `Leave it, and do not ask again to remove "${sandbox.name}".`,
     },
 });
 

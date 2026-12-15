@@ -62,14 +62,11 @@ const named = ({ tool, deferred }: TerminalHandoff): string => (deferred ? `\`${
  * terminal, so it may be a question a flag answers too; otherwise its output reads like one. Pure.
  */
 export const stillRunningHint = (handoff: TerminalHandoff, waiting: boolean): string =>
-    `${waiting ? "If only a person can answer it" : "Its output ends at what looks like a prompt: if only a person can answer it"} ` +
-    "(a password, a one-time code, a security-key touch, a confirmation you cannot give), " +
-    `${waiting ? `leave it running and hand them its terminal with ${named(handoff)} instead` : `hand them its terminal with ${named(handoff)}`}: ` +
-    "say precisely what to type or do, rather than writing the command out for them to run in their own shell.";
+    `${waiting ? "" : "Its output ends at what looks like a prompt. "}${named(handoff)} hands its terminal, still running, to a ` +
+    "person, for what only a person can answer (a password, a one-time code, a security-key touch, a confirmation).";
 
 /** What a command that ended at such a prompt is told: its stdin was empty, so the prompt read nothing and gave up. Pure. */
 export const endedHint = (handoff: TerminalHandoff): string =>
     "Its output ends at a prompt only a person can answer, and a command's stdin here is empty, so a prompt that reads " +
-    "stdin ends at once instead of waiting. If the owner should answer it (npm's one-time password, a passphrase), run it " +
-    `again with \`</dev/tty\` so it waits at the prompt, then hand them its terminal with ${named(handoff)} and say ` +
-    "precisely what to type.";
+    "stdin ends at once instead of waiting. Run with `</dev/tty`, it waits at the prompt, and " +
+    `${named(handoff)} hands that terminal to a person (npm's one-time password, a passphrase).`;

@@ -35,7 +35,7 @@ test.each([
     `Failed to resolve import "vue" from "src/main.ts". Does the file exist?`,
 ])("a command that failed on a package the tree really lacks is told why: %s", async (output) => {
     const { probe } = treeMissing(["vue"]);
-    expect(context(await fire(depsNoticeHooks(probe, true), output))).toMatch(/install being behind/i);
+    expect(context(await fire(depsNoticeHooks(probe, true), output))).toMatch(/declared under .* and not installed/i);
 });
 
 test("a mistyped import stays the agent's own problem, because the tree has that package", async () => {
@@ -104,7 +104,7 @@ test("an explicit cd scopes a root-started turn to the project it actually teste
 test("a negative answer for one command does not hide a later failure in another project", async () => {
     const hooks = depsNoticeHooks(async (command) => (command.includes("cd app") ? { dir: "app", state: "stale", names: ["vue"] } : undefined), true);
     expect(await fire(hooks, `Cannot find module 'vue'`, "pnpm test")).toEqual({});
-    expect(context(await fire(hooks, `Cannot find module 'vue'`, "cd app && pnpm test"))).toMatch(/install being behind/i);
+    expect(context(await fire(hooks, `Cannot find module 'vue'`, "cd app && pnpm test"))).toMatch(/declared under .* and not installed/i);
 });
 
 test("a tree that cannot be read produces no notice rather than a guessed one", async () => {
@@ -121,7 +121,7 @@ test("a never-installed project asks for setup rather than promising an automati
     expect(told).not.toContain("queued its repair");
 });
 
-test("a read-only role is told to ask the owner for first-time setup", async () => {
+test("a read-only role is told it cannot install dependencies", async () => {
     const hooks = depsNoticeHooks(async () => ({ dir: "app", state: "needs-setup", names: ["vue"] }), false);
-    expect(context(await fire(hooks, `Cannot find module 'vue'`))).toMatch(/ask the owner/i);
+    expect(context(await fire(hooks, `Cannot find module 'vue'`))).toMatch(/this role cannot install its dependencies/i);
 });

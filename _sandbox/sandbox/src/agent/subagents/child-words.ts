@@ -32,10 +32,10 @@ export const noRerun = (ranElsewhere: boolean): string =>
         ? "Its turn was run again from its own chat rather than for you: read its chat for how that went, or send it again."
         : "The sandbox did not run it again after all (the re-run was given up or dropped), so it is not coming back by itself: send it again, or give the task to another agent.";
 
-// What a child moved by its fallbacks is told as its turn there opens: why it moved, and to carry on.
+// What a child moved by its fallbacks is told as its turn there opens: why it moved, and its preserved work.
 export const carryOnWords = (from: ChildSpawnSpec, to: ChildSpawnSpec, failure: string): string =>
     `Your last turn on ${from.provider}/${from.model} was refused ("${failure.replaceAll(/\s+/gu, " ").trim().slice(0, 300)}"), so you now run on ` +
-    `${to.provider}/${to.model}, in the same worktree with your work so far. Carry on with your task from where you stopped, and end with your report as before.`;
+    `${to.provider}/${to.model}, in the same worktree with your work so far.`;
 
 // Why the sandbox sent a child's turn again by itself, in its parent's words.
 const RERUN_WHY = {
@@ -122,30 +122,28 @@ export const headingsOf = (words: string): string[] | undefined => {
 
 // Why a hold refuses with nowhere to ask: a detached `agents` shell, or a turn that already ended.
 export const nowhereToAsk = (reason: string): string =>
-    `Held for the owner: ${reason}. This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat; their guardrails decide this per provider (\`agents.spawnAfterOutside\`).`;
+    `Held for the owner: ${reason}. This call arrived outside a live turn, so there was nowhere to ask them. Their guardrails decide this per provider (\`agents.spawnAfterOutside\`).`;
 
 // What a move that went unanswered tells its parent: why the owner was asked, and that it may ask again, which raises a
 // new card; nothing about it was declined. A card lives exactly as long as the parent's turn: no clock ends it.
 // 2026-10-12: it also ended after six hours; dropped, since the turn that holds it is the one bound that means anything
 // to the owner.
 export const unansweredWords = (move: ChildMove, reason: string): string =>
-    `Nobody answered the owner's card to ${move === "spawn" ? "start" : move} this subagent before your turn ended, so it did not run. It was held because ${reason}. Nothing was declined: you may ask again, which raises a new card, and waiting on it keeps your turn (and so the card) open. If the work cannot wait for the owner, say what you left undone.`;
+    `Nobody answered the owner's card to ${move === "spawn" ? "start" : move} this subagent before your turn ended, so it did not run. It was held because ${reason}. Nothing was declined: asking again raises a new card, and waiting on it keeps your turn (and so the card) open.`;
 
 // What a parent is told of a move held for the owner: why it was held, and how long the card waits. Nothing holds its
-// call open while they decide: it carries on, and hears what becomes of the move.
+// call open while they decide: it hears what becomes of the move.
 const heldFor = (reason: string): string =>
-    `Held for the owner's approval, because ${reason}. A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again.`;
-// Its last sentence is for a turn nobody watches: on 2026-11-24 a subagent waited hours on a card raised in the night,
-// until its own parent told it to do that part itself.
+    `Held for the owner's approval, because ${reason}. A card in your chat asks them. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and asking again raises a new card.`;
 export const heldStart = (reason: string): string =>
-    `${heldFor(reason)} It starts once they allow it; wait on it like any child, which also keeps your turn, and the card, open. If they decline, or your turn ends first, it ends as failed without having run. If nobody may be there to answer for a while and you can do its part yourself, do that instead of waiting on the card.`;
+    `${heldFor(reason)} It starts once they allow it; waiting on it keeps your turn and the card open. If they decline, or your turn ends first, it ends as failed without having run.`;
 export const heldMessage = (reason: string): string => `${heldFor(reason)} It goes to the child once they allow it, and you are told if it does not.`;
 export const heldAnswer = (reason: string): string => `${heldFor(reason)} Your answer goes once they allow it, and you are told if it does not.`;
 // What a held start's roster row says while the owner decides.
 export const START_SUMMARY = "Waiting for the owner to allow its start, on the card in your chat.";
 
 export const laneHeldNote = (id: string, reason: string): string =>
-    `Held before it starts: ${reason}. It starts by itself, or comes back unstarted (having spent nothing) if the records call its model spent by then; supervise it with wait(target: "${id}").`;
+    `Held before it starts: ${reason}. It starts by itself, or comes back unstarted (having spent nothing) if the records call its model spent by then; its state is available through wait(target: "${id}").`;
 
 export const movedWords = (from: ChildSpawnSpec, to: ChildSpawnSpec): string =>
     `Moved from ${from.provider}/${from.model} to ${to.provider}/${to.model}: its next turn runs there in the same worktree, in a fresh session seeded from its own record.`;
@@ -175,7 +173,9 @@ const tookWords = (quieted: QuietedWords): string[] => [
     ...(quieted.jobs > 0 ? [`stopped ${quieted.jobs} background job${quieted.jobs === 1 ? "" : "s"} it left running`] : []),
     ...(quieted.watches > 0 ? [`disarmed ${quieted.watches} watch${quieted.watches === 1 ? "" : "es"} that would have woken it`] : []),
     ...(quieted.rerun ? ["dropped the re-run the sandbox had booked for it"] : []),
-    ...(quieted.promise === true ? ['cleared the "resuming" its card still showed with nothing booked to resume it, so it now reads as stopped'] : []),
+    ...(quieted.promise === true
+        ? ['cleared the "resuming" its card still showed with nothing booked to resume it, so it now reads as stopped']
+        : []),
 ];
 
 // What else a cancel reached: the subagents below the one it named, and what would have woken that one by itself.
@@ -183,7 +183,11 @@ export const cancelledWords = (below: number, quieted: QuietedWords | undefined)
     const took = quieted === undefined ? [] : tookWords(quieted);
     return [
         ...(took.length === 0 ? [] : [`It also ${took.join(", ")}.`]),
-        ...(below === 0 ? [] : [`${below} subagent${below === 1 ? "" : "s"} below it (ones it started, and theirs) ${below === 1 ? "was" : "were"} cancelled with it, and stay stopped until a message reaches them.`]),
+        ...(below === 0
+            ? []
+            : [
+                  `${below} subagent${below === 1 ? "" : "s"} below it (ones it started, and theirs) ${below === 1 ? "was" : "were"} cancelled with it, and stay stopped until a message reaches them.`,
+              ]),
     ].join(" ");
 };
 
@@ -191,7 +195,8 @@ export const cancelledWords = (below: number, quieted: QuietedWords | undefined)
 // the plain "Sent" as the move having happened.
 export const HALF_A_MOVE: ChildActionResult = {
     ok: false,
-    message: "Nothing was sent: to move it, name both a provider and a model (a loop or an effort only beside them), or neither to send it where it is.",
+    message:
+        "Nothing was sent: to move it, name both a provider and a model (a loop or an effort only beside them), or neither to send it where it is.",
 };
 
 // A linked task runs on the other sandbox's own providers, which this one does not choose.

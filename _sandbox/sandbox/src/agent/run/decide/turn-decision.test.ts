@@ -23,7 +23,13 @@ import { sharedTreeNote, WORKTREE_NOTE_TITLE } from "../../prompt/turn-preamble.
 import { base, budgetOn, context, memoryReading, ROOT, turn } from "../turn/turn-plan.testing.js";
 import { decideTurn, spawnNoteFor, type TurnDecision } from "./turn-decision.js";
 import type { AdmittedTurnFacts, TurnFacts } from "./turn-facts.js";
-import { SPAWN_NOTE_HEADER, SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE,IN_FLIGHT_NOTE_HEADER,IN_FLIGHT_NOTE_TITLE, REMEMBER_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
+import {
+    SPAWN_NOTE_HEADER,
+    SPAWN_NOTE_TITLE,
+    LANDING_CHECKS_NOTE_TITLE,
+    IN_FLIGHT_NOTE_HEADER,
+    IN_FLIGHT_NOTE_TITLE,
+} from "../../../sessions/vocabulary/prompt-envelope.js";
 
 // decideTurn over facts stated as values: no services, no disk, no clock. Which reads a turn pays for is
 // turn-facts.integration.test.ts's subject, and that planTurn joins the two up is turn-plan.test.ts's.
@@ -218,7 +224,14 @@ test("a gated connector loses its variables from the shell and its skill, and no
 
 // Tool search, the stable prompt and the hot set measure every Claude Code conversation by default; the tables about the
 // other experiments hold them out of the comparison so each reads only its own stamps. Their own tables are further down.
-const TOOLS_UNMEASURED = { toolSearchHoldout: 0, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 } as const;
+const TOOLS_UNMEASURED = {
+    toolSearchHoldout: 0,
+    stableSystemPromptHoldout: 0,
+    toolHotSetHoldout: 0,
+    guidanceOnDemandHoldout: 0,
+    contextPruneHoldout: 0,
+    meterLineHoldout: 0,
+} as const;
 
 const MAP = "## Map of this project\n\nbilling/ takes the payments; mailer/ sends the receipts.";
 const MAP_ON = SandboxSettingsSchema.parse({ workspaceMap: true, ...TOOLS_UNMEASURED });
@@ -290,7 +303,11 @@ test.each([
 ] as const)("the map on %s", (_case, settings, input, turns, sent, experiments) => {
     // A spawned child's starter is latched as its parent before its opening turn is planned.
     const entry =
-        turns === undefined ? undefined : turns === "spawned" ? conversationAfter(0, { identity: { startedBy: "agent:parent" } }) : conversationAfter(turns);
+        turns === undefined
+            ? undefined
+            : turns === "spawned"
+              ? conversationAfter(0, { identity: { startedBy: "agent:parent" } })
+              : conversationAfter(turns);
 
     const decision = decided({ ...FACTS, settings, entry, roles: [LEAN], mapNote: MAP }, turn(input));
 
@@ -346,7 +363,9 @@ test("a turn planned with the owner's go-ahead carries it on its policy, and one
 // (TurnPolicy.handsOff); hands-on, the policy carries nothing, which is what every turn read before the mode.
 test("a turn in a hands-off sandbox carries the mode on its policy, and one in a hands-on sandbox carries nothing", () => {
     expect(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-off" }) }).context.base.policy.handsOff).toBe(true);
-    expect(Object.keys(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-on" }) }).context.base.policy)).not.toContain("handsOff");
+    expect(Object.keys(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-on" }) }).context.base.policy)).not.toContain(
+        "handsOff",
+    );
     expect(Object.keys(decided(FACTS).context.base.policy)).not.toContain("handsOff");
 });
 
@@ -358,13 +377,34 @@ test("a card that drops the checks note never shows it, even where the facts car
 
 // tool search: native Claude on the Claude Code loop draws an arm; the arm is the switch the CLI is handed
 
-const TOOLS_MEASURED = SandboxSettingsSchema.parse({ toolSearch: true, toolSearchHoldout: 0.5, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
+const TOOLS_MEASURED = SandboxSettingsSchema.parse({
+    toolSearch: true,
+    toolSearchHoldout: 0.5,
+    stableSystemPromptHoldout: 0,
+    toolHotSetHoldout: 0,
+    guidanceOnDemandHoldout: 0,
+    contextPruneHoldout: 0,
+    meterLineHoldout: 0,
+});
 
 test.each([
     ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
     ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
     ["a Claude conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-tools", true, { turnIndex: 0 }],
-    ["a Claude conversation with the switch off", SandboxSettingsSchema.parse({ toolSearch: false, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 }), "claude", "c-tools", false, { turnIndex: 0 }],
+    [
+        "a Claude conversation with the switch off",
+        SandboxSettingsSchema.parse({
+            toolSearch: false,
+            stableSystemPromptHoldout: 0,
+            guidanceOnDemandHoldout: 0,
+            contextPruneHoldout: 0,
+            meterLineHoldout: 0,
+        }),
+        "claude",
+        "c-tools",
+        false,
+        { turnIndex: 0 },
+    ],
     ["a Claude turn with no conversation", TOOLS_MEASURED, "claude", undefined, true, {}],
     ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
 ] as const)("tool search on %s", (_case, settings, agent, conversationId, toolSearch, experiments) => {
@@ -376,14 +416,56 @@ test.each([
 
 // the stable prompt: the Claude Code loop draws an arm, and the arm decides where the moving guidance is said
 
-const STABLE_MEASURED = SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0.5, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
+const STABLE_MEASURED = SandboxSettingsSchema.parse({
+    stableSystemPromptHoldout: 0.5,
+    toolSearchHoldout: 0,
+    toolHotSetHoldout: 0,
+    guidanceOnDemandHoldout: 0,
+    contextPruneHoldout: 0,
+    meterLineHoldout: 0,
+});
 
 test.each([
-    ["a treated Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", true), true, { turnIndex: 0, stablePromptArm: true }],
-    ["a control Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", false), false, { turnIndex: 0, stablePromptArm: false }],
+    [
+        "a treated Claude conversation",
+        STABLE_MEASURED,
+        "claude",
+        conversationIn("stable-system-prompt", true),
+        true,
+        { turnIndex: 0, stablePromptArm: true },
+    ],
+    [
+        "a control Claude conversation",
+        STABLE_MEASURED,
+        "claude",
+        conversationIn("stable-system-prompt", false),
+        false,
+        { turnIndex: 0, stablePromptArm: false },
+    ],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-stable", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ stableSystemPrompt: false, toolSearchHoldout: 0, toolHotSetHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 }), "claude", "c-stable", false, { turnIndex: 0 }],
-    ["native Codex, whose guidance holds nothing that moves", STABLE_MEASURED, "codex", conversationIn("stable-system-prompt", true), undefined, { turnIndex: 0 }],
+    [
+        "a conversation with the switch off",
+        SandboxSettingsSchema.parse({
+            stableSystemPrompt: false,
+            toolSearchHoldout: 0,
+            toolHotSetHoldout: 0,
+            guidanceOnDemandHoldout: 0,
+            contextPruneHoldout: 0,
+            meterLineHoldout: 0,
+        }),
+        "claude",
+        "c-stable",
+        false,
+        { turnIndex: 0 },
+    ],
+    [
+        "native Codex, whose guidance holds nothing that moves",
+        STABLE_MEASURED,
+        "codex",
+        conversationIn("stable-system-prompt", true),
+        undefined,
+        { turnIndex: 0 },
+    ],
 ] as const)("the stable prompt on %s", (_case, settings, agent, conversationId, stablePrompt, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
 
@@ -393,15 +475,43 @@ test.each([
 
 // the hot set: a conversation whose tool search defers anything draws an arm; the arm is which daemon tools stay loaded
 
-const HOT_SET_MEASURED = SandboxSettingsSchema.parse({ toolHotSetHoldout: 0.5, toolSearchHoldout: 0, stableSystemPromptHoldout: 0, guidanceOnDemandHoldout: 0, contextPruneHoldout: 0, meterLineHoldout: 0 });
+const HOT_SET_MEASURED = SandboxSettingsSchema.parse({
+    toolHotSetHoldout: 0.5,
+    toolSearchHoldout: 0,
+    stableSystemPromptHoldout: 0,
+    guidanceOnDemandHoldout: 0,
+    contextPruneHoldout: 0,
+    meterLineHoldout: 0,
+});
 
 test.each([
     ["a treated Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", true), true, { turnIndex: 0, toolHotSetArm: true }],
-    ["a control Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", false), false, { turnIndex: 0, toolHotSetArm: false }],
+    [
+        "a control Claude conversation",
+        HOT_SET_MEASURED,
+        "claude",
+        conversationIn("tool-hot-set", false),
+        false,
+        { turnIndex: 0, toolHotSetArm: false },
+    ],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-hot", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolHotSet: false }), "claude", "c-hot", false, { turnIndex: 0 }],
+    [
+        "a conversation with the switch off",
+        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolHotSet: false }),
+        "claude",
+        "c-hot",
+        false,
+        { turnIndex: 0 },
+    ],
     // Every tool loads anyway with tool search off: out of the experiment, not in its control group.
-    ["a conversation with tool search off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolSearch: false, toolHotSetHoldout: 0.5 }), "claude", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
+    [
+        "a conversation with tool search off",
+        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolSearch: false, toolHotSetHoldout: 0.5 }),
+        "claude",
+        conversationIn("tool-hot-set", true),
+        undefined,
+        { turnIndex: 0 },
+    ],
     ["native Codex, which reads no loading flag", HOT_SET_MEASURED, "codex", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
 ] as const)("the hot set on %s", (_case, settings, agent, conversationId, hotSet, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
@@ -433,48 +543,27 @@ test.each([
         { turnIndex: 0, guidanceOnDemandArm: false, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
     ],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-on-demand", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemand: false, guidanceOnDemandHoldout: 0.5 }), "claude", "c-on-demand", false, { turnIndex: 0 }],
-    ["native Codex, whose guidance tells every capability in full", ON_DEMAND_MEASURED, "codex", conversationIn("guidance-on-demand", true), undefined, { turnIndex: 0 }],
+    [
+        "a conversation with the switch off",
+        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemand: false, guidanceOnDemandHoldout: 0.5 }),
+        "claude",
+        "c-on-demand",
+        false,
+        { turnIndex: 0 },
+    ],
+    [
+        "native Codex, whose guidance tells every capability in full",
+        ON_DEMAND_MEASURED,
+        "codex",
+        conversationIn("guidance-on-demand", true),
+        undefined,
+        { turnIndex: 0 },
+    ],
 ] as const)("the on-demand guidance on %s", (_case, settings, agent, conversationId, onDemand, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.guidanceOnDemand).toBe(onDemand);
     expect(decision.experiments).toEqual(experiments);
-});
-
-// the lean guidance: drawn only where nobody reads along and the model is frontier tier; any other turn is out of the
-// experiment, never in its control group, and keeps the full block
-
-const LEAN_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLeanHoldout: 0.5 });
-const LEAN_SALT = "guidance-lean-unwatched";
-const OPUS = "claude-opus-5-5";
-const SONNET = "claude-sonnet-5-5";
-const CHILD: AdmittedTurnFacts = { ...FACTS, spawnDepth: 1 };
-
-test.each([
-    ["a treated unattended turn on Opus", LEAN_MEASURED, FACTS, { unattended: true, model: OPUS }, true, true],
-    ["a control unattended turn on Opus", LEAN_MEASURED, FACTS, { unattended: true, model: OPUS }, false, false],
-    ["a treated spawned child on Opus", LEAN_MEASURED, CHILD, { model: OPUS }, true, true],
-    ["a person's turn on Opus", LEAN_MEASURED, FACTS, { model: OPUS }, true, undefined],
-    ["an unattended turn on Sonnet", LEAN_MEASURED, FACTS, { unattended: true, model: SONNET }, true, undefined],
-    ["a spawned child on Sonnet", LEAN_MEASURED, CHILD, { model: SONNET }, true, undefined],
-    ["an unattended turn naming no model", LEAN_MEASURED, FACTS, { unattended: true }, true, undefined],
-    ["native Codex's frontier model, unattended", LEAN_MEASURED, FACTS, { unattended: true, model: "gpt-5.6-sol", agent: "codex" }, true, true],
-] as const)("the lean guidance on %s", (_case, settings, facts, over, drawn, lean) => {
-    const decision = decided({ ...facts, settings }, turn({ ...over, conversationId: conversationIn(LEAN_SALT, drawn) }));
-
-    expect(decision.context.base.spec.guidanceLean).toBe(lean);
-    expect(decision.experiments).toEqual(lean === undefined ? { turnIndex: 0 } : { turnIndex: 0, guidanceLeanArm: lean });
-});
-
-test.each([
-    ["nothing held out", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLeanHoldout: 0 }), true],
-    ["the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceLean: false, guidanceLeanHoldout: 0.5 }), false],
-] as const)("the lean guidance with %s draws no arm and sends what the switch says", (_case, settings, lean) => {
-    const decision = decided({ ...FACTS, settings }, turn({ unattended: true, model: OPUS, conversationId: "c-lean" }));
-
-    expect(decision.context.base.spec.guidanceLean).toBe(lean);
-    expect(decision.experiments).toEqual({ turnIndex: 0 });
 });
 
 // the context prune: the Claude Code loop draws an arm; the arm is whether the agent has the tool for pruning its context
@@ -483,9 +572,23 @@ const PRUNE_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contex
 
 test.each([
     ["a treated Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", true), true, { turnIndex: 0, contextPruneArm: true }],
-    ["a control Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", false), false, { turnIndex: 0, contextPruneArm: false }],
+    [
+        "a control Claude conversation",
+        PRUNE_MEASURED,
+        "claude",
+        conversationIn("context-prune", false),
+        false,
+        { turnIndex: 0, contextPruneArm: false },
+    ],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-prune", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPrune: false, contextPruneHoldout: 0.5 }), "claude", "c-prune", false, { turnIndex: 0 }],
+    [
+        "a conversation with the switch off",
+        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPrune: false, contextPruneHoldout: 0.5 }),
+        "claude",
+        "c-prune",
+        false,
+        { turnIndex: 0 },
+    ],
     ["native Codex, whose loop has no such tool", PRUNE_MEASURED, "codex", conversationIn("context-prune", true), undefined, { turnIndex: 0 }],
 ] as const)("the context prune on %s", (_case, settings, agent, conversationId, prune, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
@@ -502,7 +605,14 @@ test.each([
     ["a treated Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", true), true, { turnIndex: 0, meterLineArm: true }],
     ["a control Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", false), false, { turnIndex: 0, meterLineArm: false }],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-meter", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLine: false, meterLineHoldout: 0.5 }), "claude", "c-meter", false, { turnIndex: 0 }],
+    [
+        "a conversation with the switch off",
+        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLine: false, meterLineHoldout: 0.5 }),
+        "claude",
+        "c-meter",
+        false,
+        { turnIndex: 0 },
+    ],
     ["native Codex, whose loop takes no hook", METER_MEASURED, "codex", conversationIn("meter-line", true), undefined, { turnIndex: 0 }],
 ] as const)("the meter line on %s", (_case, settings, agent, conversationId, meterLine, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
@@ -542,7 +652,9 @@ test("a turn held to a tool list is turned away on a runtime that cannot keep on
     expect(decideTurn(FACTS, turn({ agent: "devin" }), context)).not.toMatchObject({ code: "tools-unenforced" });
     // OpenCode keeps one too: the turn's session rules deny every action off the list (runtimes/opencode/allowlist).
     expect(decideTurn(FACTS, turn({ agent: "grok", allowedTools: ["Read"] }), context)).not.toMatchObject({ code: "tools-unenforced" });
-    expect(decideTurn(FACTS, turn({ agent: "grok", harness: "claude-code", allowedTools: ["Read"] }), context)).not.toMatchObject({ code: "tools-unenforced" });
+    expect(decideTurn(FACTS, turn({ agent: "grok", harness: "claude-code", allowedTools: ["Read"] }), context)).not.toMatchObject({
+        code: "tools-unenforced",
+    });
     // Codex's own loop keeps a list: its PreToolUse hook puts every call to the door's gate (codex-hooks.ts).
     expect(decideTurn(FACTS, turn({ agent: "codex", allowedTools: ["Read"] }), context)).not.toMatchObject({ code: "tools-unenforced" });
 });
@@ -550,7 +662,10 @@ test("a turn held to a tool list is turned away on a runtime that cannot keep on
 // An endpoint's Reasoning field, as the served row carries it for the model the turn resolved to: the effort a turn
 // names is judged on that model's profile and on what the runtime that sends it can say.
 const withEffort = (effort: string | undefined): TurnContext => ({ ...context, base: { ...base, spec: { ...base.spec, ...opt("effort", effort) } } });
-const profiled = (profile: NonNullable<AdmittedTurnFacts["reasoning"]>["profile"]): AdmittedTurnFacts => ({ ...FACTS, reasoning: { model: "gpt-oss 20B", profile } });
+const profiled = (profile: NonNullable<AdmittedTurnFacts["reasoning"]>["profile"]): AdmittedTurnFacts => ({
+    ...FACTS,
+    reasoning: { model: "gpt-oss 20B", profile },
+});
 const ON_ENDPOINT = { agent: "endpoint/lab", model: "gpt-oss:20b" } as const;
 const sentEffort = (facts: TurnFacts, effort: string | undefined, input = turn(ON_ENDPOINT)): string | undefined =>
     decided(facts, input, withEffort(effort)).context.base.spec.effort;
@@ -610,13 +725,22 @@ test("an unprofiled route keeps its loop's standard values and drops anything el
 // The privacy shield's refusal is a fact gathered before the decision; deciding on it sends nothing and holds the words.
 test("a turn the privacy shield cannot cover is turned away at the door, before any context is composed", () => {
     const decision = decideTurn(
-        { ...FACTS, privacyRefusal: { sentence: "The privacy shield is on, and cursor runs on a loop the shield can't stand in front of.", route: "runtime" } },
+        {
+            ...FACTS,
+            privacyRefusal: { sentence: "The privacy shield is on, and cursor runs on a loop the shield can't stand in front of.", route: "runtime" },
+        },
         turn({ agent: "cursor" }),
         context,
     );
 
     // The route the shield refused rides the refusal, onto the frame the chat and the strip read it from.
-    expect(decision).toMatchObject({ ok: false, code: "privacy-unshielded", message: expect.stringContaining("privacy shield"), privacyRoute: "runtime", spawn: false });
+    expect(decision).toMatchObject({
+        ok: false,
+        code: "privacy-unshielded",
+        message: expect.stringContaining("privacy shield"),
+        privacyRoute: "runtime",
+        spawn: false,
+    });
     expect(decision.warnings).toEqual([
         {
             fields: { provider: "cursor", harness: "native" },
@@ -733,24 +857,16 @@ test.each([
     ["an ACP agent cannot", "devin", "native", false],
 ] as const)("a role with limits: %s", (_case, agent, harness, runs) => {
     const reader: Role = { id: "reader", capabilities: [] };
-    const decision = decideTurn({ ...FACTS, roles: [reader], ceiling: { files: "read", shell: false } }, turn({ actsAs: "reader", agent, harness }), context);
+    const decision = decideTurn(
+        { ...FACTS, roles: [reader], ceiling: { files: "read", shell: false } },
+        turn({ actsAs: "reader", agent, harness }),
+        context,
+    );
     expect(decision.ok).toBe(runs);
     if (!decision.ok) {
         expect(decision.code).toBe("tools-unenforced");
         expect(decision.message).toContain("no Edit, Write, NotebookEdit, Bash");
     }
-});
-
-// 2026-12-04: how to keep a rule the owner states left the system block for the turn's own message (remember-note.ts),
-// said only beside words that read like one, and never to a spawned child, whose message is its parent's brief.
-test("a message stating a lasting rule carries the note to keep it on every runtime; any other, or a child's brief, does not", () => {
-    const ruled: TurnContext = { ...context, base: { ...base, spec: { ...base.spec, prompt: "From now on, always use pnpm." } } };
-    for (const agent of ["claude", "codex"] as const) {
-        expect(titles(decided(FACTS, turn({ agent }), ruled))).toContain(REMEMBER_NOTE_TITLE);
-    }
-    expect(titles(decided(FACTS))).not.toContain(REMEMBER_NOTE_TITLE);
-    const child: TurnContext = { ...ruled, base: { ...ruled.base, spec: { ...ruled.base.spec, spawnDepth: 1 } } };
-    expect(titles(decided(FACTS, turn(), child))).not.toContain(REMEMBER_NOTE_TITLE);
 });
 
 // Who else is changing the files this conversation changed (conversations/files-in-flight.ts): told to every runtime

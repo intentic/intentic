@@ -99,21 +99,14 @@ const notice = (issue: DependencyIssue, names: readonly string[], canInstall: bo
         .slice(0, NAMED)
         .map((name) => `\`${name}\``)
         .join(", ");
-    const one = names.length === 1;
-    return (
-        `${shown}${names.length > NAMED ? ` and ${names.length - NAMED} more` : ""} ${one ? "is" : "are"} declared under /work ` +
-        `and not installed, so that failure is the install being behind rather than a mistake in the code. Do not edit working ` +
-        `source to satisfy it. ${
-            issue.state === "stale"
-                ? `The daemon is already repairing this project in the main tree; \`mcp__deps__install\` waits until it is done, and ` +
-                  `its checks mean what they say after that. `
-                : canInstall
-                  ? `This project has never been set up: run its install yourself (a conversation in its own worktree installs ` +
-                    `into its own copy of the tree), or call \`mcp__deps__install\` to have the daemon install it in the main tree and wait. `
-                  : `This project has never been set up and this role cannot change it; ask the owner to install it. `
-        }Everything ` +
-        `already installed checks normally in the meantime: call \`mcp__deps__status\` for which projects those are.`
-    );
+    const rest = names.length > NAMED ? ` and ${names.length - NAMED} more` : "";
+    const state =
+        issue.state === "stale"
+            ? "The daemon is repairing this project in the main tree; `mcp__deps__install` waits for it."
+            : canInstall
+              ? "This project has never been set up. Installs in a conversation checkout affect its own copy; `mcp__deps__install` installs in the main tree."
+              : "This project has never been set up and this role cannot install its dependencies.";
+    return `${shown}${rest} ${names.length === 1 ? "is" : "are"} declared under /work and not installed. ${state} \`mcp__deps__status\` reports project dependency state.`;
 };
 
 // Keyed by command as well as package, so a root `pnpm test` and one behind `cd app` aren't conflated. Looked up once

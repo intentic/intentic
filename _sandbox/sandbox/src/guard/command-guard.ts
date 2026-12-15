@@ -195,14 +195,13 @@ const remedyFor = (verdict: SafetyVerdict): string =>
         : `The owner can change their safety policy, or run this on an agent that can ask.`;
 
 // Why a command can't be asked about (or undefined if a card can be raised): a property of the runtime, not of the
-// policy or of who is watching. The refusal tells the model not to retry.
+// policy or of who is watching.
 const cannotAsk = (verdict: SafetyVerdict, options: CommandGuardOptions): GuardOutcome | undefined => {
     if (options.canPark === false) {
         return {
             allow: false,
             reason: [
                 `${verdict.sentence} This agent cannot pause to ask, so it was refused instead.`,
-                `Do not retry: carry on with what you can do without this command, and say plainly what you left undone.`,
                 remedyFor(verdict),
             ].join(" "),
         };
@@ -263,9 +262,9 @@ const outboundOutcome = async (options: CommandGuardOptions, program: string): P
     return reason === undefined ? undefined : { allow: false, reason };
 };
 
-const DECLINED = `The user declined this. Do not run it, and do not look for another way to achieve the same thing: wait for them to say how to proceed.`;
+const DECLINED = `The user declined this, so it did not run. Do not look for another way to achieve the same thing.`;
 // A held card whose turn ended, or was stopped, with nobody's answer.
-const NOBODY_ANSWERED = `The turn ended before anyone answered the card, so this did not run. Do not retry it unasked.`;
+const NOBODY_ANSWERED = `The turn ended before anyone answered the card, so this did not run.`;
 
 export const createCommandGuard = (options: CommandGuardOptions): CommandGuard => {
     // Programs the user has already said yes to this turn, keyed by exact text so a yes means only this command.
@@ -373,7 +372,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
         }
         if (decision === "refuse") {
             record({ ...entry, outcome: "refused" }, at);
-            return { allow: false, reason: `${verdict.sentence} Refused by your owner's safety policy. Do not retry.` };
+            return { allow: false, reason: `${verdict.sentence} Refused by your owner's safety policy.` };
         }
         // Checked after the judge, not before, so the log still records what would have happened.
         if (granted.has(program)) {

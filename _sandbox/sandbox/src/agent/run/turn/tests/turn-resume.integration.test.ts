@@ -245,10 +245,11 @@ const ranWith = async (
 };
 
 test("a turn carrying a run role takes that role's model, provider and effort", async () => {
-    const ran = await ranWith(
-        setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6", effort: "high" }] }),
-        { prompt: "fix CI", conversationId: "ar-fill", runRole: ROLE },
-    );
+    const ran = await ranWith(setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6", effort: "high" }] }), {
+        prompt: "fix CI",
+        conversationId: "ar-fill",
+        runRole: ROLE,
+    });
     expect(ran).toMatchObject({ agent: "codex", model: "gpt-5.6", effort: "high" });
 });
 
@@ -262,21 +263,23 @@ test("every knob the pin carries rides onto the turn, and the ones it doesn't st
 });
 
 test("a knob the turn already carries is not overwritten by the pin's", async () => {
-    const ran = await ranWith(
-        setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6", effort: "low" }] }),
-        { prompt: "fix CI", conversationId: "ar-knob-kept", runRole: ROLE, effort: "max" },
-    );
+    const ran = await ranWith(setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6", effort: "low" }] }), {
+        prompt: "fix CI",
+        conversationId: "ar-knob-kept",
+        runRole: ROLE,
+        effort: "max",
+    });
     expect(ran).toMatchObject({ agent: "codex", model: "gpt-5.6", effort: "max" });
 });
 
 test("the head of the list wins while its account is connected", async () => {
     const ran = await ranWith(
         setupsFromRoleLists({
-                [ROLE]: [
-                    { provider: "codex", model: "gpt-5.6" },
-                    { provider: "claude", model: "claude-opus-4-5" },
-                ],
-            }),
+            [ROLE]: [
+                { provider: "codex", model: "gpt-5.6" },
+                { provider: "claude", model: "claude-opus-4-5" },
+            ],
+        }),
         { prompt: "fix CI", conversationId: "ar-head", runRole: ROLE },
     );
     expect(ran).toMatchObject({ agent: "codex", model: "gpt-5.6" });
@@ -285,11 +288,11 @@ test("the head of the list wins while its account is connected", async () => {
 test("a disconnected head is stepped over, and the entry that answers brings its own knobs", async () => {
     const ran = await ranWith(
         setupsFromRoleLists({
-                [ROLE]: [
-                    { provider: "codex", model: "gpt-5.6", effort: "low" },
-                    { provider: "claude", model: "claude-opus-4-5", effort: "max" },
-                ],
-            }),
+            [ROLE]: [
+                { provider: "codex", model: "gpt-5.6", effort: "low" },
+                { provider: "claude", model: "claude-opus-4-5", effort: "max" },
+            ],
+        }),
         { prompt: "fix CI", conversationId: "ar-fallback", runRole: ROLE },
         ["claude"],
     );
@@ -308,10 +311,13 @@ test("a list with nothing reachable left leaves the turn unset: it does not reac
 });
 
 test("a turn that names its own model keeps it", async () => {
-    const ran = await ranWith(
-        setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6" }] }),
-        { prompt: "walk the story", conversationId: "ar-explicit", runRole: ROLE, agent: "claude", model: "claude-opus-4-5" },
-    );
+    const ran = await ranWith(setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6" }] }), {
+        prompt: "walk the story",
+        conversationId: "ar-explicit",
+        runRole: ROLE,
+        agent: "claude",
+        model: "claude-opus-4-5",
+    });
     expect(ran).toMatchObject({ agent: "claude", model: "claude-opus-4-5" });
 });
 
@@ -384,7 +390,10 @@ test("a turn that names its own model keeps it over the role's ladder too", asyn
 test("a chat naming neither role nor role is left alone", async () => {
     // Carrying no pin source is what gates this: a chat whose catalog hadn't loaded also sends no model, and no role
     // list may answer for it.
-    const ran = await ranWith(setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6" }] }), { prompt: "hello", conversationId: "ar-chat" });
+    const ran = await ranWith(setupsFromRoleLists({ [ROLE]: [{ provider: "codex", model: "gpt-5.6" }] }), {
+        prompt: "hello",
+        conversationId: "ar-chat",
+    });
     expect(ran.model).toBeUndefined();
     // Nothing chose a provider, so the turn runs on the wire's default, named once where it came in.
     expect(ran.agent).toBe("claude");
@@ -480,7 +489,10 @@ test("every door leaves a turn that already names its model or provider as it ca
     const settings = setupsFromRoleLists({ "loop-iteration": [{ provider: "codex", model: "gpt-5.6", effort: "high" }] });
     const cards: readonly Role[] = [{ id: "backend", capabilities: [], models: [{ provider: "claude", model: "claude-opus-4-5" }] }];
     const named: readonly [string, AgentTurn][] = [
-        ["a walked ladder's rung", { prompt: "go", runRole: "loop-iteration", actsAs: "backend", agent: "gemini", model: "gemini-3-pro", effort: "low" }],
+        [
+            "a walked ladder's rung",
+            { prompt: "go", runRole: "loop-iteration", actsAs: "backend", agent: "gemini", model: "gemini-3-pro", effort: "low" },
+        ],
         ["a dispatched provider and loop", { prompt: "go", runRole: "loop-iteration", actsAs: "backend", agent: "gemini", harness: "native" }],
         ["a model alone", { prompt: "go", runRole: "loop-iteration", actsAs: "backend", model: "gemini-3-pro" }],
     ];
@@ -541,13 +553,18 @@ test("a turn whose routing cannot be read fails as that turn, on the run door an
 
     const frames = await Array.fromAsync(made(doors.run(turn)).frames());
     expect(frames).toEqual([{ kind: "error", message: "settings unreadable" }, { kind: "done" }]);
-    await expect(Array.fromAsync(doors.stream({ ...turn, conversationId: "door-unroutable-stream" }, undefined))).rejects.toThrow("settings unreadable");
+    await expect(Array.fromAsync(doors.stream({ ...turn, conversationId: "door-unroutable-stream" }, undefined))).rejects.toThrow(
+        "settings unreadable",
+    );
     expect(ran).toEqual([]);
 });
 
 // A loop that carries on in its conversation's session asks the door to decide it, since the provider its job routes to is
 // known only once the door has routed it: a role pin can move the turn off the provider the conversation last ran on.
-const continuingThroughRun = async (rung: { readonly provider: "claude" | "codex"; readonly model: string }, options?: { readonly continuing: true }) => {
+const continuingThroughRun = async (
+    rung: { readonly provider: "claude" | "codex"; readonly model: string },
+    options?: { readonly continuing: true },
+) => {
     const base = withProviders(fakeServices(mkdtempSync(join(tmpdir(), "door-continuing-"))), ["claude", "codex"]);
     const services: Services = {
         ...base,
@@ -563,7 +580,9 @@ const continuingThroughRun = async (rung: { readonly provider: "claude" | "codex
         yield { kind: "done" };
     }).turns;
     await Array.fromAsync(
-        made(doors.run({ prompt: "next iteration", conversationId: "door-continuing", runRole: "loop-iteration", sessionId: "sess-named" }, options)).frames(),
+        made(
+            doors.run({ prompt: "next iteration", conversationId: "door-continuing", runRole: "loop-iteration", sessionId: "sess-named" }, options),
+        ).frames(),
     );
     return seen[0];
 };
@@ -1096,7 +1115,15 @@ const loggedRun = async (root: string, conversationId: string, events: readonly 
 
 const codexWork: AgentEvent[] = [
     { kind: "delta", text: "Two chapters in." },
-    { kind: "tool_call", id: "t1", name: "Bash", category: "execute", status: "completed", target: "pnpm build", content: [{ type: "text", text: "built" }] },
+    {
+        kind: "tool_call",
+        id: "t1",
+        name: "Bash",
+        category: "execute",
+        status: "completed",
+        target: "pnpm build",
+        content: [{ type: "text", text: "built" }],
+    },
     { kind: "steer", text: "and add the appendix", sentAt: 20_000, messageId: "m-steer" },
 ];
 
@@ -1106,7 +1133,10 @@ test("a turn cut mid-run is recorded from its run's log, whatever runtime ran it
     const services = await journalServices(root, false);
     const run = await loggedRun(root, "rs-logged", codexWork);
     await services.turnJournal.recordTurn(
-        journalled("rs-logged", { turn: { prompt: "finish the report", messageId: "m-report", conversationId: "rs-logged", isolated: true, agent: "codex" }, run: { id: run.id } }),
+        journalled("rs-logged", {
+            turn: { prompt: "finish the report", messageId: "m-report", conversationId: "rs-logged", isolated: true, agent: "codex" },
+            run: { id: run.id },
+        }),
     );
     await resumeInterruptedTurns(drivenBy(services, fakeWake([])), BOOT_AT);
 
@@ -1252,7 +1282,9 @@ test("a re-run cut after real progress earns another, up to the ceiling and no f
     };
     await resumeInterruptedTurns(drivenBy(services, capture), BOOT_AT);
     await waitFor(() => expect(ran).toEqual(["rs-earned"]), SETTLES);
-    expect((await services.turnJournal.list()).map((entry) => (entry.kind === "turn" ? entry.turn.conversationId : entry.conversationId))).not.toContain("rs-ceiling");
+    expect(
+        (await services.turnJournal.list()).map((entry) => (entry.kind === "turn" ? entry.turn.conversationId : entry.conversationId)),
+    ).not.toContain("rs-ceiling");
 });
 
 test("an entry older than the staleness cap is dropped: a sandbox off for the weekend must not wake mid-thought", async () => {
@@ -1286,14 +1318,16 @@ test("autoResumeOnRestart off records the interruption and re-runs nothing", asy
     expect(prompts).toEqual([]);
     expect(await services.turnJournal.list()).toEqual([]);
     // Written to the transcript with an explicit notice before the journal entry drains.
-    expect(await fileTranscriptRecord(root).read("rs-off")).toEqual(withIds([
-        { role: "user", text: "finish the report", sentAt: 10_000, messageId: "m-report" },
-        {
-            role: "notice",
-            text: `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`,
-            noticeCode: { code: "restartInterrupted" },
-        },
-    ]));
+    expect(await fileTranscriptRecord(root).read("rs-off")).toEqual(
+        withIds([
+            { role: "user", text: "finish the report", sentAt: 10_000, messageId: "m-report" },
+            {
+                role: "notice",
+                text: `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`,
+                noticeCode: { code: "restartInterrupted" },
+            },
+        ]),
+    );
     expect((await services.automations.get("nightly"))?.runs[0]).toMatchObject({ outcome: "interrupted" });
 });
 
@@ -1303,7 +1337,11 @@ test("a restart the owner asked to pick up after resumes the cut turns with auto
     const services = await journalServices(mkdtempSync(join(tmpdir(), "restart-")), false);
     await services.turnJournal.recordTurn(journalled("rs-asked", { sessionId: "s-partial" }));
     const prompts: string[] = [];
-    await resumeInterruptedTurns(drivenBy(services, fakeWake(prompts)), BOOT_AT, restartResume({ ownerAsked: true, storm: false, autoResumeOnRestart: false }));
+    await resumeInterruptedTurns(
+        drivenBy(services, fakeWake(prompts)),
+        BOOT_AT,
+        restartResume({ ownerAsked: true, storm: false, autoResumeOnRestart: false }),
+    );
     await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
     expect(prompts[0]).toMatch(/restarted/i);
     expect(prompts[0]).toContain("finish the report");
@@ -1316,7 +1354,11 @@ test("a restart storm's boot resumes nothing, ask or setting, and leaves each cu
     const services = await journalServices(root, true);
     await services.turnJournal.recordTurn(journalled("rs-storm", { sessionId: "s-partial" }));
     const prompts: string[] = [];
-    await resumeInterruptedTurns(drivenBy(services, fakeWake(prompts)), BOOT_AT, restartResume({ ownerAsked: true, storm: true, autoResumeOnRestart: true }));
+    await resumeInterruptedTurns(
+        drivenBy(services, fakeWake(prompts)),
+        BOOT_AT,
+        restartResume({ ownerAsked: true, storm: true, autoResumeOnRestart: true }),
+    );
     expect(prompts).toEqual([]);
     expect(await services.turnJournal.list()).toEqual([]);
     expect((await fileTranscriptRecord(root).read("rs-storm")).at(-1)).toMatchObject({ role: "notice", noticeCode: { code: "restartInterrupted" } });
@@ -1415,17 +1457,19 @@ test("an interrupted turn is recorded from the work it did, not from its prompt 
 
     await resumeInterruptedTurns(drivenBy(services, fakeWake([])), BOOT_AT);
 
-    expect(await fileTranscriptRecord(root).read("rs-work")).toEqual(withIds([
-        // sentAt is the turn's own start time, not the provider's, and the id is its sender's, as on every other user row.
-        { role: "user", text: "finish the report", sentAt: 10_000, messageId: "m-report" },
-        // Reads the session the journal recorded, from the turn's own start; the registry entry may predate it.
-        { role: "assistant", text: "two chapters in, on s-partial since 10000" },
-        {
-            role: "notice",
-            text: `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`,
-            noticeCode: { code: "restartInterrupted" },
-        },
-    ]));
+    expect(await fileTranscriptRecord(root).read("rs-work")).toEqual(
+        withIds([
+            // sentAt is the turn's own start time, not the provider's, and the id is its sender's, as on every other user row.
+            { role: "user", text: "finish the report", sentAt: 10_000, messageId: "m-report" },
+            // Reads the session the journal recorded, from the turn's own start; the registry entry may predate it.
+            { role: "assistant", text: "two chapters in, on s-partial since 10000" },
+            {
+                role: "notice",
+                text: `The sandbox restarted mid-turn; its background jobs ended. Continue picks it up.`,
+                noticeCode: { code: "restartInterrupted" },
+            },
+        ]),
+    );
 });
 
 // The provider's store keeps an ask with no answer as a card still up; its waiter died with the daemon.
@@ -1464,7 +1508,11 @@ test("a re-run cut by a second restart records its notice, not its repeated prom
         }),
     });
     await services.turnJournal.recordTurn(
-        journalled("rs-again", { sessionId: "s-partial", attempts: 1, turn: { prompt, messageId: "m-report", conversationId: "rs-again", isolated: true } }),
+        journalled("rs-again", {
+            sessionId: "s-partial",
+            attempts: 1,
+            turn: { prompt, messageId: "m-report", conversationId: "rs-again", isolated: true },
+        }),
     );
 
     await resumeInterruptedTurns(drivenBy(services, fakeWake([])), BOOT_AT);
@@ -1661,7 +1709,7 @@ test("approving the restored plan resumes the session in the posture a live appr
     expect(services.cards.resolve({ kind: "plan", requestId: "r-plan", approve: true, feedback: "Keep the API compatible" })).toBe("settled");
     await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
     expect(prompts[0]?.startsWith(RESUME_NOTES.answered)).toBe(true);
-    expect(prompts[0]).toContain("The plan is approved. Follow these instructions while executing it:\nKeep the API compatible");
+    expect(prompts[0]).toContain("The user approved the plan with these instructions:\nKeep the API compatible");
     // bypassPermissions is POST_PLAN_MODE; a restart must not re-add per-tool prompts a live approval already spared.
     expect(inputs[0]).toMatchObject({ conversationId: "pk-plan", sessionId: "s-parked", permissionMode: "bypassPermissions" });
     expect(observed.map((event) => event.kind)).toContain("mode");
@@ -1687,7 +1735,7 @@ test("rejecting the restored plan with feedback goes back into plan mode carryin
     const feedback = "Proceed, but use pnpm, not npm.";
     expect(services.cards.resolve({ kind: "plan", requestId: "r-rej", approve: false, feedback })).toBe("settled");
     await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
-    expect(prompts[0]).toContain(`The user rejected the plan with this feedback:\n${feedback}\n\nRevise the plan. Still do not execute it.`);
+    expect(prompts[0]).toContain(`The user rejected the plan. It is not approved for execution. Feedback:\n${feedback}`);
     expect(inputs[0]).toMatchObject({ permissionMode: "plan" });
     await settle(services, "pk-rej");
 });
@@ -1711,7 +1759,11 @@ test("answering the restored question resumes with the picks, worded as a live a
 // ask tool would have told it.
 test("answering a restored page ask resumes with the page's own answer", async () => {
     const { services, observed } = await parkedServices(mkdtempSync(join(tmpdir(), "parked-")));
-    const page: ParkedRequest = { kind: "page_ask", requestId: "r-page", page: { id: "p-palette", title: "Pick a palette", path: "pages/palette.html" } };
+    const page: ParkedRequest = {
+        kind: "page_ask",
+        requestId: "r-page",
+        page: { id: "p-palette", title: "Pick a palette", path: "pages/palette.html" },
+    };
     await services.turnJournal.recordTurn(parkedEntry("pk-page", [page]));
     const prompts: string[] = [];
     await resumeInterruptedTurns(drivenBy(services, fakeWake(prompts)), BOOT_AT);
@@ -1738,7 +1790,9 @@ test("a restored credential card takes its answer only from the people it names,
     await cardsUp(observed, "credential_offer");
 
     const stranger: Caller = { email: "someone@example.com", tier: "collaborator" };
-    expect(services.cards.resolve({ kind: "credential_offer", requestId: "r-cred", approve: true }, stranger)).toEqual({ refused: expect.stringContaining("ops@example.com") });
+    expect(services.cards.resolve({ kind: "credential_offer", requestId: "r-cred", approve: true }, stranger)).toEqual({
+        refused: expect.stringContaining("ops@example.com"),
+    });
     const approver: Caller = { email: "ops@example.com", tier: "collaborator" };
     expect(services.cards.resolve({ kind: "credential_offer", requestId: "r-cred", approve: true }, approver)).toBe("settled");
     await waitFor(() => expect(prompts).toHaveLength(1), SETTLES);
@@ -1813,7 +1867,11 @@ test("a parked run comes back as itself: its id, its start and its rows, the car
     const [recordedPrompt, recordedWork, answered, answer] = await record.read("pk-same");
     // What it did before it asked, the prompt at the hour it was sent, and the card answered once, where it stood.
     expect([recordedPrompt, recordedWork]).toEqual([prompt, work].map((row, at) => ({ ...row, rowId: carried?.rows[at]?.rowId })));
-    expect(answered).toEqual({ ...raised, question: { ...card, status: "answered", answers: { "Deploy now?": ["Yes"] } }, rowId: carried?.rows[2]?.rowId });
+    expect(answered).toEqual({
+        ...raised,
+        question: { ...card, status: "answered", answers: { "Deploy now?": ["Yes"] } },
+        rowId: carried?.rows[2]?.rowId,
+    });
     // The answer is a message of its own, never wearing the prompt's id.
     expect(answer).toMatchObject({ role: "user", messageId: expect.any(String) });
     expect(answer?.messageId).not.toBe("m-report");
@@ -1855,7 +1913,10 @@ test("a parked run's line says whether it came back under its own run id or a ne
     const own = lines.find((line) => line.fields["conversationId"] === "pk-own" && line.message.startsWith("parked turn"));
     expect(own?.message).toMatch(/under its own run id/);
     expect(own?.fields).toMatchObject({ run: "run-own", previousRun: "run-own", rows: 1, requests: 1, sessionId: "s-parked" });
-    await waitFor(() => expect(lines.some((line) => line.fields["conversationId"] === "pk-new" && line.message.startsWith("parked turn"))).toBe(true), SETTLES);
+    await waitFor(
+        () => expect(lines.some((line) => line.fields["conversationId"] === "pk-new" && line.message.startsWith("parked turn"))).toBe(true),
+        SETTLES,
+    );
     const fresh = lines.find((line) => line.fields["conversationId"] === "pk-new" && line.message.startsWith("parked turn"));
     expect(fresh?.message).toMatch(/under a new run id/);
     expect(fresh?.fields["previousRun"]).toBeUndefined();
@@ -1964,7 +2025,11 @@ test("a parked turn given up records the rows it had drawn, its card frozen as n
     const asked = questionRequest("r-given");
     const card = { requestId: "r-given", questions: asked.kind === "question" ? asked.questions : [], status: "pending" as const };
     const opened: TranscriptRow = { role: "user", text: "finish the report", sentAt: 10_000, messageId: "m-report", run: "run-given" };
-    const asking: TranscriptRow = { role: "assistant", text: "Two chapters in.", question: card, run: "run-given",
+    const asking: TranscriptRow = {
+        role: "assistant",
+        text: "Two chapters in.",
+        question: card,
+        run: "run-given",
         tools: [{ id: "unfinished", name: "Bash", category: "execute", status: "in_progress" }],
     };
     await services.turnJournal.recordTurn(
@@ -1974,7 +2039,10 @@ test("a parked turn given up records the rows it had drawn, its card frozen as n
 
     const [prompt, work, notice] = await fileTranscriptRecord(root).read("pk-given");
     expect(prompt).toEqual({ ...opened, rowId: ROW_ID });
-    expect(work).toEqual({ ...asking, question: { ...card, status: "cancelled" }, rowId: ROW_ID,
+    expect(work).toEqual({
+        ...asking,
+        question: { ...card, status: "cancelled" },
+        rowId: ROW_ID,
         tools: [{ id: "unfinished", name: "Bash", category: "execute", status: "interrupted" }],
     });
     expect(notice).toMatchObject({ role: "notice", noticeCode: { code: "restartInterrupted" } });
@@ -2261,17 +2329,38 @@ test("a press onto another runtime naming no account carries none of the old run
 for (const ran of [false, true]) {
     test(`a Kimi limit resume runs on the selected Claude model (ran=${ran})`, async () => {
         const services = fakeServices(mkdtempSync(join(tmpdir(), "held-")));
-        const input = { prompt: "ship the parser", conversationId: "lim-opus", agent: "kimi", harness: "native", model: "kimi-k3.1-pro", effort: "high", thinking: true, fast: true, account: "spent-kimi" } as const;
+        const input = {
+            prompt: "ship the parser",
+            conversationId: "lim-opus",
+            agent: "kimi",
+            harness: "native",
+            model: "kimi-k3.1-pro",
+            effort: "high",
+            thinking: true,
+            fast: true,
+            account: "spent-kimi",
+        } as const;
         recordHeldTurn(services, { reason: "limit", input, sessionId: "kimi-session", ran });
         const turns: TurnInput[] = [];
 
-        await fireHeldResume(drivenBy(services, cutWake(turns)), input.conversationId, { agent: "claude", harness: "native", model: "claude-opus-5-5", effort: "max" });
+        await fireHeldResume(drivenBy(services, cutWake(turns)), input.conversationId, {
+            agent: "claude",
+            harness: "native",
+            model: "claude-opus-5-5",
+            effort: "max",
+        });
         await settle(services, input.conversationId);
 
         expect(turns).toHaveLength(1);
-        expect([turns[0]!.agent, turns[0]!.model, turns[0]!.effort, turns[0]!.thinking, turns[0]!.fast, turns[0]!.account, turns[0]!.sessionId]).toEqual([
-            "claude", "claude-opus-5-5", "max", undefined, undefined, undefined, undefined,
-        ]);
+        expect([
+            turns[0]!.agent,
+            turns[0]!.model,
+            turns[0]!.effort,
+            turns[0]!.thinking,
+            turns[0]!.fast,
+            turns[0]!.account,
+            turns[0]!.sessionId,
+        ]).toEqual(["claude", "claude-opus-5-5", "max", undefined, undefined, undefined, undefined]);
         expect(turns[0]!.resume).toBe(ran ? "switched" : "refused");
         expect(withoutResumeNote(turns[0]!.prompt)).toBe(input.prompt);
         clearPendingResume(services, input.conversationId);
@@ -2283,7 +2372,17 @@ test("a cross-provider resume without a model drops the refused model and its ti
     const turns: TurnInput[] = [];
     recordHeldTurn(services, {
         reason: "limit",
-        input: { prompt: "ship the parser", conversationId: "lim-kimi", agent: "kimi", harness: "native", model: "kimi-k3.1-pro", effort: "high", thinking: true, fast: true, account: "spent-kimi" },
+        input: {
+            prompt: "ship the parser",
+            conversationId: "lim-kimi",
+            agent: "kimi",
+            harness: "native",
+            model: "kimi-k3.1-pro",
+            effort: "high",
+            thinking: true,
+            fast: true,
+            account: "spent-kimi",
+        },
         sessionId: "kimi-session",
         ran: true,
     });
@@ -2293,7 +2392,13 @@ test("a cross-provider resume without a model drops the refused model and its ti
 
     expect(turns).toHaveLength(1);
     expect([turns[0]!.agent, turns[0]!.model, turns[0]!.effort, turns[0]!.thinking, turns[0]!.fast, turns[0]!.account, turns[0]!.sessionId]).toEqual([
-        "claude", undefined, undefined, undefined, undefined, undefined, undefined,
+        "claude",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
     ]);
     expect(turns[0]!.resume).toBe("switched");
     expect(withoutResumeNote(turns[0]!.prompt)).toBe("ship the parser");
@@ -2562,9 +2667,17 @@ test("an overflow is re-run the moment it is held, with no pass's beat to wait f
     const scheduler = createTurnResumeScheduler(driven, 60 * 60_000);
     scheduler.start();
     const headroom = unstubbed<Services["headroom"]>("headroom", { onChange: () => () => undefined });
-    const unhear = nudgeResumesOn({ conversations: driven.conversations, events: driven.events, sandboxSettings: driven.sandboxSettings, headroom }, scheduler);
+    const unhear = nudgeResumesOn(
+        { conversations: driven.conversations, events: driven.events, sandboxSettings: driven.sandboxSettings, headroom },
+        scheduler,
+    );
     try {
-        recordHeldTurn(services, { reason: "overflow", input: { prompt: "ship the parser", conversationId: "over-now", isolated: true }, sessionId: "s-full", ran: true });
+        recordHeldTurn(services, {
+            reason: "overflow",
+            input: { prompt: "ship the parser", conversationId: "over-now", isolated: true },
+            sessionId: "s-full",
+            ran: true,
+        });
         await waitFor(() => expect(turns).toHaveLength(1), { timeout: 3_000, interval: 10 });
         await settle(services, "over-now");
         expect(turns[0]!.prompt).toBe(withResumeNote("ship the parser", RESUME_NOTES.overflow));

@@ -250,7 +250,7 @@ const createChildrenRoutes = (services: Services) => ({
         }
         const parsed = WaitBodySchema.safeParse(waitBody(await c.req.text()));
         if (!parsed.success) {
-            return c.json({ outcome: "unknown-target", note: "The wait's own arguments did not parse; fix them rather than retrying." }, 400);
+            return c.json({ outcome: "unknown-target", note: "The wait's own arguments did not parse." }, 400);
         }
         const until: readonly SubagentWaitUntil[] = parsed.data.until ?? ["blocked", "finished"];
         const result = await waitForWork(services.conversations, conversationId, {

@@ -84,9 +84,6 @@ export interface GuidanceFacts {
     // The on-demand arm (decide/experiments.ts guidanceOnDemand): the paragraphs about a mounted capability a turn
     // rarely needs say it exists in one line and point at the intentic skill's reference for the rest. Absent reads as off.
     readonly onDemand?: boolean;
-    // The lean form (decide/experiments.ts guidanceLean): on a turn nobody reads along whose model is frontier tier, the
-    // block describes the sandbox and leaves out how to work (guidance.ts says which entries). Absent reads as off.
-    readonly lean?: boolean;
     // The owner's night hours, where they are in force as the turn starts (agent/night/night-hours.ts).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.
@@ -136,7 +133,8 @@ export const productReference = (file: string): string => `\`${PRODUCT_GUIDE_DIR
 export const SANDBOX_TOOLS_REFERENCE = productReference("sandbox-tools.md");
 
 // Where a server's tools wait behind ToolSearch, the query that loads them, inside a parenthesis the line already opens.
-export const hint = ({ runtime }: Pick<GuidanceFacts, "runtime">, query: string): string => (runtime.deferredTools ? `; ToolSearch \`${query}\`` : "");
+export const hint = ({ runtime }: Pick<GuidanceFacts, "runtime">, query: string): string =>
+    runtime.deferredTools ? `; ToolSearch \`${query}\`` : "";
 
 // One MCP tool as this turn's tool list spells it, in backticks.
 export const toolName = ({ runtime }: Pick<GuidanceFacts, "runtime">, server: string, name: string): string =>
@@ -149,7 +147,7 @@ export const serverPrefix = ({ runtime }: Pick<GuidanceFacts, "runtime">, server
 // How a server's tools are reached before the first call: loaded with ToolSearch where schemas are deferred, already in
 // the tool list everywhere else. `query` is the ToolSearch query; the sentence opens with a space.
 export const loadedWith = ({ runtime }: Pick<GuidanceFacts, "runtime">, what: string, query: string): string =>
-    runtime.deferredTools ? ` Load ${what} with ToolSearch (\`${query}\`).` : ``;
+    runtime.deferredTools ? ` ${what === "it" ? "It is" : "They are"} available through ToolSearch (\`${query}\`).` : ``;
 
 // One server's tools named as this runtime spells them, each in full: a weak model matches names, not patterns.
 export const toolsOf = (facts: Pick<GuidanceFacts, "runtime">, server: string, names: readonly string[]): string =>

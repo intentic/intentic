@@ -63,7 +63,7 @@ const targetOf = (services: Services, from: string | undefined, handle: string):
         return {
             ok: false,
             status: 409,
-            message: `\`${resolved.entry.id}\` is archived: it is off the board, and resuming it would quietly start work on it. Ask the owner to reopen it first.`,
+            message: `\`${resolved.entry.id}\` is archived: it is off the board, and resuming it would quietly start work on it. Only the owner can reopen it.`,
         };
     }
     return resolved.entry;

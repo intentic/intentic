@@ -191,7 +191,7 @@ const PAGE_RULES: ReadonlyMap<string, PageRule> = new Map(
 );
 
 const beyond = (method: string): Verdict =>
-    refuse(`${method} reads or acts beyond one page's own site in the owner's browser, so it is not offered there. Do not retry it.`);
+    refuse(`${method} reads or acts beyond one page's own site in the owner's browser, so it is not offered there.`);
 
 /** The verdict on `method` sent on `session` (undefined: the browser's own session). */
 export const verdictOf = (host: VerdictHost, method: string, params: JsonFields, session: Session | undefined): Verdict => {

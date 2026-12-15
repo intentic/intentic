@@ -176,7 +176,7 @@ describe("the decision table", () => {
             allow: false,
             reason:
                 `${LISTS}, and where this command sends it cannot be read from it: it runs \`python3\`, and where that sends things is not in the command's text. ` +
-                "The person declined: it was not used. Do not retry, and do not look for another way to send it there.",
+                "The person declined: it was not used. Do not look for another way to send it there.",
         });
         expect(frames[0]).toMatchObject({ kind: "permission", title: "Send GITHUB_TOKEN where its host guard can't check?" });
     });
@@ -278,7 +278,7 @@ describe("nobody to ask", () => {
             allow: false,
             reason:
                 `${LISTS}, and this command would send it to evil.example. ` +
-                "There is no live conversation to ask in: it was not used. Do not retry: carry on without it, and say what you left undone. " +
+                "There is no live conversation to ask in: it was not used. " +
                 "To use it without a card, keep every host the command names on its list (`secrets hosts` shows it) and let the reader follow where it goes: a curl, wget or git command — piped into a reader like `jq` or `head`, or joined to more by `&&` or `;` — is read, but a script, an interpreter (`python -c`, `node -e`), a subshell, `curl -L`, or a host from a variable filled in as it runs is not (one set to a plain value earlier in the line, `R=https://…; curl $R/x`, is read).",
         });
         expect(frames).toEqual([]);
@@ -393,7 +393,7 @@ describe("loosening a guard", () => {
         const pending = createHostGuardGate(deps).widen(request({ to: { guard: false, hosts: ["api.github.com"] } }));
         await answer(frames, "deny", OWNER);
         expect(await pending).toEqual({
-            refusal: "The owner kept GITHUB_TOKEN's host guard on: nothing changed. Do not ask again for the same change.",
+            refusal: "The owner kept GITHUB_TOKEN's host guard on: nothing changed.",
         });
         expect(frames[0]).toMatchObject({ title: "Turn off GITHUB_TOKEN's host guard, so the agent may send it anywhere?" });
     });

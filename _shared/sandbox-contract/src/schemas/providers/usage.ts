@@ -88,7 +88,9 @@ export const UsageTurnSchema = z.object({
     runtime: z
         .string()
         .optional()
-        .describe("The runtime that actually served it (claude-code, codex, opencode, cursor, acp, pi…). Absent on rows written before it was recorded."),
+        .describe(
+            "The runtime that actually served it (claude-code, codex, opencode, cursor, acp, pi…). Absent on rows written before it was recorded.",
+        ),
     // cancelled: stopped before it finished, not a failure: the user pressed Stop, or a daemon restart cut it (then
     // `errorCode` is `interrupted` and `errorMessage` says what became of it).
     // error: the provider or request killed the turn.
@@ -104,10 +106,7 @@ export const UsageTurnSchema = z.object({
     // What the turn was for (2026-12-14): the job it ran (`AgentTurn.job ?? runRole`, as turn-routing.ts reads it) and the
     // extension it is spent for (the one that opened its conversation, else the one that declares its job), so the owner can
     // see what each job and each extension spent. Absent on a turn a person started, and on every row before.
-    job: z
-        .string()
-        .optional()
-        .describe("The job the turn ran (`commit-message`, an extension's `pipeline-fix`). Absent on a turn a person started."),
+    job: z.string().optional().describe("The job the turn ran (`commit-message`, an extension's `pipeline-fix`). Absent on a turn a person started."),
     extension: z
         .string()
         .optional()
@@ -139,7 +138,12 @@ export const UsageTurnSchema = z.object({
     // its calls (false). Old rows before this field was added carry no marker, which readers treat as known: they
     // already recorded a real number. Runtimes like Codex and Cursor report tokens but no cost, so their turns land
     // with `costUsd: 0, costKnown: false` rather than silently claiming they were free.
-    costKnown: z.boolean().optional().describe("False when the vendor did not report a cost and the recorded zero is a placeholder, not a price. Absent or true means the cost is real."),
+    costKnown: z
+        .boolean()
+        .optional()
+        .describe(
+            "False when the vendor did not report a cost and the recorded zero is a placeholder, not a price. Absent or true means the cost is real.",
+        ),
     durationMs: z.number().describe("How long it took, in milliseconds."),
     // Every tool call that searched, including CLI searches like `rg`; absent means unmeasured, not zero. Rows written
     // before 2026-11-18 can also carry the iq teaching's arm, cohort and uptake (iqSearchArm, iqSearchCohort,
@@ -193,10 +197,7 @@ export const UsageTurnSchema = z.object({
     // daemon's records and the terminal hand-off; "capabilities-2" since, which adds the owner's computers, their own
     // browser, their sound and their cameras, and stamps `capabilityUse`.
     guidanceOnDemandCohort: z.string().optional(),
-    // Arm of the lean guidance experiment, stable per conversation tree: true sends the block that describes the sandbox
-    // without rules on how to work, false the full one. Absent on a turn a person reads along and on a model below the
-    // frontier (decide/experiments.ts guidanceLean). guidanceChars is the guidance block's length as composed, on
-    // both arms; absent where the runtime keeps it out of the system prompt.
+    // Historical stamps from the retired lean/full guidance experiment. New turns do not write them.
     guidanceLeanArm: z.boolean().optional(),
     guidanceChars: z.number().int().min(0).optional(),
     // Arm of the meter-line experiment, stable per conversation: true says the context's size, the turn's spend and its
@@ -231,12 +232,20 @@ export const UsageTurnSchema = z.object({
     contextTokens: z.number().optional(),
     contextWindow: z.number().optional(),
     // Absent is a turn; `keep-warm` is a cache refresh sent while the conversation sat idle, billed but not a turn.
-    purpose: z.enum(["keep-warm"]).optional().describe("What the row is when it is not a turn: `keep-warm` is a cache refresh sent while the conversation sat idle."),
+    purpose: z
+        .enum(["keep-warm"])
+        .optional()
+        .describe("What the row is when it is not a turn: `keep-warm` is a cache refresh sent while the conversation sat idle."),
     // The first request alone: a warm resume reads nearly the whole context here, a cold one writes it.
     openingCacheReadTokens: z.number().optional().describe("Tokens the turn's first request read from the provider's cache."),
     openingCacheCreationTokens: z.number().optional().describe("Tokens the turn's first request wrote to the provider's cache."),
     // Equal on two turns means the prefix both sent was assembled from the same parts (PromptFingerprintSchema).
-    promptFingerprint: z.string().optional().describe("A short hash over the parts of the prompt a cache is keyed on; a change between two turns names why the second could not reuse the first's cache."),
+    promptFingerprint: z
+        .string()
+        .optional()
+        .describe(
+            "A short hash over the parts of the prompt a cache is keyed on; a change between two turns names why the second could not reuse the first's cache.",
+        ),
     // Where its wall time went: the model, commands, memory waits, children, a person, other tools, the sandbox itself
     // (time/turn-time.ts). Absent on rows written before it was measured.
     time: TurnTimeSchema.optional().describe("Where the turn's wall time went, split by what held it."),

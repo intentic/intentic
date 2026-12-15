@@ -129,7 +129,7 @@ describe("grant need", () => {
             kind: "refused",
             code: "out_of_reach",
             message:
-                "This conversation may not run commands: the people or the service it acts for are held back from it, and no role changes that: only the sandbox owner does, on the Access page. Carry on without it.",
+                "This conversation may not run commands: the people or the service it acts for are held back from it, and no role changes that: only the sandbox owner does, on the Access page.",
         });
         // A ceiling over another shelf leaves this one to the role, which another role may have.
         expect(await kind.resolve({ kind: "grant", subject: "shelf", what: "shell" }, context({ ceiling: { web: false } }))).toMatchObject({ kind: "raise" });
@@ -173,7 +173,7 @@ describe("grant need", () => {
         const site = needOf({ kind: "grant", subject: "site", what: "https://GitHub.com/login", label: "github.com" });
         expect(await harness().kind.check(site)).toBeUndefined();
         const { kind } = harness(["github.com"]);
-        expect(await kind.check(site)).toEqual({ result: "github.com is allowed in the person's browser.", use: ["Its browser tools reach the site now: carry on there."] });
+        expect(await kind.check(site)).toEqual({ result: "github.com is allowed in the person's browser.", use: ["Its browser tools reach the site now."] });
         // Its tools answer at once, so it is told to the turn that asked rather than held for the next one.
         expect(kind.nextTurn(site)).toBe(false);
         expect(kind.key({ kind: "grant", subject: "site", what: "github.com/*", label: "" })).toBe(kind.key(site.subject));

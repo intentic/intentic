@@ -319,7 +319,7 @@ test("a python edit is checked by the python runner as it lands, and reported as
     expect(seen).toEqual([PY]);
     expect(context).toContain(`Python diagnostics for ${PY} after this edit:`);
     expect(context).toContain("error F821");
-    expect(context).toContain("Fix the errors this edit introduced before finishing.");
+    expect(context).not.toContain("before finishing");
 });
 
 test("the qualification a half-run check carries rides with its findings, and is said once", async () => {

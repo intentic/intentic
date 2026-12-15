@@ -11,7 +11,7 @@ import type { PersonRoutes } from "./linked-destinations.js";
 // nobody); a conversation several people share hands nothing on as any of them, since none of them alone asked.
 
 const SEVERAL =
-    "This conversation acts for several people, so it cannot hand work on as any one of them. Hand it over a link, or ask the person who wants it to delegate from a conversation of their own.";
+    "This conversation acts for several people, so it cannot hand work on as any one of them.";
 
 export const personRoutesOf = (services: () => Services): PersonRoutes => ({
     personOf: async (conversationId) => {

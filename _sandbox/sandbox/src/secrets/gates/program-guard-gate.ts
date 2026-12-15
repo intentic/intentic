@@ -55,7 +55,7 @@ const standing = (request: ProgramWidenRequest): string => {
 };
 
 const STILL_WAITING =
-    "The card stays up until it is answered. Make exactly the same call again to collect the answer, or carry on with other work and end your turn: if it is allowed after, you are woken to make the call again.";
+    "The card stays up until it is answered. Exactly the same call made again collects the answer; if it is allowed after this turn ends, you are woken to make the call again.";
 
 const askToWiden = async (deps: ProgramGuardGateDeps, card: LiveCard, request: ProgramWidenRequest, ended: AbortSignal): Promise<HeldAnswer<ProgramWidenVerdict>> => {
     const owner = await deps.ownerEmail();
@@ -82,12 +82,12 @@ const askToWiden = async (deps: ProgramGuardGateDeps, card: LiveCard, request: P
     }
     if (raised.decision === "declined") {
         return {
-            answer: { refusal: `The owner kept ${request.subject}'s program guard as it is: nothing changed. Do not ask again for the same change.` },
+            answer: { refusal: `The owner kept ${request.subject}'s program guard as it is: nothing changed.` },
             outcome: { decision: "declined", ...opt("feedback", raised.reply.feedback) },
         };
     }
     return {
-        answer: { refusal: "The turn ended before anyone answered, so the guard is unchanged. Say which program the task needed, so the owner can add it on the Secrets view." },
+        answer: { refusal: "The turn ended before anyone answered, so the guard is unchanged. The owner can add a program on the Secrets view." },
         outcome: { decision: "unanswered" },
     };
 };
@@ -98,7 +98,7 @@ const widen = async (deps: ProgramGuardGateDeps, asks: HeldAsks<ProgramWidenVerd
         return {
             refusal:
                 `Only the owner can loosen ${request.subject}'s program guard, and there is no live conversation to ask in. ` +
-                "Do not retry: say which program the task needed, so the owner can add it on the Secrets view.",
+                "The owner can add a program on the Secrets view.",
         };
     }
     const asked = {
@@ -118,7 +118,6 @@ const widen = async (deps: ProgramGuardGateDeps, asks: HeldAsks<ProgramWidenVerd
                 notYet: "Nothing has changed yet",
                 again: "Make the same request again now, with the same programs.",
                 declinedSo: "the guard is unchanged",
-                refrain: "Do not ask again for the same change.",
             }),
             held: deps.hold.held,
             finished: deps.hold.finished(card.conversationId),

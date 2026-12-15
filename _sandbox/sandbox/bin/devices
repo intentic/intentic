@@ -116,7 +116,7 @@ ${EXEC_USAGE}
 
 Exit 0: done; the last line is what to use next. Exit 1: refused (the computer is offline, this caller may not act on
 it, its agent is too old, the path is outside its folders or taken, or the switch the work needs is off on its card), or
-the build failed: say so and carry on. Exit 2: misuse or a transport failure.`;
+the build failed. Exit 2: misuse or a transport failure.`;
 
 const die = (message, code = 2) => {
     // Agents discard stderr, so a failure must survive on the stream they read.

@@ -165,7 +165,7 @@ export const SHIELD_HOOKS: readonly CursorHookName[] = ["preToolUse", "beforeRea
 export const LIST_HOOKS: readonly CursorHookName[] = ["preToolUse", "beforeShellExecution", "beforeMCPExecution"];
 
 // Said when a call arrives naming no tool at all on a turn held to a list: nothing can tell whether the list allows it.
-const UNNAMED_CALL = "This call named no tool this turn's tool list could be checked against, so it was refused. Do not retry it: say plainly what you could not do.";
+const UNNAMED_CALL = "This call named no tool this turn's tool list could be checked against, so it was refused.";
 
 // A refusal, in the shape every hook that can refuse reads.
 // A type, not an interface, so it is a HookAnswer: an interface carries no index signature.
@@ -182,7 +182,7 @@ const SKILL_DIRS = ["/.agents/skills/", "/.claude/skills/", "/.cursor/skills/"] 
 // The refusal for a read of a withheld skill's files, or undefined.
 const deniedSkillRefusal = (path: string, withheld: readonly string[] | undefined): string | undefined => {
     const name = withheld?.find((skill) => SKILL_DIRS.some((dir) => path.includes(`${dir}${skill}/`)));
-    return name === undefined ? undefined : `The ${name} skill is not available to this conversation: its role or an approval gate withholds it. Carry on without it.`;
+    return name === undefined ? undefined : `The ${name} skill is not available to this conversation: its role or an approval gate withholds it.`;
 };
 
 // The handlers behind the socket's endpoints, each reading the payload shape its own hook sends.

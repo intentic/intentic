@@ -43,8 +43,7 @@ A few may be **gated to a named person**: using one raises a card for them and y
 account is not loaded into your turn at all, so it can look unconnected. For a credential that says it needs approval,
 or an account that looks unconnected, run `secrets gates` (what is gated and by whom); then
 `secrets request <id> --why "…"` for an account or connector (it mounts from the next turn), or just write the secret's
-reference and let the card go up for that one use. A refusal is somebody's decision: carry on without it and say plainly
-what you left undone.
+reference and let the card go up for that one use. A refusal is that person's decision.
 
 ## Managed stacks' secrets (deploy grants)
 

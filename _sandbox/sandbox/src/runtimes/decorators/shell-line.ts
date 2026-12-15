@@ -66,7 +66,7 @@ export interface ShellLines {
 const CommandInputSchema = z.object({ command: z.string() }).loose();
 
 const SECRETS_UNREADABLE =
-    "The sandbox's secrets could not be read, so this command's output could not be masked and it was not run. Retry once; if it fails again, say what you could not run.";
+    "The sandbox's secrets could not be read, so this command's output could not be masked and it was not run.";
 
 // The Claude loop's own Bash hooks, built once per runner so a call's PreToolUse and PostToolUse halves share what the
 // first kept of it: the rewrite before the line runs, the job filing after it returned.

@@ -200,7 +200,7 @@ describe("nobody answers the card", () => {
         const requestId = await cardUp();
         endTurn();
 
-        expect(await judged).toEqual({ refusal: 'The turn ended before anyone answered, so it was not run on "rog". Do not retry it unasked.' });
+        expect(await judged).toEqual({ refusal: 'The turn ended before anyone answered, so it was not run on "rog".' });
         expect(deadline.signal.aborted).toBe(false);
         expect(answers).toEqual([{ answer: "unanswered", outcome: "refused" }]);
         // Gone from the registry, so a press after the turn ended cannot send the command to the machine.
@@ -225,7 +225,7 @@ describe("somebody answers the card", () => {
         expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" })).toBe("settled");
 
         expect(await judged).toEqual({
-            refusal: 'The user declined this. Do not run it on "rog", and do not look for another way to achieve the same thing.',
+            refusal: 'The user declined this, so it did not run on "rog". Do not look for another way to achieve the same thing.',
         });
         expect(answers).toEqual([{ answer: "declined", outcome: "refused" }]);
     });
@@ -245,8 +245,8 @@ describe("the device would refuse it anyway", () => {
         expect(await judgeHostCommand(services, guards, { ...ASKED, command: "find ~/old-builds -depth -delete" })).toEqual({
             refusal:
                 'Refused: this command would delete files recursively on "rog", and its "Run destructive commands" switch is off, so the device ' +
-                'would refuse it even if the owner approved. Ask the owner to turn on "Run destructive commands" in rog\'s capability card, or run ' +
-                "a command that does not delete. Do not look for another spelling that gets past it.",
+                'would refuse it even if the owner approved. Only the owner can turn it on, in rog\'s capability card. ' +
+                "Do not look for another spelling that gets past it.",
         });
         expect(turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
         expect(answers).toEqual([]);
@@ -259,10 +259,9 @@ describe("the card outlives the call", () => {
         expect(first).toEqual({
             refusal:
                 'Still waiting for the owner: a card asks them to approve running this on "rog", and it has not run yet. Their answer is kept ' +
-                "for this exact command: make the same call again, with exactly the same command, to wait for it. You may also carry on with " +
-                "other work or end your turn: the card stays up until they answer, and if they allow it you are told to make this call again. " +
-                "Nothing is broken on the device and nothing refused this, so do not report it as refused or blocked. Do not run a different " +
-                "command to do the same thing.",
+                "for this exact command: make the same call again, with exactly the same command, to wait for it. The card stays up until they " +
+                "answer, and if they allow it you are told to make this call again, even after this turn ends. Nothing is broken on the device " +
+                "and nothing refused this. Do not run a different command to do the same thing.",
         });
         const requestId = await cardUp();
         // The press after the call gave up is recorded, not refused.
@@ -274,7 +273,7 @@ describe("the card outlives the call", () => {
         const again = judgeHostCommand(services, guards, ASKED);
         expect(await cardUp()).not.toBe(requestId);
         endTurn();
-        expect(await again).toEqual({ refusal: 'The turn ended before anyone answered, so it was not run on "rog". Do not retry it unasked.' });
+        expect(await again).toEqual({ refusal: 'The turn ended before anyone answered, so it was not run on "rog".' });
     });
 });
 
@@ -371,7 +370,7 @@ describe("a judge that gives no verdict", () => {
         expect(await judgeHostCommand(services, guards, { ...READ_KEY, conversationId: undefined })).toEqual({
             refusal:
                 "Held for the owner: The safety judge could not be reached, so this is asked about rather than run unjudged. " +
-                'This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat before running it on "rog".',
+                'This call arrived outside a live turn, so there was nowhere to ask them and it was not run on "rog".',
         });
     });
 
@@ -425,10 +424,9 @@ describe("text typed into the device", () => {
         expect(await judged).toEqual({
             refusal:
                 'Still waiting for the owner: a card asks them to approve typing this on "rog", and nothing has been typed yet. Their answer is ' +
-                "kept for this exact text: make the same call again with exactly the same text to wait for it. You may also carry on with other " +
-                "work or end your turn: the card stays up until they answer, and if they allow it you are told to make this call again. Nothing " +
-                "is broken on the device and nothing refused this, so do not report it as refused or blocked. Do not type a different command " +
-                "to do the same thing.",
+                "kept for this exact text: make the same call again with exactly the same text to wait for it. The card stays up until they " +
+                "answer, and if they allow it you are told to make this call again, even after this turn ends. Nothing is broken on the device " +
+                "and nothing refused this. Do not type a different command to do the same thing.",
         });
         await cardUp();
         const card = turnRunOf(fleet.conversations, CONVERSATION)
@@ -643,9 +641,8 @@ describe("the owner's guardrails", () => {
             refusal:
                 'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
                 `It has not run yet. It waits for them as a need (${need?.id ?? ""}) with no time limit, and this turn may end while it does: ` +
-                "if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. Do not retry it now, " +
-                "and do not run a different command to do the same thing. Nothing is broken and nothing refused it, so do not report it as " +
-                "refused or blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. " +
+                "if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. Nothing is broken and " +
+                "nothing refused it, and the same call made again meanwhile gets this same answer. Do not run a different command to do the same thing. " +
                 "Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
         });
         expect(need).toMatchObject({

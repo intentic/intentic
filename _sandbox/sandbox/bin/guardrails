@@ -19,7 +19,7 @@ const USAGE = `guardrails — what this sandbox stops for, and why (read-only)
   guardrails --json     the same as the daemon answers it
 
 Answers, loosest first. allow: it runs. queue: it does not run now and your turn does not wait; the call says it is
-queued for the owner, so carry on with other work and never route around it: their yes wakes this conversation to make
+queued for the owner; never route around it: their yes wakes this conversation to make
 the call again. ask: a card, and the call waits for the answer. never: refused.
 
 Outside all of it, always: the hard rule, steps only a person can do (pasting a value, a sign-in, a passkey), a
@@ -111,7 +111,7 @@ const main = async () => {
     }
     lines.push(
         "",
-        "queue: not run now; carry on with other work and never route around it, the owner's yes wakes this conversation.",
+        "queue: not run now; never route around it, the owner's yes wakes this conversation.",
         "Only the owner changes these, on Sandbox ▸ Guardrails. `guardrails --help` says what each answer means.",
     );
     process.stdout.write(`${lines.join("\n")}\n`);

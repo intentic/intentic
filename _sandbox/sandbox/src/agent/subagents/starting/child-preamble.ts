@@ -19,29 +19,7 @@ import { opensWithBrief } from "./child-brief.js";
 import { CHILDREN } from "../child-records.js";
 import type { SubagentRecord } from "../subagents.js";
 
-/* WHAT EVERY SUBAGENT IS TOLD, SO NO PARENT WRITES IT. The shinobi-society audit (2026-11-19) read 29 spawn prompts of
-   about 8.5k characters each: a report format in all 29, the repository described in 28, "never --release" in 28,
-   AGENTS.md rules copied in 26, memory limits in 25, "don't commit" in 19, where artifacts go in 17, which sibling owns
-   which files in 15, a hand-set `-j` in 13. The children still re-read AGENTS.md and the architecture page within their
-   first 15 calls, one of them eight times. What the sandbox knows better than any parent is said here, once, as a note on
-   the turn that carries the child's brief (child-brief.ts): its first turn, and every turn the sandbox starts on it again
-   while no model has read the brief. A turn resuming a session that already read both does not say it twice, and the
-   note never enters the brief itself, so a re-sent brief carries one. Every fact is read as the turn is planned (the
-   files on the path, where its work lands, its siblings, what is installed), so the note never states something the
-   sandbox has since changed. The parent's spawn tool says the sandbox does this (CHILD_BRIEF_WORDS below).
-
-   How a child gets the workspace's AGENTS.md files, per loop: the daemon composes the ones from the root down to where the
-   turn starts into every runtime's instructions (prompt/workspace-memory.ts) and switches off each loop's own reading of
-   them (Claude Code's agents-md mod, claude-builtins.ts; Codex's project_doc_max_bytes, codex-instructions.ts; OpenCode
-   and Pi skip project files), so "already in your instructions" is true of every loop. A repository's AGENTS.md below
-   the start folder is not on that path, and is named for the child to read. Only Claude Code still loads CLAUDE.md files
-   by itself, so only a Claude Code turn is told it does.
-
-   2026-11-30, an ADEMark-style run (a lead fanning four coding items out to four children): children told of an
-   artifacts folder wrote evidence files nobody asked for, and the four-part report ran long, 116K output tokens against
-   Claude Code's 86K on the same items. The folder is named only where the brief asks for evidence (screenshots,
-   recordings, artifacts), and the report is asked for in a few lines. Where evidence goes otherwise is already in every
-   turn's guidance. 2026-12-01: tests are asked for in proportion to the change, on both sides (TESTS_LINE). */
+// Environment and checkout facts attached to a child’s opening turn.
 
 // How many siblings the note names, and how many of each one's changed files.
 const SIBLINGS_NAMED = 5;
@@ -49,16 +27,8 @@ const FILES_NAMED = 3;
 const TASK_CHARS = 80;
 // Folders a workspace keeps that hold no repository whose rules a child would need.
 const NOT_REPOS: ReadonlySet<string> = new Set(["node_modules", "target", "dist"]);
-
-/** What a parent's spawn tool says the sandbox gives every subagent, so the parent leaves it out of the prompt. */
 export const CHILD_BRIEF_WORDS =
-    "The sandbox opens its first turn with a note of its own, computed as it starts, so leave these out of the prompt: the " +
-    "AGENTS.md files on its path (already in its instructions; it is told which repositories' own it must read), not to " +
-    "commit and where its work lands, a folder for any evidence you ask it for, your other subagents with the files each " +
-    "is changing, the build and test tools installed here (the queue sets build parallelism, so no `-j`), and a final " +
-    "report of a few lines (what changed, checks run and their results, decisions taken, what is unverified). " +
-    "Write the task itself: what to do, where, and how you will judge it done. Its note already says how much to test, so add " +
-    "no test requirement the task itself does not make.";
+    "The child receives a sandbox note with its instruction files, checkout and landing state, siblings, available build tools and artifact path. It sees the supplied prompt, not this conversation.";
 
 // Where a subagent's finished work goes, as the registry reads it now (land-target.ts): into its parent's checkout, held
 // for a parent that judges its children first, into the main tree its parent works in, or onto the main tree by the
@@ -102,26 +72,25 @@ export interface ChildPreambleFacts {
 const code = (text: string): string => `\`${text}\``;
 
 const listed = (items: readonly string[], named = items.length): string =>
-    [...items.slice(0, named).map((item) => (item === "you" ? item : code(item))), ...(items.length > named ? [`${items.length - named} more`] : [])].join(", ");
+    [
+        ...items.slice(0, named).map((item) => (item === "you" ? item : code(item))),
+        ...(items.length > named ? [`${items.length - named} more`] : []),
+    ].join(", ");
 
 const instructionsLine = ({ memory, claudeMd }: ChildPreambleFacts): string => {
     const { kept, notGiven } = memory;
-    const given = kept.length === 0 ? `No ${code(MEMORY_FILE)} is on your path.` : `${listed(kept)} ${kept.length === 1 ? "is" : "are"} already in your instructions: do not read ${kept.length === 1 ? "it" : "them"} again.`;
-    const not = notGiven.length === 0 ? "" : ` Not in your instructions, so read a repository's own before you change it: ${listed(notGiven)}.`;
+    const given =
+        kept.length === 0
+            ? `No ${code(MEMORY_FILE)} is on your path.`
+            : `${listed(kept)} ${kept.length === 1 ? "is" : "are"} already in your instructions.`;
+    const not = notGiven.length === 0 ? "" : ` Repository instruction files not included here: ${listed(notGiven)}.`;
     const claude = claudeMd ? " Claude Code loads `CLAUDE.md` files by itself." : "";
     return `- Instructions: ${given}${not}${claude}`;
 };
-
-// Who answers it, in place of the paragraphs its system prompt holds for a person at the composer. They stay there, so a
-// child's system prompt is its parent's word for word and both read one cached prefix (guidance.ts personFacing,
-// child-prompt-parity.test.ts); until 2026-12-03 the guidance swapped them for a child, and the sentences below were that
-// swap's own. Said wherever the note is: every runtime's guidance carries those paragraphs.
 const answersLine = ({ planMode }: ChildPreambleFacts): string =>
-    "- Who reads you: your parent, not a person. It briefed this task, answers your question card and reads your final " +
-    'report, so where your instructions say "the user", read your parent. Decide what you can yourself and ask it only ' +
-    `what is genuinely its call.${planMode ? " Do not enter plan mode: a plan's approval waits for the owner, not your parent." : ""} ` +
-    "The paragraphs on redirecting a person's message and on keeping a rule the owner states do not apply: your brief is " +
-    "your parent's words.";
+    `- Your parent supplied this task, receives your question cards and reads your final response.${
+        planMode ? " Plan approvals go to the owner rather than your parent." : ""
+    }`;
 
 const LANDING_WORDS = {
     parent: "When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
@@ -133,7 +102,8 @@ const LANDING_WORDS = {
 
 const siblingLine = (sibling: SiblingFacts): string => {
     const task = sibling.task === undefined ? "" : ` ("${sibling.task.slice(0, TASK_CHARS)}")`;
-    const after = sibling.status === "pending" && sibling.after !== undefined && sibling.after.length > 0 ? `, starts after ${listed(sibling.after)}` : "";
+    const after =
+        sibling.status === "pending" && sibling.after !== undefined && sibling.after.length > 0 ? `, starts after ${listed(sibling.after)}` : "";
     const files = sibling.files.length === 0 ? "" : `; changed, not landed: ${listed(sibling.files, FILES_NAMED)}`;
     return `  - ${code(sibling.id)}${task}: ${sibling.status}${after}${files}`;
 };
@@ -145,32 +115,23 @@ const siblingLines = ({ siblings, moreSiblings }: ChildPreambleFacts): string[] 
               "- Siblings, your parent's other subagents, as they stood when this turn began:",
               ...siblings.map(siblingLine),
               ...(moreSiblings > 0 ? [`  - and ${moreSiblings} more (\`agents ls\`)`] : []),
-              "  Ask your parent before you edit a file a sibling is changing.",
           ];
 
 const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
     const lines = [
-        tools.queue ? "  - The heavy-command queue sets build and test parallelism (cargo's `-j` and test threads included) and takes turns across conversations: pass no `-j` and take no turns by hand." : undefined,
-        tools.quiet
-            ? "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run."
+        tools.queue
+            ? "  - The heavy-command queue sets build and test parallelism (cargo's `-j` and test threads included) and takes turns across conversations."
             : undefined,
-        tools.base ? "  - `base run <command>` runs a command at the commit your work started from, to tell a failure you caused from one you found." : undefined,
+        tools.quiet ? "  - `quiet -- <command>` runs one command at a time sandbox-wide after every running build ends." : undefined,
+        tools.base
+            ? "  - `base run <command>` runs a command at the commit your work started from, to tell a failure you caused from one you found."
+            : undefined,
         tools.digest
-            ? "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours."
+            ? "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too."
             : undefined,
     ].filter((line) => line !== undefined);
     return lines.length === 0 ? [] : ["- Builds and tests:", ...lines];
 };
-
-// How much to test, said once here and nowhere else (2026-12-01, ADEMark C1). Briefed to test "every bullet above", four
-// children wrote 131K output tokens against Claude Code's 86K on the same items; then a lead told to "ask for tests in
-// proportion" added a test requirement to every brief, and an "edge cases" line and "your before, beside your after" sent
-// children re-proving old behaviour on copies of the original code. Output is most of a child's wall time and cost.
-const TESTS_LINE = "- Tests: the ones the task asks for or the change plainly needs, a few focused cases; not one per sentence of the task.";
-
-const REPORT_LINE =
-    "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their " +
-    "results, decisions the task left open, what you did not verify.";
 
 // A brief asking for something to look at or keep beside the work, rather than the work itself.
 const EVIDENCE = /\b(?:screenshots?|screen captures?|recordings?|videos?|artifacts?|evidence)\b/iu;
@@ -187,16 +148,16 @@ export const childPreambleText = (facts: ChildPreambleFacts): string =>
         "",
         answersLine(facts),
         instructionsLine(facts),
-        `- Your work: do not commit or push. ${LANDING_WORDS[facts.landing]}`,
-        ...(facts.artifacts === undefined ? [] : [`- Artifacts (screenshots, logs, probe scripts) go in ${code(`${facts.artifacts}/`)}, never in a repository.`]),
+        `- Your work: ${LANDING_WORDS[facts.landing]}`,
+        ...(facts.artifacts === undefined ? [] : [`- Artifacts (screenshots, logs, probe scripts) go in ${code(`${facts.artifacts}/`)}.`]),
         ...(facts.after === undefined || facts.after.length === 0
             ? []
-            : [`- You started once ${listed(facts.after)} had finished: ${facts.after.length === 1 ? "its" : "their"} work is in your checkout already.`]),
+            : [
+                  `- You started once ${listed(facts.after)} had finished: ${facts.after.length === 1 ? "its" : "their"} work is in your checkout already.`,
+              ]),
         ...siblingLines(facts),
-        ...(facts.scope === undefined ? [] : [`- Checkout scope: only ${listed(facts.scope)} and repository root-level files are present. Keep your changes within those folders; work outside them does not belong to this child.`]),
+        ...(facts.scope === undefined ? [] : [`- Checkout scope: only ${listed(facts.scope)} and repository root-level files are present.`]),
         ...toolLines(facts),
-        TESTS_LINE,
-        REPORT_LINE,
     ].join("\n");
 
 /** Where a subagent keeps what it makes while it works, beside every other conversation's artifacts. */
@@ -264,7 +225,10 @@ const siblingsOf = (deps: ChildPreambleDeps, childId: string, parentId: string):
         .filter((row) => row.kind === "spawned" && row.id !== childId)
         .toSorted((left, right) => Number(subagentRunning(right)) - Number(subagentRunning(left)) || right.startedAt - left.startedAt)
         .map((row) => {
-            const after = deps.conversations.holdings(CHILDREN).get(row.id)?.after?.map((id) => (id === childId ? "you" : id));
+            const after = deps.conversations
+                .holdings(CHILDREN)
+                .get(row.id)
+                ?.after?.map((id) => (id === childId ? "you" : id));
             return { id: row.id, task: row.description, status: row.status, after, files: deps.inFlight?.pathsOf(row.id) ?? [] };
         });
 
@@ -278,7 +242,9 @@ const toolsInstalled = async (outputCleaners: string): Promise<ChildPreambleFact
 const HEAVY_BUILD_FILES = ["Cargo.toml", "CMakeLists.txt", "Makefile", "build.gradle", "build.gradle.kts", "pom.xml", "WORKSPACE", "BUILD.bazel"];
 const heavyBuildAt = async (turn: Pick<ChildTurn, "root" | "start">): Promise<boolean> => {
     const found = await Promise.all(
-        [...new Set([turn.root, turn.start])].flatMap((dir) => HEAVY_BUILD_FILES.map(async (file) => (await stat(join(dir, file)).catch(undefinedIfMissing)) !== undefined)),
+        [...new Set([turn.root, turn.start])].flatMap((dir) =>
+            HEAVY_BUILD_FILES.map(async (file) => (await stat(join(dir, file)).catch(undefinedIfMissing)) !== undefined),
+        ),
     );
     return found.includes(true);
 };

@@ -132,7 +132,7 @@ export const createSecretTickets = ({ hub, callTimeoutMs, now = Date.now }: Secr
             if (!listed.data.tools.some((tool) => tool.name === WEBEXT_TICKET_TOOL)) {
                 return {
                     ok: false,
-                    refusal: `The Intentic extension in "${card}" is too old to type a stored secret. Ask the owner to update it (or reinstall it from the store), then try again.`,
+                    refusal: `The Intentic extension in "${card}" is too old to type a stored secret: the owner updates it, or reinstalls it from the store.`,
                 };
             }
             if (cancelled(signal)) {

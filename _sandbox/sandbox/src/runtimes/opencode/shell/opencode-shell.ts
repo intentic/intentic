@@ -202,7 +202,7 @@ const OutputSchema = z.object({ session: z.string(), run: z.string().optional(),
 const DoneSchema = z.object({ run: z.string() });
 
 // What the script prints instead of running, when the daemon could not say how.
-export const NOT_PREPARED = "Not run: the sandbox daemon could not prepare this command, so it was not run. Do not retry it in a loop.";
+export const NOT_PREPARED = "Not run: the sandbox daemon could not prepare this command.";
 
 // The words a masked run's output is withheld with once the daemon no longer holds the route it was prepared with.
 export const RUN_GONE = "the turn this command was started for has ended, so nothing could mask what it printed";

@@ -9,8 +9,7 @@ import { opt } from "../../opt.js";
 import { ownerStamp } from "../../seams/workload-stamp.js";
 
 // After a Grep that found nothing, what one changed switch would have found (@intentic/text-search's probes): any case,
-// gitignored files, the pattern as plain text. A bare zero sends an agent through casing variants one call at a time;
-// this names the cause and the files in the same result. Shell searches get the same line from the output filter
+// gitignored files, the pattern as plain text. The result names the matching files. Shell searches get the same line from the output filter
 // (output-cleaners' search-probes.mjs), which covers every provider whose shell runs through the terminal panel.
 
 // Claude Code's Grep runs rg with --hidden and these left out (its GrepTool, read from the 0.3.332 CLI: `--hidden
@@ -21,7 +20,7 @@ const GREP_EXCLUDED = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
 const GREP_LABELS = {
     case: 'case-insensitive ("-i": true)',
     ignored: "in gitignored files, which Grep skips (rg -u in Bash searches them)",
-    literal: "as literal text (escape the regex metacharacters)",
+    literal: "as literal text",
 } as const satisfies ProbeLabels;
 
 const GrepInputSchema = z.object({

@@ -7,8 +7,7 @@ and not a computer: there is no shell. It holds their messages, their accounts a
 their pocket, and **it shows a notification for as long as you are connected**.
 
 The phone is asleep most of the time. Your first call wakes it: it may take up to twenty seconds, and if it does not
-come the call says the phone is asleep. That means a phone with no signal or switched off: say so and stop rather
-than retrying in a loop.
+come the call says the phone is asleep. That means a phone with no signal or switched off.
 
 ## Tools
 

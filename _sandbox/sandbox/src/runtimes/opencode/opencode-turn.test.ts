@@ -429,7 +429,7 @@ describe("a form the session raises", () => {
         expect(await turn.queue.next(turn.clock, undefined)).toEqual({ type: "intentic.wake" });
     });
 
-    test("dismissed on its card is cancelled with words telling the model to carry on", async () => {
+    test("dismissed on its card is cancelled with words saying it got no answer", async () => {
         const calls: string[] = [];
         const turn = reading(formClient(calls), async () => ({ kind: "question", requestId: "r1", cancelled: true }));
 

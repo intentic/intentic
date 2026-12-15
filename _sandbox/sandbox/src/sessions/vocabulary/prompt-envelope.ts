@@ -49,9 +49,9 @@ export const IN_FLIGHT_NOTE_HEADER = `## ${IN_FLIGHT_NOTE_TITLE}`;
 // What the sandbox tells every spawned subagent with its brief (agent/subagents/starting/child-preamble.ts), so no parent writes it.
 export const CHILD_NOTE_TITLE = "You are a subagent";
 export const CHILD_NOTE_HEADER = `## ${CHILD_NOTE_TITLE}`;
-// Said beside a person's message that reads like a lasting rule (agent/prompt/remember-note.ts): how to keep it.
-export const REMEMBER_NOTE_TITLE = "Keeping a rule the owner states";
-export const REMEMBER_NOTE_HEADER = `## ${REMEMBER_NOTE_TITLE}`;
+// Retired note; retained so stored prompts still parse as notes.
+const REMEMBER_NOTE_TITLE = "Keeping a rule the owner states";
+const REMEMBER_NOTE_HEADER = `## ${REMEMBER_NOTE_TITLE}`;
 export const CHECKPOINT_NOTE_HEADER = "## Your uncommitted work was committed";
 export const CHECKPOINT_NOTE_TITLE = "Uncommitted work committed";
 // Given when a `/`-leading prompt names no command (agent-commands.ts); its job is positional, so the CLI's slash
@@ -92,9 +92,9 @@ export const INJECTED: readonly { readonly header: string; readonly title: strin
     { header: CHECKPOINT_NOTE_HEADER, title: CHECKPOINT_NOTE_TITLE },
     // Which other live conversations change the same files, named once each (conversations/files-in-flight.ts).
     { header: IN_FLIGHT_NOTE_HEADER, title: IN_FLIGHT_NOTE_TITLE },
-    // How a subagent's work lands, its siblings, its tools and its report's shape (agent/subagents/starting/child-preamble.ts).
+    // A subagent's checkout, landing state, siblings and tools (agent/subagents/starting/child-preamble.ts).
     { header: CHILD_NOTE_HEADER, title: CHILD_NOTE_TITLE },
-    // How to keep a rule the person's message seems to state, said only beside such a message (agent/prompt/remember-note.ts).
+    // Retired; still parsed out of stored prompts.
     { header: REMEMBER_NOTE_HEADER, title: REMEMBER_NOTE_TITLE },
     // Keep the parser's title aligned with the typed note.
     { header: LANDING_CHECKS_NOTE_HEADER, title: LANDING_CHECKS_NOTE_TITLE },

@@ -182,7 +182,7 @@ const setupLine = (status: ProjectSetupStatus, reach: InstallReach): string => {
         case "main-tree":
             return `${needs} Run it there if the task needs it: this turn works in the main tree, so the install serves every conversation.`;
         case "ask-owner":
-            return `${needs} Do not run it inside this turn; ask the owner to install it, or add what the task needs to the manifest: it installs when the work lands.`;
+            return `${needs} It cannot be run inside this turn: the owner installs it, or what the task needs added to the manifest installs when the work lands.`;
     }
 };
 
@@ -194,7 +194,7 @@ export const setupNoticeFor = (statuses: readonly ProjectSetupStatus[], reach: I
     }
     const lines = pending.map((status) =>
         status.state === "unsupported"
-            ? `- ${where(status)}: needs \`${status.recipe.manager}\`, which is not installed in this sandbox. Do not attempt the install; say so if it blocks the task.`
+            ? `- ${where(status)}: needs \`${status.recipe.manager}\`, which is not installed in this sandbox, so nothing here can install it.`
             : setupLine(status, reach),
     );
     const staleLines = stale.map((status) => `- ${where(status)}: ${behindSummary(status)}.`);

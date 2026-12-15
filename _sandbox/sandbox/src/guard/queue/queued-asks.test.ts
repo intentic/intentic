@@ -141,21 +141,20 @@ test("the yes's wake names the folder and environment beside the command, so the
     );
 });
 
-test("words the agent reads: queued as a need, nothing ran, not to retry or go around it, and that the turn may end", () => {
+test("words the agent reads: queued as a need, nothing ran, not to go around it, and that the turn may end", () => {
     const words = callWords({ gate: "device-command", device: "rog", program: COMMAND, how: "command" });
     expect(queuedWords("this turn took in outside content (a fetched web page)", words, "need-q1")).toBe(
         'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
             "It has not run yet. It waits for them as a need (need-q1) with no time limit, and this turn may end while it does: if they " +
-            "allow it, this conversation is woken to make this exact call again, and it goes through then, once. Do not retry it now, and do not " +
-            "run a different command to do the same thing. Nothing is broken and nothing refused it, so do not report it as refused or " +
-            "blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. Only the owner " +
-            "changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
+            "allow it, this conversation is woken to make this exact call again, and it goes through then, once. Nothing is broken and nothing " +
+            "refused it, and the same call made again meanwhile gets this same answer. Do not run a different command to do the same thing. " +
+            "Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
     );
     expect(queuedWake(words, { decision: "approved" })).toBe(
         'The owner allowed running this on "rog", which the owner\'s guardrails had queued for them. It has not run yet:\n\n' +
             "```\nrm -rf ~/old-builds\n```\n\n" +
             "Run it now with exactly the same call: the same tool, the same command and the same arguments. The yes is kept for that " +
-            "exact call and used once; anything different is decided afresh.\n\nThen continue the task.",
+            "exact call and used once; anything different is decided afresh.",
     );
     expect(queuedWake(words, { decision: "declined", note: undefined })).toBeUndefined();
 });

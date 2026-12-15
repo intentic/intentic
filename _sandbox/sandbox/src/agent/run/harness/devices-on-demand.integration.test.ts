@@ -10,7 +10,15 @@ const chrome: McpServerConfig = { type: "http", url: "http://127.0.0.1:1/mcp/chr
 const reach = {
     ids: ["rog", "omen"],
     self: "rog",
-    machines: [{ id: "rog", environments: [{ key: "native", home: "C:\\Users\\radar" }, { key: "wsl:archlinux", distro: "archlinux", home: "/home/radar" }] }],
+    machines: [
+        {
+            id: "rog",
+            environments: [
+                { key: "native", home: "C:\\Users\\radar" },
+                { key: "wsl:archlinux", distro: "archlinux", home: "/home/radar" },
+            ],
+        },
+    ],
 };
 
 // The loader through the SDK server's own registry; `_registeredTools` is private to McpServer, hence the cast.
@@ -181,7 +189,10 @@ test("a session whose loader added devices starts its later turns with them, aft
     expect(afterRestart.sets).toBe(0);
 
     // A turn that starts a new session drops the note, and that session's next turn starts without them.
-    expect((await turnOf(restarted.devicesOnDemand, history, "kept-1", false, { devices: "connection refused" })).started).toEqual(["chrome", REACH_SERVER]);
+    expect((await turnOf(restarted.devicesOnDemand, history, "kept-1", false, { devices: "connection refused" })).started).toEqual([
+        "chrome",
+        REACH_SERVER,
+    ]);
     expect(noted("kept-1")).toBe(false);
     expect((await turnOf(restarted.devicesOnDemand, history, "kept-1", true)).started).toEqual(["chrome", REACH_SERVER]);
 
@@ -193,7 +204,7 @@ test("a session whose loader added devices starts its later turns with them, aft
 
 // The guidance only points at the loader (guidance-reach.ts devicesPointer) and each computer's skill line only names it,
 // so what a turn needs to work on one arrives here, once, when it reaches for one.
-test("the loader's answer carries how to work on the computers, and its description says when to call it", async () => {
+test("the loader describes the computers and the tools it loads", async () => {
     const session = sessionHandle(undefined, undefined);
     const { servers } = await devicesOnDemand({ devices }, session, reach, false);
     session.started({ setMcpServers: async () => ({ added: ["devices"], removed: [], errors: {} }) }, servers);
@@ -204,9 +215,8 @@ test("the loader's answer carries how to work on the computers, and its descript
         "`gpu-run --on <device>`",
         "`rog` is ONE computer with 2 environments",
         "The same files have two names",
-        "anything that restarts, updates, rebuilds or removes THIS sandbox ends your own turn mid-sentence, so say so and get a yes first",
+        "anything that restarts, updates, rebuilds or removes THIS sandbox ends your own turn mid-sentence and requires the owner's confirmation",
         "a skill of its own name",
-        '"my machine"',
     ]) {
         expect(text).toContain(fact);
     }
@@ -215,6 +225,6 @@ test("the loader's answer carries how to work on the computers, and its descript
 
     const description = registryOf(servers)["_registeredTools"]["devices"]?.description ?? "";
     expect(description).toContain("rog, omen");
-    expect(description).toContain("before your first action on one");
+    expect(description).toContain("tools for the rest");
     expect(description.length).toBeLessThan(400);
 });

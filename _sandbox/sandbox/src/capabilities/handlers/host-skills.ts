@@ -91,14 +91,13 @@ every guard by), and never a binary pasted through \`write_file\`.
    changes system settings, or touches a file you did not create, say what you are about to do and get a yes.
    Reading, listing and screenshots need no ceremony.
 3. **A refusal is an answer.** If a call comes back saying a scope is off or a path is outside the allowed roots,
-   that is the owner's decision, not a transient failure. Tell them which switch to flip on the capability card.
+   that is the owner's decision, not a transient failure. The switch is on the capability card.
    Never look for a way around it: there isn't one, and trying reads as an attack.
 4. **One call, not ten.** Every call is a round trip to a machine that may be on hotel wifi. Write a small script
    and run it once instead of chaining ten commands and reasoning between each.
 5. **Never paste a secret into a command.** Command lines are visible in the machine's process list and are
    written to this machine's audit log.
-6. **If the machine is offline** the tool says so plainly. It means a closed lid or a dropped network: report it,
-   do not retry in a loop.
+6. **If the machine is offline** the tool says so plainly. It means a closed lid or a dropped network.
 
 ## If this device is the one running your sandbox
 

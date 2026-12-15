@@ -106,7 +106,7 @@ const standing = (request: WidenRequest): string =>
 
 // What a call that stopped waiting on a card reads: nothing happened yet, the card is up, and how to collect its answer.
 const STILL_WAITING =
-    "The card stays up until it is answered. Make exactly the same call again to collect the answer, or carry on with other work and end your turn: if it is allowed after, you are woken to make the call again.";
+    "The card stays up until it is answered. Exactly the same call made again collects the answer; if it is allowed after this turn ends, you are woken to make the call again.";
 
 const widen = async (deps: HostGuardGateDeps, asks: HeldAsks<WidenVerdict>, request: WidenRequest): Promise<WidenVerdict> => {
     const card = cardRun(deps, request.conversationId);
@@ -116,7 +116,7 @@ const widen = async (deps: HostGuardGateDeps, asks: HeldAsks<WidenVerdict>, requ
         return {
             refusal:
                 `Only the owner can loosen ${request.subject}'s host guard, and there is no live conversation to ask in. ` +
-                "Do not retry: say which host the task needed, so the owner can add it on the Secrets view.",
+                "The owner can add a host on the Secrets view.",
         };
     }
     const asked = {
@@ -136,7 +136,6 @@ const widen = async (deps: HostGuardGateDeps, asks: HeldAsks<WidenVerdict>, requ
                 notYet: "Nothing has changed yet",
                 again: "Make the same request again now, with the same hosts.",
                 declinedSo: "the guard is unchanged",
-                refrain: "Do not ask again for the same change.",
             }),
             held: deps.hold.held,
             finished: deps.hold.finished(card.conversationId),
@@ -172,13 +171,13 @@ const askToWiden = async (deps: HostGuardGateDeps, card: LiveCard, request: Wide
     }
     if (raised.decision === "declined") {
         return {
-            answer: { refusal: `${declinedOf(request)}: nothing changed. Do not ask again for the same change.` },
+            answer: { refusal: `${declinedOf(request)}: nothing changed.` },
             outcome: { decision: "declined", ...opt("feedback", raised.reply.feedback) },
         };
     }
     return {
         answer: {
-            refusal: `The turn ended before anyone answered, so the guard is unchanged. Say which host the task needed, so the owner can add it on the Secrets view.`,
+            refusal: `The turn ended before anyone answered, so the guard is unchanged. The owner can add a host on the Secrets view.`,
         },
         outcome: { decision: "unanswered" },
     };
@@ -245,7 +244,7 @@ const askToSend = async (
         return {
             answer: refusal(
                 sentence,
-                "The turn ended before anyone answered, so it was not used. Carry on without it and say what you left undone; ask again only if somebody is around.",
+                "The turn ended before anyone answered, so it was not used.",
             ),
             outcome: { decision: "unanswered" },
         };
@@ -255,7 +254,7 @@ const askToSend = async (
         return {
             answer: refusal(
                 sentence,
-                feedback || "The person declined: it was not used. Do not retry, and do not look for another way to send it there.",
+                feedback || "The person declined: it was not used. Do not look for another way to send it there.",
             ),
             outcome: { decision: "declined", ...opt("feedback", feedback) },
         };
@@ -345,8 +344,7 @@ const readUse = async (
         return {
             allow: false,
             reason:
-                "The secret could not be used: the owner's secret host guards could not be read, so it was refused rather than sent on a guess. " +
-                "Do not retry: tell the owner their secret host guards are unreadable.",
+                "The secret could not be used: the owner's secret host guards could not be read, so it was refused rather than sent on a guess.",
         };
     }
 };
@@ -395,7 +393,7 @@ const holdUse = async (deps: HostGuardGateDeps, cards: HeldAsks<HostGuardVerdict
     }
     if (held.rule === "queue") {
         return queue === undefined
-            ? refusal(sentence, "There is nowhere to queue it for the owner: it was not used. Do not retry: carry on without it, and say what you left undone.")
+            ? refusal(sentence, "There is nowhere to queue it for the owner: it was not used.")
             : queue.queue(queuedCall, () => sendNeed(input, held, card.conversationId));
     }
     return cards.ask(asked, {
@@ -421,13 +419,13 @@ const answerHeld = async (
         const why = held.decision === undefined ? "" : `, ${guardrailSourceWords(held.decision)}`;
         return refusal(
             sentence,
-            `Your owner's guardrails do not let ${both(names)} go there${why}: it was not used. Do not retry, and do not look for another way to send it there.`,
+            `Your owner's guardrails do not let ${both(names)} go there${why}: it was not used. Do not look for another way to send it there.`,
         );
     }
     if (card === undefined) {
         return refusal(
             sentence,
-            `There is no live conversation to ask in: it was not used. Do not retry: carry on without it, and say what you left undone. ${TO_SEND_FREELY}`,
+            `There is no live conversation to ask in: it was not used. ${TO_SEND_FREELY}`,
         );
     }
     if (await passed(deps, card.conversationId, names)) {

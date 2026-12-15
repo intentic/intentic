@@ -179,7 +179,7 @@ export const terminalHelpServer = (deps: TerminalHelpDeps): McpSdkServerConfigWi
                     deps.push(resolved);
                     const note = reply.note === undefined || reply.note === "" ? "" : ` They say: ${reply.note}`;
                     if (!reply.helped) {
-                        return ok(`The owner could not help right now: note where you are stuck and continue with what you can.${note}`);
+                        return ok(`The owner could not help right now.${note}`);
                     }
                     // Reads back whatever the owner ended on; wrapped, since these are a command's bytes and could be
                     // anyone's, matching how Bash wraps output that touched the open internet. Only that field, not the

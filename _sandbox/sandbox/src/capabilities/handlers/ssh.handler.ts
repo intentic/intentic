@@ -51,7 +51,7 @@ to manage: \`ssh <alias>\` is already configured (host, user, port, key).
 Keys are held by the sandbox's ssh agent, which your shell reaches through \`SSH_AUTH_SOCK\`: ssh, scp, rsync and git
 use it without any flag, and there is no private key file to read or pass with \`-i\`. Keep \`SSH_AUTH_SOCK\` as it is.
 A machine whose owner gated it raises an approval card the first time you connect; if that signature is refused, ssh
-says "agent refused operation": do not retry, say what you left undone.
+says "agent refused operation".
 
 If a machine uses password auth, a \`~/.ssh/intentic-hosts/<alias>.pass\` file exists: prefix the command with
 \`sshpass -f ~/.ssh/intentic-hosts/<alias>.pass\`, e.g. \`sshpass -f ~/.ssh/intentic-hosts/<alias>.pass ssh <alias> "uptime"\`.
@@ -64,8 +64,8 @@ there with \`as-admin\`, piping the password in by reference so it is filled in 
 \`printf '%s\\n' '{{secret:<alias>/adminPassword}}' | ~/.ssh/intentic-hosts/as-admin <alias> 'apt-get install -y htop'\`
 
 It types the password to sudo or su, whichever the card says, and answers with the command's output and exit code. A
-machine with no \`.admin\` file has no admin password: ask the owner to add one on its SSH card (Admin password)
-rather than looking for another way in, and do not hand out lasting root access (a NOPASSWD sudoers line, an added
+machine with no \`.admin\` file has no admin password; the owner adds one on its SSH card (Admin password).
+Do not look for another way in, or hand out lasting root access (a NOPASSWD sudoers line, an added
 key for root) unless the owner asked for it.
 
 Notes: first connect to a machine auto-accepts its host key (accept-new). \`<alias>\` is the name the machine was

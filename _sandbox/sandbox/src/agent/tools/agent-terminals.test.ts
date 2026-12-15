@@ -533,7 +533,7 @@ const overrun = async (hooks: ReturnType<typeof bashTmuxHooks>, conversationId: 
     return { id, dir, told };
 };
 
-test("a call that came back at a prompt is told to stop it and run it so it cannot ask, never to wait on it", async () => {
+test("a call that came back at a prompt is told how to end it and run it so it cannot ask, never to wait on it", async () => {
     const jobs = withTerminalHandoff({ conversationId: "conv-at-prompt", profile: {}, conversations: actors }, true, true);
     const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, jobs);
     const { id, dir, told } = await overrun(
@@ -542,9 +542,9 @@ test("a call that came back at a prompt is told to stop it and run it so it cann
         (at) => `\n--- waiting for input: npm exec eslint src/a.vue (pid 4242)\n--- command still running in tmux window run · output so far: ${at}/out`,
     );
     expect(told).toContain("That command is waiting for input: npm exec eslint src/a.vue (pid 4242) is blocked reading its terminal");
-    expect(told).toContain(`stop it with the \`stop\` tool (target "${id}"`);
+    expect(told).toContain(`The \`stop\` tool (target "${id}") ends it`);
     // The hand-off by the name the tool list shows, with how to load it where it waits behind ToolSearch.
-    expect(told).toContain("hand them its terminal with `mcp__terminal__request_help` (load it first with ToolSearch `select:mcp__terminal__request_help`) instead");
+    expect(told).toContain("`mcp__terminal__request_help` (load it first with ToolSearch `select:mcp__terminal__request_help`) hands its terminal, still running, to a person");
     expect(told).not.toContain("`wait` tool");
     rmSync(dir, { recursive: true, force: true });
 });
@@ -554,8 +554,8 @@ test("a call that came back at a prompt is told to stop it and run it so it cann
 test("an overrun whose output ends at a password prompt names the hand-off; a plain overrun, or a turn without the tool, does not", async () => {
     const handed = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, withTerminalHandoff({ conversationId: "conv-handoff", profile: {}, conversations: actors }, true, false));
     const prompted = await overrun(handed, "conv-handoff", (at) => `Enter passphrase for key '/root/.ssh/id_ed25519':\n\n--- command still running in tmux window run · output so far: ${at}/out`);
-    expect(prompted.told).toContain("Its output ends at what looks like a prompt: if only a person can answer it");
-    expect(prompted.told).toContain("hand them its terminal with `mcp__terminal__request_help`:");
+    expect(prompted.told).toContain("Its output ends at what looks like a prompt.");
+    expect(prompted.told).toContain("`mcp__terminal__request_help` hands its terminal, still running, to a person");
     expect(prompted.told).not.toContain("ToolSearch");
     rmSync(prompted.dir, { recursive: true, force: true });
     const plain = await overrun(handed, "conv-handoff", (at) => `building…\n\n--- command still running in tmux window run · output so far: ${at}/out`);
@@ -580,7 +580,7 @@ test("a call that ended at once at a one-time-password prompt is told to run it 
         await postToolUse(hooks, { stdout: "npm error code EOTP\nnpm error This operation requires a one-time password from your authenticator.\n--- [exit 1, 2s]", stderr: "" }),
     ).hookSpecificOutput;
     const told = specific?.hookEventName === "PostToolUse" ? (specific.additionalContext ?? "") : "";
-    expect(told).toContain("run it again with `</dev/tty` so it waits at the prompt, then hand them its terminal with `oc_terminal_request_help`");
+    expect(told).toContain("Run with `</dev/tty`, it waits at the prompt, and `oc_terminal_request_help` hands that terminal to a person");
     await rewritten({ command: "pnpm test" }, hooks);
     expect(await postToolUse(hooks, { stdout: "✓ rejects a wrong password\n12 pass\n", stderr: "" })).toEqual({});
 });
@@ -594,7 +594,7 @@ test("an overrun filed by a turn that hears news starts the job's news and says 
     const { id, dir, told } = await overrun(hooks, "conv-overrun-news", (at) => `--- command still running in tmux window run · output so far: ${at}/out`);
     expect(started).toEqual([id]);
     expect(told).toContain("will be said into your turn by itself");
-    expect(told).toContain(`the \`wait\` tool (target "${id}")`);
+    expect(told).toContain(`The \`wait\` tool (target "${id}")`);
     rmSync(dir, { recursive: true, force: true });
     const quiet = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, { conversationId: "conv-overrun-quiet", profile: {}, conversations: actors });
     const plain = await overrun(quiet, "conv-overrun-quiet", (at) => `--- command still running in tmux window run · output so far: ${at}/out`);

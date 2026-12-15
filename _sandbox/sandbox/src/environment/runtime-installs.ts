@@ -12,8 +12,7 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
 
-// Ledger of tools installed into the container at runtime, written by the harness (the install-steering hook), not the
-// model. Lives under /work so it survives container recreates; recurrence counts per session, not per command. Carries
+// Ledger of tools installed into the container at runtime, written by the command gate. Lives under /work so it survives container recreates; recurrence counts per session, not per command. Carries
 // the drift snapshot too, machine-scoped where the ledger is workspace-scoped.
 
 export const runtimeInstallsDocument = defineDocument({

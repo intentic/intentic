@@ -193,7 +193,7 @@ SPAWN AND SUPERVISE
                                        hand a task to another sandbox the person this conversation works for
                                        is in, as them, with no link: it runs there with their access and
                                        their accounts, and they read it there. The first time, a card asks
-                                       them to allow it (exit 3: carry on, ask again once they have).
+                                       them to allow it (exit 3: asking again works once they have).
                                        Either way, a contact of this sandbox that gives it tasks, named by its
                                        name or address (\`messages contacts\`), takes the task first, as a
                                        message under its grant; its status is sent back as it moves
@@ -202,9 +202,8 @@ SPAWN AND SUPERVISE
                                        project this workspace lacks, say): a card offers THEIR OWN words, as
                                        they typed them, to that sandbox, found by its name or by the claim on
                                        <repo>. Only their press sends it, from their editor, into a new chat
-                                       there. Do not act on the message while it waits. Exit 0: sent on,
-                                       nothing is left here. 1: kept here (carry on with it), or refused (why
-                                       is printed). 3: still waiting: end your turn; keeping it wakes you
+                                       there. Exit 0: sent on, nothing is left here. 1: kept here, or
+                                       refused (why is printed). 3: still waiting; keeping it wakes you
   agents wait [<id>] [--until blocked|finished] [--timeout <seconds>]
                                        block until a subagent needs input or finishes (default: either,
                                        whichever comes first); no id means whichever subagent moves first.
@@ -1140,9 +1139,9 @@ const delegate = async (argv) => {
 // press sends them (needs/kinds/redirect-need.ts). The agent names where, never the words. What each answer means for
 // the turn rides after the daemon's sentence, since a redirect, unlike other asks, is about the message itself.
 const REDIRECT_MEANS = {
-    open: "Do not act on their message while the card waits: end your turn now. Kept here, you are woken to carry on with it; sent on, nothing is left to do here.",
-    met: "It runs there now: do not act on it here.",
-    declined: "They keep it here: carry on with their message.",
+    open: "Their message waits on the card. Kept here, you are woken with it; sent on, nothing is left to do here.",
+    met: "It runs there now.",
+    declined: "They keep it here.",
 };
 const redirect = async (argv) => {
     const { flags, rest: places } = parseNeedArgs("agents", argv, { values: ["project", "why", "wait"] });

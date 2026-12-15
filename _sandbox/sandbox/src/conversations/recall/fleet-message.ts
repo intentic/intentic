@@ -139,7 +139,7 @@ type Delivered = Extract<MessageOutcome, { ok: true }>;
 const archivedRefusal = (id: string): Refused => ({
     ok: false,
     status: 409,
-    message: `\`${id}\` is archived: it is off the board, and a message would quietly start work on it. Ask the owner to reopen it first.`,
+    message: `\`${id}\` is archived: it is off the board, and a message would quietly start work on it. Only the owner can reopen it.`,
 });
 
 // The conversation a handle names, or why a message cannot go there.
@@ -249,7 +249,7 @@ const deliver = async (
         return {
             ok: false,
             status: 429,
-            message: `This conversation has started ${TURNS_PER_HOUR} turns on other conversations in the last hour, which is the ceiling. Wait, or ask the owner to carry the message.`,
+            message: `This conversation has started ${TURNS_PER_HOUR} turns on other conversations in the last hour, which is the ceiling.`,
         };
     }
     const messageId = randomUUID();

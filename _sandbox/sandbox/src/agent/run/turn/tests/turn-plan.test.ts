@@ -269,7 +269,7 @@ test("a window under the next rung swaps the base rather than sending none", asy
     expect(trimmed.request.spec.contextTrim).toEqual({ guidance: true, base: true });
     // THE BUG THIS PINS: the swap is composed in planning, and a turn that carried the decision without the text
     // would reach the model with an empty system prompt instead of a short one.
-    expect(trimmed.request.spec.systemPrompt).toContain("Keep your context small");
+    expect(trimmed.request.spec.systemPrompt).toContain("Everything past files and the shell is a shell command");
 });
 
 test("a window that holds a full turn is left alone", async () => {
@@ -321,7 +321,12 @@ test("a Codex subscription turn carries its allowance, read for the model it run
         codexThreadExists: async () => true,
         config: { ...testConfig, translator: { url: "http://127.0.0.1:8788", token: "local" } },
         cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
-            accounts: async () => ({ codex: [{ name: "sub", label: "sub", cooling: { until: 1_800_000_000, reason: "429" } }], grok: [], kimi: [], gemini: [] }),
+            accounts: async () => ({
+                codex: [{ name: "sub", label: "sub", cooling: { until: 1_800_000_000, reason: "429" } }],
+                grok: [],
+                kimi: [],
+                gemini: [],
+            }),
         }),
         codexModels: unstubbed<Services["codexModels"]>("codexModels", {
             models: async () => ({ models: [{ id: "gpt-5.6-codex", label: "GPT 5.6 Codex" }], default: "gpt-5.6-codex" }),
@@ -425,8 +430,7 @@ test("Codex receives the connected browser granted to its role, and no other acc
     // And it is told what it mounted, from the registry the Claude Code loop reads (runtime-guidance.ts): the accounts'
     // browser by the name Codex lists it under, and none of the Claude Code loop's own tools.
     expect(request.spec.systemAppend).toContain("`mcp__browser__browser_navigate`");
-    expect(request.spec.systemAppend).toContain("ALWAYS driven there");
-    expect(request.spec.systemAppend).toContain("`mcp__ui__ask`");
+    expect(request.spec.systemAppend).toContain("The owner's own browser refuses sites covered by these accounts");
     expect(request.spec.systemAppend).not.toContain("AskUserQuestion");
 });
 
@@ -467,7 +471,20 @@ test("Grok receives the connected browser granted to its role, and no other acco
         {},
     );
     // Builtin extension tools ride before the browser and the daemon's own servers after it.
-    const daemonOwn = new Set(["chatgpt", "pipelines", "product-health", "ui", "accounts", "secrets", "subagents", "watch", "deps", "diagnostics", "code", "terminal"]);
+    const daemonOwn = new Set([
+        "chatgpt",
+        "pipelines",
+        "product-health",
+        "ui",
+        "accounts",
+        "secrets",
+        "subagents",
+        "watch",
+        "deps",
+        "diagnostics",
+        "code",
+        "terminal",
+    ]);
     expect(request.tools.remote?.filter((tool) => !daemonOwn.has(tool.name))).toEqual([routed]);
     expect(request.tools.sdkServers).toBeUndefined();
     // 2026-10-25: OpenCode turns held the accounts' browser and were told nothing of it. Now they are, by the name
@@ -525,7 +542,10 @@ test("a follow-up is not charged for it again: the note stands in the session's 
     const services = harnessServices({ agents: conversationAt({ turns: 3 }) });
 
     // A follow-up resumes the session that heard the opening notes.
-    const plan = await planTurn(services, turn({ conversationId: "conv-1" }), { ...context, base: { ...context.base, spec: { ...context.base.spec, sessionId: "session-1" } } });
+    const plan = await planTurn(services, turn({ conversationId: "conv-1" }), {
+        ...context,
+        base: { ...context.base, spec: { ...context.base.spec, sessionId: "session-1" } },
+    });
 
     // Nothing in front of the user's words: a turn already told everything costs nothing extra.
     expect(wire(plan)).toBe("do the thing");
@@ -760,7 +780,11 @@ describe("a conversation on an account the records call spent", () => {
     test("still moves a pick the sandbox carries into a turn it started by itself", async () => {
         const services = fleet();
 
-        await planTurn(services, { ...turn({ conversationId: "conv-spent", account: "home", accountPicked: true }), resume: "restart" as const }, context);
+        await planTurn(
+            services,
+            { ...turn({ conversationId: "conv-spent", account: "home", accountPicked: true }), resume: "restart" as const },
+            context,
+        );
 
         expect(credentials).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ account: "spare" }));
         expect(moves).toEqual([["conv-spent", "spare"]]);
@@ -1065,7 +1089,7 @@ test("a cwd-isolated runtime gets one worktree explanation, then compact reminde
     });
     const followupPrompt = wire(followup);
     const sharedCheckout = "/nowhere/turn-plan";
-    expect(followupPrompt).toMatch(/relative paths/i);
+    expect(followupPrompt).toContain("is the shared checkout, not this branch");
     expect(followupPrompt).toContain(sharedCheckout);
     expect(followupPrompt).not.toContain(`${HISTORY_ROOT}/worktrees/abc/work`);
 
@@ -1078,7 +1102,10 @@ test("a cwd-isolated runtime gets one worktree explanation, then compact reminde
         expect(wire(namespaced)).toContain(ownCheckoutNote(sharedCheckout, false).text);
         expect(wire(namespaced)).not.toMatch(/relative paths/i);
     }
-    const namespacedFollowup = await planTurn(harnessServices(), turn(), { ...isolated, base: { ...isolated.base, spec: { ...isolated.base.spec, sessionId: "session-1" } } });
+    const namespacedFollowup = await planTurn(harnessServices(), turn(), {
+        ...isolated,
+        base: { ...isolated.base, spec: { ...isolated.base.spec, sessionId: "session-1" } },
+    });
     expect(wire(namespacedFollowup)).not.toContain(WORKTREE_NOTE_HEADER);
 });
 
@@ -1195,7 +1222,11 @@ test("a rule naming a repository enters the namespace inside that repository", (
 test("a sealed request on the harness arm is planned with its credential and nothing mounted", async () => {
     const sealed: TurnContext = {
         ...context,
-        base: { ...base, spec: { ...base.spec, model: "claude-haiku-4-5", systemPromptMode: "custom", systemPrompt: "Answer exactly." }, policy: { sealed: true } },
+        base: {
+            ...base,
+            spec: { ...base.spec, model: "claude-haiku-4-5", systemPromptMode: "custom", systemPrompt: "Answer exactly." },
+            policy: { sealed: true },
+        },
     };
     const services = servicesWith({});
 

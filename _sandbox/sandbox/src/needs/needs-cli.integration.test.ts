@@ -465,7 +465,7 @@ describe("the asking commands speak the needs contract", () => {
         server.answer = raised({ state: "open", message: "Asked.", need: OPEN_NEED });
         const asked = await run(server.port, "agents", ["redirect", "ops", "--why", "it is about acme/app, which lives in ops"]);
         expect(asked.code).toBe(3);
-        expect(asked.stdout).toContain("end your turn now");
+        expect(asked.stdout).toContain("Their message waits on the card");
         await run(server.port, "agents", ["redirect", "--project", "github.com/acme/app"]);
         expect(server.seen.map((seen) => NeedRaiseSchema.parse(seen.body))).toEqual([
             { ask: { kind: "redirect", target: "ops" }, why: "it is about acme/app, which lives in ops" },
@@ -473,7 +473,7 @@ describe("the asking commands speak the needs contract", () => {
         ]);
         server.answer = raised({ state: "refused", message: "Need declined.", need: { ...OPEN_NEED, status: "declined" } });
         const kept = await run(server.port, "agents", ["redirect", "ops"]);
-        expect(kept).toMatchObject({ code: 1, stdout: "Need declined.\nThey keep it here: carry on with their message.\n" });
+        expect(kept).toMatchObject({ code: 1, stdout: "Need declined.\nThey keep it here.\n" });
         server.seen.length = 0;
         expect((await run(server.port, "agents", ["redirect"])).code).toBe(2);
         expect((await run(server.port, "agents", ["redirect", "ops", "--project", "github.com/acme/app"])).code).toBe(2);

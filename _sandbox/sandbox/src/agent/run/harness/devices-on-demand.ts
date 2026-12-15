@@ -22,13 +22,7 @@ import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 // runtimes (Codex, OpenCode, Cursor, ACP agents) are handed their MCP servers when they start and keep mounting
 // `devices` from the first request.
 //
-// THE ONE PLACE A CLAUDE TURN IS TOLD HOW TO WORK ON THEM (2026-12-04). The computers used to be described three times on
-// every request: the guidance paragraph, this tool's description, and each computer's own skill line in the skills list
-// (seven of them, ~2K characters, in every prompt of a sandbox with seven computers). A device tool was called in about
-// 28% of the turns that had one. So the description says only when to call it, the guidance points here, each skill line
-// names its computer, and this tool's ANSWER carries the whole paragraph (guidance-reach.ts devicesFull: each computer's
-// environments and shared paths, `devices copy`/`devices exec`/`gpu-run --on`, and that restarting THIS sandbox ends the
-// turn), paid only by the turns that reach for a computer.
+// The loader returns device environments, shared paths and available operations.
 
 /** The server the loader rides on: `mcp__reach__devices`. */
 export const REACH_SERVER = "reach";
@@ -72,9 +66,10 @@ const sdkServersOf = (servers: Record<string, McpServerConfig>): Record<string, 
 // them, written for this turn's runtime with the tools now loaded.
 const loadedText = (reach: HostDeviceReach | undefined, ids: readonly string[], deferredTools: boolean): string =>
     `Connected computers:\n${reachLines(reach, ids).join("\n")}\n` +
-    `Each has a skill of its own name with its rules and OS notes: read it, and call \`describe\` once there, before your first ` +
-    `command on it. For "my machine" or "my PC" with several connected, pick by what the task needs and ask if unclear.\n\n${ 
-    devicesFull({ runtime: claudeCodeRuntime(deferredTools) }, { ids, ...reach, onDemand: false })}`;
+    `Each has a skill of its own name with its rules and OS notes. \`describe\` reports its OS, folders and granted permissions.\n\n${devicesFull(
+        { runtime: claudeCodeRuntime(deferredTools) },
+        { ids, ...reach, onDemand: false },
+    )}`;
 
 const reachLines = (reach: HostDeviceReach | undefined, ids: readonly string[]): string[] =>
     ids.map((id) => {
@@ -101,7 +96,9 @@ export interface DevicesOnDemand {
 
 /** Where a conversation notes that its Claude session loaded `devices`: a file in its unit, beside its transcript. */
 export const devicesNoteOf = (historyRoot: string, conversationId: string | undefined): string | undefined =>
-    conversationId !== undefined && isConversationId(conversationId) ? join(conversationUnit(historyRoot, conversationId), "devices-loaded") : undefined;
+    conversationId !== undefined && isConversationId(conversationId)
+        ? join(conversationUnit(historyRoot, conversationId), "devices-loaded")
+        : undefined;
 
 // The conversation's note, and whether this turn resumes the session it is about.
 export interface DevicesNote {
@@ -120,14 +117,17 @@ const relisted = async (running: Running): Promise<string | undefined> => {
         return undefined;
     }
     const statusOf = async () => (await mcpServerStatus.call(running)).find((server) => server.name === DEVICES_SERVER);
-    const listed = (status: Awaited<ReturnType<typeof statusOf>>): boolean => status === undefined || (status.status === "connected" && (status.tools?.length ?? 0) > 0);
+    const listed = (status: Awaited<ReturnType<typeof statusOf>>): boolean =>
+        status === undefined || (status.status === "connected" && (status.tools?.length ?? 0) > 0);
     try {
         if (listed(await statusOf())) {
             return undefined;
         }
         await reconnectMcpServer.call(running, DEVICES_SERVER);
         const after = await statusOf();
-        return listed(after) ? undefined : `The devices server is mounted but lists no tools (${after?.status ?? "unknown"}${after?.error === undefined ? "" : `: ${after.error}`}); call devices again.`;
+        return listed(after)
+            ? undefined
+            : `The devices server is mounted but lists no tools (${after?.status ?? "unknown"}${after?.error === undefined ? "" : `: ${after.error}`}); call devices again.`;
     } catch (error) {
         return `The devices server's tools could not be listed again: ${errorMessage(error)}`;
     }
@@ -197,9 +197,8 @@ export const devicesOnDemand = async (
         tools: [
             sdk().tool(
                 "devices",
-                `The owner's computers (${ids.join(", ")}). Call it once before your first action on one (a command, a file, its ` +
-                    `screen, a browser or phone on it, its sandboxes): it loads their \`mcp__${DEVICES_SERVER}__…\` tools for the rest ` +
-                    `of this turn and answers how to work there.`,
+                `Loads the owner's computers (${ids.join(", ")}) and their \`mcp__${DEVICES_SERVER}__…\` tools for the rest ` +
+                    `of this turn and reports their environments and operations.`,
                 {},
                 async () => {
                     const failed = await load();

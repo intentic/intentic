@@ -14,10 +14,10 @@ test("on a Windows PC the turn is told it is the owner's display GPU, to ask thr
     expect(text).toContain("owner's DISPLAY GPU, shared with their Windows through WSL");
     expect(text).toContain("`gpu-run <command…>`");
     expect(text).toContain("`--ignore-gpu-blocklist`");
-    expect(text).toContain("owner's own browser on their device");
+    expect(text).toContain("device browser tools render on that device");
     // shinobi-society, 2026-11-15..17: agents prefixed `env -u LD_LIBRARY_PATH` to cargo, Blender and Chrome 28 times
     // across 5 conversations, though the entrypoint already leaves the GPU's libraries out.
-    expect(text).toContain("there is nothing to unset");
+    expect(text).toContain("which excludes the GPU libraries");
     // The same audit: a GPU run done by hand on the owner's laptop, 25 calls and 17 minutes of app_status.
     expect(text).toContain("`gpu-run --on <device> -- <command>`");
 });
@@ -38,11 +38,11 @@ test("where the owner gave every command the GPU, the turn is told its commands 
     expect(all).toContain("with the driver's libraries on its `LD_LIBRARY_PATH`");
     expect(all).toContain("`gpu-run --cpu -- <command…>`");
     expect(all).not.toContain("Nothing here uses it unless asked");
-    expect(all).not.toContain("there is nothing to unset");
+    expect(all).not.toContain("which excludes the GPU libraries");
     // The pause and the browser flags hold the same in either mode.
     expect(all).toContain("When gpu-run says GPU work is paused");
     expect(all).toContain("`--ignore-gpu-blocklist`");
     // A Linux host's NVIDIA GPU puts nothing on the library path.
     expect(hostGpuGuidance(machine("/dev/nvidiactl"), true)).not.toContain("the driver's libraries on its");
-    expect(hostGpuGuidance(wsl, false)).toContain("there is nothing to unset");
+    expect(hostGpuGuidance(wsl, false)).toContain("which excludes the GPU libraries");
 });

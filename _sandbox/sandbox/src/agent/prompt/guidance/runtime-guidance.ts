@@ -71,7 +71,6 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         unattended: request.policy.unattended === true,
         spawned: (request.spec.spawnDepth ?? 0) > 0,
         ...opt("onDemand", request.spec.guidanceOnDemand),
-        ...opt("lean", request.spec.guidanceLean),
         night: request.policy.night,
         proceed: request.policy.proceed === true,
         ...opt("posture", request.policy.posture),
@@ -113,6 +112,8 @@ export const withComposedGuidance = async (
     const stable = spec.stablePrompt === true;
     const guidance = guidanceBlock(facts, stable);
     // Under a stable prompt the volatile half rides the message, and only when it moved since this session was told.
-    const surroundings = stable ? surroundingsNote(deps.conversations, turn.conversationId, { fresh: spec.sessionId === undefined || turn.compacted }, facts) : undefined;
+    const surroundings = stable
+        ? surroundingsNote(deps.conversations, turn.conversationId, { fresh: spec.sessionId === undefined || turn.compacted }, facts)
+        : undefined;
     return { ...plan, request: { ...plan.request, spec: withRuntimeGuidance(spec, turn.capabilities, guidance, surroundings) } };
 };

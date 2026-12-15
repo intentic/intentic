@@ -478,7 +478,7 @@ const createDaemonMembers = (
         | "orgPolicy"
     > & { readonly manifestHost: ExtensionHost },
 ) => {
-    const { config, logger, workspace, capabilities, conversations, runtimeInstalls, processes, serviceProcesses, ownerGrants } = deps;
+    const { config, logger, workspace, conversations, runtimeInstalls, processes, serviceProcesses, ownerGrants } = deps;
     // Born converged: main() closes the gate, so a test or host-internal preview build has nothing to wait for.
     const boot = createBootTracker(logger);
     const presentation = daemonPresentation(config, () => askPresentation(config), logger);
@@ -683,7 +683,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const areas = fileAreasStore(join(workspace.root, areasDocument.path), (id, reason) =>
         logger.warn(`areas: skipping unreadable area "${id}" (${reason}); anyone fenced to it reaches nothing until it parses`),
     );
-    // Hoisted: the drift sweep and the install-steering hook write the same ledger the /environment route reads.
+    // Hoisted: the drift sweep and the command gate share the ledger the /environment route reads.
     const runtimeInstalls = fileRuntimeInstallsStore(join(workspace.root, runtimeInstallsDocument.path));
     // Hoisted: the CI fixer files into the same log and reads the same settings the routes do.
     const activity = fileActivityStore(join(config.historyRoot, activityLogDocument.path));

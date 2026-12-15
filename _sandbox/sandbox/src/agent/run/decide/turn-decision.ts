@@ -200,7 +200,6 @@ const experimentsOf = (
         coldTrim: undefined,
         toolHotSet: { arm: premise.arms.toolHotSet },
         guidanceOnDemand: { arm: premise.arms.guidanceOnDemand },
-        guidanceLean: { arm: premise.arms.guidanceLean },
         contextPrune: { arm: premise.arms.contextPrune },
         meterLine: { arm: premise.arms.meterLine },
     });

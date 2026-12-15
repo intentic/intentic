@@ -24,34 +24,23 @@ import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardr
 // session. The guidance itself is written in guidance.ts; this module only places it.
 
 // The whole base prompt of a turn that cannot carry the loop's own: a harness profile that runs lean (contract
-// models/harness/harness-profile.ts), or a window too small for the instructions (window/context-trim.ts decides when). Short
-// imperative lines, since the models that get it follow a rule better than a paragraph, and held under 600 tokens
-// (window/lean-prompt.test.ts). It says what a turn cannot work out from its own tools: where it is, that a person reads the
-// reply, how to use its tools without wasting its window, and that anything past files and the shell is a shell CLI.
+// models/harness/harness-profile.ts), or a window too small for the instructions (window/context-trim.ts decides when),
+// held under 600 tokens (window/lean-prompt.test.ts). It says only what a turn cannot work out from its own tools: where it
+// is, that a person reads the reply, what needs that person's word, and that anything past files and the shell is a CLI.
 // Each CLI it names is in the image (the same test reads bin/), and it stands in for this product's guidance, which
 // such a turn is not sent: the last line is where the rest is read when a task needs it.
 export const LEAN_PROMPT = [
     "You are a coding agent working in a sandbox, on the files of this workspace. A person reads your reply.",
+    "Committing, pushing, publishing, sending, paying and deleting need the person's explicit request.",
     [
-        "Rules:",
-        "- Act with your tools. Read a file before you change it. Never guess at what a file holds or what a command printed.",
-        "- Do what was asked and nothing beyond it, with the smallest change that does it.",
-        "- Call one tool at a time and wait for its result. Give each tool exactly the arguments it names, as valid JSON.",
-        "- Keep your context small. Search with `rg`, read only the part of a file you need, and do not re-read what you have already seen.",
-        "- After a change, run the command that proves it (a test, a build) and read what it printed. If it fails, fix it or say so.",
-        "- Do not commit, push, publish, send, pay or delete anything unless the person asked for exactly that.",
-        "- Ask the person only for a decision that is theirs to make, in one short question. Otherwise carry on until the work is done.",
-        "- Finish with a few plain sentences: what you changed, what you checked, what is left.",
-    ].join("\n"),
-    [
-        "Everything past files and the shell is a shell command. Run one with `--help` before its first use:",
+        "Everything past files and the shell is a shell command, each with `--help`:",
         "- `agents`: the other conversations in this workspace.",
         "- `secrets`: stored credentials, by name. Never ask for a secret's value in the chat.",
         "- `capabilities`: ask the owner to connect an account, a tool or a machine the task needs.",
         "- `environment`: ask for a system package the sandbox lacks.",
         "- `diagnostics`: the sandbox's own records, for when the sandbox itself misbehaves.",
     ].join("\n"),
-    `For a question about Intentic itself (a panel, a setting, how this sandbox works), read ${BUILTIN_SKILLS_ROOT}/intentic/SKILL.md first.`,
+    `Intentic itself (a panel, a setting, how this sandbox works) is documented in ${BUILTIN_SKILLS_ROOT}/intentic/SKILL.md.`,
 ].join("\n\n");
 
 export interface TurnPromptInput {
@@ -181,8 +170,6 @@ export interface SdkSystemPromptInput {
     // The on-demand guidance arm (decide/experiments.ts guidanceOnDemand): a rarely needed capability's paragraph is one
     // line pointing at the intentic skill's reference.
     readonly onDemand?: boolean;
-    // The lean guidance arm (decide/experiments.ts guidanceLean): the block describes the sandbox and leaves out how to work.
-    readonly lean?: boolean;
     // The owner's night hours, where they were in force as the turn was planned (agent/night).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, where the turn was planned with it (decide/proceed.ts).
@@ -237,12 +224,32 @@ export interface SdkSystemPromptInput {
 export interface PromptRequest {
     readonly spec: Pick<
         TurnSpec,
-        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "guidanceLean" | "spawnDepth" | "harnessProfile"
+        | "model"
+        | "systemPromptMode"
+        | "systemPrompt"
+        | "systemAppend"
+        | "contextTrim"
+        | "stablePrompt"
+        | "guidanceOnDemand"
+        | "spawnDepth"
+        | "harnessProfile"
     >;
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "handsOff" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
-        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "audio" | "camera" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
+        | "browserOutputDir"
+        | "browserAccounts"
+        | "browserPorts"
+        | "desktop"
+        | "diagnostics"
+        | "audio"
+        | "camera"
+        | "hostDevices"
+        | "ownBrowsers"
+        | "ownPhones"
+        | "fleetPressure"
+        | "pages"
+        | "watch"
     >;
 }
 
@@ -265,7 +272,6 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     unattended: policy.unattended === true,
     ...opt("spawned", (spec.spawnDepth ?? 0) > 0 ? true : undefined),
     ...opt("onDemand", spec.guidanceOnDemand),
-    ...opt("lean", spec.guidanceLean),
     ...opt("night", policy.night),
     ...opt("proceed", policy.proceed),
     ...opt("posture", policy.posture),
@@ -297,7 +303,6 @@ export const harnessGuidanceFacts = ({
     unattended,
     spawned,
     onDemand,
-    lean,
     night,
     proceed,
     posture,
@@ -322,7 +327,6 @@ export const harnessGuidanceFacts = ({
     unattended,
     ...opt("spawned", spawned),
     ...opt("onDemand", onDemand),
-    ...opt("lean", lean),
     night,
     ...opt("proceed", proceed),
     ...opt("posture", posture),
@@ -382,7 +386,12 @@ export const withRuntimeGuidance = (
     guidance: string,
     surroundings: TurnNote | undefined,
 ): TurnSpec => {
-    if (capabilities.runtime === "claude-code" || spec.systemPromptMode === "custom" || spec.contextTrim?.guidance === true || spec.contextTrim?.base === true) {
+    if (
+        capabilities.runtime === "claude-code" ||
+        spec.systemPromptMode === "custom" ||
+        spec.contextTrim?.guidance === true ||
+        spec.contextTrim?.base === true
+    ) {
         return spec;
     }
     const tail = surroundings === undefined ? [] : [surroundings];
@@ -393,6 +402,9 @@ export const withRuntimeGuidance = (
         const opening = spec.sessionId === undefined ? [{ title: GUIDANCE_TITLE, text: guidance }] : [];
         return { ...spec, notes: [...notes.slice(0, at), ...opening, ...notes.slice(at), ...tail] };
     }
-    return { ...spec, systemAppend: joined([guidance, spec.systemAppend]), ...opt("notes", tail.length === 0 ? undefined : [...(spec.notes ?? []), ...tail]) };
+    return {
+        ...spec,
+        systemAppend: joined([guidance, spec.systemAppend]),
+        ...opt("notes", tail.length === 0 ? undefined : [...(spec.notes ?? []), ...tail]),
+    };
 };
-

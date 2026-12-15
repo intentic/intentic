@@ -109,10 +109,8 @@ const stillWaiting = (noun: string): GuardOutcome => ({
     allow: false,
     reason:
         `Still waiting for the owner: a card asks them to approve this ${noun} and stays up until they answer, so it has not run ` +
-        `yet. Nothing failed and nothing refused it, so do not report it as refused. Do not rephrase it, run something else ` +
-        `that does the same thing, or retry it to check on the card: carry on with other work meanwhile, or end your turn, and ` +
-        `if they approve it you are told. Once it is approved, run exactly the same ${noun} again, the same text, and it runs ` +
-        `on that approval.`,
+        `yet. Nothing failed and nothing refused it. If they approve it you are told, and the same ${noun} run again with exactly the ` +
+        `same text runs on that approval. Do not run something else that does the same thing.`,
 });
 
 const callOf = (held: HeldCommandCards, subject: GuardSubject, program: string, budget: CardBudget): AskCall<GuardOutcome> => ({
@@ -141,7 +139,7 @@ const commandTold = (ask: CommandAsk): ((outcome: HeldOutcome) => string | undef
         notYet: "It has not run yet",
         again: `Run it now with exactly the same ${ask.subject.noun}: the same tool and exactly the same text.`,
         declinedSo: "it did not run",
-        refrain: "Do not run it, and do not look for another way to do the same thing.",
+        refrain: "Do not look for another way to do the same thing.",
     });
 
 /** Raises the card in the conversation's live turn, held for the turn's close, and waits on it as `budget` lets; undefined where no turn is live to raise it in. */

@@ -215,7 +215,7 @@ it("refuses a policy it cannot read, rather than treating it as nothing gated", 
     const { deps, frames } = fake([policy()], {}, true);
     const verdict = await createCredentialGate(deps).check(asked());
     expect(verdict).toEqual({ allow: false, reason: expect.stringContaining("could not be read") });
-    expect((verdict as { reason: string }).reason).toContain("Do not retry");
+    expect((verdict as { reason: string }).reason).toContain("refused rather than released on a guess");
     expect(frames).toEqual([]);
 });
 

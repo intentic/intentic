@@ -1,7 +1,6 @@
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { MAIN_MOVED_SOURCE } from "@intentic/sandbox-contract/events/agent-ui";
-import { COMMIT_FIRST } from "@intentic/sandbox-contract/events/land-conflict";
 import { withGitCallerPart } from "@intentic/base/git";
 
 /* KEEPING A RUNNING TURN ON THE MAIN LINE, so another conversation's land costs it no separate conflict turn. */
@@ -43,24 +42,17 @@ const repoLines = ({ repo, onto, overlap }: StopConflict): string[] => {
     const named = overlap.slice(0, NAMED_PATHS).map((path) => `  - ${path}`);
     const rest = overlap.length - named.length;
     return [
-        `${repo}: \`git rebase ${short(onto)}\``,
+        `${repo}: main is at ${short(onto)}`,
         ...(named.length === 0 ? ["  (git names the conflicting files as the rebase stops on them)"] : named),
         ...(rest > 0 ? [`  - … +${rest} more`] : []),
     ];
 };
 
-/** What the model is told at the Stop: that its branch no longer rebases, what to run, and the files both sides changed.
- *  Kept to the clash: nothing in it invites re-checking work the main line did not touch. */
+/** Landing conflicts measured against the current main line. */
 export const mainMovedNote = (conflicts: readonly StopConflict[]): string =>
     [
-        "Before you stop: the main line moved while you worked, and your branch no longer rebases onto it cleanly, so this work would not land as it stands. Resolve it now, in this turn. In each repo below (`root` is your working directory, any other name that subdirectory of it):",
-        [
-            COMMIT_FIRST,
-            "2. Rebase onto the commit named for that repo, the main line as it stands now. If the rebase gets away from you: `git rebase --abort`, then `git merge` that commit instead.",
-            "3. Resolve each conflict keeping the intent of BOTH sides: your change and what moved underneath it.",
-        ].join("\n"),
+        "The main line moved and this branch no longer rebases cleanly. Landing would be refused. Repositories (`root` is this checkout’s working directory) and paths changed on both sides:",
         conflicts.flatMap(repoLines).join("\n"),
-        "Then re-run the tests of the files you resolved, and only those; nothing else needs re-checking. Stay inside your own worktree. Your work lands by itself when the turn ends.",
     ].join("\n\n");
 
 /** The transcript's row where that was said: one line for the reader, the note itself behind it. */
@@ -71,7 +63,7 @@ const mainMovedNotice = (conflicts: readonly StopConflict[], sent: string): Agen
         kind: "agent_notice",
         level: "info",
         source: MAIN_MOVED_SOURCE,
-        text: `The main line moved under this turn and its branch no longer rebases (${where}${files > 0 ? `, ${files} file${files === 1 ? "" : "s"} changed on both sides` : ""}). The agent was asked to resolve it before stopping.`,
+        text: `The main line moved under this turn and its branch no longer rebases (${where}${files > 0 ? `, ${files} file${files === 1 ? "" : "s"} changed on both sides` : ""}). The conflict was reported to the agent.`,
         sent,
     };
 };
@@ -84,11 +76,7 @@ export interface CatchUpHooks {
 /** The mid-turn catch-up as a PostToolUse matcher: after each of the main thread's tool calls, before the model reads
  *  the result, so the rebase is done before the model's next step and Claude Code's changed-on-disk note can see it.
  *  A subagent's calls are left alone (its context is its own), and one catch-up runs at a time. */
-export const catchUpHooks = (
-    catchUp: MainCatchUp | undefined,
-    quiet: () => Promise<boolean>,
-    push: (event: AgentEvent) => void,
-): CatchUpHooks => {
+export const catchUpHooks = (catchUp: MainCatchUp | undefined, quiet: () => Promise<boolean>, push: (event: AgentEvent) => void): CatchUpHooks => {
     if (catchUp === undefined) {
         return {};
     }

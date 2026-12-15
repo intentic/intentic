@@ -16,7 +16,7 @@ const USAGE = `needs — what this conversation has asked people for
                         close one as met on your word, with what showed it works: only for a credential you
                         reported refused (--reconnect), once a person says in the chat it is fixed and a retry works
 
-An open need's answer arrives in this conversation by itself: do not poll it.`;
+An open need's answer arrives in this conversation by itself.`;
 
 const OPEN = new Set(["open", "working"]);
 

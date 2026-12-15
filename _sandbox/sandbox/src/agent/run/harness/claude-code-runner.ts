@@ -33,12 +33,10 @@ import { sandboxEnv } from "../../../conversations/worktrees/turn-sandbox.js";
 import { worktreeRedirectHooks } from "../../../conversations/worktrees/worktree-redirect.js";
 import { browserSessionHooks } from "../../../browser/sessions/browser-session-hooks.js";
 import { depsNoticeHooks } from "../../tools/notices/agent-deps.js";
-import { searchNoticeHooks } from "../../verification/agent-search.js";
 import { searchProbeHooks } from "../../verification/search-probe-hooks.js";
 import { editDiagnostics, type EditDiagnostics } from "../../verification/agent-diagnostics.js";
 import { createShellEditTracker } from "../../tools/agent-shell-edits.js";
 import { EDIT_TOOL_NAMES } from "../../../rules/edit-tools.js";
-import { installSteeringHooks } from "../../providers/agent-installs.js";
 import { toolResultHooks } from "../../tools/tool-result-hooks.js";
 import { secretCommandHooks } from "../../tools/agent-secrets.js";
 import { commandGateHooks } from "../../../guard/command-guard.js";
@@ -68,8 +66,6 @@ import { opt } from "../../../opt.js";
 import { routedEndpointOf } from "../../providers/routed-refusal.js";
 import { defaultQuery, type QueryFn, type streamSdk, type TurnPosture } from "./claude-code-stream.js";
 import { CONTEXT_SERVER, contextPruneOf, turnStream, withPruneHooks } from "./prune/context-prune.js";
-import { checklistCloseHooks } from "../stop-notes/checklist-close.js";
-import { leftOpenHooks } from "../stop-notes/left-open.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
 import { bashMaxTimeoutMs, PINNED_ENV, pinnedRouting, refusalEnv, unwatchedEnv } from "./pinned-env.js";
@@ -387,12 +383,8 @@ const firstHooks = (request: HarnessRequest, approval: PlanApprovalContext): Ret
     request.credential.gateway === undefined ? {} : namedHooks("privacy-coined", coinedTokenHooks()),
 ];
 
-// The harness's own asks of the session: a checklist left open, a closing message that lists work as still open and
-// subagents' work left held, each said back once at Stop (run/stop-notes/), and a slash command's notes, cut from in
-// front of its words, said through the prompt hook (command-turn.ts).
+// Slash-command notes preserve the submitted prompt; held-child notices report current landing state.
 const sessionHooks = (spec: HarnessRequest["spec"], children: HarnessRequest["hooks"]["children"]) => [
-    namedHooks("checklist-close", checklistCloseHooks({ sessionStore: spec.sessionStore })),
-    namedHooks("left-open", leftOpenHooks()),
     namedHooks("held-children", heldChildrenHooks(children?.held)),
     namedHooks("command-notes", commandNotesHooks(commandWire(spec).notes)),
 ];
@@ -508,7 +500,6 @@ const baseOptions = (
                       : {}),
                 namedHooks("tool-results", toolResultHooks(request, taint)),
                 namedHooks("meter-line", request.hooks.meterLine?.hooks() ?? {}),
-                namedHooks("install-steering", installSteeringHooks()),
                 ...policyBoundaryHooks(request.policy),
                 ...sessionHooks(request.spec, request.hooks.children),
                 // What keeps an isolated turn's work landable: the main line caught up, the repositories' `turn` checks.
@@ -519,8 +510,6 @@ const baseOptions = (
                 request.spec.isolation !== undefined && request.spec.isolation.anchor === undefined
                     ? namedHooks("worktree-redirect", worktreeRedirectHooks(request.spec.isolation.plan))
                     : {},
-                // One-time advisories: rg vs grep and an empty result (never rewritten, the regex dialects disagree).
-                namedHooks("search-notice", searchNoticeHooks()),
                 // An empty Grep says what one changed switch would have found, asked where the turn's files are.
                 namedHooks("search-probes", searchProbeHooks(request.spec.isolation, undefined, request.spec.conversationId)),
                 // Registers a watchable session the moment a browser call launches Chromium; the MCP owns its lifecycle.

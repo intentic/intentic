@@ -3,8 +3,43 @@
 
 import { readFileSync } from "node:fs";
 import { agentCommand } from "../src/agent/providers/agent-installs.js";
-import { walksTreeWithGrep } from "../src/agent/verification/agent-search.js";
 import { transcriptFiles } from "./transcripts.js";
+
+const executableOf = (segment: string): string | undefined =>
+    segment
+        .trim()
+        // Strips ordinary env assignments, `env`, `sudo`, and shell keywords that can lead a segment.
+        .replace(/^(?:(?:then|do|else)\s+)?(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S+|env|sudo)\s+)*/, "")
+        .split(/\s+/)[0]
+        ?.split("/")
+        .at(-1);
+
+// Splits keeping the operators, since whether a segment was piped into is the whole false-positive guard; the capturing
+// split interleaves [segment, operator, segment, ...], so the operator before segment i is at i-1.
+const segmentsOf = (command: string): { text: string; pipedInto: boolean }[] => {
+    const parts = command.split(/(\|\||&&|\||;|\n)/);
+    const out: { text: string; pipedInto: boolean }[] = [];
+    for (let index = 0; index < parts.length; index += 2) {
+        const text = parts[index];
+        if (text === undefined || text.trim() === "") {
+            continue;
+        }
+        out.push({ text, pipedInto: parts[index - 1] === "|" });
+    }
+    return out;
+};
+
+// Flags are read off the flags, not the whole segment: `grep -n "foo -r bar" file` carries -r inside its pattern.
+// Quoted runs are blanked first to remove that whole class of mistake.
+const unquoted = (segment: string): string => segment.replace(/"[^"]*"|'[^']*'/g, '""');
+
+// A recursive grep that is reading the filesystem rather than a pipe. `grep -rn`, `grep -R`, `grep --recursive`.
+const walksTreeWithGrep = (command: string): boolean =>
+    segmentsOf(agentCommand(command)).some(
+        (segment) =>
+            !segment.pipedInto && executableOf(segment.text) === "grep" && /(?:^|\s)-(?:-recursive\b|\w*[rR])/.test(unquoted(segment.text)),
+    );
+
 
 // One JSONL per session. A response can split across several lines (one tool_use block per line, matched to its
 // tool_result by id), so counting lines undercounts calls per response; a user line with no tool_result is the real

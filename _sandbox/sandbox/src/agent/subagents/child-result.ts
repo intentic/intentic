@@ -45,8 +45,7 @@ const MAX_DEPTH = 10;
 // How large a result may be, written out: past this it is a report, which is what the report is for.
 const MAX_RESULT_CHARS = 60_000;
 
-const isObject = (value: ResultValue | undefined): value is ResultSchema =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: ResultValue | undefined): value is ResultSchema => typeof value === "object" && value !== null && !Array.isArray(value);
 
 // What is wrong with one keyword of a schema at `path`, or with the schemas under it; undefined when nothing is.
 const strayIn = (key: string, value: ResultValue, path: string, depth: number): string | undefined => {
@@ -179,7 +178,11 @@ export const turnResult = (
         return { error: "It ended without calling its result tool, and its last message holds no JSON value." };
     }
     const checked = checkResult(schema, found);
-    return "value" in checked ? checked : { error: `It ended without calling its result tool, and the JSON at the end of its last message does not match the schema: ${checked.error}` };
+    return "value" in checked
+        ? checked
+        : {
+              error: `It ended without calling its result tool, and the JSON at the end of its last message does not match the schema: ${checked.error}`,
+          };
 };
 
 /** What a child spawned with a schema is told about it, after its task. */
@@ -190,5 +193,5 @@ export const resultContract = (schema: ResultSchema): string =>
         "```json",
         JSON.stringify(schema, undefined, 2),
         "```",
-        "The tool refuses a value that does not match and says why: fix it and call again. Then end your turn with a short report. If you cannot reach that tool, end your final message with the value as a fenced ```json block instead.",
+        "The tool refuses a value that does not match and says why. If no value was submitted through the tool, a fenced ```json block at the end of the final message is read as the result.",
     ].join("\n");

@@ -445,7 +445,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
          * refuses that one call and the turn goes on; only the deck's Stop ends the turn.
          */
         const val SKIP_FEEDBACK =
-            "The user declined this one call but wants you to keep going. Do not retry it: carry on another way, or without it, and say what you left undone."
+            "The user declined this one call but wants you to keep going."
 
         /** The kind of card in one word, the web dock's (`chat.askDock.kind.*`). */
         fun kindWord(context: Context, kind: CardRowKind): String =

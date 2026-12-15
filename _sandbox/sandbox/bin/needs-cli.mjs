@@ -19,10 +19,8 @@ const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
 export const EXIT_OPEN = 3;
 
 export const WAIT_HELP = `The call holds up to 90 seconds for a person's answer (--wait <0..100> changes that, and an unattended turn never
-holds). Exit 0: met, usable now. Exit 1: refused or declined: carry on without it and say what it would have enabled.
-Exit 2: no verdict: check the error on stdout and correct the command or restore the daemon before retrying.
-Exit 3: asked and still waiting: carry on with what does not need it; the answer reaches this conversation by itself, so
-do not poll and do not ask again. \`needs\` lists what is still waiting.`;
+holds). Exit 0: met, usable now. Exit 1: refused or declined. Exit 2: no verdict: the error is on stdout.
+Exit 3: asked and still waiting; the answer reaches this conversation by itself. \`needs\` lists what is still waiting.`;
 
 export const die = (command, message) => {
     // Agents discard stderr, so a failure must survive on the stream they read.

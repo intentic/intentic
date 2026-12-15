@@ -8,8 +8,7 @@ import { conditionHolds } from "../../rules/rules.js";
 
 /* WHAT A REPOSITORY'S OWN `turn` CHECKS FOUND IN A TURN'S CHANGE, said back to it once at Stop. */
 
-// Nothing here holds the turn, its land, a commit or a push: the model reads what was found once, and fixes it or says
-// why not. The Claude Code loop says it from the SDK's Stop hook, Codex from its gate's stop; every other loop hears it as
+// These checks report findings once. They do not gate landing, commits or pushes. The Claude Code loop says it from the SDK's Stop hook, Codex from its gate's stop; every other loop hears it as
 // one more prompt once its last one settles (runtimes/decorators/ending-checks.ts).
 
 // The longest a Stop waits on one check, whatever the check allows itself: past this the turn has sat at its last word
@@ -100,10 +99,10 @@ export const turnChecksNote = (reports: readonly TurnCheckReport[]): string => {
             ? "As this turn ends, the checks the repositories you changed declare for that moment ran once on your change, and attribute these findings to it:"
             : "As this turn ends, the checks the repositories you changed declare for that moment were to run once on your change, and could not:",
         ...found.map(({ rule, run }) => `${named(rule)}:\n${tailOf(run.output, share)}`),
-        ...unrun.map(({ rule, run }) => `${named(rule)} could not run (\`${command(rule)}\`): ${tailOf(run.output, share)}. That is not a verdict on the change.`),
-        found.length > 0
-            ? "Fix the ones that are yours now, or say plainly why one is not. Nothing is refused, and this is said once."
-            : "Nothing is refused, and this is said once.",
+        ...unrun.map(
+            ({ rule, run }) =>
+                `${named(rule)} could not run (\`${command(rule)}\`): ${tailOf(run.output, share)}. That is not a verdict on the change.`,
+        ),
     ].join("\n\n");
 };
 
@@ -146,8 +145,7 @@ const typeCheckNotice = (sent: string): AgentEvent => ({
     sent,
 });
 
-/** The repositories' `turn` checks as a Stop matcher (agent.ts mergeHooks), beside the checklist note
- *  (stop-notes/checklist-close.ts).
+/** The repositories' `turn` checks as a Stop matcher (agent.ts mergeHooks).
  *  Wires no repository checks for a turn in the shared tree, whose working tree carries everyone's uncommitted work, or
  *  for one no adopted repository declares a `turn` check for. `say` puts the notice row in the turn's transcript. `first`
  *  runs before the checks in the same callback, since the SDK runs a Stop's hooks side by side and it may rebase the tree

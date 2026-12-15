@@ -65,14 +65,11 @@ export interface PolicyTurn {
 }
 
 export const NO_TURN =
-    "This call could not be placed in any running turn, so nothing could check it against your owner's safety policy and it was refused. " +
-    "Do not retry it: carry on with what you can do without it, and say plainly what you left undone.";
+    "This call could not be placed in any running turn, so nothing could check it against your owner's safety policy and it was refused.";
 export const NO_GATE =
-    "This turn's command gate is not running, so nothing could check this against your owner's safety policy and it was refused. " +
-    "Do not retry it: carry on with what you can do without it, and say plainly what you left undone.";
+    "This turn's command gate is not running, so nothing could check this against your owner's safety policy and it was refused.";
 export const AMBIGUOUS_TURN =
-    "Several turns are running and this call named none of them, so nothing could tell whose rules it answers to and it was refused. " +
-    "Do not retry it: say plainly what you could not run.";
+    "Several turns are running and this call named none of them, so nothing could tell whose rules it answers to and it was refused.";
 
 // The names runtimes give their shell tool; a call to one runs the command its input names.
 const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "shell", "exec", "exec_command", "local_shell", "run_shell_command", "run_terminal_cmd", "terminal", "execute"]);
@@ -292,7 +289,6 @@ export const createPolicyGate = (options: PolicyGateOptions = {}): PolicyGate =>
     };
 };
 
-// The sentence a hook endpoint refuses with when the consult itself failed: names the failure, tells the model not to
-// retry.
+// The sentence a hook endpoint refuses with when the consult itself failed: names the failure.
 export const guardFailed = (error: Thrown): string =>
-    `The command guard failed (${errorMessage(error)}), so this command was refused. Do not retry it: say plainly what you could not run.`;
+    `The command guard failed (${errorMessage(error)}), so this command was refused.`;

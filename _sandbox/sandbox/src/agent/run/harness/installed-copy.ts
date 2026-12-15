@@ -10,11 +10,8 @@ import { readOnFeed } from "../../../git/feed/checkout-feed.js";
 import { parseRemote, remoteUrlsOf } from "../../../git/remote/remote-urls.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 
-// The note an edit gets when it lands in a copy of an extension the sandbox RUNS rather than one it builds: the git
-// checkout an install keeps at .intentic/local/extensions/<capability id>, or an extension baked into the image. Both
-// look like source (a manifest, src/, a build script) and are the fastest way to see a change, which is why agents
-// edit them; neither is reviewed or landed, and an update replaces both. Said once per copy per turn, naming where the
-// source is and how to see it running (`extension dev`), so the next edit goes there instead.
+// Installed and baked extension copies run live, outside the conversation's landing path.
+// The notice identifies the copy and its source checkout, once per copy per turn.
 
 const INSTALLED = /(?:^|\/)\.intentic\/local\/extensions\/([^/]+)\//;
 // An update's staging clone and the version it keeps one step back are copies of the same install.
@@ -60,9 +57,8 @@ export const installedCopyNote = (display: string, how: string, hit: CopyHit, fa
             `${capitalized(how)} changed ${code(display)}, which is in ${facts.id} as baked into the sandbox image (${code(where)}). ` +
                 `A change here is never reviewed or landed, and the next image update replaces it.`,
             facts.source === undefined
-                ? `Change its source instead: ${code(`_extensions/${hit.name}`)} in the intentic repository, which this workspace has no checkout of. ` +
-                  `Put back what you changed here, and tell the owner the change belongs in the product.`
-                : `Change its source instead, ${code(facts.source)}; it reaches this sandbox with the next sandbox release. Put back what you changed here.`,
+                ? `Its source is ${code(`_extensions/${hit.name}`)} in the intentic repository, which this workspace has no checkout of.`
+                : `Its source is ${code(facts.source)}; it reaches this sandbox with the next sandbox release.`,
         ].join("\n");
     }
     const install = `.intentic/local/extensions/${hit.dir}`;
@@ -70,17 +66,13 @@ export const installedCopyNote = (display: string, how: string, hit: CopyHit, fa
         facts.url === undefined ? "" : `, the sandbox's clone of ${facts.url}${facts.ref === undefined ? "" : ` at ${facts.ref.slice(0, 7)}`}`;
     const source =
         facts.source === undefined
-            ? `No checkout of it is in this workspace, and a clone you make inside this conversation does not land with your work, ` +
-              `so ask the owner to add one under ${code(`extensions/${facts.short}`)} before changing it.`
-            : `Change its source instead: ${code(facts.source)}. Build it there (its ${code("dist/")} bundle is committed with the source), then run ` +
-              `${code(`extension dev ${facts.short}`)} so the sandbox runs your checkout and the owner sees it on reload; ` +
-              `${code(`extension dev ${facts.short} --off`)} goes back to the installed version.`;
+            ? `No checkout of it is in this workspace. A clone created inside this conversation does not land with its work.`
+            : `Its source checkout is ${code(facts.source)}. The ${code(`extension dev ${facts.short}`)} command runs that checkout's built bundle; ` +
+              `${code(`extension dev ${facts.short} --off`)} returns to the installed version.`;
     return [
         `${capitalized(how)} changed ${code(display)}, which is in the installed copy of ${facts.id} (${code(install)}${origin}). ` +
             `Every conversation runs this copy live: nothing in it is reviewed or landed, and the extension's next update replaces it.`,
         source,
-        `Put back what you changed here with ${code(`git -C ${install} checkout -- <files>`)} (a rebuilt ${code("dist/")} counts as changed), ` +
-            `unless the owner asked for a stopgap in the installed copy; if they did, say so in your reply.`,
     ].join("\n");
 };
 
@@ -176,7 +168,12 @@ export const installedCopyReviewer = (deps: InstalledCopyDeps) => {
 // rebuild there would be answered from a stale reading. Asked once per generation, and only where it is no: a
 // .gitignore edit moves the count and netd walks again from the root, so the answer holds as long as the count does.
 const feedSeesAll = (dir: string, git: GitRunner): Promise<boolean> =>
-    readOnFeed("tracked-ignored", dir, git, async () => (await git(dir, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])).stdout === "");
+    readOnFeed(
+        "tracked-ignored",
+        dir,
+        git,
+        async () => (await git(dir, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])).stdout === "",
+    );
 
 // The install's dirty paths: on the feed where it sees every file a status reads, from git directly where it does not.
 // 2026-11-24 audit: read uncached after every shell command of every turn, these were 40% of the daemon's git.

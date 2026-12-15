@@ -252,7 +252,7 @@ test("a browser that is away, has not listed its tools, or is too old for ticket
     const old = stage({ tools: { tools: [{ name: "describe" }, { name: "fill" }] } });
     expect(await old.desk.typeIn({ card: "chrome", secret: "S", redeem })).toEqual({
         ok: false,
-        refusal: `The Intentic extension in "chrome" is too old to type a stored secret. Ask the owner to update it (or reinstall it from the store), then try again.`,
+        refusal: `The Intentic extension in "chrome" is too old to type a stored secret: the owner updates it, or reinstalls it from the store.`,
     });
     expect([...away.calls, ...unlisted.calls, ...old.calls]).toEqual([]);
     expect(redeem).not.toHaveBeenCalled();

@@ -39,7 +39,7 @@ export interface EnvironmentNeedDeps {
 
 // What the agent is told after the guardrails' yes when nothing here rebuilds by itself.
 export const REBUILD_WAITS =
-    "It reaches this container with a rebuild, which restarts the sandbox and waits for the owner's Rebuild press. Carry on with what does not need it; this conversation is continued once the rebuilt container has it.";
+    "It reaches this container with a rebuild, which restarts the sandbox and waits for the owner's Rebuild press. This conversation is continued once the rebuilt container has it.";
 
 const metFor = (tool: string): Met => ({
     result: `${tool} is in the sandbox image now: this container was rebuilt with it.`,

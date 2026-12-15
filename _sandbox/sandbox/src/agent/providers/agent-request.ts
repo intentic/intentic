@@ -116,9 +116,6 @@ export interface TurnSpec {
     // records, the terminal hand-off) say it exists in one line and point at the intentic skill's reference for the rest
     // (decide/experiments.ts guidanceOnDemand); absent tells them in full.
     readonly guidanceOnDemand?: boolean;
-    // The guidance describes the sandbox and leaves out how to work (prompt/guidance.ts lean form), on a turn nobody reads
-    // along whose model is frontier tier (decide/experiments.ts guidanceLean); absent sends the full block.
-    readonly guidanceLean?: boolean;
     // Each tool result carries a line saying the context's size against the window, the turn's spend and its minutes
     // (decide/experiments.ts meterLine); the Claude Code loop only.
     readonly meterLine?: boolean;
@@ -168,7 +165,7 @@ export interface TurnPolicy {
     // backed up by itself. The prompt says so in place of "commit only when asked", and the command gate refuses a
     // `git push` from the conversation's own checkout (safety/shared-sandbox-refusals.ts). Absent is hands-on.
     readonly handsOff?: boolean;
-    // Whether the role may install a missing dependency itself, read by the install-steering and deps hooks.
+    // Whether the role may install a missing dependency itself, read by the dependency notice hook.
     readonly dependencyInstallAllowed?: boolean;
     // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off; otherwise
     // `digest` names the approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the
@@ -346,10 +343,8 @@ export type CursorCredential = Extract<TurnCredential, { readonly kind: "cursor-
 export type MuseCredential = Extract<TurnCredential, { readonly kind: "muse" }>;
 
 // What the daemon answers while the turn runs: attendance and restored grants, the per-edit reviewers, the repositories'
-// `turn` checks, the safety judge and its log, and the child-agent and background-job seams. Three things are said at the
-// Stop, each once and none holding the turn: the harness's own checklist note (run/stop-notes/checklist-close.ts), its
-// note on a closing message that lists work as still open (run/stop-notes/left-open.ts), and what those `turn` checks
-// found (run/turn-checks.ts).
+// `turn` checks, the safety judge and its log, and the child-agent and background-job seams.
+// Findings from `turn` checks are delivered once at Stop (run/turn-checks.ts).
 export interface TurnHooks {
     // Where the turn parks a card a person answers (a question, a plan, a permission), so a reply finds it.
     readonly cards: ParkedCards;

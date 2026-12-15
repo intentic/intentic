@@ -94,7 +94,7 @@ test("a gate that fails refuses the command rather than letting it outrun its ru
         },
     };
     hooks.register({ conversationId: "agent-1", gate, push: () => {} });
-    const reason = "The command guard failed (the card store is unwritable), so this command was refused. Do not retry it: say plainly what you could not run.";
+    const reason = "The command guard failed (the card store is unwritable), so this command was refused.";
     expect(await askGate(dir, { command: "rm -rf build", conversation_id: "agent-1" })).toEqual({ permission: "deny", agent_message: reason, user_message: reason });
 });
 

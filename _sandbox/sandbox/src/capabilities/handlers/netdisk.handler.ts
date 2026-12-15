@@ -53,8 +53,7 @@ Notes:
 - A command that hangs on a mounted disk means the server went away (a dropped tunnel): \`netdisk unmount <name>\`
   frees it; reconnect the VPN, then mount again.
 - You cannot read a disk's credentials, and you do not need to: \`netdisk mount\` uses the stored ones.
-- A disk marked \`unavailable\` needs a sandbox rebuild (the user does this from Sandbox ▸ Environment); say so rather
-  than trying to install cifs-utils yourself.
+- A disk marked \`unavailable\` needs a sandbox rebuild (the user does this from Sandbox ▸ Environment).
 - A disk the user set to mount on start comes back on its own after a sandbox restart: only unmount it when asked.
 `;
 

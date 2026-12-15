@@ -108,11 +108,11 @@ const fieldWords = (field: "password" | "text"): string => (field === "password"
 // computer, by the person there.
 const guardNextStep = (secret: TypeableSecret, phone: boolean): string => {
     if (secret.pointer !== undefined) {
-        return `Where "${secret.name}" may go is the keyring's own list on ${secret.pointer.machine}: the owner changes it there. Do not retry into the same place.`;
+        return `Where "${secret.name}" may go is the keyring's own list on ${secret.pointer.machine}: the owner changes it there.`;
     }
     return phone
-        ? `To let it go into that app, \`secrets programs ${secret.name} --package add <package>\` asks the owner. Do not retry into the same app before that.`
-        : `To let it go into that program, \`secrets programs ${secret.name} add <program.exe>\` asks the owner (and \`any-field on\` for a field not marked as a password field). Do not retry into the same window before that.`;
+        ? `To let it go into that app, \`secrets programs ${secret.name} --package add <package>\` asks the owner.`
+        : `To let it go into that program, \`secrets programs ${secret.name} add <program.exe>\` asks the owner (and \`any-field on\` for a field not marked as a password field).`;
 };
 
 const typedWords = (secret: TypeableSecret, request: DeviceTypeRequest, typed: Extract<KeyringTypeResult, { ok: true }>): string => {

@@ -209,7 +209,7 @@ it("takes a payment's approval from the owner alone, leaving the card up for any
     expect(signed).toHaveLength(1);
 });
 
-it("a skip signs nothing and tells the agent to continue without it", async () => {
+it("a skip signs nothing and says nothing was spent", async () => {
     const { deps, frames, signed, ledger } = fake();
     const pending = gatedPaidFetch(deps, asked());
     await answerCard(frames, false);
@@ -326,7 +326,7 @@ it("refuses when the ledger cannot be read, even where the guardrail pays unaske
         error: {
             type: "ledger_unreadable",
             message:
-                "This payment cannot be checked against the daily cap, so nothing was spent: the wallet ledger could not be read (the file is not valid JSON), so today's spending is unknown. Tell the owner.",
+                "This payment cannot be checked against the daily cap, so nothing was spent: the wallet ledger could not be read (the file is not valid JSON), so today's spending is unknown.",
         },
     });
     expect(frames).toEqual([]);

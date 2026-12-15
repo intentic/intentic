@@ -282,7 +282,7 @@ export const fakeAcpAgentApp = (
                 await push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "1. do the thing" } });
                 return { stopReason: "end_turn" };
             }
-            if (text.includes("execute it now")) {
+            if (text.includes("approved the plan")) {
                 await push({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "executed" } });
                 return { stopReason: "end_turn" };
             }

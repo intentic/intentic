@@ -377,7 +377,7 @@ const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): 
     if (hops >= LINK_MAX_HOPS) {
         return {
             ok: false,
-            message: `This work already came here over ${hops} ${hops === 1 ? "link" : "links"}, and a task is never handed on past ${LINK_MAX_HOPS}: do it here, or report back what you could not.`,
+            message: `This work already came here over ${hops} ${hops === 1 ? "link" : "links"}, and a task is never handed on past ${LINK_MAX_HOPS}.`,
         };
     }
     const id = `${LINKED_PREFIX}${newConversationId()}`;

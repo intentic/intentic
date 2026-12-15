@@ -263,7 +263,7 @@ describe("another agent is mid-turn", () => {
         const judged = judgeHostRestart(services, guards, ASKED);
         expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "deny" })).toBe("settled");
         expect(await judged).toEqual({
-            refusal: "The owner declined: not now. Do not restart the sandbox another way; say what is left undone until it can be.",
+            refusal: "The owner declined: not now. Do not restart the sandbox another way.",
         });
     });
 
@@ -272,7 +272,7 @@ describe("another agent is mid-turn", () => {
         expect(await judgeHostRestart(services, guards, ASKED)).toEqual({
             refusal:
                 "Held for the owner: this would restart the sandbox you run in, which stops 1 other agent working now (LEDGERLY), and there is " +
-                "nobody in this turn to ask. Do not retry it unasked: ask the owner in chat, or wait until they are idle.",
+                "nobody in this turn to ask.",
         });
     });
 
@@ -443,7 +443,7 @@ describe("the device would refuse it anyway", () => {
         expect(await judgeHostRestart(services, guards, ASKED)).toEqual({
             refusal:
                 'Refused: this would rebuild the sandbox you run in on "rog", and its "Manage sandboxes on this device" switch is off, so the device would refuse it even if the owner approved. ' +
-                "Ask the owner to turn on \"Manage sandboxes on this device\" in rog's capability card. Do not look for another spelling that gets past it.",
+                "Only the owner can turn it on, in rog's capability card. Do not look for another spelling that gets past it.",
         });
         expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
     });

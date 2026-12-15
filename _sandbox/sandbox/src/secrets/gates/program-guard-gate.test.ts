@@ -73,7 +73,7 @@ test("words letting it into any field, and reports a decline", async () => {
     const { deps, frames } = fake();
     const pending = createProgramGuardGate(deps).widen(request({ to: { programs: ["mstsc.exe"], packages: [], anyField: true } }));
     await answer(frames, "deny", OWNER);
-    expect(await pending).toEqual({ refusal: "The owner kept RDP_PASSWORD's program guard as it is: nothing changed. Do not ask again for the same change." });
+    expect(await pending).toEqual({ refusal: "The owner kept RDP_PASSWORD's program guard as it is: nothing changed." });
     expect(frames[0]).toMatchObject({ title: "Let the agent type RDP_PASSWORD into fields not marked as password fields without asking?" });
 });
 

@@ -188,7 +188,7 @@ describe("a brokered send", () => {
         });
     });
 
-    const DENIED = "Slack: slack message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not retry it, and do not look for another way to send it.";
+    const DENIED = "Slack: slack message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not look for another way to send it.";
 
     test("a settings.json deny tightens Comfort to never: refused before the credential is attached, and the refusal recorded", async () => {
         const card = slack();

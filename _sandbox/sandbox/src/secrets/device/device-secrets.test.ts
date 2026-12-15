@@ -95,7 +95,7 @@ test("a fetch asks the computer for one value, and a refusal says where it is ke
     expect(await device.fetch({ name: "VPN_PASSWORD", lane: "shell", detail: "curl", conversationId: "conv-1" })).toEqual({ value: "vpn-value-fetched" });
     rog.release = async () => ({ ok: false, code: "declined", refusal: "The person at rog said no." });
     expect(await device.fetch({ name: "VPN_PASSWORD", lane: "shell", detail: "curl" })).toEqual({
-        refusal: '"VPN_PASSWORD" is kept in the keyring on rog, which did not hand it over: The person at rog said no. The person at that computer said no: do not retry, and do not look for another way to get it.',
+        refusal: '"VPN_PASSWORD" is kept in the keyring on rog, which did not hand it over: The person at rog said no. The person at that computer said no. Do not look for another way to get it.',
     });
     expect(await device.fetch({ name: "GONE", lane: "code", detail: "x" })).toEqual({ refusal: '"GONE" is no longer shared with this sandbox by any of the owner\'s keyrings, so it was not used.' });
 });

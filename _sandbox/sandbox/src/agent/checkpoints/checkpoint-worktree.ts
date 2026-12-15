@@ -46,14 +46,14 @@ const plural = (count: number, one: string): string => `${count} ${one}${count =
 
 const REFUSED_LISTED = 20;
 
-// What the checkpoint left out, in words an agent acts on: which files, what HEAD still holds, the one command back.
+// What the checkpoint left out: which files, what HEAD still holds, the one command back.
 const refusalText = (refusals: readonly CheckpointRefusal[]): string => {
     const lines = refusals.map(({ repo, files }) => {
         const listed = files.slice(0, REFUSED_LISTED).map(({ path, size, how }) => `\`${path}\` (${how === "nul" ? `${String(size)} bytes, all NUL` : "now empty"})`);
         const more = files.length > REFUSED_LISTED ? ` and ${String(files.length - REFUSED_LISTED)} more` : "";
         return `${repo}: ${listed.join(", ")}${more}`;
     });
-    return `\n\nThese files read as zeroed by a crash (the host lost power or the disk dropped writes), so they were NOT committed: HEAD still holds their last good content. Restore each with \`git checkout HEAD -- <path>\` unless you emptied it on purpose, redo whatever edit of yours it lost, and tell the owner.\n${lines.join("\n")}`;
+    return `\n\nThese files read as zeroed by a crash (the host lost power or the disk dropped writes), so they were NOT committed: HEAD still holds their last good content, which \`git checkout HEAD -- <path>\` restores.\n${lines.join("\n")}`;
 };
 
 // The note for a run of captures, or undefined for none. Each names its commit and how to see it, since the commit

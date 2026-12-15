@@ -179,7 +179,10 @@ describe("what a child is", () => {
             await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
             return turns[0];
         };
-        for (const role of [{ id: "full-access", name: "Full access" }, { id: "marketing", name: "Marketing" }]) {
+        for (const role of [
+            { id: "full-access", name: "Full access" },
+            { id: "marketing", name: "Marketing" },
+        ]) {
             const from = { conversationId: `conv-wearing-${role.id}`, cwd: parent.cwd };
             recordTurnStanding(actors, from.conversationId, standing(role));
             expect(await spawnUnder(from)).toMatchObject({ unattended: true, actsAs: role.id });
@@ -327,14 +330,20 @@ describe("a child whose runner could not prepare its workspace", () => {
                     yield { kind: "delta", text: "Ported, here." };
                     yield { kind: "text_end" };
                 } else {
-                    yield { kind: "error", message: `${RUNNER_PREP_FAILED}: Command failed: git checkout -B main refs/runner-parent/main. Nothing ran there. To run this task anyway, run it here, in this sandbox.` };
+                    yield {
+                        kind: "error",
+                        message: `${RUNNER_PREP_FAILED}: Command failed: git checkout -B main refs/runner-parent/main. Nothing ran there. To run this task anyway, run it here, in this sandbox.`,
+                    };
                 }
                 yield { kind: "done" };
             }
             yield* placedTurn(fleet.conversations, conversationId, mainTreePlacement(runtime));
         };
         const told: string[] = [];
-        const driven = drivenBy(unstubbed<Services>("services", { ...spawnServices({}, [{ id: "rig", online: true }], fleet.conversations), agents: fleet.agents }), body);
+        const driven = drivenBy(
+            unstubbed<Services>("services", { ...spawnServices({}, [{ id: "rig", online: true }], fleet.conversations), agents: fleet.agents }),
+            body,
+        );
         const services = unstubbed<Services>("services", {
             ...driven,
             conversations: { ...driven.conversations, running: (id: string) => id === parent.conversationId || driven.conversations.running(id) },
@@ -347,9 +356,18 @@ describe("a child whose runner could not prepare its workspace", () => {
             },
         });
         // The parent is a conversation on the same fleet, which its child's news is said into.
-        await beginTurn(fleet.conversations, { conversationId: parent.conversationId, isolated: false, prompt: "Port everything", profile: {} }, 1_000);
+        await beginTurn(
+            fleet.conversations,
+            { conversationId: parent.conversationId, isolated: false, prompt: "Port everything", profile: {} },
+            1_000,
+        );
         await fleet.conversations.send(parent.conversationId, { kind: "settle" }, 2_000).settled;
-        const result = await spawnChild(services, parent, { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "Port the parser",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -437,7 +455,10 @@ describe("the child's life on the roster", () => {
         }
         await settled(result.id);
         // The vendor's words first, then what the child left and the doors that keep it (children.ts elsewhereFor).
-        expect(listSubagentSessions(actors)[0]).toMatchObject({ status: "failed", error: expect.stringMatching(/^no Cursor subscription connected /u) });
+        expect(listSubagentSessions(actors)[0]).toMatchObject({
+            status: "failed",
+            error: expect.stringMatching(/^no Cursor subscription connected /u),
+        });
         expect(listSubagentSessions(actors)[0]?.error).toContain(`merge(child: "${result.id}")`);
     });
 });
@@ -466,9 +487,17 @@ describe("the spawn guardrail and the floors", () => {
             expect(denied).toMatchObject({ ok: false, message: expect.stringContaining("refuse subagents on claude") });
             // Comfort for every provider but the one the owner set to ask.
             const cursorAsks = { items: { "agents.spawnAfterOutside:cursor": "ask" as const } };
-            const held = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, { prompt: "go", model: "claude-sonnet-4-6", provider: "cursor" });
+            const held = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, {
+                prompt: "go",
+                model: "claude-sonnet-4-6",
+                provider: "cursor",
+            });
             expect(held).toMatchObject({ ok: false, message: expect.stringContaining("owner") });
-            const other = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            const other = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, {
+                prompt: "go",
+                provider: "claude",
+                model: "claude-sonnet-4-6",
+            });
             expect(other.ok).toBe(true);
             if (other.ok) {
                 await settled(other.id);
@@ -480,14 +509,22 @@ describe("the spawn guardrail and the floors", () => {
 
     it("Comfort lets a tainted parent's moves through; Secure holds every mutation, and only after outside content", async () => {
         const secure = { posture: "secure" as const };
-        const clean = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+        const clean = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, {
+            prompt: "go",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         expect(clean.ok).toBe(true);
         if (clean.ok) {
             await settled(clean.id);
         }
         tainted("webchat");
         try {
-            const held = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            const held = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, {
+                prompt: "go",
+                provider: "claude",
+                model: "claude-sonnet-4-6",
+            });
             expect(held).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
             // settings.json's old rule is no longer read either way: it neither refuses under Comfort nor lets Secure go.
             const allowed = await spawnChild(drivenBy(under({}, { actionRules: { "agents.spawn": "deny" } }), fakeTurn([])), parent, {
@@ -498,7 +535,12 @@ describe("the spawn guardrail and the floors", () => {
             expect(allowed.ok).toBe(true);
             if (allowed.ok) {
                 await settled(allowed.id);
-                const sent = await sendToChild(drivenBy(under(secure, { actionRules: { "agents.spawn": "allow" } }), fakeTurn([])), parent, allowed.id, "more");
+                const sent = await sendToChild(
+                    drivenBy(under(secure, { actionRules: { "agents.spawn": "allow" } }), fakeTurn([])),
+                    parent,
+                    allowed.id,
+                    "more",
+                );
                 expect(sent).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
             }
         } finally {
@@ -1171,7 +1213,10 @@ describe("the budgets, enforced in the daemon", () => {
             note: "Waiting for a seat: 1 of your children are running, the most that may run at once (1), so it starts by itself when one of them ends.",
         });
         expect(listSubagentSessions(actors).find((session) => session.id === second.id)).toMatchObject({ status: "pending" });
-        expect(await sendToChild(services, parent, second.id, "and the lexer")).toMatchObject({ ok: false, message: expect.stringContaining("waits for one of your running children to end") });
+        expect(await sendToChild(services, parent, second.id, "and the lexer")).toMatchObject({
+            ok: false,
+            message: expect.stringContaining("waits for one of your running children to end"),
+        });
         await waitFor(() => expect(started).toEqual(["one"]), SETTLES);
         gate.resolve();
         await settled(first.id);
@@ -1523,7 +1568,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
                 held: true,
                 // Says why the owner is asked and how long the card waits, so the parent can tell a rule from a taint and
                 // knows it may ask again.
-                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It starts once they allow it; wait on it like any child, which also keeps your turn, and the card, open. If they decline, or your turn ends first, it ends as failed without having run. If nobody may be there to answer for a while and you can do its part yourself, do that instead of waiting on the card.",
+                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and asking again raises a new card. It starts once they allow it; waiting on it keeps your turn and the card open. If they decline, or your turn ends first, it ends as failed without having run.",
             });
             // Filed as a child already, so the parent's wait parks on it like any other.
             expect(listSubagentSessions(actors).find((session) => session.id === result.id)).toMatchObject({
@@ -1564,7 +1609,11 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             const floor = await cardOn();
             expect(cardOf(floor)).toMatchObject({ outside: "a message from another conversation, `link-vine-6f4e`" });
             expect(cards.resolve({ kind: "permission", requestId: floor, decision: "deny" })).toBe("settled");
-            const comfort = await spawnChild(heldServices({}, fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            const comfort = await spawnChild(heldServices({}, fakeTurn([])), parent, {
+                prompt: "go",
+                provider: "claude",
+                model: "claude-sonnet-4-6",
+            });
             expect(comfort).toMatchObject({ ok: true });
             expect(comfort).not.toMatchObject({ held: true });
         } finally {
@@ -1592,7 +1641,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             outcome: "finished",
             matched: {
                 status: "failed",
-                error: "Nobody answered the owner's card to start this subagent before your turn ended, so it did not run. It was held because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). Nothing was declined: you may ask again, which raises a new card, and waiting on it keeps your turn (and so the card) open. If the work cannot wait for the owner, say what you left undone.",
+                error: "Nobody answered the owner's card to start this subagent before your turn ended, so it did not run. It was held because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). Nothing was declined: asking again raises a new card, and waiting on it keeps your turn (and so the card) open.",
             },
         });
         expect(turns).toEqual([]);
@@ -1632,7 +1681,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
             expect(ended.matched).toMatchObject({
                 status: "failed",
-                error: "The owner declined this. Do not retry: carry on with what you can do without it, and say plainly what you left undone.",
+                error: "The owner declined this.",
             });
             expect(turns).toEqual([]);
             // Its wait took the ending, so nothing is said twice; and nothing can be sent under an id that never ran.
@@ -1660,7 +1709,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             cards.resolve({ kind: "permission", requestId: await cardOn(), decision: "deny" });
             await until(() => told.length > 0);
             expect(told).toEqual([
-                `Your subagent \`${result.id}\` did not start: The owner declined this. Do not retry: carry on with what you can do without it, and say plainly what you left undone.`,
+                `Your subagent \`${result.id}\` did not start: The owner declined this.`,
             ]);
             // Said into its turn, so its next wait does not hand the same ending over again.
             expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 1_000 })).toMatchObject({
@@ -1825,11 +1874,15 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
         const live = liveParent();
         try {
             const turns: AgentTurn[] = [];
-            const result = await spawnChild(heldServices({ ...HOLD, items: { "agents.spawnAfterOutside:cursor": "never" } }, fakeTurn(turns)), parent, {
-                prompt: "go",
-                provider: "claude",
-                model: "claude-sonnet-4-6",
-            });
+            const result = await spawnChild(
+                heldServices({ ...HOLD, items: { "agents.spawnAfterOutside:cursor": "never" } }, fakeTurn(turns)),
+                parent,
+                {
+                    prompt: "go",
+                    provider: "claude",
+                    model: "claude-sonnet-4-6",
+                },
+            );
             if (!result.ok) {
                 throw new Error(result.message);
             }
@@ -1947,7 +2000,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             const services = heldServices(HOLD, fakeTurn(turns));
             expect(await sendToChild(services, parent, first.id, "Now the lexer too.")).toEqual({
                 ok: true,
-                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It goes to the child once they allow it, and you are told if it does not.",
+                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and asking again raises a new card. It goes to the child once they allow it, and you are told if it does not.",
             });
             // One message waits on the owner at a time.
             expect(await sendToChild(services, parent, first.id, "And the docs.")).toEqual({
@@ -1991,7 +2044,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             cards.resolve({ kind: "permission", requestId: await cardOn(), decision: "deny" });
             await until(() => told.length > 0);
             expect(told).toEqual([
-                `Your message to subagent \`${first.id}\` did not go: The owner declined this. Do not retry: carry on with what you can do without it, and say plainly what you left undone.`,
+                `Your message to subagent \`${first.id}\` did not go: The owner declined this.`,
             ]);
             expect(turns).toHaveLength(1);
         } finally {
@@ -2061,7 +2114,13 @@ describe("a turn the child did not get from its parent", () => {
         await settled(result.id);
         expect(services.turns.run({ conversationId: result.id, prompt: "Port the parser (sent again)" })).not.toBe("busy");
 
-        adoptChildTurn(services, { conversationId: result.id, speaker: { kind: "sandbox" }, prompt: "Port the parser (sent again)", resume: "limit", errand: undefined });
+        adoptChildTurn(services, {
+            conversationId: result.id,
+            speaker: { kind: "sandbox" },
+            prompt: "Port the parser (sent again)",
+            resume: "limit",
+            errand: undefined,
+        });
 
         expect(listSubagentSessions(actors).find((session) => session.id === result.id)).toMatchObject({
             status: "running",
@@ -2164,7 +2223,13 @@ describe("a turn the child did not get from its parent", () => {
             matched: { status: "paused" },
         });
         expect(services.turns.run({ conversationId: result.id, prompt: "go (sent again)" })).not.toBe("busy");
-        adoptChildTurn(services, { conversationId: result.id, speaker: { kind: "sandbox" }, prompt: "go (sent again)", resume: "stopped", errand: undefined });
+        adoptChildTurn(services, {
+            conversationId: result.id,
+            speaker: { kind: "sandbox" },
+            prompt: "go (sent again)",
+            resume: "stopped",
+            errand: undefined,
+        });
         expect(listSubagentSessions(actors).find((session) => session.id === result.id)).toMatchObject({
             status: "running",
             description: "Port the parser",
@@ -2203,7 +2268,12 @@ describe("a turn the child did not get from its parent", () => {
             yield { kind: "done" };
         };
         const services = parentHears(body, slowRecord);
-        const result = await spawnChild(services, parent, { prompt: "go", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "go",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -2211,7 +2281,13 @@ describe("a turn the child did not get from its parent", () => {
         await waitFor(() => expect(turnRunOf(actors, result.id)?.done).toBe(true), SETTLES);
         expect(writes).toBe(1);
         expect(services.turns.run({ conversationId: result.id, prompt: "go (sent again)" })).not.toBe("busy");
-        adoptChildTurn(services, { conversationId: result.id, speaker: { kind: "sandbox" }, prompt: "go (sent again)", resume: "auth", errand: undefined });
+        adoptChildTurn(services, {
+            conversationId: result.id,
+            speaker: { kind: "sandbox" },
+            prompt: "go (sent again)",
+            resume: "auth",
+            errand: undefined,
+        });
         recording.resolve();
 
         try {
@@ -2238,7 +2314,12 @@ describe("a turn the child did not get from its parent", () => {
             yield { kind: "done" };
         };
         const services = parentHears(body);
-        const result = await spawnChild(services, parent, { prompt: "go", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "go",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -2598,7 +2679,8 @@ describe("on a box short of memory", () => {
         // Queued is not mid-turn: there is nothing to steer yet, and it says what to do instead.
         expect(await sendToChild(services, parent, result.id, "also do the docs")).toEqual({
             ok: false,
-            message: "It is waiting for memory and has not started: it starts by itself, on its task, as soon as there is room (wait covers that). Send again once it has started, if there is more to say.",
+            message:
+                "It is waiting for memory and has not started: it starts by itself, on its task, as soon as there is room (wait covers that). Send again once it has started, if there is more to say.",
         });
         free = 8;
         await settled(result.id);
@@ -2622,7 +2704,10 @@ describe("on a box short of memory", () => {
             yield { kind: "done" };
         };
         // Room for four children of a parent nobody watches (0.75 GiB each, a person's 1 GiB beside the last), not five.
-        const services = drivenBy(spawnServices({}, [], actors, () => box(4)()), refusingFirst);
+        const services = drivenBy(
+            spawnServices({}, [], actors, () => box(4)()),
+            refusingFirst,
+        );
         const lane = { provider: "claude", model: "claude-sonnet-4-6" } as const;
         const fourOf = async (prefix: string): Promise<string[]> => {
             // The parent's own turn answers on the lane between its spawns, so no canary holds any of them.
@@ -2641,7 +2726,6 @@ describe("on a box short of memory", () => {
         expect(turns.map((turn) => turn.prompt).filter((prompt) => prompt.startsWith("retry"))).toHaveLength(4);
     });
 
-
     // (2026-11-30, ADEMark C1) A lead's fourth child waited minutes for memory while its spawn had answered "Started" and
     // its wait read it as running with no tool calls, so the lead only waited longer.
     it("a child held for memory is not answered as started: its spawn and its wait say it waits, with what is free and what it needs", async () => {
@@ -2655,7 +2739,9 @@ describe("on a box short of memory", () => {
         expect(result).toMatchObject({
             ok: true,
             held: true,
-            note: expect.stringMatching(/^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low: 15\.0 GiB of 16\.0 GiB used\. /u),
+            note: expect.stringMatching(
+                /^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low: 15\.0 GiB of 16\.0 GiB used\. /u,
+            ),
         });
         if (!result.ok) {
             throw new Error(result.message);
@@ -2665,7 +2751,12 @@ describe("on a box short of memory", () => {
         expect(answered.endsWith(`Supervise it with wait(target: "${result.id}").`)).toBe(true);
         expect(rowOf(result.id)?.status).toBe("pending");
         expect(await progressOf(actors, parent.conversationId, { jobs: [], children: [result.id] })).toEqual([
-            expect.stringMatching(new RegExp(`^child ${result.id} \\("go"\\): pending \\d+s · held: Waiting for memory since \\d\\d:\\d\\d UTC \\(1\\.0 GiB free, 1\\.8 GiB needed\\): `, "u")),
+            expect.stringMatching(
+                new RegExp(
+                    `^child ${result.id} \\("go"\\): pending \\d+s · held: Waiting for memory since \\d\\d:\\d\\d UTC \\(1\\.0 GiB free, 1\\.8 GiB needed\\): `,
+                    "u",
+                ),
+            ),
         ]);
         free = 8;
         services.resources.changed();
@@ -2682,7 +2773,10 @@ describe("on a box short of memory", () => {
     it("a child of a turn a person is watching needs only its own cost, and a child of an unwatched turn keeps a person's turn free", async () => {
         const turns: AgentTurn[] = [];
         // 1.25 GiB free: an agent turn's 0.75 GiB fits; with a person's 1 GiB beside it, it does not.
-        const services = drivenBy(spawnServices({}, [], actors, () => box(1.25)()), fakeTurn(turns));
+        const services = drivenBy(
+            spawnServices({}, [], actors, () => box(1.25)()),
+            fakeTurn(turns),
+        );
         let release = (): void => {};
         const held = new Promise<void>((resolve) => {
             release = resolve;
@@ -2691,7 +2785,10 @@ describe("on a box short of memory", () => {
         const forever: TurnStarter["stream"] = async function* pump() {
             await held;
         };
-        startTurnRun({ conversations: actors, events: createDomainEvents(() => {}) }, forever, { conversationId: parent.conversationId, prompt: "fan out" });
+        startTurnRun({ conversations: actors, events: createDomainEvents(() => {}) }, forever, {
+            conversationId: parent.conversationId,
+            prompt: "fan out",
+        });
         recordTurnStanding(actors, parent.conversationId, standing(undefined));
         try {
             const watched = await spawnChild(services, parent, { prompt: "watched", provider: "claude", model: "claude-sonnet-4-6" });
@@ -2703,7 +2800,10 @@ describe("on a box short of memory", () => {
             expect(turns.map((turn) => turn.prompt)).toEqual(["watched"]);
             // The same parent with nobody at its composer, on the same 1.25 GiB (a budget that holds nothing for the first).
             recordTurnStanding(actors, parent.conversationId, standing(undefined, true));
-            const fresh = drivenBy(spawnServices({}, [], actors, () => box(1.25)()), fakeTurn(turns));
+            const fresh = drivenBy(
+                spawnServices({}, [], actors, () => box(1.25)()),
+                fakeTurn(turns),
+            );
             const unwatched = await spawnChild(fresh, parent, { prompt: "unwatched", provider: "cursor", model: "composer-2.5" });
             expect(unwatched).toMatchObject({ ok: true, held: true, note: expect.stringContaining("(1.3 GiB free, 1.8 GiB needed)") });
             if (unwatched.ok) {
@@ -2723,7 +2823,10 @@ describe("on a box short of memory", () => {
         const turns: AgentTurn[] = [];
         const base = spawnServices({}, [], actors);
         // Work nobody waits on is held 20 ms here before it is turned away; a child is not.
-        const services = drivenBy(unstubbed<Services>("services", { ...base, resources: budgetOn(() => box(free)(), { waitDeadlineMs: 20 }) }), fakeTurn(turns));
+        const services = drivenBy(
+            unstubbed<Services>("services", { ...base, resources: budgetOn(() => box(free)(), { waitDeadlineMs: 20 }) }),
+            fakeTurn(turns),
+        );
         const first = await spawnChild(services, parent, { prompt: "one", provider: "claude", model: "claude-sonnet-4-6" });
         // On another provider, so the fan-out governor does not hold it until the first one's provider answers.
         const second = await spawnChild(services, parent, { prompt: "two", provider: "cursor", model: "composer-2.5" });
@@ -2737,7 +2840,13 @@ describe("on a box short of memory", () => {
 
         expect(await cancelChild(services, parent, first.id)).toMatchObject({ ok: true });
         await waitFor(() => expect(rowOf(first.id)?.status).toBe("killed"), SETTLES);
-        await waitFor(() => expect(rowOf(second.id)?.summary).toMatch(/^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low/u), SETTLES);
+        await waitFor(
+            () =>
+                expect(rowOf(second.id)?.summary).toMatch(
+                    /^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low/u,
+                ),
+            SETTLES,
+        );
 
         free = 8;
         services.resources.changed();
@@ -2769,18 +2878,29 @@ describe("on a box short of memory", () => {
                 ...driven.resources,
                 admit: (request) =>
                     request.forTurn === true && (admissions += 1) === 1
-                        ? Promise.resolve({ verdict: "refuse" as const, message: "radarsu-rog, the machine this sandbox runs on, is low on memory", waitedMs: 600_000 })
+                        ? Promise.resolve({
+                              verdict: "refuse" as const,
+                              message: "radarsu-rog, the machine this sandbox runs on, is low on memory",
+                              waitedMs: 600_000,
+                          })
                         : driven.resources.admit(request),
             },
         });
-        const result = await spawnChild(services, parent, { prompt: BRIEF, description: "Bench: VFX performance guards", provider: "claude", model: "claude-opus-5-5" });
+        const result = await spawnChild(services, parent, {
+            prompt: BRIEF,
+            description: "Bench: VFX performance guards",
+            provider: "claude",
+            model: "claude-opus-5-5",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
         // Refused before it started, so its spawn is not answered as started.
         expect(result).toMatchObject({
             held: true,
-            note: expect.stringMatching(/^Not started: it waited \d+ hours for memory and there was still no room \(radarsu-rog, the machine this sandbox runs on, is low on memory\)/u),
+            note: expect.stringMatching(
+                /^Not started: it waited \d+ hours for memory and there was still no room \(radarsu-rog, the machine this sandbox runs on, is low on memory\)/u,
+            ),
         });
         await settled(result.id);
         expect(prompts).toEqual([]);
@@ -2803,7 +2923,9 @@ describe("on a box short of memory", () => {
         const driven = drivenBy(spawnServices({}, [], actors), fakeTurn([]));
         const services = unstubbed<Services>("services", {
             ...driven,
-            agents: unstubbed<Services["agents"]>("agents", { entry: (id: string) => (id === parent.conversationId ? conversationEntry({ id }) : undefined) }),
+            agents: unstubbed<Services["agents"]>("agents", {
+                entry: (id: string) => (id === parent.conversationId ? conversationEntry({ id }) : undefined),
+            }),
             turns: {
                 ...driven.turns,
                 say: async (wake) => {
@@ -2815,11 +2937,21 @@ describe("on a box short of memory", () => {
                 ...driven.resources,
                 admit: (request) =>
                     request.forTurn === true
-                        ? Promise.resolve({ verdict: "refuse" as const, message: "held", diagnosis: "Sandbox memory is low: 15.0 GiB of 16.0 GiB used", waitedMs: ROOM_CEILING_MS })
+                        ? Promise.resolve({
+                              verdict: "refuse" as const,
+                              message: "held",
+                              diagnosis: "Sandbox memory is low: 15.0 GiB of 16.0 GiB used",
+                              waitedMs: ROOM_CEILING_MS,
+                          })
                         : driven.resources.admit(request),
             },
         });
-        const result = await spawnChild(services, parent, { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "Port the parser",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -2889,7 +3021,10 @@ describe("on a box short of memory", () => {
 
     // A roomy box whose history root is the suite's own, where `record` writes netd's lines for the processes it killed
     // (memory-records.ts MEMORY_KILLS_FILE), for the child's death to be judged by.
-    const killsOnFile = async (): Promise<{ over: (body: TurnStarter["stream"]) => Services; record: (kills: readonly MemoryKill[]) => Promise<void> }> => {
+    const killsOnFile = async (): Promise<{
+        over: (body: TurnStarter["stream"]) => Services;
+        record: (kills: readonly MemoryKill[]) => Promise<void>;
+    }> => {
         const root = await mkdtemp(join(tmpdir(), "child-kills-"));
         await mkdir(logsRoot(root), { recursive: true });
         const base = spawnServices({}, [], actors, box(8));
@@ -2899,7 +3034,15 @@ describe("on a box short of memory", () => {
             record: (kills) => writeFile(join(logsRoot(root), MEMORY_KILLS_FILE), kills.map((kill) => `${JSON.stringify(kill)}\n`).join("")),
         };
     };
-    const guardKill = (owner: string): MemoryKill => ({ at: Date.now() - 20_000, killer: "netd-guard", pid: 4242, comm: "cargo", rssBytes: 12 * GIB, owner, jobId: "job-7" });
+    const guardKill = (owner: string): MemoryKill => ({
+        at: Date.now() - 20_000,
+        killer: "netd-guard",
+        pid: 4242,
+        comm: "cargo",
+        rssBytes: 12 * GIB,
+        owner,
+        jobId: "job-7",
+    });
     const SIGKILLED = "Claude Code process terminated by signal SIGKILL";
 
     // Any kill of the last few minutes used to make a child's dead runtime memory's, as it did any conversation's
@@ -3054,18 +3197,29 @@ describe("the fan-out budget", () => {
                 ...spawnServices({}, [], actors),
                 claudeStore: unstubbed<Services["claudeStore"]>("claudeStore", {
                     // SAFETY: the serviceability facts read only each account's id and label off the store's rows.
-                    list: async () => [
-                        { id: "radarsu", label: "radarsu@example.com" },
-                        { id: "artur", label: "artur@example.com" },
-                    ] as Awaited<ReturnType<Services["claudeStore"]["list"]>>,
+                    list: async () =>
+                        [
+                            { id: "radarsu", label: "radarsu@example.com" },
+                            { id: "artur", label: "artur@example.com" },
+                        ] as Awaited<ReturnType<Services["claudeStore"]["list"]>>,
                 }),
                 claudeSeats: unstubbed<Services["claudeSeats"]>("claudeSeats", { read: async () => ({}) }),
-                accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ radarsu: nearlySpent("radarsu"), artur: nearlySpent("artur") }) }),
+                accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
+                    read: async () => ({ radarsu: nearlySpent("radarsu"), artur: nearlySpent("artur") }),
+                }),
                 // SAFETY: no routed provider holds an account here; every key the listing reads is an empty list.
-                cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", { accounts: async () => ({ codex: [], kimi: [], gemini: [], grok: [] }) as Awaited<ReturnType<Services["cliProxy"]["accounts"]>> }),
+                cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
+                    accounts: async () => ({ codex: [], kimi: [], gemini: [], grok: [] }) as Awaited<ReturnType<Services["cliProxy"]["accounts"]>>,
+                }),
                 providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
                 runOuts: { read: async () => ({}), record: async () => {} },
-                burnRates: { ready: async () => {}, tokensPerPoint: () => undefined, modelPace: () => undefined, reading: async () => {}, turnEnded: async () => {} },
+                burnRates: {
+                    ready: async () => {},
+                    tokensPerPoint: () => undefined,
+                    modelPace: () => undefined,
+                    reading: async () => {},
+                    turnEnded: async () => {},
+                },
                 // Each claim asks for readings no older than a few minutes first; the ones above are current.
                 headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
             }),
@@ -3089,7 +3243,9 @@ describe("the fan-out budget", () => {
         const first = await spawnChild(services, parent, { prompt: "architect 1", ...opus });
         const second = await spawnChild(services, parent, { prompt: "architect 2", ...opus });
         // Nothing learned what a point of either account costs, so the first one also measures radarsu for the rest.
-        expect(first.ok ? first.note : undefined).toContain("It goes first: nothing here has measured what a child costs of radarsu@example.com's allowance yet");
+        expect(first.ok ? first.note : undefined).toContain(
+            "It goes first: nothing here has measured what a child costs of radarsu@example.com's allowance yet",
+        );
         expect(first).toMatchObject({ ok: true, note: expect.stringContaining("although no account carries it") });
         expect(second).toMatchObject({ ok: true, held: true, note: expect.stringContaining("it waits for room") });
         if (!first.ok || !second.ok) {
@@ -3124,7 +3280,12 @@ describe("the fan-out budget", () => {
         }
         await settled(elsewhere.id);
         const moved = await sendToChild(services, parent, elsewhere.id, "Carry on.", opus);
-        expect(moved).toMatchObject({ ok: false, message: expect.stringContaining("Not moved, and nothing spent on it: it stays on cursor/composer-2.5. No claude account carries one more claude-opus-5-5 child") });
+        expect(moved).toMatchObject({
+            ok: false,
+            message: expect.stringContaining(
+                "Not moved, and nothing spent on it: it stays on cursor/composer-2.5. No claude account carries one more claude-opus-5-5 child",
+            ),
+        });
         gate.resolve();
         await settled(first.id);
         expect(turns.map((turn) => turn.prompt)).toEqual(["architect 1", "ws3"]);
@@ -3176,7 +3337,13 @@ describe("the fan-out governor", () => {
             yield { kind: "done" };
         };
         const services = drivenBy(spawnServices({}, [], actors), answeringLater);
-        actors.holdings(RUNS).hold(parent.conversationId, parent.conversationId, unstubbed<LiveRun>("run", { done: false, expired: () => false, push: () => undefined, note: () => undefined }));
+        actors
+            .holdings(RUNS)
+            .hold(
+                parent.conversationId,
+                parent.conversationId,
+                unstubbed<LiveRun>("run", { done: false, expired: () => false, push: () => undefined, note: () => undefined }),
+            );
         try {
             const lead = { ...parent, lane: { provider: "cursor", model: "opus" } };
             const first = await spawnChild(services, lead, { prompt: "ws1", ...opus });
@@ -3274,7 +3441,10 @@ describe("the fan-out governor", () => {
 describe("moving a child to another provider", () => {
     it("runs its next turn there, in a fresh session, and says so", async () => {
         const turns: TurnInput[] = [];
-        const services = drivenBy(spawnServices({}, [], actors), fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]));
+        const services = drivenBy(
+            spawnServices({}, [], actors),
+            fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]),
+        );
         const started = await spawnChild(services, parent, { prompt: "ws3", provider: "cursor", model: "composer-2.5" });
         if (!started.ok) {
             throw new Error(started.message);
@@ -3292,7 +3462,10 @@ describe("moving a child to another provider", () => {
     it("stays where it was, its session kept, when the moved turn cannot start", async () => {
         const turns: TurnInput[] = [];
         const over: Partial<SandboxSettings> = { subagentsPerTurn: 1 };
-        const services = drivenBy(spawnServices(over, [], actors), fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]));
+        const services = drivenBy(
+            spawnServices(over, [], actors),
+            fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]),
+        );
         const started = await spawnChild(services, parent, { prompt: "ws3", provider: "cursor", model: "composer-2.5" });
         if (!started.ok) {
             throw new Error(started.message);
@@ -3334,7 +3507,11 @@ describe("moving a child to another provider", () => {
         const refusedThenWorks = async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
             turns.push(input);
             if (input.agent === "cursor") {
-                yield { kind: "error", code: "account-not-entitled", message: "[role_forbidden] Cloud Agent is not available for non-billable admins." };
+                yield {
+                    kind: "error",
+                    code: "account-not-entitled",
+                    message: "[role_forbidden] Cloud Agent is not available for non-billable admins.",
+                };
             } else {
                 yield { kind: "delta", text: "Done on claude." };
                 yield { kind: "text_end" };
@@ -3404,19 +3581,29 @@ describe("a child across a daemon restart", () => {
     it("is reachable again: its ending answers a wait naming it, counts as handed over to a wait on any, and a send continues it", async () => {
         const turns: TurnInput[] = [];
         const { services, root } = await restartable(fakeTurn(turns, [{ kind: "delta", text: "Ported." }, { kind: "text_end" }, { kind: "done" }]));
-        const result = await spawnChild(services, parent, { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "Port the parser",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
         await settled(result.id);
         await restart(root);
-        expect(await sendToChild(services, parent, result.id, "also the lexer")).toEqual({ ok: false, message: "No such child of this conversation. `list` shows yours." });
+        expect(await sendToChild(services, parent, result.id, "also the lexer")).toEqual({
+            ok: false,
+            message: "No such child of this conversation. `list` shows yours.",
+        });
 
         const [restoring, cut] = await readKinds(services, [spawnedChildrenInFlight, cutChildrenInFlight]);
         expect(cut?.count).toBe(0);
         await restoring?.recover(RESUMES);
 
-        expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({ outcome: "unknown-target" });
+        expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({
+            outcome: "unknown-target",
+        });
         expect(await settled(result.id)).toMatchObject({
             outcome: "finished",
             matched: { id: result.id, status: "completed", summary: "Ported.", description: "Port the parser" },
@@ -3477,7 +3664,12 @@ describe("a child across a daemon restart", () => {
                         : running.resources.admit(request),
             },
         });
-        const result = await spawnChild(services, parent, { prompt: "Port the parser", description: "Port the parser", provider: "claude", model: "claude-sonnet-4-6" });
+        const result = await spawnChild(services, parent, {
+            prompt: "Port the parser",
+            description: "Port the parser",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -3486,9 +3678,19 @@ describe("a child across a daemon restart", () => {
         const [restoring] = await readKinds(services, [spawnedChildrenInFlight]);
         await restoring?.recover(RESUMES);
 
-        await sendToChild(services, parent, result.id, "There is room on the machine now: please carry out the task you were given when you were spawned.");
+        await sendToChild(
+            services,
+            parent,
+            result.id,
+            "There is room on the machine now: please carry out the task you were given when you were spawned.",
+        );
         await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
-        expect(turns[0]?.prompt).toBe(withBrief({ spec: { prompt: "Port the parser" } }, "There is room on the machine now: please carry out the task you were given when you were spawned."));
+        expect(turns[0]?.prompt).toBe(
+            withBrief(
+                { spec: { prompt: "Port the parser" } },
+                "There is room on the machine now: please carry out the task you were given when you were spawned.",
+            ),
+        );
     });
 
     // A child waiting for room when the restart came had read nothing and spent nothing: it starts again by itself, from
@@ -3542,7 +3744,8 @@ describe("a child across a daemon restart", () => {
         const unreadableParent = unstubbed<Services>("services", {
             ...services,
             agents: unstubbed<Services["agents"]>("agents", {
-                entry: (id: string) => (id === "sub-kept" ? conversationEntry({ id, identity: { startedBy: childActor(parent.conversationId) } }) : undefined),
+                entry: (id: string) =>
+                    id === "sub-kept" ? conversationEntry({ id, identity: { startedBy: childActor(parent.conversationId) } }) : undefined,
             }),
             conversationUnits: unstubbed<Services["conversationUnits"]>("conversationUnits", {
                 owners: { has: (id: string) => id === parent.conversationId, any: () => true, recreated: false },
@@ -3560,7 +3763,9 @@ describe("a child across a daemon restart", () => {
 
         expect(listSubagentSessions(actors).find((session) => session.id === "sub-kept")).toBeUndefined();
         expect(warned).toEqual(["subagents: a spawned child left on file unrestored, for the build that reads its conversations again"]);
-        expect(await spawnedChildren(root, { warn: () => {} }).list()).toMatchObject([{ id: "sub-kept", parent: parent.conversationId, state: "running" }]);
+        expect(await spawnedChildren(root, { warn: () => {} }).list()).toMatchObject([
+            { id: "sub-kept", parent: parent.conversationId, state: "running" },
+        ]);
 
         await restart(root);
         const [again] = await readKinds(services, [spawnedChildrenInFlight, cutChildrenInFlight]);
@@ -3661,7 +3866,10 @@ describe("a child across a daemon restart", () => {
         expect(listSubagentSessions(actors).find((session) => session.id === "sub-resumed")).toMatchObject({ status: "running", summary: "" });
         expect(told).toEqual([]);
         gate.resolve();
-        expect(await settled("sub-resumed")).toMatchObject({ outcome: "finished", matched: { status: "completed", summary: "Ported after the restart." } });
+        expect(await settled("sub-resumed")).toMatchObject({
+            outcome: "finished",
+            matched: { status: "completed", summary: "Ported after the restart." },
+        });
     });
 
     it("counts the turns its parent spent before the restart against the lifetime budget", async () => {
@@ -3732,7 +3940,12 @@ describe("a child spawned with a result schema", () => {
             yield { kind: "done" };
         };
         const services = drivenBy(spawnServices({}, [], actors), body);
-        const result = await spawnChild(services, parent, { prompt: "Verify finding 3", provider: "claude", model: "claude-sonnet-4-6", result: { schema: VERDICT } });
+        const result = await spawnChild(services, parent, {
+            prompt: "Verify finding 3",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+            result: { schema: VERDICT },
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -3750,9 +3963,17 @@ describe("a child spawned with a result schema", () => {
     it("that never calls its tool is read for a JSON value at the end of its last message", async () => {
         const services = drivenBy(
             spawnServices({}, [], actors),
-            fakeTurn([], [{ kind: "delta", text: 'Checked.\n```json\n{"verdict": "false-positive", "line": 7}\n```' }, { kind: "text_end" }, { kind: "done" }]),
+            fakeTurn(
+                [],
+                [{ kind: "delta", text: 'Checked.\n```json\n{"verdict": "false-positive", "line": 7}\n```' }, { kind: "text_end" }, { kind: "done" }],
+            ),
         );
-        const result = await spawnChild(services, parent, { prompt: "Verify finding 4", provider: "claude", model: "claude-sonnet-4-6", result: { schema: VERDICT } });
+        const result = await spawnChild(services, parent, {
+            prompt: "Verify finding 4",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+            result: { schema: VERDICT },
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
@@ -3761,13 +3982,23 @@ describe("a child spawned with a result schema", () => {
     });
 
     it("says why there is no result when it hands back nothing that matches", async () => {
-        const services = drivenBy(spawnServices({}, [], actors), fakeTurn([], [{ kind: "delta", text: "Looks fine to me." }, { kind: "text_end" }, { kind: "done" }]));
-        const result = await spawnChild(services, parent, { prompt: "Verify finding 5", provider: "claude", model: "claude-sonnet-4-6", result: { schema: VERDICT } });
+        const services = drivenBy(
+            spawnServices({}, [], actors),
+            fakeTurn([], [{ kind: "delta", text: "Looks fine to me." }, { kind: "text_end" }, { kind: "done" }]),
+        );
+        const result = await spawnChild(services, parent, {
+            prompt: "Verify finding 5",
+            provider: "claude",
+            model: "claude-sonnet-4-6",
+            result: { schema: VERDICT },
+        });
         if (!result.ok) {
             throw new Error(result.message);
         }
         await settled(result.id);
-        expect(childResultOf(actors, result.id)).toEqual({ error: "It ended without calling its result tool, and its last message holds no JSON value." });
+        expect(childResultOf(actors, result.id)).toEqual({
+            error: "It ended without calling its result tool, and its last message holds no JSON value.",
+        });
     });
 
     it("is refused before anything starts when the schema reaches past the subset", async () => {

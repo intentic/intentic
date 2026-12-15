@@ -162,7 +162,7 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         if (standing?.withheldByReach.includes(capability.id) === true) {
             return refused(
                 "out_of_reach",
-                `${entry.name} is connected as "${capability.id}", but not for this conversation: the people it works for were not given it, and only the sandbox owner changes that, on the Access page. Do not ask again: carry on without it and say what you left undone.`,
+                `${entry.name} is connected as "${capability.id}", but not for this conversation: the people it works for were not given it, and only the sandbox owner changes that, on the Access page.`,
             );
         }
         if (standing !== undefined && standing.withheldByGate.includes(capability.id)) {
@@ -242,7 +242,7 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         if (context.standing?.withheldByReach.includes(only.id) === true) {
             return refused(
                 "out_of_reach",
-                `"${only.id}" is not this conversation's to remove: the people it works for were not given it. Do not ask again.`,
+                `"${only.id}" is not this conversation's to remove: the people it works for were not given it.`,
             );
         }
         return raise({ kind: "capability", entry: entry.id, name: entry.name, mode: "remove", instance: only.id });
@@ -266,7 +266,7 @@ export const capabilityNeed = (deps: CapabilityNeedDeps): NeedKindHandler => {
         if (credential !== undefined) {
             return refused(
                 "credential_field",
-                `"${credential}" is ${entry.name}'s credential, which only a person types, on the card. Leave it out: the card asks them for it.`,
+                `"${credential}" is ${entry.name}'s credential, which only a person types, on the card, and the card asks them for it.`,
             );
         }
         const keys = fillable(entry);

@@ -54,8 +54,7 @@ const CONNECT_SCHEMA: McpToolSchema = {
         "browser_close, or the turn ending) never closes the app. The owner's own browser holds their sign-ins, so it is " +
         "off until they allow sites for agents, in Intentic under Sandbox ▸ Access ▸ Allowed (\"Agents in your browser\"): " +
         "you then see only its tabs on those sites and the blank tabs you open, anything else is refused, a tab that " +
-        "leaves those sites is taken out of your reach, and the owner sees a marker on each page you hold. A refused site " +
-        "is not retried: ask the owner to allow it.",
+        "leaves those sites is taken out of your reach, and the owner sees a marker on each page you hold.",
     inputSchema: {
         type: "object",
         properties: {

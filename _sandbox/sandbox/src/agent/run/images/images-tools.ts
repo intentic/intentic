@@ -97,23 +97,21 @@ const startedWords = (prompt: string): string =>
     [
         `Picture: "${oneLine(prompt, 200)}"`,
         `Waiting for its turn (${String(IMAGES_AT_ONCE)} at once in this sandbox), then drawn by a model of this sandbox that can.`,
-        `If this job ends "lost" (the sandbox restarted meanwhile), the picture may already be in ${IMAGEGEN}/: look there before asking again.`,
+        `If this job ends "lost" (the sandbox restarted meanwhile), the picture may already be in ${IMAGEGEN}/.`,
     ].join("\n");
 
-/** The call's answer once its job is filed: the id, how to collect it, and not to ask twice. */
+/** The call's answer once its job is filed: the id and how its completion is delivered. */
 const startedAnswer = (id: string, ahead: number): string =>
     [
         `Started: job "${id}". A model of this sandbox is drawing this picture${behind(ahead)}, and nothing here waits on it.`,
-        `Collect it with the \`wait\` tool on the \`subagents\` server (mcp__subagents__wait in most tool lists), target "${id}": it answers once the picture is saved, with its path, or with why none was made. For several jobs, name them all in \`targets\`: it answers once every one has ended, or early for one that failed.`,
-        "Meanwhile, start the other pictures you need or do other work; or end your turn, and the job's end wakes this conversation.",
-        `Do not call ${MAKE_IMAGE} with this prompt again: it is already on its way, and a second call draws it twice.`,
+        `The \`wait\` tool on the \`subagents\` server (mcp__subagents__wait in most tool lists), with target "${id}", answers once the picture is saved, with its path, or with why none was made. With several jobs in \`targets\`, it answers once every one has ended, or early for one that failed.`,
+        "The job’s end wakes this conversation if the turn has ended.",
+        `Each ${MAKE_IMAGE} call starts a separate picture, even with the same prompt.`,
     ].join("\n");
 
 const DESCRIPTION =
     "Make one picture with a model of this sandbox that can draw (GPT through Codex), saved as a PNG in the workspace. " +
-    "Answers at once with a background job id: collect it with `wait` on the subagents server, or end your turn and its end " +
-    "wakes you; the end names the file, which you Read to see it. One call is one picture: for a set, make every call back " +
-    "to back, then wait on them together with `targets`. Never call twice with the same prompt. `references`: workspace " +
+    "Answers at once with a background job id. `wait` on the subagents server returns the saved file path or a failure; the job’s end wakes this conversation if the turn has ended. Every call starts one picture. `references`: workspace " +
     "paths of images to edit or to follow (a sketch, a style, a character to keep).";
 
 export interface ImagesToolDeps {
@@ -166,13 +164,22 @@ const makeImage = (deps: ImagesToolDeps) =>
         MAKE_IMAGE,
         DESCRIPTION,
         {
-            prompt: z.string().trim().min(1).max(8_000).describe("What to draw, as you would ask an illustrator: subject, style, composition, size or aspect."),
+            prompt: z
+                .string()
+                .trim()
+                .min(1)
+                .max(8_000)
+                .describe("What to draw, as you would ask an illustrator: subject, style, composition, size or aspect."),
             references: z
                 .array(z.string().min(1).max(1_000))
                 .max(MAX_REFERENCES)
                 .optional()
                 .describe("Workspace paths of images to edit or follow, e.g. `art/hero.png`."),
-            name: z.string().max(120).optional().describe(`A file-name stem: the picture is also saved as \`${IMAGEGEN}/<name>.png\`, numbered rather than overwriting.`),
+            name: z
+                .string()
+                .max(120)
+                .optional()
+                .describe(`A file-name stem: the picture is also saved as \`${IMAGEGEN}/<name>.png\`, numbered rather than overwriting.`),
         },
         async (args) => {
             const references = await referencePaths(deps.view, args.references ?? []);

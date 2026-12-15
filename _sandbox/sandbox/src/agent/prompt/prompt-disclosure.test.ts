@@ -29,8 +29,10 @@ const OTHER: GuidanceFacts = {
 
 // The spec as planTurn hands it to the loop: the placement, then (for every loop but Claude Code's, which composes its
 // own) the guidance composed from what the arm mounted.
-const sentSpec = (capabilities: typeof CLAUDE, spec: { readonly systemPromptMode: "intentic" | "claude" | "custom"; readonly systemAppend?: string; readonly systemPrompt?: string }) =>
-    withRuntimeGuidance({ prompt: "", cwd: "/w", ...spec }, capabilities, guidanceBlock(OTHER), undefined);
+const sentSpec = (
+    capabilities: typeof CLAUDE,
+    spec: { readonly systemPromptMode: "intentic" | "claude" | "custom"; readonly systemAppend?: string; readonly systemPrompt?: string },
+) => withRuntimeGuidance({ prompt: "", cwd: "/w", ...spec }, capabilities, guidanceBlock(OTHER), undefined);
 
 // Stands in for the installed CLI, answering with a preset that names the model it was rendered for.
 jest.mock("./preset-prompt.js", () => ({
@@ -85,9 +87,7 @@ test("the harness arm's own guidance is shown, though it never rode the append",
     const claude = disclosureOf(CLAUDE, "intentic");
     expect(claude.base).toEqual({ kind: "intentic" });
     expect(textOf(claude, "guidance")).toContain("You run inside Intentic");
-    // Unattended: its cards wait for the owner, so the turn keeps the ask paragraph and is told nobody is watching; the
-    // disclosure shows both, as the turn was sent them.
-    expect(textOf(claude, "guidance")).toContain("AskUserQuestion");
+    // The unattended card state is disclosed with the factual guidance.
     expect(textOf(claude, "guidance")).toContain("Nobody is watching this turn right now");
 });
 
@@ -116,7 +116,10 @@ test("the guidance shown is the block the turn was sent", () => {
     const codex = promptDisclosure({
         capabilities: CODEX,
         request: {
-            spec: sentSpec(CODEX, { systemPromptMode: "intentic", ...turnPromptPlacement({ capabilities: CODEX, mode: "intentic", systemPrompt: "" }) }),
+            spec: sentSpec(CODEX, {
+                systemPromptMode: "intentic",
+                ...turnPromptPlacement({ capabilities: CODEX, mode: "intentic", systemPrompt: "" }),
+            }),
             policy: {},
             tools: {},
         },

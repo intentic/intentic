@@ -56,7 +56,7 @@ export const PHONE_PEER: PeerDoor<PhoneHello, PhoneAnnounced, Record<never, neve
         heartbeatMs: PHONE_HEARTBEAT_MS,
         callTimeoutMs: 10 * 60 * 1000,
         offline: (id) =>
-            `"${id}" is asleep and did not come when woken: the phone is switched off, has no signal, or its Intentic Device app is not set up to be woken. Say so and stop; do not retry in a loop.`,
+            `"${id}" is asleep and did not come when woken: the phone is switched off, has no signal, or its Intentic Device app is not set up to be woken.`,
     },
     hello: { schema: PhoneHelloSchema, announced: (hello) => ({ version: hello.version }) },
     scopesKind: "phone",
@@ -122,8 +122,8 @@ export const phoneTypingRefusal = (phone: string, text: string, scopes: Pick<Pho
     }
     return (
         `Refused: typed on "${phone}", this would ${gated.map((commandClass) => COMMAND_CLASS_LABELS[commandClass]).join(" and ")}, ` +
-        `and the phone's "Destructive actions" switch is off. Ask the owner with \`capabilities request ${phone} --set destructive=on\`, ` +
-        `or type something that does not delete. Do not look for another spelling that gets past it.`
+        `and the phone's "Destructive actions" switch is off. Only the owner can turn it on: \`capabilities request ${phone} --set destructive=on\` asks them. ` +
+        `Do not look for another spelling that gets past it.`
     );
 };
 

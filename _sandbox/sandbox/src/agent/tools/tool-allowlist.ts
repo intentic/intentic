@@ -64,14 +64,14 @@ export const toolDenied = (denied: readonly string[], call: ToolCall): boolean =
 
 /** What the agent reads when a call is refused because the role the turn acts as withholds the tool. */
 export const denylistRefusal = (call: ToolCall): string =>
-    `${call.name} is not available to the role this turn acts as. Do not retry it or reach the same thing another way: ` +
-    "say what you could not do, and that it needs a role with that power (or `grants request shelf …`).";
+    `${call.name} is not available to the role this turn acts as: it needs a role with that power (or \`grants request shelf …\`). ` +
+    "Do not reach the same thing another way.";
 
-/** What the agent reads when a call is refused: which list said no, and what to do instead of retrying. */
+/** What the agent reads when a call is refused: which list said no. */
 export const allowlistRefusal = (call: ToolCall, list: readonly string[]): string =>
     list.length === 0
-        ? `${call.name} is not available in this turn: it was started with no tools at all. Answer in words.`
-        : `${call.name}${call.name === "Bash" && call.command !== undefined ? ` (${call.command.slice(0, 80)})` : ""} is not on this turn's tool list (${list.join(", ")}). Do not retry it or look for another way to the same thing: use a listed tool, or say what you could not do.`;
+        ? `${call.name} is not available in this turn: it was started with no tools at all.`
+        : `${call.name}${call.name === "Bash" && call.command !== undefined ? ` (${call.command.slice(0, 80)})` : ""} is not on this turn's tool list (${list.join(", ")}). Do not look for another way to the same thing.`;
 
 // The shell's command, read off the tool's input; any other tool's input carries none.
 const ShellInputSchema = z.object({ command: z.string() });

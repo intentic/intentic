@@ -87,7 +87,10 @@ const setup = async (over: Partial<ImagesToolDeps> = {}) => {
 };
 
 // A job's run as the daemon runs it, its lines collected.
-const runJob = async (spec: DaemonJobSpec | undefined, signal = new AbortController().signal): Promise<{ readonly end: DaemonJobEnd; readonly said: readonly string[] }> => {
+const runJob = async (
+    spec: DaemonJobSpec | undefined,
+    signal = new AbortController().signal,
+): Promise<{ readonly end: DaemonJobEnd; readonly said: readonly string[] }> => {
     if (spec === undefined) {
         throw new Error("no job was filed");
     }
@@ -101,9 +104,11 @@ test("with a conversation, the call files a job and answers at once with its id 
     const answer = await call(deps, { prompt: "a red fox in snow, watercolor" });
     expect(answer.error).toBe(false);
     expect(answer.text).toStartWith('Started: job "job-1". A model of this sandbox is drawing this picture, and nothing here waits on it.');
-    expect(answer.text).toContain('Collect it with the `wait` tool on the `subagents` server (mcp__subagents__wait in most tool lists), target "job-1"');
-    expect(answer.text).toContain("Do not call make_image with this prompt again");
-    expect(filed.map((spec) => [spec.command, spec.description])).toEqual([['make_image "a red fox in snow, watercolor"', "Picture: a red fox in snow, watercolor"]]);
+    expect(answer.text).toContain('The `wait` tool on the `subagents` server (mcp__subagents__wait in most tool lists), with target "job-1"');
+    expect(answer.text).toContain("Each make_image call starts a separate picture");
+    expect(filed.map((spec) => [spec.command, spec.description])).toEqual([
+        ['make_image "a red fox in snow, watercolor"', "Picture: a red fox in snow, watercolor"],
+    ]);
     expect(filed[0]?.started).toStartWith('Picture: "a red fox in snow, watercolor"\nWaiting for its turn (3 at once in this sandbox)');
     // Nothing is drawn until the job runs.
     expect(asked).toEqual([]);
@@ -115,7 +120,9 @@ test("the job waits its turn, draws, and ends with the picture's words", async (
     const { end, said } = await runJob(filed[0]);
     expect(end).toEqual(MADE);
     expect(said[0]).toMatch(/^Its turn came at \d\d:\d\d:\d\d UTC\.$/u);
-    expect(asked).toEqual([{ prompt: "a red fox", references: [join(tree, "art/hero.png"), join(tree, "art/hero.png")], name: "fox", conversationId: "conv-1" }]);
+    expect(asked).toEqual([
+        { prompt: "a red fox", references: [join(tree, "art/hero.png"), join(tree, "art/hero.png")], name: "fox", conversationId: "conv-1" },
+    ]);
 });
 
 test("a call behind pictures still in the lane is told how many are ahead", async () => {
@@ -131,7 +138,10 @@ test("without a conversation to file a job in, the picture is drawn in the call 
     const { deps, filed } = await setup({ conversationId: undefined });
     expect(await call(deps, { prompt: "a fox" })).toEqual({ text: MADE.output, error: false });
     expect(filed).toEqual([]);
-    const refused = await setup({ conversationId: undefined, draw: async () => ({ ok: false, output: "No picture was made.\n- codex/gpt-5.5 (after 3 s): quota" }) });
+    const refused = await setup({
+        conversationId: undefined,
+        draw: async () => ({ ok: false, output: "No picture was made.\n- codex/gpt-5.5 (after 3 s): quota" }),
+    });
     expect(await call(refused.deps, { prompt: "a fox" })).toEqual({ text: "No picture was made.\n- codex/gpt-5.5 (after 3 s): quota", error: true });
 });
 
@@ -151,13 +161,18 @@ test("a reference under .intentic/ is read at the workspace root, whatever tree 
 test("a reference that is not an image inside the workspace is refused before anything is filed", async () => {
     const { deps, filed } = await setup();
     const refusals = await Promise.all(
-        ["notes.txt", "art/missing.png", "../outside.png", "/etc/passwd.png"].map(async (reference) => await call(deps, { prompt: "a fox", references: [reference] })),
+        ["notes.txt", "art/missing.png", "../outside.png", "/etc/passwd.png"].map(
+            async (reference) => await call(deps, { prompt: "a fox", references: [reference] }),
+        ),
     );
     expect(refusals).toEqual([
         { text: 'Reference "notes.txt" is not an image: give a workspace path of an image (png, jpg, webp or gif).', error: true },
         { text: 'Reference "art/missing.png" does not exist: give a workspace path of an image (png, jpg, webp or gif).', error: true },
         { text: 'Reference "../outside.png" does not exist: give a workspace path of an image (png, jpg, webp or gif).', error: true },
-        { text: 'Reference "/etc/passwd.png" is not a file inside the workspace: give a workspace path of an image (png, jpg, webp or gif).', error: true },
+        {
+            text: 'Reference "/etc/passwd.png" is not a file inside the workspace: give a workspace path of an image (png, jpg, webp or gif).',
+            error: true,
+        },
     ]);
     expect(filed).toEqual([]);
 });

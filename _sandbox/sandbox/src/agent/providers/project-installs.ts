@@ -235,8 +235,8 @@ const prepare = async (placement: InstallPlacement, installs: readonly ProjectIn
 };
 
 const CANNOT_PARK =
-    "The owner asks to approve project installs, and this agent cannot pause to ask. Do not retry. Add the dependency " +
-    "to the manifest if the task needs it (it installs once the work lands), and say plainly what you could not run.";
+    "The owner asks to approve project installs, and this agent cannot pause to ask, so this install did not run. A " +
+    "dependency added to the manifest installs once the work lands.";
 
 // How much of the command the card shows; the command gate's own bound.
 const SHOWN = 400;
@@ -277,8 +277,7 @@ async function* askOwner(command: string, gate: ProjectInstallGate, asking: Inst
             allow: false,
             reason:
                 reply.feedback?.trim() ||
-                "The owner declined this install. Do not run it another way. Add the dependency to the manifest if the task " +
-                    "needs it, and wait for them to say how to proceed.",
+                "The owner declined this install. Do not run it another way.",
         };
     }
     if (reply.decision === "always") {
@@ -315,8 +314,7 @@ export async function* consultProjectInstall(
         return {
             allow: false,
             reason:
-                "This role cannot change the workspace, so it cannot install dependencies. Do not retry; say what the task " +
-                "needs installed and ask the owner.",
+                "This role cannot change the workspace, so it cannot install dependencies.",
         };
     }
     const mode = gate.mode ?? "automatic";
@@ -324,9 +322,8 @@ export async function* consultProjectInstall(
         return {
             allow: false,
             reason:
-                "The owner has turned agent installs off for this sandbox. Do not retry or install another way. If the task " +
-                "needs a dependency, add it to the manifest: it installs when the owner lands the work. Say plainly what you " +
-                "could not run until then.",
+                "The owner has turned agent installs off for this sandbox. A dependency added to the manifest installs when the " +
+                "owner lands the work.",
         };
     }
     if (mode === "ask" && (await gate.grants?.has()) !== true) {

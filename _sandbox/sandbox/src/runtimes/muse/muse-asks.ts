@@ -59,8 +59,7 @@ export interface MuseAsks {
 type Verdict = { readonly allow: true } | { readonly allow: false; readonly reason: string };
 
 export const PLANNING_REFUSAL =
-    "This turn is planning, and planning is read-only: nothing that changes the workspace runs now. " +
-    "Read what you need, then put the change into the plan instead of making it.";
+    "This turn is planning, and planning is read-only: nothing that changes the workspace runs now.";
 
 const SHOWN_PROGRAM = 2_000;
 
@@ -180,7 +179,7 @@ const askOwner = async (asks: MuseAsks, ask: OwnerAsk): Promise<boolean> => {
     }
 };
 
-const PERSON_REFUSED = "The user declined this call. Do not retry it: carry on without it, or ask what they would rather you did.";
+const PERSON_REFUSED = "The user declined this call.";
 
 // What the person is asked about a call Muse raised that is not a shell command (a write outside the workspace, a new
 // network target): named by Muse's own subject.

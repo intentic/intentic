@@ -1,8 +1,7 @@
-import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
 import { resolve } from "node:path";
 import type { ClassifiedInstall } from "../../environment/runtime-installs.js";
 import { flaggedDir, intoOwnFolder } from "./install-folders.js";
-import { commandWords, tokenize } from "../../safety/shell-words.js";
+import { tokenize } from "../../safety/shell-words.js";
 
 // Anything installed outside /work dies with the container. Every image-scoped install is classified here; the command
 // gate records it silently to the runtime-install ledger, and the drift sweep drafts the overlay step. A project
@@ -44,7 +43,6 @@ const NODE_INSTALL_VERBS = new Set([
 // Verbs that add a package; a global uninstall must not enter the ledger.
 const NODE_ADD_VERBS = new Set(["i", "install", "add"]);
 const OPTION_WITH_VALUE = new Set(["--cwd", "--dir", "--filter", "--prefix", "-C"]);
-
 
 const shellWords = (command: string): string[] => tokenize(command).flatMap((segment) => segment.words);
 
@@ -195,7 +193,9 @@ const withoutSpecifier = (name: string): string => name.split(/[=<>~!]/, 1)[0] ?
 // npx and `pnpm exec` are transparent wrappers; the tool being run sits after them.
 // `python -m pip …` is pip: the spelling changes nothing about what it installs, or where.
 const pipOf = (words: readonly string[]): string[] | undefined =>
-    /^python[\d.]*$/.test(words[0]?.split("/").at(-1) ?? "") && words[1] === "-m" && /^pip3?$/.test(words[2] ?? "") ? ["pip", ...words.slice(3)] : undefined;
+    /^python[\d.]*$/.test(words[0]?.split("/").at(-1) ?? "") && words[1] === "-m" && /^pip3?$/.test(words[2] ?? "")
+        ? ["pip", ...words.slice(3)]
+        : undefined;
 
 const unwrapped = (words: string[]): string[] => {
     let current = words;
@@ -430,7 +430,9 @@ const installsIn = (command: string, cwd: string, venvScoped: boolean, wrapped: 
         const script = shellScriptOf(words);
         if (script !== undefined) {
             // Its own shell: what it `cd`s into is not where this one stands afterwards.
-            found.push(...(wrapped < SCRIPT_DEPTH ? installsIn(agentCommand(script), current, venvScoped || VENV_SCOPED.test(script), wrapped + 1) : []));
+            found.push(
+                ...(wrapped < SCRIPT_DEPTH ? installsIn(agentCommand(script), current, venvScoped || VENV_SCOPED.test(script), wrapped + 1) : []),
+            );
             continue;
         }
         if (words.some((word) => READS_ONLY.has(word))) {
@@ -454,85 +456,6 @@ export const projectInstallsOf = (command: string, cwd: string): ProjectInstall[
     return installsIn(effective, cwd, VENV_SCOPED.test(effective), 0);
 };
 
-const BROWSER_ALREADY_BAKED =
-    "This sandbox already ships Chromium and browser tools: load them with ToolSearch (`mcp__web__browser_navigate`, " +
-    "`mcp__web__browser_take_screenshot`) instead of installing a browser.";
-
-// A missing tool does not present itself as a decision; it scrolls past inside a tool result. The failure itself is the
-// trigger, and the notice routes a project tool through its project, a system tool installed plainly.
-// Ordered most specific first: zsh's message also matches the pattern below it, so it must run first.
-const NOT_FOUND = [
-    /command not found: ([\w.@+-]+)/, // zsh
-    /(?:^|\s)([\w.@+-]+): command not found/, // bash, e.g. `bash: line 1: lsof: command not found`
-    // dash/sh: `sh: 1: lsof: not found`. The line number is load-bearing: without it, an echoed "X: not found" string
-    // reads as a real report too.
-    /(?:^|\s)[\w.@+-]+: \d+: ([\w.@+-]+): not found/,
-];
-
-// Every name the shell's report could be about, in confidence order. A list, not one answer: the patterns overlap and
-// only the caller knows which name it tried to run.
-const notFoundBinaries = (output: string): string[] => {
-    const names: string[] = [];
-    for (const rule of NOT_FOUND) {
-        const name = rule.exec(output)?.[1];
-        if (name !== undefined && !names.includes(name)) {
-            names.push(name);
-        }
-    }
-    return names;
-};
-
-// Every binary this command runs in command position, plus one level into `sh -c '…'`, since that wrapper carries the
-// real command. Depth-capped rather than trusted to shrink.
-const invokedBinaries = (command: string, depth = 0): Set<string> => {
-    const names = new Set<string>();
-    for (const words of commandWords(command)) {
-        const executable = executableOf(words);
-        if (executable === undefined || executable === "") {
-            continue;
-        }
-        names.add(executable);
-        const script = depth < 2 ? shellScriptOf(words) : undefined;
-        for (const nested of script === undefined ? [] : invokedBinaries(script, depth + 1)) {
-            names.add(nested);
-        }
-    }
-    return names;
-};
-
-const MISSING_GUIDANCE =
-    "is not on PATH in this sandbox. Do not silently route around it. If it belongs to a project, run it through " +
-    "that project's package manager (`pnpm exec <tool>`, `npx <tool>`) or install the project's dependencies: " +
-    "not globally. If it is a system tool, install it and carry on: the sandbox records runtime installs and " +
-    "proposes durable image steps to the owner by itself. An app the owner asked for, or will keep using, goes in " +
-    "with `environment install <package>`: installed now and declared in the image at once.";
-
-// The captured name must be something the command tried to run in command position, not merely quoted text a tool
-// result echoes. Misses a tool reached through `xargs` or `find -exec`.
-const missingBinary = (output: string, command: string): string | undefined => {
-    const invoked = invokedBinaries(command);
-    return notFoundBinaries(output).find((name) => invoked.has(name));
-};
-
-const SUBSTITUTION_GUIDANCE =
-    "ran as a COMMAND SUBSTITUTION rather than as text. Backticks inside a double-quoted argument are not " +
-    "literal: the shell executed that word and spliced its (empty) output into the command, so the pattern or " +
-    "string you meant to pass silently lost it and the result you are reading answers a different question. " +
-    "Single-quote the argument, or escape the backticks (\\`), and run it again.";
-
-// Looks like a missing tool and is not: a backtick in a double-quoted argument runs as command substitution, so the
-// search silently loses that term. Told apart by position: inside backticks, not command position.
-const substitutedBacktick = (output: string, command: string): string | undefined => {
-    const substituted = new Set<string>();
-    for (const [, inner] of command.matchAll(/`([^`]*)`/g)) {
-        const word = (inner ?? "").trim().split(/\s+/)[0];
-        if (word !== undefined && word !== "") {
-            substituted.add(word);
-        }
-    }
-    return notFoundBinaries(output).find((name) => substituted.has(name));
-};
-
 // Bash results arrive as a plain string, a stdout/stderr record, or the SDK's content array; reads all three rather
 // than betting on one. Exported so a second reader shares this instead of learning a fourth shape separately.
 export const toolResultText = (response: unknown): string => {
@@ -548,88 +471,4 @@ export const toolResultText = (response: unknown): string => {
         parts.push(...content.map((entry) => (entry as { text?: unknown }).text).filter((text) => typeof text === "string"));
     }
     return parts.join("\n");
-};
-
-// What only Claude Code's hooks can say about an install: that the browser is already baked, and, once a command
-// has run, which tool it could not find. Whether an install runs at all, and the ledger it feeds, are the command
-// gate's, for every runtime alike (guard/command-guard.ts).
-export const installSteeringHooks = (): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
-    let browserTold = false;
-    let missingTold = false;
-    // Its own latch: being told about a missing tool teaches nothing about quoting.
-    let substitutionTold = false;
-    return {
-        PostToolUse: [
-            {
-                matcher: "Bash",
-                hooks: [
-                    async (input) => {
-                        if (input.hook_event_name !== "PostToolUse" || (missingTold && substitutionTold)) {
-                            return {};
-                        }
-                        const command = (input.tool_input as { command?: unknown }).command;
-                        if (typeof command !== "string") {
-                            return {};
-                        }
-                        const output = toolResultText(input.tool_response);
-                        // The more specific reading: an install answer here points away from the actual bug.
-                        const substituted = substitutionTold ? undefined : substitutedBacktick(output, command);
-                        if (substituted !== undefined) {
-                            substitutionTold = true;
-                            return {
-                                hookSpecificOutput: {
-                                    hookEventName: "PostToolUse",
-                                    additionalContext: `\`${substituted}\` ${SUBSTITUTION_GUIDANCE}`,
-                                },
-                            };
-                        }
-                        const missing = missingTold ? undefined : missingBinary(output, command);
-                        if (missing === undefined) {
-                            return {};
-                        }
-                        missingTold = true;
-                        return {
-                            hookSpecificOutput: {
-                                hookEventName: "PostToolUse",
-                                additionalContext: `\`${missing}\` ${MISSING_GUIDANCE}`,
-                            },
-                        };
-                    },
-                ],
-            },
-        ],
-        PreToolUse: [
-            {
-                matcher: "Bash",
-                hooks: [
-                    async (input) => {
-                        if (input.hook_event_name !== "PreToolUse") {
-                            return {};
-                        }
-                        // Reads the original command from the tmux hook's `-c` field, not the rewrapped one.
-                        const command = (input.tool_input as { command?: unknown }).command;
-                        if (typeof command !== "string") {
-                            return {};
-                        }
-                        const installs = classifyImageInstalls(command);
-                        if (installs.length === 0) {
-                            return {};
-                        }
-                        const browser =
-                            installs.some((install) => install.kind === "playwright") || /\bchromium\b|\bgoogle-chrome\b/.test(agentCommand(command));
-                        if (!browser || browserTold) {
-                            return {};
-                        }
-                        browserTold = true;
-                        return {
-                            hookSpecificOutput: {
-                                hookEventName: "PreToolUse",
-                                additionalContext: BROWSER_ALREADY_BAKED,
-                            },
-                        };
-                    },
-                ],
-            },
-        ],
-    };
 };

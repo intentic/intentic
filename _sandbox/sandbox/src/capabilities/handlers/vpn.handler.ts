@@ -67,18 +67,17 @@ While a tunnel is up, routing follows what it pushed: matching traffic just work
 Notes:
 - Lost the internet, or a command started hanging, right after a tunnel came up? That is a FULL TUNNEL whose
   gateway does not route the internet: \`vpn list\` shows \`0.0.0.0/0\`, so everything, including your own
-  connection out of this sandbox: is being handed to a gateway that drops most of it. Disconnect it to get back,
-  and tell the user to narrow that VPN capability's "Routed networks" to the networks behind the gateway; both
-  work at once after that. Never work around it by editing /etc/ipsec.d: connect rewrites those files.
+  connection out of this sandbox: is being handed to a gateway that drops most of it. Disconnecting it gets the
+  internet back; narrowing that VPN capability's "Routed networks" to the networks behind the gateway, which only
+  the user can do, lets both work at once. Never work around it by editing /etc/ipsec.d: connect rewrites those files.
 - Small requests to a host behind a tunnel work, but a git push, an upload or a large download hangs and ends in a
   timeout or a 502? The tunnel carries smaller packets than this sandbox sends and drops the rest silently. TCP
-  recovers on its own after a few seconds per connection; for an IPsec tunnel, tell the user to set "Tunnel MTU" on
-  its capability so it never stalls. Find the size with \`ping -M do -s <bytes> <host>\`: the largest that answers,
+  recovers on its own after a few seconds per connection; for an IPsec tunnel, the user's "Tunnel MTU" setting on
+  its capability stops it stalling. Find the size with \`ping -M do -s <bytes> <host>\`: the largest that answers,
   plus 28, is the MTU.
 - You cannot read a VPN's credentials, and you do not need to: \`vpn connect\` uses the stored ones.
 - A one-time code cannot be guessed or stored: if a connect fails asking for one, ask the user for a current code.
-- A tunnel marked \`unavailable\` needs a sandbox rebuild (the user does this from Sandbox ▸ Environment); say so
-  rather than trying to install a VPN client yourself.
+- A tunnel marked \`unavailable\` needs a sandbox rebuild (the user does this from Sandbox ▸ Environment).
 - A tunnel the user set to auto-connect comes back on its own after a sandbox restart, and the daemon redials it
   within a minute or so when it drops mid-session (\`vpn disconnect\` keeps it down): only toggle it when asked.
 

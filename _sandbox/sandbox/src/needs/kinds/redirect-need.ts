@@ -45,7 +45,7 @@ const titleOf = (subject: Pick<RedirectNeed, "targetName">): string => `Send thi
 
 const metFor = (subject: Pick<RedirectNeed, "person" | "targetName">): Met => ({
     result: `${subject.person} sent their message on to ${subject.targetName}: it runs there now, in a conversation of their own.`,
-    use: ["Nothing of it is left to do here: do not act on it, and end your turn unless they asked for something else too."],
+    use: ["Nothing of it is left to do here: it runs there."],
 });
 
 export const redirectNeed = (deps: RedirectNeedDeps): NeedKindHandler => {
@@ -62,7 +62,7 @@ export const redirectNeed = (deps: RedirectNeedDeps): NeedKindHandler => {
         }
         const here = await deps.claimedHere();
         if (here.ok && here.projects.includes(project)) {
-            return refused("here", `this sandbox claims ${project}, so the message belongs here. Carry on with it.`);
+            return refused("here", `this sandbox claims ${project}, so the message belongs here.`);
         }
         return { answer: await deps.locate({ scope: "report", person, project }), project };
     };

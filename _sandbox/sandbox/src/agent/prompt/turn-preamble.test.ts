@@ -126,7 +126,16 @@ test("the own-checkout note says whose checkout the root is and who keeps worktr
         const full = ownCheckoutNote(WORKSPACE_ROOT, hidden);
         expect(full.title).toBe(WORKTREE_NOTE_TITLE);
         expect(full.text.startsWith(`${WORKTREE_NOTE_HEADER}\n\n\`${WORKSPACE_ROOT}\` here is this conversation's own checkout`)).toBe(true);
-        for (const said of ["not on this filesystem", "Back to main", "Changes view", "`git worktree prune`", "`repair`", "`move`", "`remove`", "main line"]) {
+        for (const said of [
+            "not on this filesystem",
+            "Back to main",
+            "Changes view",
+            "`git worktree prune`",
+            "`repair`",
+            "`move`",
+            "`remove`",
+            "main line",
+        ]) {
             expect(full.text).toContain(said);
         }
         expect(full.text.includes("prunable")).toBe(hidden);
@@ -145,14 +154,12 @@ test("the own-checkout note says whose checkout the root is and who keeps worktr
     }
 });
 
-// The guidance tells every turn to clone a codebase it studies into `refs/`, and an unfenced checkout binds the shelf
-// writable for it; a fenced sandbox holds it read-only or not at all (turn-sandbox.ts checkoutArgs), so its note says
-// where the clone goes instead.
+// A fenced sandbox holds the reference shelf read-only.
 test("the fenced note says the shelf is read-only there and where a studied codebase is cloned instead", () => {
     const fenced = fencedNote(WORKSPACE_ROOT);
     expect(fenced.title).toBe(WORKTREE_NOTE_TITLE);
     expect(fenced.text).toContain(`\`${WORKSPACE_ROOT}/refs/\` is read-only here`);
-    expect(fenced.text).toContain("under `$TMPDIR` instead");
+    expect(fenced.text).toContain("under `$TMPDIR`");
     expect(preambleNotes(composeWirePrompt([fenced], "carry on"))).toEqual([fenced]);
 });
 

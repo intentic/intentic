@@ -82,8 +82,7 @@ export type VendorAnswer = { readonly allow: true; readonly lasting: boolean } |
 
 // Fail closed: a consult that threw has no verdict to stand on, and an unanswered ask would stall the turn instead.
 export const CONSULT_FAILED =
-    "This could not be checked against your owner's safety policy, so it was refused. " +
-    "Do not retry: carry on with what you can do without it, and say plainly what you left undone.";
+    "This could not be checked against your owner's safety policy, so it was refused.";
 
 /**
  * Answers one vendor ask: the owner's rulebook when it enforces, the ask carries a program and the vendor can take a

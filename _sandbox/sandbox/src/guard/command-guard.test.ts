@@ -223,7 +223,7 @@ describe("command gate: verdicts", () => {
         const out = await gate.run(FORCE_PUSH);
         expect(out.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(reasonOf(out)).toContain("Force-pushes to a shared branch");
-        expect(reasonOf(out)).toContain("Do not retry");
+        expect(reasonOf(out)).toBe("Force-pushes to a shared branch, which your policy forbids. Refused by your owner's safety policy.");
         expect(gate.events).toEqual([]);
     });
 
@@ -535,7 +535,6 @@ describe("command gate: no verdict from the judge", () => {
         expect(out.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(reasonOf(out)).toBe(
             `${UNREACHABLE} This agent cannot pause to ask, so it was refused instead. ` +
-                `Do not retry: carry on with what you can do without this command, and say plainly what you left undone. ` +
                 `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Models, or run this on an agent that can ask.`,
         );
         expect(gate.events).toEqual([]);
@@ -584,7 +583,7 @@ describe("command gate: no verdict from the judge", () => {
                 return { decision: "refuse", sentence: `Not allowed.` };
             },
         });
-        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy. Do not retry.`);
+        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy.`);
         expect(attempts).toBe(2);
         expect(gate.events).toEqual([]);
     });
@@ -606,7 +605,7 @@ describe("command gate: no verdict from the judge", () => {
         cards.resolve({ kind: "permission", requestId: cardOf(gate.events).requestId, decision: "deny" });
         expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(attempts).toBe(2);
-        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy. Do not retry.`);
+        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy.`);
         expect(attempts).toBe(3);
     });
 
@@ -1051,10 +1050,9 @@ describe("the gate over installs", () => {
         expect(gate.events.at(-1)).toEqual({ kind: "install", reach: "main-tree", projects: ["site"] });
     });
 
-    test("a role without write and shell power is refused and sent to the owner", async () => {
+    test("a role without write and shell power is refused", async () => {
         const out = await harness({ judge: always("allow"), installs: installsOf({ canInstall: false }) }).run("pnpm install");
-        expect(reasonOf(out)).toContain("ask the owner");
-        expect(reasonOf(out)).not.toContain("mcp__deps__install");
+        expect(reasonOf(out)).toBe("This role cannot change the workspace, so it cannot install dependencies.");
     });
 
     test("an install the safety tiers refuse is refused, whatever the install rule said", async () => {

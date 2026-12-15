@@ -288,7 +288,7 @@ test("an answer given after the asking call's client stopped waiting is said int
     await waitFor(() => expect(said).toHaveLength(1));
     expect(said[0]?.voice).toBe("sandbox");
     expect(said[0]?.turn.conversationId).toBe("conv-1");
-    expect(said[0]?.turn.prompt).toContain('the question you asked earlier ("Removal rule")');
+    expect(said[0]?.turn.prompt).toContain("The owner answered the earlier question (Removal rule) after its tool call returned");
     expect(said[0]?.turn.prompt).toContain("Only recorded catches");
     door.lease.release();
 });

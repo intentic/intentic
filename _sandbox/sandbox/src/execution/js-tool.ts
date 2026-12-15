@@ -43,20 +43,19 @@ export const formatJsResult = (result: JsRunResult, timeoutSeconds: number): str
 export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `Run a JavaScript program in the workspace: the code execution mode, a peer of the shell. ` +
     `An ES module (top-level \`await\`) on Node 24, with \`fetch\`, every \`node:\` builtin and the workspace's own node_modules. ` +
-    `Prefer it over shell one-liners for logic: reading and transforming files, calling HTTP APIs, anything you would ` +
-    `otherwise assemble from grep/curl/jq pipes. ${
+    `${
         plan.readRoots.length === 0
-            ? "This session's scripts have NO filesystem access: work in memory and print results. "
-            : `Reads are allowed under ${plan.readRoots.join(", ")}; ${ 
-              plan.writeRoots.length === 0
-                  ? "nothing on disk may be changed: writes are refused by the runtime itself. "
-                  : `writes under ${plan.writeRoots.join(", ")}. `}`
+            ? "This session's scripts have NO filesystem access. "
+            : `Reads are allowed under ${plan.readRoots.join(", ")}; ${
+                  plan.writeRoots.length === 0
+                      ? "nothing on disk may be changed: writes are refused by the runtime itself. "
+                      : `writes under ${plan.writeRoots.join(", ")}. `
+              }`
     }${
         plan.allowSpawn
             ? "Starting other programs (child_process) works. "
-            : "Starting other programs is refused by the runtime, this session has no shell, and a script is not a way around that; if the task needs one, say so. "
-    }A \`{{secret:name}}\` reference in the script resolves on the way in, so carry credentials as references, never pasted ` +
-    `values. Answers stdout and stderr, tail-capped, with the exit status.`;
+            : "Starting other programs is refused by the runtime; this session has no shell. "
+    }A \`{{secret:name}}\` reference in the script resolves on the way in. Answers stdout and stderr, tail-capped, with the exit status.`;
 
 // `loading` says which tools ride every request (engines/tool-loading.ts); `run` does under either.
 export const jsExecutionServer = (deps: JsToolDeps, loading?: ToolLoading): McpSdkServerConfigWithInstance =>
@@ -64,30 +63,35 @@ export const jsExecutionServer = (deps: JsToolDeps, loading?: ToolLoading): McpS
         name: JS_SERVER_NAME,
         // In the prompt, not behind tool search, under either loading (engines/tool-loading.ts): a mode the model must
         // go looking for gets replaced by its shell habit.
-        ...loadedTools(JS_SERVER_NAME, [
-            sdk().tool(
-                "run",
-                jsToolDescription(deps.plan),
-                {
-                    code: z.string().describe("The ES module to run. Top-level await allowed; print what you need back."),
-                    // Bounds are clamped in the handler, not refused here: a refused call costs the model a retry.
-                    timeoutSeconds: z
-                        .number()
-                        .optional()
-                        .describe(`Seconds before the run is killed. Default ${JS_TIMEOUT_DEFAULT_S}; clamped to 1..${JS_TIMEOUT_MAX_S}.`),
-                },
-                async (args) => ({ content: [{ type: "text" as const, text: await runJsTool(deps, args) }] }),
-                // A script can delete what it may write, and send anything it can reach.
-                { annotations: toolAnnotations("destructive") },
-            ),
-        ], loading),
+        ...loadedTools(
+            JS_SERVER_NAME,
+            [
+                sdk().tool(
+                    "run",
+                    jsToolDescription(deps.plan),
+                    {
+                        code: z.string().describe("The ES module to run. Top-level await allowed; print what you need back."),
+                        // Bounds are clamped in the handler, not refused here: a refused call costs the model a retry.
+                        timeoutSeconds: z
+                            .number()
+                            .optional()
+                            .describe(`Seconds before the run is killed. Default ${JS_TIMEOUT_DEFAULT_S}; clamped to 1..${JS_TIMEOUT_MAX_S}.`),
+                    },
+                    async (args) => ({ content: [{ type: "text" as const, text: await runJsTool(deps, args) }] }),
+                    // A script can delete what it may write, and send anything it can reach.
+                    { annotations: toolAnnotations("destructive") },
+                ),
+            ],
+            loading,
+        ),
     });
 
 // The handler itself, what a `run` call does once the SDK delivers it; the piece the tests drive (the server wrapper
 // above is only registration).
 export const runJsTool = async (deps: JsToolDeps, args: { code: string; timeoutSeconds?: number | undefined }): Promise<string> => {
     const asked = args.timeoutSeconds;
-    const timeoutSeconds = asked === undefined || !Number.isFinite(asked) ? JS_TIMEOUT_DEFAULT_S : Math.min(Math.max(1, Math.round(asked)), JS_TIMEOUT_MAX_S);
+    const timeoutSeconds =
+        asked === undefined || !Number.isFinite(asked) ? JS_TIMEOUT_DEFAULT_S : Math.min(Math.max(1, Math.round(asked)), JS_TIMEOUT_MAX_S);
     // The secret exit lives in the handler, not a hook: Bash must compose its resolution inside the tmux rewrite since
     // two hooks order themselves, but a JS run has only this one pipeline, after the command gate has read the script.
     if (deps.consult !== undefined) {

@@ -81,8 +81,8 @@ it("tells the model the door exists, names who opens it, and says the account is
     expect(note?.title).toBe("Some connected accounts need a person's approval");
     expect(note?.text).toContain('`secrets request reddit --why "…"`');
     expect(note?.text).toContain("bob@corp.com or alice@corp.com");
-    expect(note?.text).toContain("NOT missing or broken");
-    expect(note?.text).toContain("NEXT turn");
+    expect(note?.text).toContain("not missing or broken");
+    expect(note?.text).toContain("from the next turn");
     expect(gatedCredentialsNote([])).toBeUndefined();
 });
 

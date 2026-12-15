@@ -141,22 +141,19 @@ test("a child composes its parent's system prompt byte for byte, but for the too
     const ofParent = paragraphs(parent);
     const ofKid = paragraphs(kid);
     const moved = [...new Set([...ofParent.keys(), ...ofKid.keys()])].filter((id) => ofParent.get(id) !== ofKid.get(id));
-    expect(moved).toEqual(["pages", "waiting"]);
+    expect(moved).toEqual(["waiting"]);
     expect(ofParent.get("waiting")).toContain("`mcp__watch__start`");
     expect(ofKid.get("waiting")).not.toContain("mcp__watch__");
 
-    // The paragraphs written for a person stay in both; who they mean to a child is its brief's note. (`instructions
-    // propose` rides the turn's own message now, remember-note.ts, not the system prompt.)
-    for (const said of ["clickable card in the chat", "agents redirect"]) {
-        expect(systemOf(kid)).toContain(said);
-    }
+    expect(systemOf(kid)).toContain("agents redirect");
     expect(systemOf(kid)).not.toContain("The conversation that spawned you");
 });
 
 test("a child's siblings compose one system prompt between them, whatever their own ids draw", async () => {
     const sibling = `${KID}-sibling`;
     const family = unstubbed<Services["agents"]>("agents", {
-        entry: (asked) => (asked === LEAD ? conversationAfter(4, { id: LEAD }) : conversationAfter(0, { id: asked, identity: { startedBy: `agent:${LEAD}` } })),
+        entry: (asked) =>
+            asked === LEAD ? conversationAfter(4, { id: LEAD }) : conversationAfter(0, { id: asked, identity: { startedBy: `agent:${LEAD}` } }),
     });
     const kid = await planned(turn({ conversationId: KID, unattended: true }), turnContext(KID, 1), { agents: family });
     const other = await planned(turn({ conversationId: sibling, unattended: true }), turnContext(sibling, 1), { agents: family });
@@ -173,7 +170,10 @@ const ROG = { ids: ["rog"] };
 const ROUNDS: readonly ((request: PromptRequest) => PromptRequest)[] = [
     (request) => request,
     (request) => ({ ...request, tools: { ...request.tools, hostDevices: ROG } }),
-    (request) => ({ ...request, tools: { ...request.tools, hostDevices: { ids: ["rog", "z440"] }, ownBrowsers: { browsers: [], unlisted: ["chrome"] } } }),
+    (request) => ({
+        ...request,
+        tools: { ...request.tools, hostDevices: { ids: ["rog", "z440"] }, ownBrowsers: { browsers: [], unlisted: ["chrome"] } },
+    }),
     (request) => ({ ...request, tools: { ...request.tools, fleetPressure: { roomy: ["omen"] } } }),
     (request) => ({ ...request, policy: { ...request.policy, unattended: true } }),
     (request) => ({ ...request, policy: { ...request.policy, unattended: true, night: { questions: "decide", until: "07:00" } } }),

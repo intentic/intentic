@@ -26,13 +26,13 @@ test("it names the tools as the runtime spells them, host-camera's doors, the co
     const claude = hostCameraGuidance({ runtime: CLAUDE_CODE_RUNTIME });
     expect(claude).toContain("`mcp__camera__snapshot`");
     expect(claude).toContain("`mcp__camera__watch`");
-    expect(claude).toContain("Load them with ToolSearch (`+camera`).");
+    expect(claude).toContain("They are available through ToolSearch (`+camera`).");
     expect(claude).toContain("`host-camera snap <device>:default -o shot.jpg`");
     expect(claude).toContain("`host-camera serve <device>:default --port 8090`");
-    expect(claude).toContain("never look, record or watch unasked");
-    expect(claude).toContain("stop every session and stream once that is done");
+    expect(claude).toContain("require the owner's request");
+    expect(claude).toContain("authorized only for its duration");
     expect(claude).toContain('`capabilities request <device> --set seeCamera=on --why "…"`');
-    expect(claude).toContain("never route around it");
+    expect(claude).toContain("do not extend that grant");
     const other = hostCameraGuidance({ runtime: otherRuntime("shell", "intentic_") });
     expect(other).toContain("`intentic_camera_snapshot`");
     expect(other).not.toContain("ToolSearch");

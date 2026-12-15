@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import { EGRESS_STATUS_FILE, EgressStatusSchema } from "@intentic/sandbox-contract/schemas/egress";
 
-/* THE OWNER'S NETWORK FENCE, AS A TURN IS TOLD OF IT (2026-10-27).
-
-`ic` fences a sandbox's outbound traffic to private networks on the host, and writes what it enforces into the
-container at EGRESS_STATUS_FILE. A turn that meets a refused connection to the LAN otherwise spends itself debugging a
-network that is working exactly as the owner asked; one sentence names the policy and the file, so it asks instead. */
+// The host writes the owner's enforced network policy into EGRESS_STATUS_FILE.
 
 // How long one reading of the file stands: prompts are composed several times a turn, and the fence moves rarely.
 const HELD_MS = 15_000;
@@ -32,5 +28,4 @@ export const egressFenced = (now: number = Date.now()): boolean => {
 export const EGRESS_FENCE_GUIDANCE =
     "Outbound traffic from this sandbox to private networks (the LAN, the machine it runs on, networks reached through a " +
     `VPN, link-local metadata) is blocked by the owner's egress policy; \`${EGRESS_STATUS_FILE}\` says what is allowed and ` +
-    "what was refused. A refused or timed-out connection to such an address is that policy, not a fault: stop debugging " +
-    "it and ask the owner for an exception.";
+    "what was refused. Exceptions require the owner.";

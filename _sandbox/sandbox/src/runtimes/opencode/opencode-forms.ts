@@ -26,13 +26,13 @@ type Answer = Record<string, string | number | boolean | readonly string[]>;
 type QuestionReply = Extract<AgentReply, { kind: "question" }>;
 
 // What OpenCode's tool hands the model when the card was dismissed: the form is cancelled with this as its message,
-// which the question tool returns as the call's failure, so the model carries on rather than waiting.
+// which the question tool returns as the call's failure, so the model does not wait.
 export const FORM_DISMISSED =
-    "The user dismissed these questions without answering. Carry on with sensible defaults, and say which ones you assumed.";
+    "The user dismissed these questions without answering.";
 
 // A form a card cannot carry: a field that sends the person off to a page (`external`) has no answer a card could give.
 export const FORM_UNRENDERABLE =
-    "This form could not be shown to the user here. Carry on without an answer: make reasonable assumptions and say what you assumed.";
+    "This form could not be shown to the user here, so it got no answer.";
 
 const BOOLEAN_OPTIONS = [
     { label: "Yes", description: "" },

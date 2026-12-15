@@ -52,10 +52,10 @@ export const roleScopeOf = (role: TurnRole, cwd: string): RoleScope | undefined 
 // empty list, which would read as a bug in the message.
 const refusal = (scope: RoleScope, sandboxPath: boolean): string => {
     if (sandboxPath) {
-        return `This role may not change the sandbox's own configuration or its public outbox. If the task genuinely needs that, stop and say so rather than working around it.`;
+        return `This role may not change the sandbox's own configuration or its public outbox.`;
     }
     const where = (scope.fence ?? []).length === 0 ? `no folder of this workspace` : `inside ${(scope.fence ?? []).join(", ")}`;
-    return `This role works ${where}, that path is outside it. If the task genuinely needs a file elsewhere in the workspace, stop and say so rather than working around it.`;
+    return `This role works ${where}, that path is outside it.`;
 };
 
 /**

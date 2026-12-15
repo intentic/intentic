@@ -71,7 +71,16 @@ test.each([
         { agent: "claude" },
         routed,
         {},
-        ["turn.plan.window", "turn.plan.privacy", "turn.plan.guardrails", "turn.plan.capabilities", "turn.plan.roles", "turn.plan.areas", "turn.plan.context", "turn.plan.repo-checks"],
+        [
+            "turn.plan.window",
+            "turn.plan.privacy",
+            "turn.plan.guardrails",
+            "turn.plan.capabilities",
+            "turn.plan.roles",
+            "turn.plan.areas",
+            "turn.plan.context",
+            "turn.plan.repo-checks",
+        ],
     ],
     [
         "native Codex, told of the tree's dependencies in prose and of the skills its loader does not read",
@@ -251,7 +260,7 @@ test.each(["claude", "codex", "grok"] as const)("%s is read the note on its open
 
     const facts = admitted(await gatherTurnFacts(services, turn({ agent, conversationId: `c-${agent}` }), context));
 
-    expect(facts.landingChecksNote?.text).toContain("Nothing else checks your work when you finish");
+    expect(facts.landingChecksNote?.text).toContain("These checks do not gate landing");
 });
 
 // What a fresh sandbox is: no repository declares anything, so its opening "hi" carries no note about checks that never
@@ -269,4 +278,3 @@ test.each([
 
     expect(facts.landingChecksNote).toBeUndefined();
 });
-

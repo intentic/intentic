@@ -182,7 +182,7 @@ export const shellScript = (socketPath: string, node: string): string =>
         ``,
         `const SOCKET = ${JSON.stringify(socketPath)};`,
         `const BASH = "/bin/bash";`,
-        `const NOT_RUN = "Not run: the sandbox daemon could not be reached to prepare this command. Do not retry it in a loop.\\n";`,
+        `const NOT_RUN = "Not run: the sandbox daemon could not be reached to prepare this command.\\n";`,
         `const WITHHELD = "\\n[The rest of this command's output was withheld: the sandbox daemon could not be reached to mask it.]\\n";`,
         `// Whole lines are masked as they come; a line longer than this is cut at a space at least TAIL from its end, since a`,
         `// stored value is one word and no word straddles a cut there.`,

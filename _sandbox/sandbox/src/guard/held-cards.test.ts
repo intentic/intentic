@@ -54,7 +54,7 @@ it("keeps an approval for the same call and wakes the conversation to make it, n
             prompt:
                 'The owner allowed running this on "omen" after your turn ended. It has not run yet:\n\n```\nrm -rf /run/podman && echo `done`\n```\n\n' +
                 "Run it now with exactly the same call: the same tool, the same command and the same arguments. The approval is kept for " +
-                "that exact call and used once; anything different is asked about afresh.\n\nThen continue the task.",
+                "that exact call and used once; anything different is asked about afresh.",
         },
     ]);
     expect(cards.open("c")).toEqual([]);
@@ -72,7 +72,7 @@ it("wakes the conversation with the owner's note on a decline that gave one", as
     expect(typed.did).toEqual([]);
     expect(said.map((one) => one.prompt)).toEqual([
         'The owner declined typing this on "omen" after your turn ended, so it did not get typed:\n\n```\nrm -rf ~\n```\n\n' +
-            "Their note: Not my home directory.\n\nDo not run it or anything that does the same thing.\n\nThen continue the task.",
+            "Their note: Not my home directory.\n\nDo not run it or anything that does the same thing.",
     ]);
 });
 

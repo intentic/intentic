@@ -96,7 +96,7 @@ export const automationNeed = (deps: AutomationNeedDeps): NeedKindHandler => {
                 result: `The automation ${subject.automation.id} is saved and switched on.`,
                 use: [
                     `\`automations show ${subject.automation.id}\` says what its check saw last and when it next runs.`,
-                    "Do not watch for the same thing yourself as well: it runs whether or not this conversation does.",
+                    "It runs whether or not this conversation does.",
                 ],
             };
         },

@@ -218,7 +218,7 @@ test("a registered session's command is judged by the policy, and a refusal goes
             sessionID: "ses_gated",
             requestID: "per_2",
             decision: "reject",
-            message: "Discards commits the remote has. Refused by your owner's safety policy. Do not retry.",
+            message: "Discards commits the remote has. Refused by your owner's safety policy.",
         },
     ]);
     expect(holds).toEqual(["held", "released"]);
@@ -306,9 +306,7 @@ test("a consult that fails is answered as a refusal rather than left unanswered"
             sessionID: "ses_broken",
             requestID: "per_9",
             decision: "reject",
-            message:
-                "This could not be checked against your owner's safety policy, so it was refused. " +
-                "Do not retry: carry on with what you can do without it, and say plainly what you left undone.",
+            message: "This could not be checked against your owner's safety policy, so it was refused.",
         },
     ]);
     expect(holds).toEqual(["held", "released"]);

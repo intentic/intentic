@@ -127,7 +127,7 @@ test("the model is told what is left out and that nobody can be asked for it, on
     const note = outOfReachNote(reachOfPeople(["cy@example.com"], roster, OWNER), [{ id: "reddit" }]);
     expect(note?.text).toContain("`reddit`");
     expect(note?.text).toContain("cy@example.com");
-    expect(note?.text).toContain("do not raise `secrets request`");
+    expect(note?.text).toContain("only the sandbox owner decides who may use what, on the Access page");
 });
 
 // A service acts for its steward, held to its profile: a turn running as one spends what both allow, on AI accounts both

@@ -110,7 +110,7 @@ export const freshNote = (scope: FreshScope): TurnNote => {
         "",
     );
     if (scope.ranges.length === 0) {
-        lines.push("That conversation had changed nothing yet, so there is no diff to read: say so rather than reviewing something else.");
+        lines.push("That conversation had changed nothing yet, so there is no diff to read.");
     } else {
         lines.push(
             "The work is exactly these ranges, each run from this checkout's root:",

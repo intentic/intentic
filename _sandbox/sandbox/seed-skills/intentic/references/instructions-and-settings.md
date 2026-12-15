@@ -84,7 +84,7 @@ and, on OpenCode, Pi, Cursor and ACP, the list of skills (those runtimes cannot 
 skills folder themselves). The map lists every area of the project with its size and purpose;
 `workspaceMapHoldout` is the share of conversations that open without it. The comparison shares
 (`workspaceMapHoldout`, `toolSearchHoldout`, `stableSystemPromptHoldout`,
-`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`, `guidanceLeanHoldout`, `meterLineHoldout`) assign whole conversations,
+`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`, `meterLineHoldout`) assign whole conversations,
 not turns.
 
 `toolSearch` (on by default) keeps the descriptions of connected tools (browsers, devices, accounts, phones) out of
@@ -122,15 +122,8 @@ applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default) tel
 conversations; the Tools page compares the prompt size of a conversation's first request and, over conversations that
 used one of those capabilities, its calls, failed calls and tool lookups on both sides.
 
-`guidanceLean` (on by default) gives a turn nobody reads along (an automation, a scheduled run, a subagent) whose model
-is its vendor's frontier (Claude Opus 4 and later, Fable, GPT-5 and later with its Codex and Pro lines, GPT Sol before
-6 and Astra from 6, Gemini 3 Pro, Grok 4) a shorter instructions block: it says what is in the sandbox and what each tool
-is for, keeps every safety rule and the owner's own settings, and leaves out the advice on how to work (keeping a
-checklist, asking with the question card, entering plan mode, showing a page unasked); batching searches and not
-re-reading files stay, said as what a round trip costs. A turn a person reads along, or one on any
-other model, keeps the full block.
-`guidanceLeanHoldout` (half by default) sends the full block on those turns for that share of conversations; both sides
-record the block's size on each turn.
+The daemon sends one factual guidance form on every loop: the available tools, environment, enforced boundaries and owner settings. It contains no workflow prescriptions. The former lean/full experiment and its settings are retired.
+
 `meterLine` (on by default) adds one line after each tool result of a Claude Code turn, a spawned child's and an
 unattended turn's included: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed`. The window
 and the dollars appear once the sandbox has seen that model's first finished turn since it started; until then the

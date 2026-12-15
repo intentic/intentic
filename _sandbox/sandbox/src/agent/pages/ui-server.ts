@@ -34,23 +34,13 @@ export interface AskToolDeps {
 
 // The call's own signal, which the MCP server hands every handler: it ends when the client stops waiting for the answer.
 const CallExtraSchema = z.object({ signal: z.instanceof(AbortSignal) });
-
-/**
- * The words a late answer reaches the turn with: what was asked, what was answered, and that the agent may have gone on
- * without it. 2026-11-02 (lively-cedar-3nsa): a Codex turn's call ended 62 s after it asked, the owner answered 34 minutes
- * later on the card, and the agent never heard it: it kept 50 tests where the answer meant about 8.
- */
 const lateAnswerPrompt = (questions: readonly AskQuestion[], answers: string): string =>
-    `The owner has now answered the question you asked earlier (${questions.map((question) => `"${question.header}"`).join(", ")}), ` +
-    "after your call to ask had already returned without it, so you have not read this answer yet:\n\n" +
-    `${answers}\n\n` +
-    "Act on it. If you went ahead on another assumption in the meantime, revisit that work so it matches the answer.";
+    `The owner answered the earlier question (${questions.map((question) => question.header).join(", ")}) after its tool call returned:\n\n${answers}`;
 
 // The API's own ceiling on one picture, base64; a bigger one stays a path for the Read tool, which downsizes.
 const MAX_ANSWER_IMAGE_BASE64 = 5 * 1024 * 1024;
-
 export const ASK_TOOL_DESCRIPTION =
-    'Ask the user 1-4 clarifying multiple-choice questions and wait for their answers. Use this whenever you need the user to choose between options before proceeding. Each question has 2-4 options; do NOT add an "Other" option: a free-text choice is provided automatically. Set multiSelect when several options may be picked together. If you recommend an option, put it first and end its label with "(Recommended)".';
+    'Ask the user 1–4 questions and wait for answers. Each has 2–4 options plus an automatic free-text choice. `multiSelect` permits several picks. During configured night hours, the first option or one labeled "(Recommended)" can be selected automatically.';
 
 export const askTool = (deps: AskToolDeps) =>
     sdk().tool(
@@ -80,7 +70,9 @@ export const askTool = (deps: AskToolDeps) =>
             const questions = args.questions as AskQuestion[];
             // Named with its conversation: dismissing this ends the turn immediately, not on a second request. The agent's
             // own question, so night hours may answer it while the owner sleeps (agent/night).
-            const { id, wait } = deps.cards.create("question", { kind: "question", requestId: "", cancelled: true }, deps.conversationId, { night: { questions } });
+            const { id, wait } = deps.cards.create("question", { kind: "question", requestId: "", cancelled: true }, deps.conversationId, {
+                night: { questions },
+            });
             // The turn's latest write-up rides along, already in hand, since a question about it needs it.
             const document = deps.document?.();
             deps.push({ kind: "question", requestId: id, questions, ...opt("document", document) });

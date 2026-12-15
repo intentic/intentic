@@ -21,7 +21,7 @@ import { hostRunningSelf } from "../hosts/self-host.js";
    that answer is the owner's word on the environment reaching the running container unasked, restart or not. */
 
 const IDLE_REBUILD =
-    "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: it restarts the sandbox, and the turns it cuts resume after it. Finish what does not need it and end your turn; this conversation is continued once the rebuilt container has it.";
+    "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: it restarts the sandbox, and the turns it cuts resume after it. This conversation is continued once the rebuilt container has it.";
 
 const LIVE_APPLY =
     "It goes into this sandbox now, without a restart, once the device has built it (usually a minute or two): what it installs is then there for every command. Environment variables it sets reach programs started afterwards (a new terminal, the next turn); this turn's shell keeps the ones it started with.";

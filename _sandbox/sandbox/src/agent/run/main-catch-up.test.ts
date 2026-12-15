@@ -43,7 +43,11 @@ describe("catchUpHooks", () => {
     it("catches the main thread up after a tool call and shows the reader where the branch moved", async () => {
         const { catchUp, calls } = catchUpOf({ frame: FRAME });
         const pushed: AgentEvent[] = [];
-        const hooks = catchUpHooks(catchUp, async () => true, (event) => pushed.push(event));
+        const hooks = catchUpHooks(
+            catchUp,
+            async () => true,
+            (event) => pushed.push(event),
+        );
         expect(syncHookOutput(await hooks.PostToolUse![0]!.hooks[0]!(POST, "t1", signal))).toEqual({});
         expect(calls.midTurn).toBe(1);
         // Said to the reader only: nothing reaches the model, which would re-verify what did not move.
@@ -52,25 +56,34 @@ describe("catchUpHooks", () => {
 
     it("leaves a subagent's calls alone", async () => {
         const { catchUp, calls } = catchUpOf({ frame: FRAME });
-        const hooks = catchUpHooks(catchUp, async () => true, () => undefined);
+        const hooks = catchUpHooks(
+            catchUp,
+            async () => true,
+            () => undefined,
+        );
         await hooks.PostToolUse![0]!.hooks[0]!({ ...POST, agent_id: "sub-1", agent_type: "general-purpose" }, "t1", signal);
         expect(calls.midTurn).toBe(0);
     });
 
     it("wires nothing where the placement offers no catch-up", () => {
-        expect(catchUpHooks(undefined, async () => true, () => undefined)).toEqual({});
+        expect(
+            catchUpHooks(
+                undefined,
+                async () => true,
+                () => undefined,
+            ),
+        ).toEqual({});
     });
 });
 
 describe("stopCatchUp", () => {
-    it("asks the model to resolve a branch that no longer rebases, once, and leaves a row in the transcript", async () => {
+    it("reports a branch that no longer rebases, once, and leaves a row in the transcript", async () => {
         const { catchUp, calls } = catchUpOf({ conflicts: [CONFLICT] });
         const pushed: AgentEvent[] = [];
         const step = stopCatchUp(catchUp, (event) => pushed.push(event))!;
         const note = await step();
         expect(note).toBe(mainMovedNote([CONFLICT]));
-        expect(note).toContain("`git rebase 0123456789ab`");
-        expect(note).toContain("1. `git add -A; git diff --cached --quiet || git commit -qm wip`");
+        expect(note).toContain("main is at 0123456789ab");
         expect(note).toContain("  - src/app.ts");
         expect(pushed).toEqual([expect.objectContaining({ kind: "agent_notice", source: MAIN_MOVED_SOURCE, sent: note })]);
         // The second Stop is the model's answer; asking again would make it a gate.
@@ -100,7 +113,12 @@ describe("the Stop, with the catch-up first", () => {
     it("keeps the turn going on a clash and runs the repositories' checks only at the Stop after it", async () => {
         const ran: string[] = [];
         const { catchUp } = catchUpOf({ conflicts: [CONFLICT] });
-        const hooks = turnCheckHooks(checks(ran), true, undefined, stopCatchUp(catchUp, () => undefined));
+        const hooks = turnCheckHooks(
+            checks(ran),
+            true,
+            undefined,
+            stopCatchUp(catchUp, () => undefined),
+        );
         const first = syncHookOutput(await hooks.Stop![0]!.hooks[0]!(STOP, "t", signal));
         expect(first).toEqual({ decision: "block", reason: mainMovedNote([CONFLICT]) });
         expect(ran).toEqual([]);
@@ -111,7 +129,12 @@ describe("the Stop, with the catch-up first", () => {
 
     it("still stops on the catch-up alone where no repository declares a check", async () => {
         const { catchUp } = catchUpOf({ conflicts: [CONFLICT] });
-        const hooks = turnCheckHooks(undefined, true, undefined, stopCatchUp(catchUp, () => undefined));
+        const hooks = turnCheckHooks(
+            undefined,
+            true,
+            undefined,
+            stopCatchUp(catchUp, () => undefined),
+        );
         expect(syncHookOutput(await hooks.Stop![0]!.hooks[0]!(STOP, "t", signal))).toMatchObject({ decision: "block" });
     });
 });

@@ -86,7 +86,7 @@ test("a late approval after the call gave up wakes the conversation, and the rep
     await closing;
     h.turn.resolve();
     await h.turn.promise;
-    expect(h.wakes).toEqual(["make the same call again\n\nThen continue the task."]);
+    expect(h.wakes).toEqual(["make the same call again"]);
 
     // The turn the wake started makes the same call: the carried yes, used once.
     expect(await h.asks.reattach(h.callOf())).toBe("go");

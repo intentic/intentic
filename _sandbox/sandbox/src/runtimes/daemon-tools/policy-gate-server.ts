@@ -91,7 +91,7 @@ export const preToolUseAnswer = (verdict: PolicyVerdict): HookDecision => {
 };
 
 export const NOT_A_HOOK =
-    "This tool is the sandbox's own safety seam, called by the runtime before and after each of your tools; it is not for you to call. Carry on with your task.";
+    "This tool is the sandbox's own safety seam, called by the runtime before and after each of your tools; it is not for you to call.";
 
 // Whether a permission card went out while `run` waited on the policy, through the turn's own push.
 const noticingCards = async (turn: PolicyTurn | undefined, run: (turn: PolicyTurn | undefined) => Promise<PolicyVerdict>): Promise<{ verdict: PolicyVerdict; asked: boolean }> => {

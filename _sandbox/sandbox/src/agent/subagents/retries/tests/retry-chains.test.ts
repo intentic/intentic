@@ -55,7 +55,7 @@ test("after three failures in a row the chain refuses another retry, telling the
     // Read before any asymmetric matcher touches it: bun's toMatchObject writes its matchers into what it received.
     const words = "refused" in refused ? refused.refused : "";
     expect(words).toContain("failed 3 times in a row");
-    expect(words).toContain("Stop retrying it: report what failed");
+    expect(words).toContain("this retry was refused and nothing was started");
     expect(words).toContain("worktree prep failed for sub-a");
     // Naming an earlier link of the same chain is the same chain.
     expect(retryLink(actors, "parent-1", ask({ retryOf: "sub-a" }))).toMatchObject({ refused: expect.stringContaining("failed 3 times") });

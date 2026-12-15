@@ -138,7 +138,7 @@ const stillWaiting = (machine: string, call: RestartCall): string =>
 // of these however the owner answers, so no card is raised for a yes that cannot work.
 const switchedOff = (machine: string, call: RestartCall): string =>
     `Refused: this would ${call.doing.toLowerCase()} the sandbox you run in on "${machine}", and its "Manage sandboxes on this device" switch is off, ` +
-    `so the device would refuse it even if the owner approved. Ask the owner to turn on "Manage sandboxes on this device" in ${machine}'s capability card. ` +
+    `so the device would refuse it even if the owner approved. Only the owner can turn it on, in ${machine}'s capability card. ` +
     `Do not look for another spelling that gets past it.`;
 
 interface RestartAsk {
@@ -195,14 +195,14 @@ const askOwner = async (guards: HostGuardDeps, run: LiveRun, ended: AbortSignal,
     );
     if (answered.decision === "unanswered") {
         return {
-            answer: refusal(`The turn ended before anyone answered, so the sandbox was not restarted. Do not retry it unasked.`),
+            answer: refusal(`The turn ended before anyone answered, so the sandbox was not restarted.`),
             outcome: { decision: "unanswered" },
         };
     }
     if (answered.decision === "declined") {
         const feedback = answered.reply.feedback?.trim();
         return {
-            answer: refusal(feedback || `The owner declined: not now. Do not restart the sandbox another way; say what is left undone until it can be.`),
+            answer: refusal(feedback || `The owner declined: not now. Do not restart the sandbox another way.`),
             outcome: { decision: "declined", ...opt("feedback", feedback === "" ? undefined : feedback) },
         };
     }
@@ -270,8 +270,7 @@ export const judgeHostRestart = async (
     if (conversationId === undefined || run === undefined || run.done || conversationUnattended(conversationId)) {
         return refusal(
             `Held for the owner: this would restart the sandbox you run in, which stops ${stopping.length} other ` +
-                `${stopping.length === 1 ? "agent" : "agents"} working now (${stopping.join(", ")}), and there is nobody in this turn to ask. ` +
-                `Do not retry it unasked: ask the owner in chat, or wait until they are idle.`,
+                `${stopping.length === 1 ? "agent" : "agents"} working now (${stopping.join(", ")}), and there is nobody in this turn to ask.`,
         );
     }
     const { autoResumeOnRestart } = await services.sandboxSettings.get();
@@ -284,7 +283,7 @@ export const judgeHostRestart = async (
             notYet: "Nothing has run yet",
             again: "Make the same call now, with the same arguments.",
             declinedSo: "the sandbox was not restarted",
-            refrain: "Do not restart the sandbox another way; say what is left undone until it can be.",
+            refrain: "Do not restart the sandbox another way.",
         }),
         held: guards.held,
         finished: run.waitUntilFinished(),

@@ -21,8 +21,7 @@ import { ranInProcess } from "./subagents.js";
 // hand-applied two held children, kept a third back on purpose, and landed: its card stood in Attention with "3 need you"
 // over work two thirds of which was already in main. The parent is the one that knows, so it says so, through the same
 // record the owner's "Already merged" press writes (land-by-hand.ts settleByHand): the child files as landed, nothing is
-// written into any tree, and its branch keeps every commit. What a turn leaves held is said back to it once as the turn
-// ends (held-children-close.ts), so a child kept back on purpose is one the parent's report names.
+// written into any tree, and its branch keeps every commit. A turn receives the list of held children when it ends (held-children-close.ts).
 
 type Actors = Pick<ConversationActors, "holdings">;
 
@@ -85,7 +84,7 @@ export const settleHeldChild = async (services: HeldWorkDeps, parent: ChildParen
         return noSuchChild(services, parent, childId);
     }
     if (services.conversations.running(childId)) {
-        return { ok: false, message: "It is still working: wait for it to finish, then say what became of its work." };
+        return { ok: false, message: "It is still working, so its work is not settled yet." };
     }
     if (!heldNow(services, childId)) {
         return { ok: true, note: "Nothing of it is held: its work already went where it was headed, or it made none. Nothing was recorded." };
@@ -112,7 +111,10 @@ export const heldChildrenOf = (services: HeldWorkDeps, parentId: string): HeldCh
     services.agents
         .ids()
         .map((id) => services.agents.entry(id))
-        .filter((entry): entry is PersistedAgent => entry !== undefined && ownedBy(entry, parentId) && entry.archivedAt === undefined && heldNow(services, entry.id))
+        .filter(
+            (entry): entry is PersistedAgent =>
+                entry !== undefined && ownedBy(entry, parentId) && entry.archivedAt === undefined && heldNow(services, entry.id),
+        )
         .map((entry) => ({ id: entry.id, title: entry.social.title?.text }));
 
 /** The settle door's description, the same on every runtime that mounts it (the subagents MCP server, Cursor's tools). */
@@ -120,4 +122,4 @@ export const heldChildrenOf = (services: HeldWorkDeps, parentId: string): HeldCh
 export const SETTLE_WORDS =
     "Record that a subagent's held work is already in your checkout, brought in by hand (a patch, a port) instead of with " +
     "merge: its card files as landed, nothing is written, and its branch keeps every commit. Not for work you keep back " +
-    "on purpose, which stays held and your report says why.";
+    "on purpose, which stays held.";

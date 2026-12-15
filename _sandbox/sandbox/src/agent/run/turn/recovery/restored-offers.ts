@@ -82,18 +82,18 @@ export const restoreParkedCard = (cards: Pick<ParkedCards, "restore">, request: 
 const pageWords = (request: PageAsk, reply: Extract<AgentReply, { kind: "page_ask" }>): string =>
     reply.cancelled !== true && reply.value !== undefined
         ? `The user answered on the page "${request.page.title}":\n${reply.value}`
-        : `The user dismissed the page "${request.page.title}" without answering. Carry on with sensible defaults, and say what you assumed.`;
+        : `The user dismissed the page "${request.page.title}" without answering.`;
 
 const capabilityWords = (request: CapabilityOffer, reply: Extract<AgentReply, { kind: "capability_offer" }>): string =>
     reply.connect
-        ? `The owner said yes to connecting ${request.offer.name} and is setting it up. Nothing waits for it since the sandbox restarted: check \`capabilities list\`, and carry on once it is there.`
-        : `The owner chose not to connect ${request.offer.name}. Continue without it, and say what it would have enabled.`;
+        ? `The owner said yes to connecting ${request.offer.name} and is setting it up. Nothing waits for it since the sandbox restarted: \`capabilities list\` shows when it is there.`
+        : `The owner chose not to connect ${request.offer.name}.`;
 
 const paymentWords = (request: PaymentOffer, reply: Extract<AgentReply, { kind: "payment_offer" }>): string => {
     const what = `$${request.offer.amountUsd} for ${request.offer.url}`;
     return reply.approve
         ? `The owner approved paying ${what}, but the sandbox restarted before the payment went out, so nothing was paid. Make the same payment again: the wallet asks once more, and that answer is the one that moves the money.`
-        : `The owner declined paying ${what}: nothing was paid. Do not retry; continue without it and say what you left undone.`;
+        : `The owner declined paying ${what}: nothing was paid.`;
 };
 
 const credentialWords = (request: CredentialOffer, reply: Extract<AgentReply, { kind: "credential_offer" }>, caller: Caller | undefined): string => {
@@ -101,7 +101,7 @@ const credentialWords = (request: CredentialOffer, reply: Extract<AgentReply, { 
     const { subject } = request.offer;
     return reply.approve
         ? `${who} released "${subject}", but the sandbox restarted before anything used it. Make the same call again: the gate asks once more before it releases it.`
-        : `${who} declined to release "${subject}": it was not used. Do not retry; continue without it and say what you left undone.`;
+        : `${who} declined to release "${subject}": it was not used.`;
 };
 
 /** What the turn resumed on this card's answer is told; undefined for a reply of another kind, which settles nothing. */

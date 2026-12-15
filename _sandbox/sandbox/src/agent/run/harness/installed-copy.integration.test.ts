@@ -84,15 +84,14 @@ describe(`which running copy a written path is in`, () => {
 });
 
 describe(`the note on an edit to an install`, () => {
-    test(`names the install, its pin and url, and sends the change to the workspace's checkout of the source`, async () => {
+    test(`names the install, its pin, url and source checkout`, async () => {
         repoAt(join(root, "extensions", "widgets"), "git@github.com:acme/extension-widgets");
         const note = await reviewerFor()(join(install, "src", "View.vue"), "this edit");
         expect(note).toContain("This edit changed `.intentic/local/extensions/acme-widgets/src/View.vue`");
         expect(note).toContain("the installed copy of acme.widgets");
         expect(note).toContain(`the sandbox's clone of ${URL} at 0123456`);
-        expect(note).toContain("Change its source instead: `extensions/widgets`");
+        expect(note).toContain("Its source checkout is `extensions/widgets`");
         expect(note).toContain("`extension dev widgets`");
-        expect(note).toContain("`git -C .intentic/local/extensions/acme-widgets checkout -- <files>`");
         rmSync(join(root, "extensions"), { recursive: true, force: true });
     });
 
@@ -106,7 +105,7 @@ describe(`the note on an edit to an install`, () => {
     test(`without a checkout of the source, it says a clone made in the conversation would not land`, async () => {
         const note = await reviewerFor()(`${STATE_DIR}/local/extensions/acme-widgets/src/View.vue`, "this command");
         expect(note).toContain("No checkout of it is in this workspace");
-        expect(note).toContain("does not land with your work");
+        expect(note).toContain("does not land with its work");
         expect(note).not.toContain("extension dev");
     });
 
@@ -132,7 +131,7 @@ describe(`the note on an edit to a baked extension`, () => {
         writeFileSync(join(root, "intentic", "_extensions", "viewers", "intentic-extension.json"), MANIFEST);
         const note = await reviewerFor()(join(baked, "viewers", "src", "a.ts"), "this edit");
         expect(note).toContain("intentic.viewers as baked into the sandbox image");
-        expect(note).toContain("Change its source instead, `intentic/_extensions/viewers`");
+        expect(note).toContain("Its source is `intentic/_extensions/viewers`");
         rmSync(join(root, "intentic"), { recursive: true, force: true });
     });
 

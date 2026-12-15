@@ -12,7 +12,7 @@ export const LITERAL_SLASH_NOTE: TurnNote = {
     text:
         `${LITERAL_SLASH_NOTE_HEADER}\n\n` +
         "It opens with `/` but names no slash command available here: the leading token is the user's own words " +
-        "(a route, a path, a filename). Read the whole message as ordinary prose.",
+        "(a route, a path, a filename). ",
 };
 
 // For runtimes with no isolation mechanism (Codex app-server, ACP: only cwd'd into their worktree), an absolute /work
@@ -26,21 +26,17 @@ export const worktreeNote = (worktree: string, root: string): TurnNote => ({
         `${WORKTREE_NOTE_HEADER}\n\n` +
         `This conversation works on its own git branch, checked out at \`${worktree}\`, and this runtime reaches ` +
         `it by working directory alone, so \`${root}\` is still the SHARED checkout every other agent is editing. ` +
-        `Use relative paths, or absolute paths under \`${worktree}\`. An absolute \`${root}/…\` path (from a memory, ` +
+        `Paths under \`${worktree}\` belong to this branch. An absolute \`${root}/…\` path (from a memory, ` +
         `an AGENTS.md, or an earlier turn) writes outside your branch, where the work is neither reviewed nor landed.`,
 });
 
 export const worktreeReminder = (root: string): TurnNote => ({
     title: WORKTREE_NOTE_TITLE,
-    text: `${WORKTREE_NOTE_HEADER}\n\nUse relative paths. \`${root}\` is the shared checkout, not this branch.`,
+    text: `${WORKTREE_NOTE_HEADER}\n\n\`${root}\` is the shared checkout, not this branch.`,
 });
 
 // A fenced conversation's sandbox (conversations/worktrees/turn-sandbox.ts) holds only its areas and no git history.
-// Said once per session, because an agent that meets `git` failing or a folder missing spends calls looking for a way
-// round both; same header as the note above, which is what this is about and what session recall already cuts at.
-// The shelf sentence answers the guidance's `refs` entry, which tells every turn to clone into `refs/`: a fenced
-// sandbox holds the shelf read-only, or not at all (turn-sandbox.ts checkoutArgs), and the stable guidance block cannot
-// say so since it is the same for every placement.
+// Placement determines whether the reference shelf is present; where present, it is read-only.
 export const fencedNote = (root: string): TurnNote => ({
     title: WORKTREE_NOTE_TITLE,
     text:
@@ -48,10 +44,10 @@ export const fencedNote = (root: string): TurnNote => ({
         `This conversation is limited to some areas of the workspace, and it runs in a sandbox holding only those: ` +
         `\`${root}\` is its own checkout cut to them, and nothing else of the workspace is on this filesystem. The ` +
         `checkout has no git history, so \`git\` finds no repository here: the sandbox records your changes on the ` +
-        `conversation's branch by itself, so edit the files and leave committing to it. A folder that is absent is ` +
-        `outside this conversation's areas; say so rather than looking for it elsewhere. The reference shelf ` +
-        `\`${root}/refs/\` is read-only here where these areas hold it at all, so clone a codebase you are asked to ` +
-        `study under \`$TMPDIR\` instead.`,
+        `conversation's branch by itself. A folder that is absent is ` +
+        `outside this conversation's areas. The reference shelf ` +
+        `\`${root}/refs/\` is read-only here where these areas hold it at all. Temporary clones can live ` +
+        `under \`$TMPDIR\`.`,
 });
 
 export const fencedReminder = (root: string): TurnNote => ({
@@ -71,10 +67,10 @@ export const ownCheckoutNote = (root: string, hidden: boolean): TurnNote => ({
         `${WORKTREE_NOTE_HEADER}\n\n` +
         `\`${root}\` here is this conversation's own checkout, on its own branch; its finished work lands in the shared ` +
         `workspace, which is not on this filesystem. So nothing run here can repair that workspace (a branch it is stuck on, ` +
-        `a refused land): tell the person to press Back to main in the Changes view. ${ 
-        hidden
-            ? "Other conversations' checkouts are hidden too, so git lists them as prunable; they are not. "
-            : "Other conversations' checkouts are their own: read them, never edit them. " 
+        `a refused land). Back to main in the owner’s Changes view operates on that workspace. ${
+            hidden
+                ? "Other conversations' checkouts are hidden too, so git lists them as prunable; they are not. "
+                : "Other conversations' checkouts are outside this turn's write scope. "
         }Worktree records and the main line belong to the sandbox: it refuses \`git worktree prune\`, \`repair\`, ` +
         `\`move\` and \`remove\`, and switching this checkout to the main line.`,
 });

@@ -10,7 +10,7 @@ import { BACKGROUND_WAIT_MS } from "../opencode-turn.js";
    history, so nothing the daemon wrote beside it reached the model. Now a shell whose command runs in the conversation's
    pane is asked back as a sandbox job first (opencode-turn.ts backgroundWaitOver), its note opening with HANDED_BACK;
    one that is still stopped is said to the person as a notice on the turn, and to the model as a message in its own
-   session that its next turn reads, naming the command, why, and what to do instead. */
+   session that its next turn reads, naming the command and why. */
 
 const minutes = `${String(BACKGROUND_WAIT_MS / 60_000)} minutes`;
 
@@ -27,7 +27,7 @@ const quoted = (commands: readonly string[]): string => commands.map((command) =
 
 /**
  * What the model reads on its next turn of the shells its last one left running and the sandbox stopped. `adopts` says
- * whether a long foreground command would have been filed as a job (a pane and a job seed), which decides the advice.
+ * whether a long foreground command would have been filed as a job (a pane and a job seed), which decides whether the note says so.
  */
 export const stoppedNote = (commands: readonly string[], because: LeftBecause, adopts: boolean): string => {
     const one = commands.length === 1;
@@ -36,10 +36,10 @@ export const stoppedNote = (commands: readonly string[], because: LeftBecause, a
         because === "waited"
             ? `The turn had waited ${minutes} on its background shells after its own work ended, the longest an OpenCode turn waits on them, and a shell does not outlive its turn.`
             : "The turn ended first (it was stopped, failed or timed out), and a shell does not outlive its turn.";
-    const instead = adopts
-        ? "For long work, run the command in the foreground instead: one still running after about two minutes is handed to the sandbox as a background job, which outlives the turn, wakes this conversation when it exits, and can be waited on with the `wait` tool."
-        : "For long work, run the command in the foreground with a `timeout` that covers it, or split it into steps that each finish sooner.";
-    return `The sandbox stopped ${one ? "a background shell" : `${String(commands.length)} background shells`} your previous turn left running: ${quoted(commands)}. ${why} Nothing of ${them} is running now. ${instead}`;
+    const handedOn = adopts
+        ? " A command run in the foreground that is still running after about two minutes is handed to the sandbox as a background job, which outlives the turn, wakes this conversation when it exits, and can be waited on with the `wait` tool."
+        : "";
+    return `The sandbox stopped ${one ? "a background shell" : `${String(commands.length)} background shells`} your previous turn left running: ${quoted(commands)}. ${why} Nothing of ${them} is running now.${handedOn}`;
 };
 
 /** The notice the person sees on the turn. */

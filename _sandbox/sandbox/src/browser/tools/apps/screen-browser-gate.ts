@@ -20,12 +20,12 @@ const SITES_PLACE = `Intentic, under Sandbox ▸ Access ▸ Allowed ("Agents in 
 /** What the agent reads when the owner's browser refuses it: a site (`host`), or everything while agents are paused. */
 const screenSiteRefusal = (host: string | undefined): string =>
     host === undefined
-        ? `The owner has paused agents in their own browser. Only the owner can let agents back in, in ${SITES_PLACE}. Do not retry, and do not look for another way into their browser (its port, its profile): carry on without it, or ask the owner.`
-        : `${host} is not one of the sites the owner lets agents use in their own browser. Only the owner can allow it, in ${SITES_PLACE}. Do not retry it, and do not look for another way in (the browser's port, its profile, another tab): carry on without it, or ask the owner to allow ${host} there if the task needs it.`;
+        ? `The owner has paused agents in their own browser. Only the owner can let agents back in, in ${SITES_PLACE}. Do not look for another way into their browser (its port, its profile).`
+        : `${host} is not one of the sites the owner lets agents use in their own browser. Only the owner can allow it, in ${SITES_PLACE}. Do not look for another way in (the browser's port, its profile, another tab).`;
 
 const NO_SITES =
     `This is the owner's own browser, and they have not let agents use any site in it yet. Only the owner can allow sites, in ${SITES_PLACE}. ` +
-    `Do not retry, and do not look for another way in (the browser's port, its profile): carry on without it, or ask the owner to allow the site the task needs there. ` +
+    `Do not look for another way in (the browser's port, its profile). ` +
     "For a page that needs none of the owner's sign-ins, this server's own browser serves (browser_navigate without browser_connect).";
 
 const NO_GATE = `This is the owner's own browser, and this server cannot ask which sites the owner lets agents use in it, so it was not connected. The owner allows sites in ${SITES_PLACE}.`;

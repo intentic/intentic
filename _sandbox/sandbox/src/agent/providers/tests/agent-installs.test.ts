@@ -1,17 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import type { ClassifiedInstall } from "../../../environment/runtime-installs.js";
-import { syncHookOutput } from "../../run/harness/harness-hooks.testing.js";
-import { classifyImageInstalls, installSteeringHooks, projectInstallsOf } from "../agent-installs.js";
-
-const fire = async (hooks: ReturnType<typeof installSteeringHooks>, command: string, cwd = WORKSPACE_ROOT) => {
-    const [matcher] = hooks.PreToolUse!;
-    const input = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, tool_use_id: "t1", cwd } as unknown as HookInput;
-    return matcher!.hooks[0]!(input, "t1", { signal: new AbortController().signal });
-};
-
-const context = (result: Awaited<ReturnType<typeof fire>>): string | undefined =>
-    (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext;
+import { classifyImageInstalls, projectInstallsOf } from "../agent-installs.js";
 
 // Classification is the ledger's input; precision here is the ledger's meaning.
 
@@ -90,25 +79,6 @@ test.each([
 test("a command already wrapped by tmux-run still classifies", () => {
     const wrapped = "/usr/local/bin/tmux-run agent-abc 'apt-get install -y ffmpeg' install-ffmpeg";
     expect(classifyImageInstalls(wrapped)).toEqual([{ kind: "apt", tool: "ffmpeg" }]);
-});
-
-// The hook: loud only when it changes the model's next move.
-
-// Recording the image install for the ledger is the command gate's, for every runtime (command-guard.test.ts).
-
-test("a browser install is told the browser already exists", async () => {
-    const told = context(await fire(installSteeringHooks(), "npx playwright install chromium"));
-    expect(told).toContain("mcp__web__browser_take_screenshot");
-});
-
-test("a non-browser install is told nothing", async () => {
-    expect(await fire(installSteeringHooks(), "apt-get install -y ffmpeg")).toEqual({});
-});
-
-test("the browser notice is told once per turn", async () => {
-    const hooks = installSteeringHooks();
-    expect(context(await fire(hooks, "npx playwright install chromium"))).toEqual(expect.any(String));
-    expect(await fire(hooks, "npx playwright install firefox")).toEqual({});
 });
 
 // Every spelling of a project install is found, so the command gate's install rule reaches it (command-guard.test.ts).
@@ -209,12 +179,30 @@ test("python's own pip, and uv's with --system, are image installs like pip itse
 // A `cd` in a subshell, a command substitution or before a `popd` does not move the shell for what follows.
 const APP = `${WORKSPACE_ROOT}/app`;
 test.each<[string, { dir: string; ecosystem: "node" | "python" }[]]>([
-    ["(cd /tmp/scratch && pnpm install); pnpm install", [{ dir: "/tmp/scratch", ecosystem: "node" }, { dir: APP, ecosystem: "node" }]],
+    [
+        "(cd /tmp/scratch && pnpm install); pnpm install",
+        [
+            { dir: "/tmp/scratch", ecosystem: "node" },
+            { dir: APP, ecosystem: "node" },
+        ],
+    ],
     ["(cd sub && ls); pnpm install", [{ dir: APP, ecosystem: "node" }]],
-    ["pushd sub && npm i && popd && npm i", [{ dir: `${APP}/sub`, ecosystem: "node" }, { dir: APP, ecosystem: "node" }]],
+    [
+        "pushd sub && npm i && popd && npm i",
+        [
+            { dir: `${APP}/sub`, ecosystem: "node" },
+            { dir: APP, ecosystem: "node" },
+        ],
+    ],
     ['cd "$(git rev-parse --show-toplevel)" && pnpm install', [{ dir: APP, ecosystem: "node" }]],
     ["cd $REPO && pnpm install", [{ dir: APP, ecosystem: "node" }]],
-    ["bash -c 'cd sub && npm i'; npm i", [{ dir: `${APP}/sub`, ecosystem: "node" }, { dir: APP, ecosystem: "node" }]],
+    [
+        "bash -c 'cd sub && npm i'; npm i",
+        [
+            { dir: `${APP}/sub`, ecosystem: "node" },
+            { dir: APP, ecosystem: "node" },
+        ],
+    ],
 ])("an install is located where its own shell stands: %s", (command, expected) => {
     expect(projectInstallsOf(command, APP)).toEqual(expected);
 });
@@ -250,80 +238,4 @@ test.each<[string, string, { dir: string; ecosystem: "node" | "python" }[]]>([
     ],
 ])("an install is located where it runs: %s", (command, cwd, expected) => {
     expect(projectInstallsOf(command, cwd)).toEqual(expected);
-});
-
-const firePost = async (hooks: ReturnType<typeof installSteeringHooks>, command: string, response: unknown) => {
-    const [matcher] = hooks.PostToolUse!;
-    const input = {
-        hook_event_name: "PostToolUse",
-        tool_name: "Bash",
-        tool_input: { command },
-        tool_response: response,
-        tool_use_id: "t1",
-    } as unknown as HookInput;
-    return matcher!.hooks[0]!(input, "t1", { signal: new AbortController().signal });
-};
-
-// Response shapes vary by shell; the notice must survive each one.
-test.each([
-    ["lsof -i :3000", "bash: line 1: lsof: command not found"],
-    ["lsof -i :3000", "zsh: command not found: lsof"],
-    ["lsof -i :3000", { stdout: "", stderr: "sh: 1: lsof: not found" }],
-    ["lsof -i :3000", { content: [{ type: "text", text: "/tmp/x/cmd: line 1: lsof: command not found" }] }],
-])("a missing tool is named and routed, with installing declared safe: %s", async (command, response) => {
-    const told = context(await firePost(installSteeringHooks(), command, response));
-    expect(told).toContain("`lsof`");
-    expect(told).toContain("pnpm exec");
-    expect(told).toMatch(/records runtime installs/i);
-});
-
-test.each([
-    ["grep -rn 'command not found' /var/log/app.log", "app.log:12: bash: line 1: ffmpeg: command not found"],
-    ["node -e \"assert(err.message === 'sh: 1: convert: not found')\"", "ok"],
-    ["ls -la", "total 4\ndrwxr-xr-x 2 root root 4096 Jan 1 00:00 ."],
-])("output that merely quotes a shell failure is left alone: %s", async (command, response) => {
-    expect(await firePost(installSteeringHooks(), command, response)).toEqual({});
-});
-
-test("a substring match does not count as the command naming the tool", async () => {
-    expect(await firePost(installSteeringHooks(), "cat /var/log/file.log", "bash: file: command not found")).toEqual({});
-});
-
-test("the missing-tool notice is told once per turn", async () => {
-    const hooks = installSteeringHooks();
-    expect(context(await firePost(hooks, "lsof -i :3000", "bash: lsof: command not found"))).toEqual(expect.any(String));
-    expect(await firePost(hooks, "tree -L 2", "bash: tree: command not found")).toEqual({});
-});
-
-// The real report carries a script line (`sh: 1: x: not found`); an echoed fallback string does not.
-test("a shell naming itself in echoed text is not a missing shell", async () => {
-    expect(await firePost(installSteeringHooks(), "sh -c 'command -v oxlint || echo \"sh: not found\"'", "sh: not found")).toEqual({});
-});
-
-test("a tool missing inside a shell wrapper is still named", async () => {
-    const told = context(await firePost(installSteeringHooks(), "sh -c 'lsof -i :3000'", "sh: 1: lsof: not found"));
-    expect(told).toContain("`lsof`");
-});
-
-// Combined flags are still the script flag: `-lc` is how Codex wraps every command it runs.
-test("a tool missing inside a login-shell wrapper is still named", async () => {
-    const told = context(await firePost(installSteeringHooks(), "/bin/bash -lc 'lsof -i :3000'", "bash: line 1: lsof: command not found"));
-    expect(told).toContain("`lsof`");
-});
-
-// Backticks inside a double-quoted argument are command substitution; the pattern never reaches the tool it names.
-test("a substituted backtick is answered with the quoting fix, not an install", async () => {
-    const told = context(
-        await firePost(installSteeringHooks(), 'rg -n "kind: `ask`|decision" conversation.test.ts', "bash: line 1: ask: command not found"),
-    );
-    expect(told).toContain("`ask`");
-    expect(told).toMatch(/command substitution/i);
-    expect(told).toMatch(/single-quote|escape the backticks/i);
-    expect(told).not.toMatch(/pnpm exec|records runtime installs/i);
-});
-
-test("the substitution notice and the missing-tool notice are latched apart", async () => {
-    const hooks = installSteeringHooks();
-    expect(context(await firePost(hooks, 'echo "`ask`"', "bash: line 1: ask: command not found"))).toMatch(/command substitution/i);
-    expect(context(await firePost(hooks, "lsof -i :3000", "bash: lsof: command not found"))).toMatch(/records runtime installs/i);
 });

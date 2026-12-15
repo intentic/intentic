@@ -134,7 +134,7 @@ Check \`mcp__accounts__roster\` FIRST: it says which accounts every identity alr
 over creating" is a decision you can actually make rather than a hope. When the site is genuinely new, call
 \`mcp__accounts__open_account\` (an account id, the site, the identity, and one line on what it is for): it
 files the account under that identity, and works for any site, carded or not: then perform the signup in the
-identity's browser, SSO first, and tell the owner what you opened and why.
+identity's browser, SSO first.
 
 FILING IS PART OF SIGNING UP. That entry is the only record the account exists: nothing else knows, and a
 session months from now asking "do we already have one here" is asking the roster. So open the account before

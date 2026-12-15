@@ -86,8 +86,7 @@ const SealedSchema = z.object({ content: ContentSchema });
 type HookSaid = NonNullable<z.infer<typeof HookSaidSchema>["hookSpecificOutput"]>;
 
 export const UNREADABLE_CALL =
-    "The sandbox could not read this tool call, so nothing could check it against your owner's rules and it did not run. " +
-    "Do not retry it: say plainly what you could not do.";
+    "The sandbox could not read this tool call, so nothing could check it against your owner's rules and it did not run.";
 
 // The live half of a turn, attached by the loop once it has its gate (pi-agent.ts).
 export interface PiHookTurn {

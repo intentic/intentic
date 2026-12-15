@@ -77,7 +77,7 @@ export const cardDestination = async (deps: DestinationDeps, conversationId: str
     }
     const standing = deps.standingOf(conversationId);
     if (standing !== undefined && !standing.granted.includes(card.id)) {
-        return { refused: `This conversation's turn was not given the "${card.id}" link: its role or the people it works for leave it out. Do the work here, or say what you left undone.` };
+        return { refused: `This conversation's turn was not given the "${card.id}" link: its role or the people it works for leave it out.` };
     }
     return { target: cardTarget(card), filed: { link: card.id, url: card.config.url, sandbox: sandboxNameOf(card), sandboxId: card.config.sandboxId } };
 };
@@ -85,7 +85,7 @@ export const cardDestination = async (deps: DestinationDeps, conversationId: str
 // The platform's refusal, said as what to do next.
 const routeRefusal = (answer: Extract<RouteAnswer, { ok: false }>, person: string, to: string): string => {
     if (answer.status === 0) {
-        return `The platform could not be asked where "${to}" is (${answer.message}). Nothing was handed over; try again shortly.`;
+        return `The platform could not be asked where "${to}" is (${answer.message}). Nothing was handed over.`;
     }
     if (answer.status === 409) {
         return `"${to}" names more than one sandbox ${person} is in: ${answer.message}. Name one by its id.`;

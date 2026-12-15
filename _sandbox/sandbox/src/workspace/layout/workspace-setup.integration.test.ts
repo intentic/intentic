@@ -168,14 +168,14 @@ test("the agent notice names the exact command, so the model doesn't rediscover 
     const notice = setupNoticeFor([project]);
     expect(notice).toContain(`${project.dir}: has never been set up and needs \`${project.recipe.command}\``);
     expect(notice).toContain(SETUP_NOTICE_HEADER);
-    expect(notice).toContain("ask the owner to install it");
+    expect(notice).toContain("the owner installs it");
 });
 
 // What the turn is told to do about a never-installed project follows where its own install would write.
 test.each<[InstallReach, string]>([
     ["own-copy", "it installs into this conversation's own copy of the tree"],
     ["main-tree", "this turn works in the main tree, so the install serves every conversation"],
-    ["ask-owner", "Do not run it inside this turn; ask the owner to install it"],
+    ["ask-owner", "It cannot be run inside this turn: the owner installs it"],
 ])("a never-installed project reached as %s is told what its install would do", (reach, told) => {
     const project = status({});
     const notice = setupNoticeFor([project], reach);
@@ -183,12 +183,12 @@ test.each<[InstallReach, string]>([
     expect(notice).toContain(told);
 });
 
-test("an unsupported project tells the agent NOT to try, and names the missing binary", () => {
+test("an unsupported project names the missing binary and says nothing here can install it", () => {
     const project = status({ state: "unsupported" });
     const notice = setupNoticeFor([project]);
     expect(notice).toContain(`needs \`${project.recipe.manager}\``);
     expect(notice).toContain("not installed in this sandbox");
-    expect(notice).toContain("Do not attempt the install");
+    expect(notice).toContain("nothing here can install it");
 });
 
 test("a fully-installed workspace adds nothing to the turn", () => {

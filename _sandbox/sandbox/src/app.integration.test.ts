@@ -46,6 +46,21 @@ import { toolCardOf, toolChildrenOf, transcriptPageOf } from "./sessions/agent-t
 
 // A raw route exists only under its declaration and every declaration is served, in the declared order: the order the
 // route matcher reads overlapping routes in, and so the policy every gate applies.
+
+// A Nix root of its own with no profile in it, whatever /nix the machine running the suite holds (nix-profile.ts): the
+// environment route reports a profile's generation where one exists.
+const machineNixRoot = process.env["INTENTIC_NIX_ROOT"];
+beforeAll(() => {
+    process.env["INTENTIC_NIX_ROOT"] = mkdtempSync(join(tmpdir(), "app-nix-"));
+});
+afterAll(() => {
+    if (machineNixRoot === undefined) {
+        delete process.env["INTENTIC_NIX_ROOT"];
+    } else {
+        process.env["INTENTIC_NIX_ROOT"] = machineNixRoot;
+    }
+});
+
 test("the app registers exactly the declared raw routes, in declaration order, ahead of the oRPC catch-all", () => {
     const registered = createApp(services()).routes.map((route) => `${route.method} ${route.path}`);
     // Everything before the first route is middleware, registered on `*`.

@@ -288,7 +288,7 @@ const unableEnd = async (deps: Pick<MoveGateDeps, "manages">, device: Linked): P
     return (await deps.manages(card))
         ? undefined
         : refusal(409, "switch_off", `"Manage sandboxes on this device" is off for ${device.hostId}, so this sandbox may not move sandboxes there.`, {
-              next: `Ask the owner to turn it on: \`capabilities request ${card} --set sandboxes=on --why "…"\`.`,
+              next: `Only the owner can turn it on: \`capabilities request ${card} --set sandboxes=on --why "…"\` asks them.`,
               fix: { hostId: device.hostId, kind: "manage-sandboxes" },
           });
 };
@@ -398,15 +398,14 @@ const moveCard = (ask: MoveAsk, route: MoveRoute, bytes: number, warm: boolean):
     decline: { label: DECLINE, description: "Nothing is moved; the sandbox keeps running where it is." },
     waiting:
         `Still waiting for the owner: a card asks them to move "${route.label}" to ${route.target}, and nothing has been touched yet. The card stays up until they answer. ` +
-        "Make exactly the same call again to collect their answer, or carry on and end your turn: if they say yes after, you are woken to make the call again.",
-    declined: `The owner wants "${route.label}" left on ${route.source}. Leave it, and do not ask again to move it.`,
+        "Exactly the same call made again collects their answer; if they say yes after this turn ends, you are woken to make the call again.",
+    declined: `The owner wants "${route.label}" left on ${route.source}: nothing was moved.`,
     unanswered: "The turn ended before the owner answered: nothing was moved.",
     told: {
         doing: `moving the sandbox "${route.label}" from ${route.source} to ${route.target}`,
         notYet: "Nothing has been moved yet",
         again: "Make the same call now, with the same name and computer.",
         declinedSo: "nothing was moved",
-        refrain: `Leave it on ${route.source}, and do not ask again to move "${route.label}".`,
     },
 });
 

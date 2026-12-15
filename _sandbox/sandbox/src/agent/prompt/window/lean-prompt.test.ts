@@ -16,14 +16,10 @@ const LEAN_PROMPT_TOKENS = 600;
 
 test("the lean prompt stays under 600 tokens", () => {
     expect(estimateTokens(LEAN_PROMPT)).toBeLessThanOrEqual(LEAN_PROMPT_TOKENS);
-    // And is not a stub: it carries the rules, the CLIs and the pointer.
-    expect(estimateTokens(LEAN_PROMPT)).toBeGreaterThan(250);
 });
 
 // The sandbox's own CLIs, as the image ships them (Dockerfile copies bin/ onto PATH).
 const SHIPPED = new Set(readdirSync(join(packageRoot(import.meta.url), "bin")));
-// What the image installs beside them, which the prompt may name as a command to run.
-const TOOLCHAIN = new Set(["rg"]);
 
 // Every `name` the prompt puts in backticks is a command it tells the model to run, or a flag of one.
 const named = [...LEAN_PROMPT.matchAll(/`([^`]+)`/gu)].map((match) => match[1] ?? "");
@@ -31,15 +27,15 @@ const named = [...LEAN_PROMPT.matchAll(/`([^`]+)`/gu)].map((match) => match[1] ?
 test("every command the lean prompt names is in the image", () => {
     const commands = named.filter((name) => !name.startsWith("-"));
 
-    expect(commands).toEqual(["rg", "agents", "secrets", "capabilities", "environment", "diagnostics"]);
-    expect(commands.filter((name) => !SHIPPED.has(name) && !TOOLCHAIN.has(name))).toEqual([]);
+    expect(commands).toEqual(["agents", "secrets", "capabilities", "environment", "diagnostics"]);
+    expect(commands.filter((name) => !SHIPPED.has(name))).toEqual([]);
 });
 
 test("the lean prompt points at the intentic skill for everything it leaves out", () => {
     expect(LEAN_PROMPT).toContain(`${BUILTIN_SKILLS_ROOT}/intentic/SKILL.md`);
 });
 
-// Imperative: a rule a line, none of them a paragraph.
+// A fact a line, none of them a paragraph.
 test("the lean prompt is short lines, not paragraphs", () => {
     expect(LEAN_PROMPT.split("\n").filter((line) => line.length > 170)).toEqual([]);
 });

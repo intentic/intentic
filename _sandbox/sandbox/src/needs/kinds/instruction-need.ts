@@ -135,7 +135,7 @@ const metFor = (subject: Pick<InstructionNeed, "file">, kept: Kept): Met => {
                 : kept === "committed"
                   ? `The rule is in ${subject.file} now, committed on its own on the main line.`
                   : `The rule is in ${subject.file} now, in the owner's tree, uncommitted: the file held their own unsaved edits, so it waits for them to commit it.`,
-        use: [`Follow it from now on in this conversation too. Every conversation that starts at or below ${below} is told it ${told}.`, "Do not add it to the file yourself as well."],
+        use: [`It applies in this conversation from now on too. Every conversation that starts at or below ${below} is told it ${told}.`],
     };
 };
 

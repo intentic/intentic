@@ -25,14 +25,14 @@ test("it names the tools as the runtime spells them, the raw-sound doors, the co
     const claude = hostAudioGuidance({ runtime: CLAUDE_CODE_RUNTIME });
     expect(claude).toContain("`mcp__audio__listen`");
     expect(claude).toContain("`mcp__audio__transcript`");
-    expect(claude).toContain("Load them with ToolSearch (`+audio`).");
+    expect(claude).toContain("They are available through ToolSearch (`+audio`).");
     expect(claude).toContain("`host-audio record <device>:output -o out.wav`");
     expect(claude).toContain("`ffmpeg -f pulse -i <device>.output out.wav`");
     expect(claude).toContain("`<device>:mic:<endpoint>`");
     expect(claude).toContain("`<device>.mic.<endpoint>`");
-    expect(claude).toContain("never start listening or recording unasked");
+    expect(claude).toContain("require the owner's request");
     expect(claude).toContain('`capabilities request <device> --set hearOutput=on --why "…"`');
-    expect(claude).toContain("never route around it");
+    expect(claude).toContain("do not extend that grant");
     expect(claude).toContain("runs on this sandbox's CPU, never through `gpu-run`");
     const other = hostAudioGuidance({ runtime: otherRuntime("shell", "intentic_") });
     expect(other).toContain("`intentic_audio_listen`");

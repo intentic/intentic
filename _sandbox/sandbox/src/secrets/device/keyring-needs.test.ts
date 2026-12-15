@@ -47,7 +47,7 @@ test("a parked question ends the round and is remembered with its computer", asy
     const result = await needs.request({ origin: GITHUB, detail: "sign in" });
     expect(result).toMatchObject({ state: "pending", machine: "rog" });
     expect(result.state === "pending" ? result.message : "").toContain("Passwords on rog");
-    // The answer comes back by itself (password-wake.ts), so the agent is told not to ask again.
+    // The answer comes back by itself (password-wake.ts), and the message says so.
     expect(result.state === "pending" ? result.message : "").toContain("woken when they answer");
     expect(await needs.pending()).toMatchObject([{ state: "pending", machine: "rog" }]);
 });

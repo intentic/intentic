@@ -128,7 +128,7 @@ const offer = (subject: Omit<GrantNeed, "kind" | "roles" | "role">, title: strin
         return {
             kind: "refused",
             code: "no_role",
-            message: `No role this conversation could wear has ${subject.label}: only the sandbox owner can change what a role may reach, on the Access page. Carry on without it and say plainly what you left undone.`,
+            message: `No role this conversation could wear has ${subject.label}: only the sandbox owner can change what a role may reach, on the Access page.`,
         };
     }
     const need: GrantNeed = { kind: "grant", ...subject, roles };
@@ -139,7 +139,7 @@ const offer = (subject: Omit<GrantNeed, "kind" | "roles" | "role">, title: strin
     return { kind: "raise", subject: need, title };
 };
 
-const OUT_OF_REACH = "and no role changes that: only the sandbox owner does, on the Access page. Carry on without it.";
+const OUT_OF_REACH = "and no role changes that: only the sandbox owner does, on the Access page.";
 
 // A capability the conversation does not reach: met when nothing withholds it, refused when the people it works for
 // were not given it, and otherwise the roles that have it.
@@ -236,7 +236,7 @@ export const grantNeed = (deps: GrantNeedDeps): NeedKindHandler => {
             }
             return {
                 result: `${grantSite(subject.what)} is allowed in the person's browser.`,
-                use: ["Its browser tools reach the site now: carry on there."],
+                use: ["Its browser tools reach the site now."],
             };
         },
         answer: async (need, answer) => {

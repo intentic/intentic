@@ -187,18 +187,18 @@ const askPerson = async (
     if (raised.decision === "declined") {
         const feedback = raised.reply.feedback?.trim();
         return {
-            answer: refused(feedback || `The owner declined ${what}: nothing was sent. Do not retry it, and do not look for another way to send it.`),
+            answer: refused(feedback || `The owner declined ${what}: nothing was sent. Do not look for another way to send it.`),
             outcome: { decision: "declined", ...opt("feedback", feedback) },
         };
     }
     return {
-        answer: refused(`The turn ended before anyone answered the card for ${what}, so nothing was sent. Say what you left undone.`),
+        answer: refused(`The turn ended before anyone answered the card for ${what}, so nothing was sent.`),
         outcome: { decision: "unanswered" },
     };
 };
 
 const STILL_WAITING =
-    "The card stays up until it is answered. Make exactly the same call again to collect the answer, or carry on with other work and end your turn: if it is allowed after, you are woken to make the call again.";
+    "The card stays up until it is answered. Exactly the same call made again collects the answer; if it is allowed after this turn ends, you are woken to make the call again.";
 
 // What one ask comes to: an action that only reads is not asked of the guardrails, and only a settings.json rule written
 // for it holds it (undefined lets it go); anything else is the owner's guardrail, read against this call's turn.
@@ -292,7 +292,7 @@ export const createOutwardGate = (deps: OutwardGateDeps): OutwardGate => {
             try {
                 rules = await deps.actionRules();
             } catch {
-                return refused("The owner's action rules could not be read, so this was not sent. Do not retry: tell the owner.");
+                return refused("The owner's action rules could not be read, so this was not sent.");
             }
             const decision = decisionFor(deps, ask, rules);
             if (decision === undefined) {
@@ -303,7 +303,7 @@ export const createOutwardGate = (deps: OutwardGateDeps): OutwardGate => {
                 return { allow: true };
             }
             if (verdict.effect === "deny") {
-                return refused(`${verdict.reason} (${guardrailSourceWords(decision)}). Do not retry it, and do not look for another way to send it.`);
+                return refused(`${verdict.reason} (${guardrailSourceWords(decision)}). Do not look for another way to send it.`);
             }
             return holdOutward(deps, asked, ask, decision, verdict.reason);
         },

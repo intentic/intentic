@@ -11,7 +11,7 @@ import { type TurnEnding, withEndingChecks } from "./ending-checks.js";
 export const PLAN_PREAMBLE =
     "Before making any changes, propose a clear, concise plan for the request below and stop: do not execute it yet. End your reply with the plan itself.\n\n";
 
-export const EXECUTE_PROMPT = "The plan is approved: execute it now.";
+export const EXECUTE_PROMPT = planApproval(undefined);
 
 // What one planning phase captured: the session to resume, the proposed plan text, and whether it errored (already
 // streamed, so no plan is proposed from partial output).

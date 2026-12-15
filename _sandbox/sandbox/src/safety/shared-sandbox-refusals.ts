@@ -546,7 +546,7 @@ export const stashRefusal = (hazard: Extract<SharedHazard, { kind: "stash" }>): 
 export const HANDS_OFF_PUSH_REFUSAL = [
     "Refused: `git push` from your own checkout. This sandbox runs hands-off and backs up by itself when your turn ends;",
     "pushing from your branch would put work on the remote before it is accepted.",
-    "Do not look for another way to push: say it happens as your turn ends.",
+    "Do not look for another way to push; it happens as your turn ends.",
     "`backup status` shows where things stand.",
 ].join(" ");
 

@@ -101,7 +101,7 @@ const whereWords = (sandbox: string): string =>
     "be private, inside the jail every person's shell gets there, which hides its history volume (`jailed` in the answer says which).";
 
 const NOT_HERE =
-    "This turn may not operate another sandbox: it was started by outside content, or its role does not delegate. Do the work here, or say what you left undone.";
+    "This turn may not operate another sandbox: it was started by outside content, or its role does not delegate.";
 
 /** The operating tools of one far sandbox's server; `may` says whether this turn may act on another sandbox at all. */
 export const farOperateTools = (far: FarOperate, words: FarWords, conversationId: string | undefined, may: () => boolean) => {

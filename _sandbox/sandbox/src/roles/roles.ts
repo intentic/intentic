@@ -187,8 +187,7 @@ export const unattendedAccountsNote = (role: TurnRole, withheld: readonly Capabi
             `it: ${withheld.map((capability) => `\`${capability.id}\``).join(", ")}.\n\n` +
             `They are connected and working. Their tools are absent and their skills refuse, and that is THIS RULE, not a broken ` +
             `login: do not reconnect them, do not sign in by hand, and do not reach for a token to work around them. A turn ` +
-            `acting as All accounts, or as a role that holds the account, gets them, so if the work needs one, do everything ` +
-            `else first and say plainly in your summary which account it was waiting on.\n\n` +
+            `acting as All accounts, or as a role that holds the account, gets them.\n\n` +
             `That list is the whole of what this rule takes, and it is signed-in browsers only. Every connector credential in ` +
             `your environment and every skill built on one is untouched and yours to use.`,
     };
@@ -272,10 +271,10 @@ export const roleNote = (turn: TurnRole): string | undefined => {
     const scope =
         folders === undefined || folders.length === 0
             ? ``
-            : ` You work inside ${folders.join(", ")}, file tools pointed anywhere else in the workspace are refused, so if the task needs a file outside that, say so rather than working around it.`;
+            : ` You work inside ${folders.join(", ")}, file tools pointed anywhere else in the workspace are refused.`;
     const guest = role.id === VISITOR_CHAT_ROLE ? `\n\n${VISITOR_CHAT_GUIDANCE}` : ``;
     return (
         `${ROLE_NOTE_HEADER}\n\n` +
-        `You are acting as ${name}. Only that role's accounts are available to you this turn; if a task needs a different one, stop and say so rather than using whatever is at hand.${scope}${guest}`
+        `You are acting as ${name}. Only that role's accounts are available to you this turn.${scope}${guest}`
     );
 };

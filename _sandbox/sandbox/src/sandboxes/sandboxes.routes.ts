@@ -47,7 +47,7 @@ export const fleetWithheld = (fleetId: string | undefined, standing: Pick<TurnSt
     fleetId === undefined || standing === undefined || standing.granted.includes(fleetId)
         ? undefined
         : `This conversation's turn was not given the "${fleetId}" card: its role leaves the sandbox shelf shut, or the people it ` +
-          "works for were not given the owner's account. Nothing was listed or created; carry on without it and say what you left undone.";
+          "works for were not given the owner's account. Nothing was listed or created.";
 
 // The turn a call comes from, when it proves which (seams/workload-stamp.ts): the one its cards are raised in. A name
 // without its proof is refused (2026-11-24): believed, it put another conversation's card, and its withholding, in play.

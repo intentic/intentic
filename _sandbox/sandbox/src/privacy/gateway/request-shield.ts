@@ -21,9 +21,9 @@ export const SHIELD_NOTE =
     "Personal data in this conversation (names, identity and tax numbers, accounts, contact details, addresses) reaches you as tokens of the form ⟦PERSON_n⟧ or ⟦NATIONAL_ID_n⟧ (n a number), and each token is turned back into the real value on the user's machine before anything runs or is shown. In images and PDFs, the personal data is painted over with its token in black on white. Treat a token as the value it stands for: write it exactly as given, brackets, label and number, wherever that value belongs, in replies, commands, code and file edits alike. Never guess, reconstruct or ask for the values behind tokens. Only values you were given as tokens are tokens: anything you make up yourself (example, sample or test data, fictional people, companies and addresses) write out in full, and never invent a token or a number of your own.";
 
 const WITHHELD_IMAGE =
-    "[An image was withheld by the privacy shield: this model provider is not trusted with personal data, and the image could not be read on this machine to cover the personal data in it. If you need to see it, say so and the user can switch this conversation to a trusted model.]";
+    "[An image was withheld by the privacy shield: this model provider is not trusted with personal data, and the image could not be read on this machine to cover the personal data in it. Only the user can switch this conversation to a trusted model.]";
 const WITHHELD_DOCUMENT =
-    "[A document was withheld by the privacy shield: this model provider is not trusted with personal data, and the document could not be read on this machine to mask it. If you need it, say so and the user can switch this conversation to a trusted model.]";
+    "[A document was withheld by the privacy shield: this model provider is not trusted with personal data, and the document could not be read on this machine to mask it. Only the user can switch this conversation to a trusted model.]";
 const READ_DOCUMENT = "[A document, replaced by its text as read on the user's machine, with personal data masked by the privacy shield:]";
 
 const addCounts = (into: Record<string, number>, counts: ClassCounts): void => {

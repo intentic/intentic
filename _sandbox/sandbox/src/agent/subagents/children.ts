@@ -635,7 +635,7 @@ const runHere = async (services: Services, childId: string, parent: string, kid:
         return false;
     }
     giveSeatBack();
-    const words = `The runner "${runner}" could not prepare its copy of the workspace, so nothing of your last turn ran there: you now run here, in this sandbox, in the same worktree. Carry on with your task, and end with your report as before.`;
+    const words = `The runner "${runner}" could not prepare its copy of the workspace, so nothing of your last turn ran there: you now run here, in this sandbox, in the same worktree.`;
     const sent = await followUp(services, { conversationId: parent, cwd: kid.cwd }, kid, childId, words);
     if (sent.ok) {
         void sayToParent(services, parent, movedHereWords({ child: childId, title: taskLine(kid.spec) }, runner, failure));

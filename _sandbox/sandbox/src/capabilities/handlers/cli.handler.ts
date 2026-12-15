@@ -77,7 +77,7 @@ const gatewayNote = (spec: CapabilityContribution, config: Readonly<Record<strin
         ...(routes.length > 0 ? ["", ...routes] : []),
         ...(git ? ["", "Git remotes on this service need nothing: your git is pointed at the gateway for them already."] : []),
         "",
-        "A refusal from the gateway is JSON with a `message` saying why (a rule, a person who declined, a host the owner did not allow): read it, do not retry the same request, and say what you left undone.",
+        "A refusal from the gateway is JSON with a `message` saying why (a rule, a person who declined, a host the owner did not allow).",
         "",
     ].join("\n");
 };

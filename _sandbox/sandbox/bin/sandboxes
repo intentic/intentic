@@ -82,7 +82,7 @@ const USAGE = `sandboxes — the owner's sandboxes, and how a new one is made
                                                    it always goes as a drop, since a message starts and steers no
                                                    turn (that sandbox's automations decide what a message wakes)
                                        Exit 3: that person has not allowed this sandbox to act as them there yet;
-                                       a card asks them now. Send again once they allow it; do not poll.
+                                       a card asks them now; sending again works once they allow it.
 
 The create holds its connection while the owner decides and while the machine builds: minutes, both halves.
 Hold it open rather than timing it out. A declined or expired ask answers with a sentence to act on —

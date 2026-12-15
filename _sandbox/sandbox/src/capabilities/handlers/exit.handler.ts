@@ -71,13 +71,12 @@ browser whose address says Berlin and whose clock says New York is more conspicu
   country you asked for. If it fails, the exit is stopped: it is never left running in the wrong country.
 - **Tor exits are blocked by a lot of the web.** Cloudflare-fronted sites, most retail, banking and social
   platforms either block them or challenge every request. That is the destination's choice, not a broken exit.
-  If a site refuses, say so; do not thrash rotating.
+  A site that refuses one exit is no likelier to accept the next.
 - **Tor bandwidth is donated by volunteers.** Fine for reading pages. Not for bulk crawling or downloads.
 - **These are datacenter addresses.** A site that cares can tell. An exit does not make traffic look like an
   ordinary home connection, and nothing free does.
 - **VPN Gate is mostly Japan and Korea.** For anywhere else, use a tor exit.
-- **\`unavailable\` means the sandbox needs a rebuild** (the user does this from Sandbox ▸ Environment). Say so
-  rather than trying to install a VPN client yourself.
+- **\`unavailable\` means the sandbox needs a rebuild** (the user does this from Sandbox ▸ Environment).
 `;
 
 export const exitHandler = tunnelHandler<ExitConfig>({

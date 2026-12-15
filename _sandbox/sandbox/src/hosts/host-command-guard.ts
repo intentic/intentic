@@ -56,16 +56,15 @@ export interface HostGateRefusal {
 const refusal = (text: string): HostGateRefusal => ({ refusal: text });
 
 // What the agent reads when nobody answered the card: no clock ends one, so only its turn ending (or being stopped) did.
-const unanswered = (machine: string): string => `The turn ended before anyone answered, so it was not run on "${machine}". Do not retry it unasked.`;
+const unanswered = (machine: string): string => `The turn ended before anyone answered, so it was not run on "${machine}".`;
 
 // What the agent reads when its card is still open as its call must answer: nothing ran, the answer is kept, and the
 // way to collect it is the same call again, never a different spelling of the same work. Ending the turn is safe too:
 // the turn's close holds for the card and wakes the conversation with a yes (guard/held-cards.ts), which is said here
 // so an agent that stops does not tell its owner something refused the call.
 const LATER =
-    `You may also carry on with other work or end your turn: the card stays up until they answer, and if they allow it ` +
-    `you are told to make this call again. Nothing is broken on the device and nothing refused this, so do not report it ` +
-    `as refused or blocked.`;
+    `The card stays up until they answer, and if they allow it you are told to make this call again, even after this turn ends. ` +
+    `Nothing is broken on the device and nothing refused this.`;
 const stillWaiting = (machine: string, typed: boolean, admin = false): string =>
     admin
         ? adminStillWaiting(machine, LATER)
@@ -82,7 +81,7 @@ const stillWaiting = (machine: string, typed: boolean, admin = false): string =>
 const switchedOff = (machine: string, classes: readonly CommandClass[], typed: boolean): string =>
     `Refused: ${typed ? "typed into a terminal, this" : "this command"} would ${classes.map((commandClass) => COMMAND_CLASS_LABELS[commandClass]).join(" and ")} on "${machine}", ` +
     `and its "Run destructive commands" switch is off, so the device would refuse it even if the owner approved. ` +
-    `Ask the owner to turn on "Run destructive commands" in ${machine}'s capability card, or run a command that does not delete. ` +
+    `Only the owner can turn it on, in ${machine}'s capability card. ` +
     `Do not look for another spelling that gets past it.`;
 
 // The device's own grant, read off its capability card; undefined when no card names it (the device decides then).
@@ -235,7 +234,7 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
         const feedback = answered.reply.feedback?.trim();
         return {
             answer: refusal(
-                feedback || `The user declined this. Do not run it on "${ask.machine}", and do not look for another way to achieve the same thing.`,
+                feedback || `The user declined this, so it did not run on "${ask.machine}". Do not look for another way to achieve the same thing.`,
             ),
             outcome: { decision: "declined", ...(feedback ? { feedback } : {}) },
         };
@@ -437,15 +436,14 @@ const answerAsk = async (services: Services, guards: HostGuardDeps, ask: WouldAs
     }
     if (answer === "never") {
         record("refused");
-        return refusal(`Refused: ${verdict.sentence} Your owner's guardrails do not allow this on "${machine}". Do not retry, and do not look for another way to do it.`);
+        return refusal(`Refused: ${verdict.sentence} Your owner's guardrails do not allow this on "${machine}". Do not look for another way to do it.`);
     }
     const run = conversationId === undefined ? undefined : guards.turnRun(conversationId);
     if (conversationId === undefined || run === undefined || run.done) {
         // The unaskable case: a detached call or an ended turn, with no stream left to draw a card in.
         record("refused");
         return refusal(
-            `Held for the owner: ${verdict.sentence} This call arrived outside a live turn, so there was nowhere to ask them. ` +
-                `Ask in chat before running it on "${machine}".`,
+            `Held for the owner: ${verdict.sentence} This call arrived outside a live turn, so there was nowhere to ask them and it was not run on "${machine}".`,
         );
     }
     const asked: DeviceAsk = {
@@ -527,7 +525,7 @@ export const judgeHostCommand = async (
     }
     if (decision === "refuse") {
         record("refused");
-        return refusal(`Refused: ${verdict.sentence} Your owner's safety policy does not allow this on "${input.machine}". Do not retry.`);
+        return refusal(`Refused: ${verdict.sentence} Your owner's safety policy does not allow this on "${input.machine}".`);
     }
     return await answerAsk(services, guards, { input, at, matches, verdict, asksAlways, record, logged, calls });
 };

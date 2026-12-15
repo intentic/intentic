@@ -84,9 +84,8 @@ const personTaskPrompt = (fields: { readonly key: PersonRouteKey; readonly task:
         "",
         fields.task,
         "",
-        `You work for ${fields.key.person} here, with their access to this sandbox and nothing more. Those are an agent's words, not ${fields.key.person} typing: do what they may do here, and say plainly what you could not do and why. ` +
-            "Your closing message is the report that sandbox reads, so end with what you found, what you changed and where, and anything it still has to do. " +
-            "If you need something from it, ask in that closing message; its agent can answer with a follow-up.",
+        `You work for ${fields.key.person} here, with their access to this sandbox and nothing more. Those are an agent's words, not ${fields.key.person} typing. ` +
+            "Your closing message is the report that sandbox reads; its agent can answer it with a follow-up.",
     ].join("\n");
 
 const followUpPrompt = (key: PersonRouteKey, message: string): string =>

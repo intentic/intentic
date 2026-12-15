@@ -282,7 +282,7 @@ describe("a spawned child's result on Cursor", () => {
         expect(await tools["result"]?.execute?.({ value: { nope: 1 } }, {} as never)).toBe(JSON.stringify({ ok: false, message: "Not recorded, it does not match the schema: ok: Invalid input" }));
         // SAFETY: as above.
         expect(await tools["result"]?.execute?.({ value: { ok: true } }, {} as never)).toBe(
-            JSON.stringify({ ok: true, note: "Recorded: your parent receives this value with your report. End your turn with a short report." }),
+            JSON.stringify({ ok: true, note: "Recorded: your parent receives this value with your report." }),
         );
         expect(taken).toEqual([{ nope: 1 }, { ok: true }]);
     });

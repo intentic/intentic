@@ -52,7 +52,7 @@ export const gateScript = (socketPath: string, livePath: string): string =>
         ``,
         `const SOCKET = ${JSON.stringify(socketPath)};`,
         `const LIVE = ${JSON.stringify(livePath)};`,
-        `const UNCHECKED = "The sandbox's daemon could not be reached to check this call against this turn's rules, so it was refused. Do not retry it: say plainly what you could not do.";`,
+        `const UNCHECKED = "The sandbox's daemon could not be reached to check this call against this turn's rules, so it was refused.";`,
         `const REFUSED = { permission: "deny", user_message: UNCHECKED, agent_message: UNCHECKED };`,
         `const MODES = {`,
         `    "session-env": { path: "/session-env", fallback: {} },`,

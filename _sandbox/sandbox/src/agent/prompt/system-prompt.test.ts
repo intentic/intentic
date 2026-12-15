@@ -80,7 +80,7 @@ test("a runtime outside the Claude Code loop is told the workspace conventions; 
     const codex = otherAppend(CODEX);
     expect(codex).toContain("`refs/`");
     expect(codex).toContain("`public/`");
-    expect(codex).toMatch(/commit only when asked/i);
+    expect(codex).toMatch(/Commits require the owner/);
     // Nothing here names a tool this turn lacks: the Claude Code loop's own card, or a browser it did not mount.
     expect(codex).not.toContain("AskUserQuestion");
     expect(codex).not.toContain("mcp__web__browser");
@@ -220,10 +220,6 @@ test("intentic cuts its base from the preset of the turn's own model, with the h
     expect(text).not.toContain("# Environment");
     // Claude Code renders a different preset per model, so the one cut is the one this turn's model would have had.
     expect(asked.at(-1)).toBe("claude-opus-5");
-    // This guidance rides the default setting; without it the shipped question cards, checklist and browser tools go
-    // dark for anyone who never touched it.
-    expect(text).toContain("AskUserQuestion");
-    expect(text).toContain("TaskCreate");
     expect(text).toContain("mcp__web__browser_take_screenshot");
     // The reference shelf is a workspace convention: every scanner excludes /work/refs, so this line is what stops a
     // clone dropped there being treated as project code.
@@ -272,9 +268,6 @@ test("claude keeps the CLI's preset and hands the same guidance to its append", 
     });
     expect(preset).toMatchObject({ type: "preset", preset: "claude_code" });
     const { append } = preset as { append: string };
-    expect(append).toContain("AskUserQuestion");
-    expect(append).toContain("EnterPlanMode");
-    expect(append).toContain("TaskCreate");
     expect(append).toContain("`refs/`");
     // Names the exact directory the browser router enforces, so a mismatch is a fact the agent is told, not a convention
     // it might miss.
@@ -310,10 +303,8 @@ test("custom reaches the SDK as the bare text, with no guidance at all", async (
     expect(prompt).toBe(CUSTOM);
 });
 
-test("an unattended turn keeps the interactive guidance and the checklist, and hears that its cards wait", async () => {
+test("an unattended turn hears that its cards wait", async () => {
     const text = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true })) as string;
-    expect(text).toContain("AskUserQuestion");
-    expect(text).toContain("TaskCreate");
     expect(text).toContain("waits on its card until the owner answers");
 });
 
@@ -326,14 +317,12 @@ const builtinTexts = async (): Promise<string[]> =>
         }),
     );
 
-test("both built-in bases carry the waiting and context-reuse steers", async () => {
+test("both built-in bases describe background jobs and watches", async () => {
     for (const text of await builtinTexts()) {
         // The replacement seams are named explicitly; an unnamed capability is one the model falls back past to the
         // shell primitive it already knows.
         expect(text).toContain("run_in_background");
         expect(text).toContain("mcp__watch__start");
-        expect(text).toContain("`sleep N`");
-        expect(text).toMatch(/already read/i);
     }
 });
 
@@ -348,16 +337,10 @@ test("the prompt names ToolSearch only on a turn whose tool search is on", async
     expect(promptInputOf(request({ unattended: false, toolSearch: true }), false).deferredTools).toBe(true);
     expect(promptInputOf(request({ unattended: false, toolSearch: false }), false).deferredTools).toBe(false);
     expect(promptInputOf(request({ unattended: false }), false).deferredTools).toBe(false);
-    const loaded = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, deferredTools: false })) as string;
+    const loaded = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: false })) as string;
     expect(loaded).not.toContain("ToolSearch");
-    const deferred = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, deferredTools: true })) as string;
+    const deferred = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true, deferredTools: true })) as string;
     expect(deferred).toContain("ToolSearch");
-});
-
-test("an unattended turn keeps them: a wake nobody watches is where polling costs most", async () => {
-    const text = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, unattended: true })) as string;
-    expect(text).toContain("run_in_background");
-    expect(text).toMatch(/already read/i);
 });
 
 // The request's own fields decide the child profile and the on-demand arm, so the prompt sent and the one disclosed agree.
@@ -392,16 +375,20 @@ test("a spawned child's turn is not told nobody is watching, and the on-demand a
 
 // The mode rides the request's policy (decide/honoured.ts), so the prompt sent and the one disclosed say the same.
 test("a Claude Code turn in a hands-off sandbox is told its work ships by itself, and a hands-on one to leave commits to the owner", async () => {
-    const request = (policy: { readonly unattended: boolean; readonly handsOff?: boolean }) => ({ spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy, tools: {} });
+    const request = (policy: { readonly unattended: boolean; readonly handsOff?: boolean }) => ({
+        spec: { systemPromptMode: "intentic" as const, systemPrompt: "" },
+        policy,
+        tools: {},
+    });
     expect(promptInputOf(request({ unattended: false, handsOff: true }), false).handsOff).toBe(true);
     expect(promptInputOf(request({ unattended: false }), false).handsOff).toBeUndefined();
     // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
     const handsOff = (await systemPromptOf(promptInputOf(request({ unattended: false, handsOff: true }), false))) as string;
     expect(handsOff).toContain("This sandbox runs hands-off");
-    expect(handsOff).not.toContain("commit only when asked");
+    expect(handsOff).not.toContain("Commits require the owner");
     // SAFETY: as above, a string.
     const handsOn = (await systemPromptOf(promptInputOf(request({ unattended: false }), false))) as string;
-    expect(handsOn).toContain("commit only when asked");
+    expect(handsOn).toContain("Commits require the owner");
     expect(handsOn).not.toContain("This sandbox runs hands-off");
 });
 
@@ -423,18 +410,10 @@ test("a runtime outside the Claude Code loop is not told to use seams it has not
 });
 
 // Which binary is installed is not a loop-specific mechanism, so unlike the seams above it travels to every runtime.
-test("the search-binary steer travels to every runtime, like the other image facts", async () => {
-    expect(otherAppend(CODEX)).toContain("Search code with `rg`");
+test("document search support is described on every runtime", async () => {
+    expect(otherAppend(CODEX)).toContain("`rg` searches documents too");
     const claude = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined })) as string;
-    expect(claude).toContain("Search code with `rg`");
-});
-
-// Names the situation (orienting) rather than restating the batching rule.
-test("both built-in bases name orientation as the place to batch", async () => {
-    for (const text of await builtinTexts()) {
-        expect(text).toContain("ORIENTING");
-        expect(text).toContain("ONE response");
-    }
+    expect(claude).toContain("`rg` searches documents too");
 });
 
 // The only place "Intentic" is explained at all; the reference itself is a pointer to the on-demand `intentic` skill,
@@ -446,7 +425,6 @@ test("both built-in bases say what the agent runs inside and where the product's
         // The one fact the model cannot infer on its own: this workspace's own AGENTS.md is read as the owner's
         // instruction.
         expect(text).toMatch(/AGENTS\.md.*owner's instruction/);
-        expect(text).toMatch(/never say Intentic cannot/i);
     }
 });
 
@@ -463,7 +441,6 @@ test("the diagnostics tools are named on the turns that mounted them, and nowher
     expect(mounted).toContain("mcp__diagnostics__turns");
     expect(mounted).toContain("mcp__diagnostics__slow");
     expect(mounted).toContain("mcp__diagnostics__resources");
-    expect(mounted).toMatch(/before re-instrumenting/i);
 
     const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
     expect(withheld).not.toContain("mcp__diagnostics__");
@@ -478,9 +455,8 @@ test("the diagnostics tools are named on the turns that mounted them, and nowher
 test("the terminal hand-off is named on the turns that mounted it, and nowhere else", async () => {
     const mounted = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, terminal: true })) as string;
     expect(mounted).toContain("mcp__terminal__request_help");
-    expect(mounted).toContain("ToolSearch (`+terminal`)");
-    // Said for the moment it arrives in (mid-run), not as a tool summary.
-    expect(mounted).toContain("still running");
+    expect(mounted).toContain("ToolSearch `+terminal`");
+    expect(mounted).toContain("sits at a prompt only a person can answer");
 
     const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined })) as string;
     expect(withheld).not.toContain("mcp__terminal__");
@@ -489,8 +465,7 @@ test("the terminal hand-off is named on the turns that mounted it, and nowhere e
     expect(otherAppend(CODEX)).not.toContain("mcp__terminal__");
 });
 
-// The device sentence exists because a turn with a connected machine still wrote commands out for the owner to paste
-// on it. It rides only where those servers were mounted, and names the sandbox's own host when that is already known.
+// Only connected devices appear, with the sandbox host where known.
 test("a connected device is named, with the machine running this sandbox called out when known", async () => {
     const known = (await systemPromptOf({
         ...BASE,
@@ -502,11 +477,16 @@ test("a connected device is named, with the machine running this sandbox called 
     expect(known).toContain("The one running this sandbox is `ada-laptop`.");
     expect(known).toContain("ToolSearch (`+mcp__devices__`), every tool taking `device`");
     // A Claude turn starts without the devices server and is told what loads it (devices-on-demand.ts).
-    const onDemand = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, hostDevices: { ids: ["ada-laptop"], onDemand: true } })) as string;
-    expect(onDemand).toContain("call `mcp__reach__devices` first");
+    const onDemand = (await systemPromptOf({
+        ...BASE,
+        mode: "intentic",
+        custom: undefined,
+        hostDevices: { ids: ["ada-laptop"], onDemand: true },
+    })) as string;
+    expect(onDemand).toContain("`mcp__reach__devices` lists");
     // The two limits are the whole reason a turn may act at all, so both are stated.
     expect(known).toContain("ends your");
-    expect(known).toContain("never routed around");
+    expect(known).toContain("requires the owner's confirmation");
 
     // Unread is not "no such machine": the turn is told how to ask, with its own slug to match a row by.
     const unread = (await systemPromptOf({
@@ -528,10 +508,8 @@ test("a connected device is named, with the machine running this sandbox called 
     expect(preset.append).toContain("`ada-laptop`");
 });
 
-// The failure this paragraph exists for: with their own browser connected, a turn still opened a fresh automation
-// profile on their laptop for a page that needed their login. It names the browser as they know it, and says which of
-// the two to reach for.
-test("the owner's own browser is named, as the browser they see, and preferred over one on a machine", async () => {
+// The owner’s browser session differs from a device browser’s separate profile.
+test("the owner's own browser is named, as the browser they see, with its session distinguished from a device browser", async () => {
     const prompt = (await systemPromptOf({
         ...BASE,
         mode: "intentic",
@@ -541,9 +519,8 @@ test("the owner's own browser is named, as the browser they see, and preferred o
     })) as string;
     expect(prompt).toContain("`chrome` (Brave 141 on Windows)");
     expect(prompt).toContain("ToolSearch (`+mcp__chrome__`)");
-    expect(prompt).toContain("BEFORE a browser on a connected machine");
-    // A closed browser is an answer to relay, which is what stops the turn from going looking for another way in.
-    expect(prompt).toContain("shut laptop");
+    expect(prompt).toContain("separate profile signed into nothing");
+    expect(prompt).toContain("a closed-browser response means this browser is unreachable");
     // The devices paragraph comes first, so the sentence choosing between them reads last.
     expect(prompt.indexOf("The owner's own computers are connected")).toBeLessThan(prompt.indexOf("The owner's OWN browser is connected"));
 
@@ -665,7 +642,7 @@ test("the smallest window swaps the base, carrying the role and the owner's rule
         trim: MINIMAL,
     });
 
-    expect(placement.systemPrompt).toContain("Keep your context small");
+    expect(placement.systemPrompt).toContain("Everything past files and the shell is a shell command");
     expect(placement.systemPrompt).toContain(ROLE);
     expect(placement.systemPrompt).toContain(MEMORY);
     expect(placement.systemPrompt).not.toContain(INTENTIC);

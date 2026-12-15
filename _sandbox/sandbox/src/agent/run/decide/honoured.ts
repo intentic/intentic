@@ -6,14 +6,7 @@ import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 import { jsExecutionPlanOf } from "../../../execution/js-runtime.js";
 import { roleScopeOf } from "../../../roles/role-scope.js";
-import {
-    type TurnRole,
-    roleCliEnv,
-    roleDisallowedTools,
-    roleNote,
-    roleWithheldAccounts,
-    unattendedAccountsNote,
-} from "../../../roles/roles.js";
+import { type TurnRole, roleCliEnv, roleDisallowedTools, roleNote, roleWithheldAccounts, unattendedAccountsNote } from "../../../roles/roles.js";
 import { gatedCliEnv, gatedCredentialsNote, gatedSkills } from "../../../secrets/credential-gating.js";
 import { outOfReachNote, reachCliEnv, withinReach } from "../../../secrets/credential-reach.js";
 import { gatewayHeld, shellEnvOf } from "../../../capabilities/cli-env.js";
@@ -34,7 +27,6 @@ import {
 import { promptTrim } from "../../prompt/window/context-trim.js";
 import { skillIndexCut } from "./harness-profile.js";
 import { turnTimeoutsOf } from "./turn-timeouts.js";
-import { rememberNoteFor } from "../../prompt/remember-note.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
 import type { TurnBase, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
 import { opt } from "../../../opt.js";
@@ -162,7 +154,11 @@ const workspaceNotes = (
     const skillCatalogNote =
         facts.skillCatalog === undefined
             ? undefined
-            : skillCatalogNoteOf(catalogFor(facts.skillCatalog, access.role), deniedSkillNames(access.denied), skillIndexCut(context.harnessProfile, facts.declared?.window));
+            : skillCatalogNoteOf(
+                  catalogFor(facts.skillCatalog, access.role),
+                  deniedSkillNames(access.denied),
+                  skillIndexCut(context.harnessProfile, facts.declared?.window),
+              );
     return [
         ...treeNotes(facts, context, capabilities, isolated),
         ...(send.map && facts.mapNote !== undefined ? [{ title: WORKSPACE_MAP_NOTE_TITLE, text: facts.mapNote }] : []),
@@ -196,7 +192,10 @@ const turnNotes = (facts: AdmittedTurnFacts, premise: TurnPremise, spawn: string
 
 // The posture the route folded into the request, kept only where this runtime's record honours it; anything else
 // travels as the absence that already meant its default.
-export const honouredPolicy = (base: Pick<TurnBase, "policy">, capabilities: Pick<AgentCapabilities, "permissions">): Pick<TurnPolicy, "permissionMode"> =>
+export const honouredPolicy = (
+    base: Pick<TurnBase, "policy">,
+    capabilities: Pick<AgentCapabilities, "permissions">,
+): Pick<TurnPolicy, "permissionMode"> =>
     // A "plan" runtime knows only propose-then-approve or run, and every other mode means the second.
     base.policy.permissionMode !== undefined && (capabilities.permissions === "modes" || base.policy.permissionMode === "plan")
         ? { permissionMode: base.policy.permissionMode }
@@ -213,7 +212,11 @@ const sentEffort = (base: TurnBase, capabilities: AgentCapabilities, profile: Re
     return verdict.kind === "send" ? verdict.effort : undefined;
 };
 
-const honouredReasoning = (base: TurnBase, capabilities: AgentCapabilities, profile: ResolvedReasoning | undefined): Pick<TurnSpec, "effort" | "fast"> => ({
+const honouredReasoning = (
+    base: TurnBase,
+    capabilities: AgentCapabilities,
+    profile: ResolvedReasoning | undefined,
+): Pick<TurnSpec, "effort" | "fast"> => ({
     ...opt("effort", sentEffort(base, capabilities, profile)),
     // Only a loop that can ask for it (Claude Code, Codex); planHarnessTurn withholds it again from a Claude Code turn on a
     // non-first-party endpoint.
@@ -278,15 +281,12 @@ export const honoured = (
                     role: role.role?.id,
                 }),
                 ...turnNotes(facts, premise, planned.spawn, access.withheld),
-                // Nearest the words, and only beside words that read like a lasting rule (remember-note.ts): how to keep it.
-                ...[rememberNoteFor(spec.prompt, { spawned: (spec.spawnDepth ?? 0) > 0, unattended: policy.unattended === true })].filter((note) => note !== undefined),
             ]),
             systemPromptMode: prompt.mode,
             ...opt("systemPrompt", placement.systemPrompt),
             ...opt("systemAppend", placement.systemAppend),
             ...opt("stablePrompt", premise.stablePrompt),
             ...opt("guidanceOnDemand", premise.guidanceOnDemand),
-            ...opt("guidanceLean", premise.guidanceLean),
             ...opt("meterLine", premise.meterLine),
             harnessProfile: premise.harnessProfile,
             ...opt("declaredWindow", facts.declared?.window),

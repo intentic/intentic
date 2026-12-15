@@ -250,7 +250,7 @@ describe(`reply`, () => {
                     kind: `permission`,
                     requestId: `r1`,
                     decision: `deny`,
-                    feedback: `The user declined this one call but wants you to keep going. Do not retry it: carry on another way, or without it, and say what you left undone.`,
+                    feedback: `The user declined this one call but wants you to keep going.`,
                 },
                 { context: { at: `box-2` } },
             ],

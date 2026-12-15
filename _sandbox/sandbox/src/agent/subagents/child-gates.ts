@@ -329,7 +329,7 @@ export const askOwner = async (services: Services, parent: string, run: LiveRun,
         case "declined":
             return {
                 ok: false,
-                message: `The owner declined this. Do not retry: carry on with what you can do without it, and say plainly what you left undone.`,
+                message: `The owner declined this.`,
             };
     }
 };

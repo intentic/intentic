@@ -160,7 +160,7 @@ describe("proposals under the guardrails", () => {
         const tool = await ask("environment");
         expect(tool.state).toBe("open");
         expect(tool.message).toBe(
-            `${UNASKED}: Add ffmpeg to the sandbox image (need need-1). The rebuild starts once no agent is mid-turn. The answer reaches this conversation by itself, so do not poll and do not ask again.`,
+            `${UNASKED}: Add ffmpeg to the sandbox image (need need-1). The rebuild starts once no agent is mid-turn. The answer reaches this conversation by itself.`,
         );
         expect(done).toEqual(["approve ffmpeg", "rebuild overlay-1"]);
         expect(await store.get("need-1")).toMatchObject({ status: "working", byGuardrails: true, subject: { approvedHash: "overlay-1" } });

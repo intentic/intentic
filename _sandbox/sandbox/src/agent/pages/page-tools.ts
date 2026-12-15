@@ -25,47 +25,20 @@ import { insideRel } from "@intentic/base/contained";
 const MAX_INLINE_CHARS = 1_000_000;
 
 const CDN_LIST = [...PAGE_CDN_HOSTS].join(", ");
-
-// The Claude Code CLI cuts an MCP tool's description at about 4,000 characters and marks the cut "… [truncated]", so
-// whatever comes last is what a model never reads. 2026-11-25: show_page's ran to 4,212 and lost its closing rule (say
-// where a chart's numbers came from, label a mock-up's sample content), so the rules that matter most now come first,
-// and page-tools.integration.test.ts holds each tool's description under that cut.
-
-// Cut by half on 2026-11-30, since every turn with pages on sends it with every request: what the check's own answer,
-// a refused page and each field already say is theirs.
-const PAGE_RULES =
-    "Write one self-contained HTML document as `html`, or pass `path` to an HTML file. Files it names on disk and " +
-    `libraries on ${CDN_LIST} are carried in; nothing else loads. Video and audio on disk stream at full quality: name the ` +
-    'file in <video src="/abs/take1.mp4">, <audio> or <source>, never re-encode or base64 it, render it in the workspace ' +
-    `(.intentic/records/artifacts/), not /tmp, one file name per take. ${PAGE_LAYOUT_GUIDE} ${PAGE_THEME_GUIDE}`;
+const PAGE_RULES = `Accepts one HTML document as html or path. Files it references and libraries from ${CDN_LIST} are carried into the page; other network resources do not load. Video and audio stream from files in the workspace or this checkout; /tmp media cannot stream. Overwriting a media file invalidates its existing page reference. ${PAGE_LAYOUT_GUIDE} ${PAGE_THEME_GUIDE}`;
 
 const CHECK_RULE =
-    "Set `check: true` the first time you show anything with scripts or a chart, for a picture of it at the chat's width " +
-    "and its console. A page whose scripts throw is not shown: fix it and call again.";
+    "`check: true` renders a preview at chat width and returns its picture and console. A checked page whose scripts throw is refused.";
 
-const SHOW_DESCRIPTION =
-    "Show the user a page inline in the chat (a chart, table, diagram, comparison, mock-up, image collage) whenever it " +
-    "says more than prose. Call it before the words that go with it, and say only what it does not. Charts are a claim: " +
-    "build them from real data you read and say where the numbers came from; label a mock-up's sample content as sample. " +
-    `${PAGE_RULES} ${CHECK_RULE} In the page, \`window.intentic.send(text)\` sends the chat a message as the user, after ` +
-    "their own click.";
+const SHOW_DESCRIPTION = `Show an HTML page inline in chat. ${PAGE_RULES} ${CHECK_RULE} In the page, window.intentic.send(text) sends a chat message as the user after their own click.`;
 
 const ASK_DESCRIPTION =
-    "Ask the user something a page answers better than a list of options: pick one of several mock-ups, tune values with " +
-    "sliders, fill a short form, select or rank rows of a table, mark up a layout. The page is drawn as a card and this call " +
-    "waits; the page calls `window.intentic.submit(value)` with any JSON when the user is done (from a button they press), and " +
-    "that value is what you get back. Make the submit control obvious and the value self-describing (names, not indexes). " +
-    "The page is written exactly as for show_page, its rules, theme variables and `check` included. A dismissed card " +
-    "answers no value: carry on with sensible defaults and say what you assumed. For plain multiple choice, AskUserQuestion is cheaper.";
+    "Show an HTML page as a question card and wait for a JSON value submitted by `window.intentic.submit(value)` after the user’s click. Accepts the same HTML, media, theme and preview options as show_page. Dismissal returns no value.";
 
 const pageShape = {
     title: z.string().min(1).max(PAGE_TITLE_MAX).describe("A short name for the page."),
     html: z.string().min(1).max(MAX_INLINE_CHARS).optional().describe("The whole page."),
-    path: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("Instead of `html`: an HTML file, shown as it is now."),
+    path: z.string().min(1).optional().describe("Instead of `html`: an HTML file, shown as it is now."),
     height: z
         .number()
         .int()
@@ -141,31 +114,26 @@ const carriedNotes = (carried: CarriedPage): string[] => [
         ? []
         : [
               `Streamed to the reader's player from disk, not carried into the page: ${carried.mediaNamed.join(", ")}. Each plays ` +
-                  "while the file stays exactly as it is now; overwrite or delete one and it stops playing in this page, so " +
-                  "write a new take under a new name and show a new page for it.",
+                  "while the file stays exactly as it is now; overwrite or delete one and it stops playing in this page.",
           ]),
     ...(carried.mediaRefused.length === 0
         ? []
         : [
               `Video and audio that will NOT play: ${carried.mediaRefused.map((refused) => `${refused.ref} (${refused.reason})`).join("; ")}. ` +
-                  "Render or move it into the workspace or your own checkout (for example .intentic/records/artifacts/), never /tmp, and show the page again.",
+                  "Streaming media must be in the workspace or this checkout (for example .intentic/records/artifacts/); /tmp cannot be streamed.",
           ]),
-    ...(carried.missing.length === 0
-        ? []
-        : [`Not found or not readable, so missing from the page: ${carried.missing.join(", ")}. Use paths to files that exist in the workspace.`]),
+    ...(carried.missing.length === 0 ? [] : [`Not found or not readable, so missing from the page: ${carried.missing.join(", ")}.`]),
     ...(carried.leftOut.length === 0
         ? []
-        : [
-              `Left out, and will not load in the chat: ${carried.leftOut.join(", ")}. Only ${CDN_LIST} are fetched; inline anything else, or save it in the workspace and name the file.`,
-          ]),
+        : [`Left out, and will not load in the chat: ${carried.leftOut.join(", ")}. Only ${CDN_LIST} are fetched.`]),
 ];
 
 const checkNotes = (check: PageCheck): string[] => [
     `Laid out at ${check.width}px wide: ${check.contentHeight}px tall${check.contentHeight > check.capturedHeight ? ` (the picture shows the top ${check.capturedHeight}px)` : ""}.`,
-    ...(check.contentHeight < 24 ? ["The page laid out almost empty: check that its content is in the body and that its scripts ran."] : []),
+    ...(check.contentHeight < 24 ? ["The rendered page is almost empty."] : []),
     ...(check.followsFrame
         ? [
-              "Its height follows its frame's rather than its content's (100vh, or height:100% on html or body), so the chat cannot fit the frame to it: size it by its content.",
+              "Its height follows its frame's rather than its content's (100vh, or height:100% on html or body), so the chat cannot fit the frame to it.",
           ]
         : []),
     ...(check.errors.length === 0 ? [] : [`Uncaught errors:\n${check.errors.map((error) => `- ${error}`).join("\n")}`]),
@@ -204,10 +172,7 @@ const preparePage = async (
             notes.push(...checkNotes(checked.check));
             if (checked.check.errors.length > 0) {
                 return {
-                    refused: [
-                        text(["The page was NOT shown: its scripts threw. Fix them and call again.", ...notes].join("\n\n")),
-                        picture,
-                    ],
+                    refused: [text(["The page was NOT shown: its scripts threw.", ...notes].join("\n\n")), picture],
                 };
             }
         } else {
@@ -242,11 +207,7 @@ const showPageTool = (deps: PageToolsDeps) =>
         SHOW_DESCRIPTION,
         {
             ...pageShape,
-            replaces: z
-                .string()
-                .min(1)
-                .optional()
-                .describe("The id of a page you showed, to draw this one in its place."),
+            replaces: z.string().min(1).optional().describe("The id of a page you showed, to draw this one in its place."),
         },
         async (args) => {
             const prepared = await preparePage(args, deps, args.replaces);
@@ -257,7 +218,7 @@ const showPageTool = (deps: PageToolsDeps) =>
             deps.push({ kind: "page", page });
             const said = [
                 `Shown to the user inline as "${page.title}" (page id "${page.id}"${page.revision === undefined ? "" : `, redraw ${page.revision}`}). ` +
-                    "They see it now: do not describe or restate it, say only what it does not. To change it, call show_page again with " +
+                    "A subsequent show_page call replaces it with " +
                     `replaces: "${page.id}".`,
                 ...notes,
             ];
@@ -288,7 +249,7 @@ const askPageTool = (deps: PageToolsDeps) =>
             const value = reply.value === undefined ? undefined : reply.value.slice(0, PAGE_VALUE_MAX);
             const said = answered
                 ? `The user answered on the page "${page.title}":\n${value}`
-                : `The user dismissed the page "${page.title}" without answering. Carry on with sensible defaults, and say what you assumed.`;
+                : `The user dismissed the page "${page.title}" without answering.`;
             return { content: [text([said, ...notes].join("\n\n")), ...(picture === undefined ? [] : [picture])] };
         },
         // The answer changes the conversation's tree (deps.answered), so the call must not run beside reads.

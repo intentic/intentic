@@ -97,9 +97,9 @@ test("an unanswered card answers that it is still up before Claude Code's 600 s,
         const out = await pending;
         expect(out.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(reasonOf(out)).toContain("Still waiting for the owner: a card asks them to approve this command");
-        expect(reasonOf(out)).toContain("Do not rephrase it");
-        expect(reasonOf(out)).toContain("carry on with other work");
-        expect(reasonOf(out)).toContain("run exactly the same command again");
+        expect(reasonOf(out)).toContain("Nothing failed and nothing refused it.");
+        expect(reasonOf(out)).toContain("the same command run again with exactly the same text runs on that approval");
+        expect(reasonOf(out)).toContain("Do not run something else that does the same thing.");
         // Still up: no resolution frame, and the turn's close would hold for it.
         expect(c.frames.map((event) => event.kind)).toEqual(["permission"]);
         expect(c.heldCards.open(c.conversationId)).toHaveLength(1);

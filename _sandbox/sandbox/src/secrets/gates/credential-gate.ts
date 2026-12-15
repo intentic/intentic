@@ -71,7 +71,7 @@ const stillWaiting = (subject: string, approvers: string): CredentialVerdict => 
     allow: false,
     reason:
         `Still waiting for ${approvers} to release "${subject}": a card asks them, and it has not been used yet. The card stays up until they answer. ` +
-        `Make exactly the same call again to collect the answer, or carry on with other work and end your turn: if they release it after, you are woken to make the call again.`,
+        `Exactly the same call made again collects the answer; if they release it after this turn ends, you are woken to make the call again.`,
 });
 
 // Raises the card and settles with the approver's answer; `ended` settles it unanswered (the turn is over or stopped).
@@ -119,8 +119,7 @@ const askApprovers = async (
             answer: {
                 allow: false,
                 reason:
-                    `The turn ended before anyone released "${gate.subject}": it was not used. Only ${approvers} can release it. ` +
-                    `Continue without it and say what you left undone; ask again only if one of them is around.`,
+                    `The turn ended before anyone released "${gate.subject}": it was not used. Only ${approvers} can release it.`,
             },
             outcome: { decision: "unanswered" },
         };
@@ -131,7 +130,7 @@ const askApprovers = async (
         return {
             answer: {
                 allow: false,
-                reason: `${caller?.email ?? "The approver"} declined to release "${gate.subject}": it was not used. Do not retry: continue without it and say what you left undone.`,
+                reason: `${caller?.email ?? "The approver"} declined to release "${gate.subject}": it was not used.`,
             },
             outcome: { decision: "declined" },
         };
@@ -144,7 +143,7 @@ const askApprovers = async (
                 allow: false,
                 reason:
                     `The release of "${gate.subject}" arrived without a verified identity behind it, so it was refused. ` +
-                    `Do not retry: only ${approvers} can release it, from a signed-in session.`,
+                    `Only ${approvers} can release it, from a signed-in session.`,
             },
             outcome: { decision: "declined" },
         };
@@ -186,8 +185,7 @@ export const createCredentialGate = (deps: CredentialGateDeps): CredentialGate =
                 return {
                     allow: false,
                     reason:
-                        `"${input.subject}" could not be used: the owner's credential approval policy could not be read, so it was refused rather than released on a guess. ` +
-                        `Do not retry: tell the owner their credential gate policy is unreadable.`,
+                        `"${input.subject}" could not be used: the owner's credential approval policy could not be read, so it was refused rather than released on a guess.`,
                 };
             }
             if (gate === undefined) {
@@ -215,8 +213,7 @@ export const createCredentialGate = (deps: CredentialGateDeps): CredentialGate =
                 return {
                     allow: false,
                     reason:
-                        `"${gate.subject}" needs a named person to release it (${approvers}), and ${verdict.reason}. ` +
-                        `Do not retry: carry on with what you can do without it, and say plainly what you left undone.`,
+                        `"${gate.subject}" needs a named person to release it (${approvers}), and ${verdict.reason}.`,
                 };
             }
 
@@ -238,7 +235,6 @@ export const createCredentialGate = (deps: CredentialGateDeps): CredentialGate =
                         notYet: "It has not been used yet",
                         again: "Make exactly the same call again now.",
                         declinedSo: "it was not used",
-                        refrain: "Do not retry: continue without it and say what you left undone.",
                     }),
                     held: deps.hold.held,
                     finished: deps.hold.finished(card.conversationId),

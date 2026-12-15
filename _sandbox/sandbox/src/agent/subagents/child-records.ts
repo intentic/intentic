@@ -233,7 +233,7 @@ export interface ChildResultDoor {
 /** The `result` tool's answer to what its door made of a value, in the model's words; one for every runtime's tool. */
 export const resultTaken = (taken: ReturnType<ChildResultDoor["take"]>) => {
     if ("value" in taken) {
-        return { ok: true, note: "Recorded: your parent receives this value with your report. End your turn with a short report." };
+        return { ok: true, note: "Recorded: your parent receives this value with your report." };
     }
     return { ok: false, message: "refused" in taken ? taken.refused : `Not recorded, it does not match the schema: ${taken.error}` };
 };

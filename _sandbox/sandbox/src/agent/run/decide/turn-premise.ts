@@ -14,7 +14,6 @@ import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceilin
 import { type TurnBriefing, briefingOf } from "../../prompt/turn-briefing.js";
 import { armOf, EXPERIMENTS } from "./experiments.js";
 import { type HarnessProfile, type HarnessProfileFacts, resolveHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
-import { isFrontierModel } from "@intentic/sandbox-contract/models/model-order";
 import { profileRole, profileSettings } from "./harness-profile.js";
 
 // What the rest of a turn is premised on, settled from its first reads: who it acts as, the arms it drew, where it
@@ -56,9 +55,6 @@ export interface PremiseFacts {
     // What the turn's harness profile is resolved from, but for its role's override (harness-profile.ts harnessFactsOf);
     // absent is a first-party turn, which runs the full one.
     readonly harness?: HarnessProfileFacts | undefined;
-    // How deep the turn's conversation sits under the spawns above it (TurnSpec.spawnDepth); absent or 0 for one nobody
-    // spawned. Whether anyone reads along is read off it (leanReaches).
-    readonly spawnDepth?: number | undefined;
 }
 
 export interface TurnPremise {
@@ -78,7 +74,6 @@ export interface TurnPremise {
         readonly stablePrompt: boolean | undefined;
         readonly toolHotSet: boolean | undefined;
         readonly guidanceOnDemand: boolean | undefined;
-        readonly guidanceLean: boolean | undefined;
         readonly contextPrune: boolean | undefined;
         readonly meterLine: boolean | undefined;
     };
@@ -94,9 +89,6 @@ export interface TurnPremise {
     // Whether the guidance says a rarely needed capability in one line pointing at the intentic skill's reference rather
     // than in full; the Claude Code loop only, the one whose guidance draws the arm.
     readonly guidanceOnDemand: boolean | undefined;
-    // Whether the guidance describes the sandbox and leaves out how to work (prompt/guidance.ts lean form); only on a turn
-    // nobody reads along whose model is frontier tier (leanReaches), undefined on every other.
-    readonly guidanceLean: boolean | undefined;
     // Whether the agent is offered the tool that clears tool results from its own context; the Claude Code loop only.
     readonly contextPrune: boolean | undefined;
     // Whether each tool result carries the harness's meter line (run/spend/meter-line.ts); the Claude Code loop only.
@@ -134,7 +126,8 @@ const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined
 
 // Native Claude on the Claude Code loop: the one serving that both runs the CLI's tool search and is known to answer its
 // beta. A translator or minted endpoint wears Anthropic's wire over a vendor that may not.
-const toolSearchReaches = (runtime: TurnRuntime): boolean => providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
+const toolSearchReaches = (runtime: TurnRuntime): boolean =>
+    providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
 
 // Further up than any nesting the settings allow (subagentDepth), so a loop in the records cannot hold a turn; the same
 // bound decide/proceed.ts walks the same chain with.
@@ -164,7 +157,7 @@ export const armKeyOf = (
     return key;
 };
 
-type Loading = Omit<TurnPremise["arms"], "map" | "guidanceLean"> & {
+type Loading = Omit<TurnPremise["arms"], "map"> & {
     readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand" | "contextPrune" | "meterLine">;
 };
 
@@ -229,23 +222,6 @@ const loadingOf = (settings: SandboxSettings, conversationId: string | undefined
     };
 };
 
-// Whether the lean guidance can reach a turn: nobody reads along, by the split the CLI's nudges are switched on
-// (harness/pinned-env.ts unwatchedEnv: a spawned child or an unattended turn), and its model is frontier tier (contract
-// models/model-order.ts). FreeHand (arXiv 2612.02442) found the order reverses on a weaker model, so such a turn is out of
-// the experiment, not in its control group; so is a person-facing one, whose block stays as it was. On the full harness
-// only: a lesser profile's guidance is its table row's. Its arm is drawn for the tree like the other prompt arms, so a
-// child's siblings compose one block; a person-facing parent's stays its own.
-const leanReaches = (facts: PremiseFacts, input: AgentTurn, profile: HarnessProfile): boolean =>
-    profile === "strong" && ((facts.spawnDepth ?? 0) > 0 || input.unattended === true) && isFrontierModel(input.model);
-
-const leanOf = (facts: PremiseFacts, input: AgentTurn, profile: HarnessProfile): Pick<TurnPremise, "guidanceLean"> & { readonly arm: boolean | undefined } => {
-    if (!leanReaches(facts, input, profile)) {
-        return { arm: undefined, guidanceLean: undefined };
-    }
-    const arm = armOf(EXPERIMENTS.guidanceLean, facts.settings, facts.armKey ?? input.conversationId);
-    return { arm, guidanceLean: arm ?? EXPERIMENTS.guidanceLean.on(facts.settings) };
-};
-
 export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRuntime): TurnPremise => {
     const { settings, entry } = facts;
     // The fence goes through the area manifest every turn, not frozen at birth, so editing an area moves its conversations.
@@ -261,7 +237,10 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
         facts.ceiling,
     );
     // The card's own override wins over the model's and the endpoint's, which the facts already carry.
-    const harnessProfile = resolveHarnessProfile({ ...facts.harness, overrides: { ...facts.harness?.overrides, role: wornRole.role?.harnessProfile } });
+    const harnessProfile = resolveHarnessProfile({
+        ...facts.harness,
+        overrides: { ...facts.harness?.overrides, role: wornRole.role?.harnessProfile },
+    });
     const role = profileRole(wornRole, harnessProfile);
     // The card's briefing with the notes the profile does without: a note either drops is not composed at all.
     const briefing = briefingOf(role.role, profileSettings(harnessProfile).briefingOmit);
@@ -270,15 +249,14 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
     const { switches, ...arms } =
         harnessProfile === "strong" ? loadingOf(settings, facts.armKey ?? input.conversationId, runtime) : profileLoading(harnessProfile, runtime);
-    const lean = leanOf(facts, input, harnessProfile);
+
     return {
         role,
         wornRole,
         harnessProfile,
         briefing,
-        arms: { map, ...arms, guidanceLean: lean.arm },
+        arms: { map, ...arms },
         ...switches,
-        guidanceLean: lean.guidanceLean,
         startIn: role.workspace?.startIn ?? entry?.identity.startIn ?? input.startIn,
         send: {
             map: sendsMap && mapDue(settings, map, input, runtime.conversationTurns),

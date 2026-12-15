@@ -25,7 +25,7 @@ alias, command = sys.argv[1], sys.argv[2]
 try:
     whose = open(os.path.join(HOSTS, alias + ".admin")).read().strip()
 except FileNotFoundError:
-    sys.exit(f"as-admin: {alias} has no admin password on its SSH card; ask the owner to add one there")
+    sys.exit(f"as-admin: {alias} has no admin password on its SSH card; the owner adds one there")
 password = sys.stdin.readline().rstrip("\\n")
 if password == "":
     sys.exit("as-admin: no password on stdin")

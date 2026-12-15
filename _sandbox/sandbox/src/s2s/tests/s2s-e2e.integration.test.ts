@@ -464,7 +464,7 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
         status: 200,
         body: {
             state: "refused",
-            reason: "messages message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not retry it, and do not look for another way to send it.",
+            reason: "messages message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not look for another way to send it.",
         },
     });
     // A person's own send is theirs, whatever the rules say of an agent's.

@@ -34,7 +34,6 @@ const deviceWords = (call: Extract<QueuedCall, { gate: "device-command" }>): Cal
             ? "Type it now with exactly the same call: the same tool and exactly the same text."
             : `Run it now with exactly the same call: the same tool, the same command and the same arguments${named.length === 0 ? "" : `, ${both(named)} included`}.`,
         declinedSo: `it did not ${typed ? "get typed" : "run"}`,
-        refrain: "Do not run it or anything that does the same thing.",
         another: `${typed ? "type" : "run"} a different command to do the same thing`,
     };
 };
@@ -52,7 +51,6 @@ export const callWords = (call: QueuedCall): CallWords => {
                 notYet: "It has not been used yet",
                 again: "Make it now with exactly the same call: the same tool and exactly the same text.",
                 declinedSo: "it was not used",
-                refrain: "Do not retry, and do not look for another way to send it there.",
                 another: "send it another way or somewhere else",
             };
         case "outward":
@@ -62,7 +60,6 @@ export const callWords = (call: QueuedCall): CallWords => {
                 notYet: "Nothing has been sent yet",
                 again: "Make exactly the same call again now.",
                 declinedSo: "nothing was sent",
-                refrain: "Do not retry it, and do not look for another way to send it.",
                 another: "send it another way",
             };
         case "payment":
@@ -72,7 +69,6 @@ export const callWords = (call: QueuedCall): CallWords => {
                 notYet: "Nothing has been paid yet",
                 again: "Make exactly the same request again now: the same method, URL and body. It pays once, at the price the owner saw.",
                 declinedSo: "nothing was spent",
-                refrain: "Continue without it.",
                 another: "pay for it another way",
             };
     }
@@ -88,13 +84,12 @@ export const queuedWords = (because: string, words: CallWords, need: string | un
     `Queued for the owner: ${because}, so ${words.doing} waits for their yes. ${words.notYet}. ` +
     `It waits for them as a need${need === undefined ? "" : ` (${need})`} with no time limit, and this turn may end while it does: ` +
     `if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. ` +
-    `Do not retry it now, and do not ${words.another}. Nothing is broken and nothing refused it, so do not report it as refused or blocked: ` +
-    `carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. ` +
+    `Nothing is broken and nothing refused it, and the same call made again meanwhile gets this same answer. Do not ${words.another}. ` +
     `Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; \`guardrails\` prints them.`;
 
-/** What the same call answers once the owner declined its need: their note, where they gave one, and what a no forbids. Pure. */
+/** What the same call answers once the owner declined its need: their note, where they gave one, and the way round it a no leaves shut. Pure. */
 export const declinedWords = (words: CallWords, note: string | undefined): string =>
-    `${words.who ?? "The owner"} declined ${words.doing}, so ${words.declinedSo}.${note === undefined ? "" : ` Their note: ${note}`} ${words.refrain}`;
+    `${words.who ?? "The owner"} declined ${words.doing}, so ${words.declinedSo}.${note === undefined ? "" : ` Their note: ${note}`} Do not ${words.another}.`;
 
 export type QueuedAnswer = { readonly decision: "approved" } | { readonly decision: "declined"; readonly note: string | undefined };
 
@@ -108,7 +103,7 @@ export const queuedWake = (words: CallWords, answer: QueuedAnswer): string | und
     if (answer.decision === "approved") {
         return (
             `${quoted(`${who} allowed ${words.doing}, which the owner's guardrails had queued for them. ${words.notYet}`)}\n\n` +
-            `${words.again} The yes is kept for that exact call and used once; anything different is decided afresh.\n\nThen continue the task.`
+            `${words.again} The yes is kept for that exact call and used once; anything different is decided afresh.`
         );
     }
     if (answer.note === undefined) {
@@ -116,6 +111,6 @@ export const queuedWake = (words: CallWords, answer: QueuedAnswer): string | und
     }
     return (
         `${quoted(`${who} declined ${words.doing}, which the owner's guardrails had queued for them, so ${words.declinedSo}`)}\n\n` +
-        `Their note: ${answer.note}\n\n${words.refrain}\n\nThen continue the task.`
+        `Their note: ${answer.note}\n\nDo not ${words.another}.`
     );
 };

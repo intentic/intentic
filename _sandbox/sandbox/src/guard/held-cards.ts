@@ -59,8 +59,8 @@ export interface WakeWords {
     readonly again: string;
     // What a decline left undone, as "so <declinedSo>" reads it: "it did not run".
     readonly declinedSo: string;
-    // What a decline forbids from here on.
-    readonly refrain: string;
+    // What a decline forbids reaching another way, when the owner's guardrails set that boundary: one short sentence.
+    readonly refrain?: string;
 }
 
 // What one settled card tells the agent, or undefined where it wakes nobody.
@@ -77,7 +77,7 @@ export const wakeWords =
         }
         const note = outcome.feedback?.trim();
         if (outcome.decision === "declined" && note !== undefined && note !== "") {
-            return `${quoted(`${who} declined ${words.doing} after your turn ended, so ${words.declinedSo}`)}\n\nTheir note: ${note}\n\n${words.refrain}`;
+            return `${quoted(`${who} declined ${words.doing} after your turn ended, so ${words.declinedSo}`)}\n\nTheir note: ${note}${words.refrain === undefined ? "" : `\n\n${words.refrain}`}`;
         }
         return undefined;
     };
@@ -126,7 +126,7 @@ export const createHeldCards = (wake: HeldCardWake): HeldCards => {
                 return said === undefined ? [] : [said];
             });
             if (told.length > 0) {
-                await wake(conversationId, `${told.join("\n\n---\n\n")}\n\nThen continue the task.`);
+                await wake(conversationId, told.join("\n\n---\n\n"));
             }
         },
     };

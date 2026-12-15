@@ -3,11 +3,7 @@ import { BoundedMap } from "@intentic/base/held";
 import { agentCommand, toolResultText } from "../../providers/agent-installs.js";
 import { commandWords } from "../../../safety/shell-words.js";
 
-// One line under a command's output when that output shows a failure whose cause is not in the code the agent is
-// reading: a package's dist older than its source, or a GitHub token placeholder sent past the credential gateway. Both
-// were long false leads in agents' own debugging sessions. Each is said once per conversation and subject, so a retry
-// loop is not handed the same line every time.
-
+// Environment details accompanying command failures, once per conversation and subject.
 const STALENESS = "node _tools/scripts/build/dist-staleness.mjs";
 const REBUILD = "node _tools/scripts/build/emit-declarations.mjs";
 
@@ -37,8 +33,8 @@ export const staleDistSymptom = (output: string): { readonly target: string | un
 };
 
 export const staleDistNotice = (target: string | undefined): string =>
-    `That error is the usual sign of a package's dist being older than its source, not of the code: check with ` +
-    `\`${STALENESS} --for ${target ?? "<pkg dir>"}\` and rebuild declarations with \`${REBUILD}\`.`;
+    `This error can occur when a package's dist is older than its source. Its build state is available through ` +
+    `\`${STALENESS} --for ${target ?? "<pkg dir>"}\` and declarations are rebuilt by \`${REBUILD}\`.`;
 
 // `$GITHUB_TOKEN_<CONN>` or `${GITHUB_TOKEN_<CONN>}`: the connection's name, as the gateway variables spell it.
 const TOKEN_VARIABLE = /\$\{?GITHUB_TOKEN_([A-Z0-9_]+)\}?/u;
@@ -55,7 +51,7 @@ export const placeholderConnection = (command: string, output: string): string |
 
 export const placeholderNotice = (connection: string): string =>
     `\`$GITHUB_TOKEN_${connection}\` holds a placeholder that only the local credential gateway swaps for the real token, ` +
-    `so api.github.com answers 401. Send the request to \`$GITHUB_API_URL_${connection}\` instead, e.g. ` +
+    `so api.github.com answers 401. The gateway endpoint is \`$GITHUB_API_URL_${connection}\` with requests such as ` +
     `\`curl -s -H "Authorization: Bearer $GITHUB_TOKEN_${connection}" "$GITHUB_API_URL_${connection}/repos/<owner>/<repo>"\`.`;
 
 // Conversations keep their SDK session id across resumed turns, so a subject told in one turn stays told in the next.

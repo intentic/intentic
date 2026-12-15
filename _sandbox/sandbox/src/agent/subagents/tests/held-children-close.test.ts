@@ -21,7 +21,7 @@ const said = async (hook: HookCallback): Promise<string | undefined> => {
 };
 
 describe("subagents' work a turn leaves held", () => {
-    it("names each held child and the three honest ends for it", () => {
+    it("names each held child and the attention state", () => {
         const note = heldChildrenNote([
             { id: "sub-b", title: "Follow-up B" },
             { id: "sub-h2", title: undefined },
@@ -29,9 +29,7 @@ describe("subagents' work a turn leaves held", () => {
         expect(note).toContain("2 subagents you started still hold work on their branches");
         expect(note).toContain('- sub-b ("Follow-up B")');
         expect(note).toContain("- sub-h2\n");
-        expect(note).toContain("merge");
-        expect(note).toContain("record that with settle");
-        expect(note).toContain("say so plainly in your report");
+        expect(note).toContain("attention list after supervision ends");
     });
 
     it("is read as the turn stops, said once per turn, and not at all when nothing is held", async () => {

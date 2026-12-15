@@ -31,11 +31,22 @@ const daemonServers = (loading: ToolLoading, delegates = true) => ({
     subagents: subagentsServer(loading, delegates),
     ui: uiServer({
         ask: { cards: unstubbed("cards", {}), conversationId: "parent", signal, cwd: WORKSPACE_ROOT, push: () => undefined },
-        pages: { workspaceRoot: WORKSPACE_ROOT, cwd: WORKSPACE_ROOT, push: () => undefined, cards: unstubbed("cards", {}), signal, mediaKey: "/tmp/key" },
+        pages: {
+            workspaceRoot: WORKSPACE_ROOT,
+            cwd: WORKSPACE_ROOT,
+            push: () => undefined,
+            cards: unstubbed("cards", {}),
+            signal,
+            mediaKey: "/tmp/key",
+        },
         loading,
     }),
     code: jsExecutionServer(
-        { plan: { cwd: WORKSPACE_ROOT, env: {}, readRoots: [WORKSPACE_ROOT], writeRoots: [WORKSPACE_ROOT], allowSpawn: true }, placement: undefined, signal },
+        {
+            plan: { cwd: WORKSPACE_ROOT, env: {}, readRoots: [WORKSPACE_ROOT], writeRoots: [WORKSPACE_ROOT], allowSpawn: true },
+            placement: undefined,
+            signal,
+        },
         loading,
     ),
     watch: watchServer({
@@ -50,7 +61,9 @@ const daemonServers = (loading: ToolLoading, delegates = true) => ({
 
 const listed = async (loading: ToolLoading, delegates = true): Promise<Readonly<Record<string, readonly ListedTool[]>>> =>
     Object.fromEntries(
-        await Promise.all(Object.entries(daemonServers(loading, delegates)).map(async ([name, server]) => [name, await listedTools(server)] as const)),
+        await Promise.all(
+            Object.entries(daemonServers(loading, delegates)).map(async ([name, server]) => [name, await listedTools(server)] as const),
+        ),
     );
 
 const alwaysLoaded = (servers: Readonly<Record<string, readonly ListedTool[]>>): Readonly<Record<string, readonly string[]>> =>
@@ -59,7 +72,8 @@ const alwaysLoaded = (servers: Readonly<Record<string, readonly ListedTool[]>>):
 // What the always-loaded tools of every server cost each request, in characters of JSON.
 const loadedChars = (servers: Readonly<Record<string, readonly ListedTool[]>>): number =>
     Object.entries(servers).reduce(
-        (sum, [name, tools]) => sum + tools.filter((tool) => alwaysLoadedOf([tool]).length > 0).reduce((chars, tool) => chars + definitionChars(name, tool), 0),
+        (sum, [name, tools]) =>
+            sum + tools.filter((tool) => alwaysLoadedOf([tool]).length > 0).reduce((chars, tool) => chars + definitionChars(name, tool), 0),
         0,
     );
 
@@ -130,16 +144,11 @@ test("the hot arm keeps wait loaded on a turn that may not delegate", async () =
     expect(alwaysLoaded(await listed("hot", false))).toEqual({ subagents: ["wait"], ui: ["ask"], code: ["run"], watch: [] });
 });
 
-// The hot arm's point: a small part of the control's prefix. Measured 2026-11-30 on this fixture, after the four longest
-// descriptions were cut: the control loads about 29.2K characters (37.6K before the cut), the hot arm about 9.3K, under a
-// third. 2026-12-01: `merge` and `settle` joined the hot set, their words cut to about 300 characters each, since every
-// multi-child orchestration loaded both through ToolSearch: the hot arm about 10.5K of the control's 29.0K.
-// 2026-12-04: the control's own cold tools were cut to 26.8K while the hot arm held at 10.3K (spawn 4.6K, wait 2.5K), so the
-// ratio crossed three eighths with nothing hot growing; the bound is two fifths, and the budgets below hold each hot tool.
-test("the hot arm's always-loaded tools cost under two fifths of the control's", async () => {
-    const all = loadedChars(await listed("all"));
+// An absolute budget stays meaningful when the cold tools get shorter too.
+// The factual descriptions measured 9,586 loaded characters on 2026-12-15.
+test("the hot arm's always-loaded tools stay within their character budget", async () => {
     const hot = loadedChars(await listed("hot"));
-    expect(hot * 5).toBeLessThan(all * 2);
+    expect(hot).toBeLessThan(10_100);
 });
 
 // Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the

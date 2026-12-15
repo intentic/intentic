@@ -343,7 +343,7 @@ const replyToForm = async (client: OpenCodeClient, form: OpenCodeForm, answer: R
 /**
  * Puts a form on a question card and answers it from the card; the watchdog is held while the card waits on a person,
  * and the turn does not end with it open. A form no card can carry, or one raised where nobody answers cards, is
- * cancelled at once with a sentence telling the model to carry on. A reply that fails leaves the form to OpenCode.
+ * cancelled at once with a sentence saying it got no answer. A reply that fails leaves the form to OpenCode.
  */
 export const answerForm = (reading: TurnReading, progress: TurnProgress, form: OpenCodeForm): void => {
     const questions = formQuestions(form);

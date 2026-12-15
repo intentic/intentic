@@ -18,10 +18,10 @@ const USAGE = `grants — ask for reach this conversation's role withholds
   grants request shelf <name> [--why "…"] [--wait <seconds>]
                                              a whole shelf of tools: files, shell, code, web, browser, delegate, sandbox
 
-The card offers the roles whose access has it. A pick switches this conversation to that role from its NEXT turn:
-finish what you can, and the sandbox continues the conversation once it is switched. What the people or service this
+The card offers the roles whose access has it. A pick switches this conversation to that role from its NEXT turn;
+the sandbox continues the conversation once it is switched. What the people or service this
 conversation works for were not given is refused with no card: no role has more than they do. A refusal is a
-person's decision: carry on without it, never around it.
+person's decision, and no way around it is open.
 
 ${WAIT_HELP}`;
 

@@ -94,7 +94,7 @@ export const unaskedApprovals =
         const message = [
             `${UNASKED}: ${need.title} (need ${need.id}).`,
             outcome.note ?? "It is being carried out.",
-            "The answer reaches this conversation by itself, so do not poll and do not ask again.",
+            "The answer reaches this conversation by itself.",
         ].join(" ");
         return { state: "open", need: moved ?? need, message };
     };

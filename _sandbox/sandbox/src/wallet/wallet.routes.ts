@@ -56,7 +56,7 @@ const createWalletRoutes = (services: Services) => ({
         if (config === undefined) {
             return c.json({
                 connected: false,
-                hint: 'No wallet is connected. Ask the owner for one with `capabilities request wallet --why "..."`.',
+                hint: 'No wallet is connected. Only the owner can connect one: `capabilities request wallet --why "..."` asks them.',
             });
         }
         const network = usdcNetworkOf(config.network);

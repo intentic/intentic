@@ -92,17 +92,16 @@ const onePerName = (pointers: readonly DevicePointer[]): DevicePointer[] => {
     return [...byName.values()];
 };
 
-// What a keyring's refusal leaves the agent to do, by its code.
+// What a keyring's refusal means, by its code.
 const NEXT_STEP: ReadonlyMap<KeyringRefusalCode, string> = new Map<KeyringRefusalCode, string>([
-    ["declined", "The person at that computer said no: do not retry, and do not look for another way to get it."],
-    ["locked", "Ask the owner to unlock the keyring there, then run it again."],
-    ["busy", "Another prompt is open there: run it again in a moment."],
-    ["pending", "It waits for the owner's answer in the Passwords app: carry on with what does not need it, and run it again once they have said yes."],
-    ["unavailable", "Run it again once the computer is reachable, or carry on without it and say what you left undone."],
+    ["declined", "The person at that computer said no. Do not look for another way to get it."],
+    ["locked", "The keyring there is locked; only the owner unlocks it there."],
+    ["busy", "Another prompt is open there."],
+    ["pending", "It waits for the owner's answer in the Passwords app."],
+    ["unavailable", "The computer is not reachable."],
 ]);
 
-export const keyringNextStep = (code: KeyringRefusalCode): string =>
-    NEXT_STEP.get(code) ?? "It was not used: carry on without it, and say what you left undone.";
+export const keyringNextStep = (code: KeyringRefusalCode): string => NEXT_STEP.get(code) ?? "It was not used.";
 
 // The pointers a reference resolves through: one per name, none a store here answers to (a copy's included).
 const heldOf = (registry: readonly NamedSecret[], pointers: readonly DevicePointer[]): readonly DevicePointer[] => {

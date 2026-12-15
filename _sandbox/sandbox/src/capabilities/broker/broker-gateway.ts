@@ -153,10 +153,10 @@ const offGuard = (deps: GatewayDeps, capability: string, conversationId: string 
 // The refusal's second half, by what held it: outside content, the owner's never, or the guard itself (Secure).
 const offGuardWords = (decision: GuardrailDecision | undefined): string => {
     if (decision?.source === "outside") {
-        return "This turn took in outside content, so the owner's guardrails refuse it here, with nothing kept for later: do not retry it or route around it, and say in your summary which host it needed.";
+        return "This turn took in outside content, so the owner's guardrails refuse it here, with nothing kept for later. Do not look for another way to send it there.";
     }
     return decision?.rule === "never"
-        ? "The owner's guardrails do not let it go there. Do not retry, and do not look for another way."
+        ? "The owner's guardrails do not let it go there. Do not look for another way to send it there."
         : "Only the owner can add it, on the Secrets view.";
 };
 
@@ -278,7 +278,7 @@ const serveGateway = (deps: GatewayDeps) => {
         } catch {
             return refused(
                 503,
-                "The owner's secret host guards could not be read, so the credential was not attached. Do not retry: tell the owner.",
+                "The owner's secret host guards could not be read, so the credential was not attached.",
             );
         }
         const hostGuard = guards.find((entry) => entry.kind === "capability" && entry.subject === capability);
@@ -327,7 +327,7 @@ const checkAndForward = (deps: GatewayDeps) => {
         } catch {
             return refused(
                 503,
-                `The owner's rules for ${card.name} could not be read, so its credential was not attached. Do not retry: tell the owner.`,
+                `The owner's rules for ${card.name} could not be read, so its credential was not attached.`,
             );
         }
         const ruling = evaluateRules(rules, method, rest);
@@ -343,7 +343,7 @@ const checkAndForward = (deps: GatewayDeps) => {
             const why = ruling.action === "allow" ? undefined : ruling.why;
             return refused(
                 403,
-                `${card.name}: ${verdict.reason}${why === undefined ? "" : ` (${why})`}: ${detail}. Do not retry it; say what you left undone.`,
+                `${card.name}: ${verdict.reason}${why === undefined ? "" : ` (${why})`}: ${detail}.`,
             );
         }
         if (verdict.effect === "hold" && ruling.action !== "allow") {

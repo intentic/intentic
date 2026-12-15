@@ -22,7 +22,11 @@ const isRetiredRule = (rule: unknown): boolean => {
         return false;
     }
     const action = isJsonObject(rule["action"]) ? rule["action"] : {};
-    return RETIRED_MOMENTS.has(rule["moment"]) || RETIRED_ACTIONS.has(action["kind"]) || (action["kind"] === "builtin" && RETIRED_BUILTINS.has(action["name"]));
+    return (
+        RETIRED_MOMENTS.has(rule["moment"]) ||
+        RETIRED_ACTIONS.has(action["kind"]) ||
+        (action["kind"] === "builtin" && RETIRED_BUILTINS.has(action["name"]))
+    );
 };
 
 const holdsRetiredRule = (value: unknown): value is readonly unknown[] => Array.isArray(value) && value.some(isRetiredRule);
@@ -32,7 +36,8 @@ const holdsRetiredRule = (value: unknown): value is readonly unknown[] => Array.
 // so it stops showing as a rule the owner has and stops travelling with the settings.
 const isInertRule = (rule: unknown): boolean =>
     isJsonObject(rule) &&
-    (rule["moment"] === "turn.ending" || (isJsonObject(rule["action"]) && rule["action"]["kind"] === "builtin" && rule["action"]["name"] === "verify-ui-edits"));
+    (rule["moment"] === "turn.ending" ||
+        (isJsonObject(rule["action"]) && rule["action"]["kind"] === "builtin" && rule["action"]["name"] === "verify-ui-edits"));
 
 const holdsInertRule = (value: unknown): value is readonly unknown[] => Array.isArray(value) && value.some(isInertRule);
 
@@ -88,21 +93,26 @@ const refactorsFromChores = transform(
 // (ROLES_BEFORE_CONTRIBUTIONS): six of them moved to their extensions' manifests that day, and a file this converts still
 // names them.
 const PinList = z.array(ModelPinSchema);
-const holdsRoleLists = (settings: JsonObject): settings is JsonObject => Object.hasOwn(settings, "modelRoles") || Object.hasOwn(settings, "modelDefault");
-const roleListsIntoSetups = transform("folds modelRoles and modelDefault into setups (modelSetups, roleSetups)", holdsRoleLists, (settings): JsonObject => {
-    const { modelRoles, modelDefault, ...rest } = settings;
-    const fallback = PinList.safeParse(modelDefault);
-    const lists: Partial<Record<ModelRole, ModelPin[]>> = {};
-    for (const { id } of ROLES_BEFORE_CONTRIBUTIONS) {
-        const own = isJsonObject(modelRoles) ? PinList.safeParse(modelRoles[id]) : undefined;
-        const list = own?.success === true ? own.data : fallback.success && fallback.data.length > 0 ? fallback.data : undefined;
-        if (list !== undefined) {
-            lists[id] = list;
+const holdsRoleLists = (settings: JsonObject): settings is JsonObject =>
+    Object.hasOwn(settings, "modelRoles") || Object.hasOwn(settings, "modelDefault");
+const roleListsIntoSetups = transform(
+    "folds modelRoles and modelDefault into setups (modelSetups, roleSetups)",
+    holdsRoleLists,
+    (settings): JsonObject => {
+        const { modelRoles, modelDefault, ...rest } = settings;
+        const fallback = PinList.safeParse(modelDefault);
+        const lists: Partial<Record<ModelRole, ModelPin[]>> = {};
+        for (const { id } of ROLES_BEFORE_CONTRIBUTIONS) {
+            const own = isJsonObject(modelRoles) ? PinList.safeParse(modelRoles[id]) : undefined;
+            const list = own?.success === true ? own.data : fallback.success && fallback.data.length > 0 ? fallback.data : undefined;
+            if (list !== undefined) {
+                lists[id] = list;
+            }
         }
-    }
-    const { modelSetups, roleSetups } = setupsFromRoleLists(lists);
-    return { ...rest, modelSetups, roleSetups };
-});
+        const { modelSetups, roleSetups } = setupsFromRoleLists(lists);
+        return { ...rest, modelSetups, roleSetups };
+    },
+);
 
 // The rules on starting a subagent (`agents.spawn`, `agents.spawn.<provider>`), which lived in the action rules' book and
 // were read by no outward action's gate.
@@ -206,4 +216,6 @@ export const SETTINGS_HISTORY = [
     at("admission", drop("issues")),
     at("admission", drop("contact")),
     at("actionRules", spawnRulesRetired),
+    // Guidance has one factual form; the prescription experiment is retired (2026-12-15).
+    ...dropAll(["guidanceLean", "guidanceLeanHoldout"]),
 ] as const;

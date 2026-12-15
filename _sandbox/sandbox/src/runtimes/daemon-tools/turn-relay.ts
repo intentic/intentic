@@ -50,8 +50,7 @@ export interface TurnRelay {
 const BUFFERED_FRAMES = 256;
 
 export const UNGATED =
-    "This turn's command gate is not running yet, so nothing could check this against your owner's safety policy and it was refused. " +
-    "Do not retry it in a loop: carry on with what you can do without it, and say plainly what you left undone.";
+    "This turn's command gate is not running yet, so nothing could check this against your owner's safety policy and it was refused.";
 
 export const createTurnRelay = (): TurnRelay => {
     const frames: AgentEvent[] = [];

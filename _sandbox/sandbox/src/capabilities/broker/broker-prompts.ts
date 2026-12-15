@@ -73,7 +73,7 @@ const askPerson = async (
         return {
             answer: {
                 allow: false,
-                reason: `The owner declined ${input.method} ${input.target} with ${input.name}: it was not sent. Do not retry it; say what you left undone.`,
+                reason: `The owner declined ${input.method} ${input.target} with ${input.name}: it was not sent.`,
             },
             outcome: { decision: "declined" },
         };
@@ -81,7 +81,7 @@ const askPerson = async (
     return {
         answer: {
             allow: false,
-            reason: `The turn ended before anyone answered the card for ${input.method} ${input.target} with ${input.name}, so it was not sent. Say what you left undone.`,
+            reason: `The turn ended before anyone answered the card for ${input.method} ${input.target} with ${input.name}, so it was not sent.`,
         },
         outcome: { decision: "unanswered" },
     };
@@ -124,7 +124,7 @@ export const createRulePrompts = (deps: RulePromptDeps): RulePrompts & { readonl
             if (card === undefined) {
                 return {
                     allow: false,
-                    reason: `${input.name}'s rules ask a person before this request, and there is no live conversation to ask in. Do not retry.`,
+                    reason: `${input.name}'s rules ask a person before this request, and there is no live conversation to ask in.`,
                 };
             }
             // Mirrored at once, so a request right behind this one passes before the kept write is heard back.
@@ -139,7 +139,7 @@ export const createRulePrompts = (deps: RulePromptDeps): RulePrompts & { readonl
                     allow: false,
                     reason:
                         `Still waiting for a person to answer the card for ${input.method} ${input.target} with ${input.name}: it was not sent yet. ` +
-                        "The card stays up until it is answered. Send exactly the same request again to collect the answer, or carry on with other work and end your turn: if it is allowed after, you are woken to send it again.",
+                        "The card stays up until it is answered. Sending exactly the same request again collects the answer; if it is allowed after this turn ends, this conversation is woken to send it again.",
                 }),
                 signal: input.signal,
             };
@@ -152,7 +152,6 @@ export const createRulePrompts = (deps: RulePromptDeps): RulePrompts & { readonl
                         notYet: "It has not been sent yet",
                         again: "Send exactly the same request again now.",
                         declinedSo: "it was not sent",
-                        refrain: "Do not retry it; say what you left undone.",
                     }),
                     held: deps.hold.held,
                     finished: deps.hold.finished(card.conversationId),

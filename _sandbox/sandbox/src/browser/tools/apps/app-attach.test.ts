@@ -309,7 +309,7 @@ describe("the owner's own browser", () => {
         expect(ResultSchema.parse(answer?.result).isError).toBe(true);
         expect(said(answer)).toContain("they have not let agents use any site in it yet");
         expect(said(answer)).toContain('Sandbox ▸ Access ▸ Allowed ("Agents in your browser")');
-        expect(said(answer)).toContain("Do not retry");
+        expect(said(answer)).toContain("Only the owner can allow sites");
         expect(empty.started).toEqual([]);
 
         const paused = screenGate({ ...allowing("github.com"), paused: true });

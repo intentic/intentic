@@ -64,6 +64,9 @@ const CACHES_OUTSIDE_RUNTIMES = [
     // The translator accounts Google is waiting on their owner to verify; lost, the next refusal or account read
     // records the ask again.
     "agent/providers/translator-verification.ts",
+    // What remote turns booked that no usage frame accounted for yet; lost, a turn finishing after a restart is booked
+    // from its own frames alone.
+    "agent/run/settle/runner-spend.ts",
     // The browser MCP's tool list, probed from the backend again whenever the file is gone or not a list.
     "browser/tools/browser-schema-cache.ts",
     // A custom endpoint's last discovered model list, standing in while its server is down.

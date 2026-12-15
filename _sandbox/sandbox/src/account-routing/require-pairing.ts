@@ -44,7 +44,7 @@ export const requirePairing = async (
     const subject = routeSubject(ask.target, ask.person, ask.scopes, sandboxIdFromToken(services.config.connectToken));
     const need = await services.needs.observe(ask.conversationId, subject, routeNeedTitle(subject));
     return {
-        asked: `${ask.person} has not allowed this sandbox to act as them in ${ask.target.name}: a card asks them now (need ${need.id}). Nothing was sent; carry on with what does not need it.`,
+        asked: `${ask.person} has not allowed this sandbox to act as them in ${ask.target.name}: a card asks them now (need ${need.id}). Nothing was sent.`,
         needId: need.id,
     };
 };

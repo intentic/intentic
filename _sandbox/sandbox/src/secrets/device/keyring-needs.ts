@@ -129,16 +129,15 @@ const settle = (need: SandboxNeed, machine: string, answer: KeyringNeedResult): 
     if (answer.code === "declined") {
         return {
             need: { ...need, machine, state: "denied" },
-            result: { state: "denied", message: `The owner said no on ${machine}: do not ask again, and do not look for another way to get it.` },
+            result: { state: "denied", message: `The owner said no on ${machine}. Do not look for another way to get it.` },
         };
     }
     return undefined;
 };
 
-// What an agent hears while a person has yet to answer: the answer wakes its conversation (password-wake.ts), so it
-// carries on rather than asks again (2026-10-20).
+// What an agent hears while a person has yet to answer: the answer wakes its conversation (password-wake.ts).
 const pendingWords = (machine: string): string =>
-    `waiting for the owner's answer in Passwords on ${machine}; this conversation is woken when they answer, so do not ask again`;
+    `waiting for the owner's answer in Passwords on ${machine}; this conversation is woken when they answer`;
 
 const ask = async (deps: KeyringNeedsDeps, request: NeedRequest, machine: string, typeOnce: boolean): Promise<KeyringNeedResult> =>
     deps.link.passwords.need(
@@ -248,13 +247,13 @@ export const createKeyringNeeds = (deps: KeyringNeedsDeps): KeyringNeeds => {
                 await deps.store.put(need);
                 return {
                     state: "unknown",
-                    message: "None of the owner's computers with Passwords set up is online right now: carry on with what does not need it, and say what you left undone.",
+                    message: "None of the owner's computers with Passwords set up is online right now.",
                 };
             }
             const outcome = await round(deps, request, need, computers);
             if ("unsettled" in outcome) {
                 await deps.store.put(need);
-                return { state: "unknown", message: `${outcome.unsettled} Carry on without it, and say what you left undone.` };
+                return { state: "unknown", message: outcome.unsettled };
             }
             await deps.store.put(outcome.need);
             return outcome.result;

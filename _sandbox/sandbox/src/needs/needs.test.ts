@@ -178,7 +178,7 @@ describe("needs", () => {
         const answer = await createNeeds(deps).ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
         expect(answer.state).toBe("open");
         expect(answer.message).toContain("need need-1");
-        expect(answer.message).toContain("do not poll and do not ask again");
+        expect(answer.message).toContain("The answer reaches this conversation by itself.");
         expect(drawn.map((need) => need.id)).toEqual(["need-1"]);
         expect(notified.map((need) => need.id)).toEqual(["need-1"]);
         expect(shown.at(-1)).toEqual({
@@ -270,7 +270,7 @@ describe("needs", () => {
         await needs.answer("need-1", { kind: "decline" }, { email: undefined });
         const again = await needs.ask({ raise: raise(0), conversationId: "conv-1", signal: signal() });
         expect(again).toMatchObject({ state: "refused", code: "declined" });
-        expect(again.message).toContain("do not ask for it again in this conversation");
+        expect(again.message).toContain("A person declined");
         expect(drawn).toHaveLength(1);
     });
 

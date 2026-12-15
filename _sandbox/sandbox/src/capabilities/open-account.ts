@@ -37,7 +37,7 @@ export const openBrowserAccount = async (services: Services, input: OpenAccountI
     }
     if ((identity.config as IdentityConfig).openAccounts !== "on") {
         throw new Error(
-            `the identity "${input.identity}" may not open accounts: its owner has not turned that on. Ask them to, or have them add the account themselves`,
+            `the identity "${input.identity}" may not open accounts: its owner has not turned that on`,
         );
     }
     if ((await services.capabilities.get(input.id)) !== undefined) {

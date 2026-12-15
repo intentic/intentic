@@ -123,8 +123,8 @@ test("a rejection plans again, told what the user said, or told only that the pl
 
     expect(runtime.phases).toEqual([
         "plan s-0: PLAN FIRST: tidy the parser",
-        "plan s-9: The user rejected the plan with this feedback:\nsmaller, please\n\nRevise the plan. Still do not execute it.",
-        "plan s-9: The user rejected the plan. Revise it. Still do not execute it.",
+        "plan s-9: The user rejected the plan. It is not approved for execution. Feedback:\nsmaller, please",
+        "plan s-9: The user rejected the plan. It is not approved for execution.",
         "execute s-9",
     ]);
 });
@@ -164,7 +164,7 @@ test("a turn stopped while planning shows no card", async () => {
 });
 
 test("the execute phase is told the plan is approved, in so many words", () => {
-    expect(EXECUTE_PROMPT).toBe("The plan is approved: execute it now.");
+    expect(EXECUTE_PROMPT).toBe("The user approved the plan.");
 });
 
 
@@ -179,5 +179,5 @@ test("approval notes reach the executing phase as instructions in the same decis
         },
     };
     await run(planMode(PLAN_ONLY, request("plan"), () => emulated, runtime.direct), [{ approve: true, feedback: "Keep the API compatible" }]);
-    expect(prompts).toEqual(["The plan is approved. Follow these instructions while executing it:\nKeep the API compatible"]);
+    expect(prompts).toEqual(["The user approved the plan with these instructions:\nKeep the API compatible"]);
 });

@@ -232,8 +232,8 @@ export const typeCredential = async (
     if (value === undefined || value === "") {
         return fail(
             field === "password"
-                ? `no password is stored for "${account}": ask the owner to add it on the account's card, or raise request_help so they can type it themselves`
-                : `no username is stored for "${account}", ask the owner, or read it off the site if it is visible`,
+                ? `no password is stored for "${account}": the owner adds it on the account's card`
+                : `no username is stored for "${account}": the owner adds it on the account's card`,
         );
     }
     const page = pageOf(capability);
@@ -535,7 +535,7 @@ export const accountsServer =
                                   return ok(
                                       reply.helped
                                           ? `The owner stepped in and is done: re-check the page state before continuing.${note}`
-                                          : `The owner could not help right now, note where you are stuck and continue with what you can.${note}`,
+                                          : `The owner could not help right now.${note}`,
                                   );
                               },
                               // The owner acts in the live browser, and a session holds one ask at a time.

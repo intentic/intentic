@@ -73,7 +73,12 @@ describe(`where a command lives`, () => {
 // Only the checks a repository declares run when a turn ends, and the daemon adds them to a turn's rules without saving
 // them. An owner's rule there from before still reads, its conversion drops it, and no save may stand a new one there.
 describe(`an owner's rule at the turn.ending moment`, () => {
-    const look = { id: `verify-ui-edits`, label: `Look at what changed`, moment: `turn.ending`, action: { kind: `builtin`, name: `verify-ui-edits` } };
+    const look = {
+        id: `verify-ui-edits`,
+        label: `Look at what changed`,
+        moment: `turn.ending`,
+        action: { kind: `builtin`, name: `verify-ui-edits` },
+    };
     const land = { id: `auto-land`, label: `land`, moment: `agent.finished`, action: { kind: `verdict`, verdict: `allow` } };
 
     test(`still reads, so an older file parses`, () => {
@@ -83,7 +88,10 @@ describe(`an owner's rule at the turn.ending moment`, () => {
     test(`is refused on a save`, () => {
         const saved = SandboxSettingsWriteSchema.safeParse(SandboxSettingsSchema.parse({ rules: [look, land] }));
         expect(saved.error?.issues.map(({ message, path }) => ({ message, path }))).toEqual([
-            { message: `turn.ending runs only the checks a repository declares in its own .intentic/checks.json, so a rule cannot stand there`, path: [`rules`] },
+            {
+                message: `turn.ending runs only the checks a repository declares in its own .intentic/checks.json, so a rule cannot stand there`,
+                path: [`rules`],
+            },
         ]);
         expect(SandboxSettingsWriteSchema.safeParse(SandboxSettingsSchema.parse({ rules: [land] })).success).toBe(true);
     });
@@ -100,19 +108,42 @@ describe(`an owner's rule at the turn.ending moment`, () => {
 // keep-warm's four top-level settings became one object on 2026-09-26; a stored file keeps what its owner picked.
 describe(`the folded keep-warm settings`, () => {
     test(`fold into one object, keeping each value and the key's place`, () => {
-        const stored = { timezone: `Europe/Warsaw`, keepWarm: true, keepWarmHours: 6, keepWarmMinTokens: 50_000, keepWarmReserve: 20, workspaceMap: true };
+        const stored = {
+            timezone: `Europe/Warsaw`,
+            keepWarm: true,
+            keepWarmHours: 6,
+            keepWarmMinTokens: 50_000,
+            keepWarmReserve: 20,
+            workspaceMap: true,
+        };
         const converted = convertDocument(SETTINGS_HISTORY, `object`, stored, true);
-        expect(converted.value).toEqual({ timezone: `Europe/Warsaw`, keepWarm: { auto: true, hours: 6, minTokens: 50_000, reserve: 20 }, workspaceMap: true });
+        expect(converted.value).toEqual({
+            timezone: `Europe/Warsaw`,
+            keepWarm: { auto: true, hours: 6, minTokens: 50_000, reserve: 20 },
+            workspaceMap: true,
+        });
         expect(JSON.stringify(converted.value)).toBe(
             `{"timezone":"Europe/Warsaw","keepWarm":{"auto":true,"hours":6,"minTokens":50000,"reserve":20},"workspaceMap":true}`,
         );
-        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({ auto: true, subagents: true, hours: 6, minTokens: 50_000, reserve: 20 });
+        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({
+            auto: true,
+            subagents: true,
+            hours: 6,
+            minTokens: 50_000,
+            reserve: 20,
+        });
     });
 
     test(`fold a file that set only some, leaving the rest to the defaults`, () => {
         const converted = convertDocument(SETTINGS_HISTORY, `object`, { keepWarmReserve: 30 }, true);
         expect(converted.value).toEqual({ keepWarm: { reserve: 30 } });
-        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({ auto: false, subagents: true, hours: 4, minTokens: 100_000, reserve: 30 });
+        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({
+            auto: false,
+            subagents: true,
+            hours: 4,
+            minTokens: 100_000,
+            reserve: 30,
+        });
     });
 
     test(`leave a file already in the new shape alone`, () => {
@@ -123,14 +154,24 @@ describe(`the folded keep-warm settings`, () => {
 
 // Tool-result clearing lost its A/B and was removed (2026-10-12); a file that still switches it on reads, without it.
 test(`a stored tool-result clearing switch is dropped, and the rest of the file kept`, () => {
-    const converted = convertDocument(SETTINGS_HISTORY, `object`, { workspaceMap: true, toolResultClearing: true, toolResultClearingHoldout: 0.5 }, true);
+    const converted = convertDocument(
+        SETTINGS_HISTORY,
+        `object`,
+        { workspaceMap: true, toolResultClearing: true, toolResultClearingHoldout: 0.5 },
+        true,
+    );
     expect(converted.value).toEqual({ workspaceMap: true });
     expect(SandboxSettingsSchema.parse(converted.value).workspaceMap).toBe(true);
 });
 
 // The field notes were removed (2026-11-06); a file that still switches them on reads, without them.
 test(`stored field-notes settings are dropped, and the rest of the file kept`, () => {
-    const converted = convertDocument(SETTINGS_HISTORY, `object`, { workspaceMap: true, fieldNotes: true, fieldNotesBudget: 4000, fieldNotesHoldout: 0.5 }, true);
+    const converted = convertDocument(
+        SETTINGS_HISTORY,
+        `object`,
+        { workspaceMap: true, fieldNotes: true, fieldNotesBudget: 4000, fieldNotesHoldout: 0.5 },
+        true,
+    );
     expect(converted.value).toEqual({ workspaceMap: true });
     expect(SandboxSettingsSchema.parse(converted.value).workspaceMap).toBe(true);
 });
@@ -201,7 +242,12 @@ describe(`per-job model lists`, () => {
     });
 
     test(`share a setup where they held one list, which becomes the preset most of them suit`, () => {
-        const converted = convertDocument(SETTINGS_HISTORY, `object`, { modelRoles: { "commit-message": [haiku], "session-title": [haiku], "pipeline-fix": [opus], "handoff-summary": [sol] } }, true);
+        const converted = convertDocument(
+            SETTINGS_HISTORY,
+            `object`,
+            { modelRoles: { "commit-message": [haiku], "session-title": [haiku], "pipeline-fix": [opus], "handoff-summary": [sol] } },
+            true,
+        );
         expect(converted.value).toEqual({
             modelSetups: [
                 { id: `low`, pins: [haiku] },
@@ -226,7 +272,9 @@ describe(`per-job model lists`, () => {
     });
 
     test(`read once, and a file already in setups is left alone`, () => {
-        expect(convertDocument(SETTINGS_HISTORY, `object`, { modelSetups: [{ id: `low`, pins: [haiku] }], roleSetups: {} }, true).changes).toEqual([]);
+        expect(convertDocument(SETTINGS_HISTORY, `object`, { modelSetups: [{ id: `low`, pins: [haiku] }], roleSetups: {} }, true).changes).toEqual(
+            [],
+        );
     });
 });
 
@@ -313,9 +361,18 @@ describe(`default job setups`, () => {
     });
 
     test(`a choice for an extension's job is kept through a save, whether or not anything declares it now`, () => {
-        const saved = SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `low`, "deployment-fix": `medium`, "saldeo-reconcile": `high` } });
+        const saved = SandboxSettingsSchema.parse({
+            roleSetups: { "commit-message": `low`, "deployment-fix": `medium`, "saldeo-reconcile": `high` },
+        });
         const written = SandboxSettingsWriteSchema.parse({ ...saved, productAnalytics: false });
         expect(written.roleSetups).toEqual({ "commit-message": `low`, "deployment-fix": `medium`, "saldeo-reconcile": `high` });
         expect(rolePins(written, `deployment-fix`, sources)).toEqual([{ provider: `claude`, model: `claude-sonnet-5` }]);
     });
+});
+
+// Files written during the removed guidance experiment still load through settings history.
+test("retires guidance experiment settings while preserving other owner settings", () => {
+    const converted = convertDocument(SETTINGS_HISTORY, `object`, { guidanceLean: false, guidanceLeanHoldout: 0.3, guidanceOnDemand: false }, true);
+    expect(converted.value).toEqual({ guidanceOnDemand: false });
+    expect(converted.changes).toHaveLength(2);
 });

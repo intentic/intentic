@@ -42,27 +42,23 @@ const UNTIL_WORDS =
 
 // What a pattern names a wait on anything but one command with.
 const PATTERN_ON_ONE_COMMAND =
-    "`until` as a pattern reads one background command's output: name that command's ID as `target`. A subagent, \"any\", \"all\" or `targets` take until as states.";
+    '`until` as a pattern reads one background command\'s output: name that command\'s ID as `target`. A subagent, "any", "all" or `targets` take until as states.';
 
 const NOTHING_TO_WAIT_FOR =
     "Nothing to wait for: no subagent or background command of this conversation is still running under that id, or its ending was already reported.";
 
-// What the wait tool tells the model it does, in one place outside the server it is mounted on. Cut by half on
-// 2026-11-30, since every turn that may delegate sends it with every request: each rule kept stops a failure seen in
-// turns (building on an unchecked report, waiting forever on a prompt or a handed question, re-giving a paused child's
-// task, reading logs between waits), and how `until` matches is that field's own.
 const WAIT_WORDS =
     "Wait until work you started here needs you: a subagent, or a command you ran with run_in_background. Returns when " +
     "the target is blocked on input (a question or permission) or finishes. For an agent: its status, its last `report`, " +
     "`verification` (whether anything checked that work: `verified`, " +
-    "`unproven`, `failing` or `no-code`; read it before building on the report, which is a claim, not a result) and " +
+    "`unproven`, `failing` or `no-code`) and " +
     "`landing` (in your checkout already, or held where it clashed with your edits, for merge). An agent `paused` has not " +
-    "finished: the sandbox runs it again by itself, so cancel it before giving its task to another. For a command: its " +
+    "finished: the sandbox runs it again by itself, until cancelled. For a command: its " +
     "exit code, output tail and full log file; one sitting at a prompt returns `blocked` with `waitingForInput`, and " +
     'waiting again will not end it. Target one id or "any"; `targets`, or "all" for every child still running, waits on ' +
     "several as one and comes back early only for trouble, so a fan-out costs one wake. A question already handed to you " +
-    "is not handed again: answer it, or the wait parks. Use this instead of sleeping or polling. On timeout it returns " +
-    "`progress`, what moved since your last wait: call it again, as there is nothing to look up between waits. It returns " +
+    "is not handed again: the wait parks until it is answered. On timeout it returns " +
+    "`progress`, what moved since your last wait: it remains available to wait again. It returns " +
     "early with outcome `message` when something is said into your turn.";
 
 export interface WaitToolDeps {
@@ -91,13 +87,15 @@ const waitOnMany = async (
     timeoutMs: number,
 ): Promise<ChildrenWaitAnswer & { readonly jobs?: readonly object[]; readonly job?: object }> => {
     const mixed = targets?.some((id) => backgroundJobOf(deps.conversations, conversationId, id) !== undefined) === true;
-    const many = mixed && targets !== undefined
-        ? await waitForNamedWork(deps.conversations, conversationId, { targets, until: DEFAULT_UNTIL, timeoutMs, signal: deps.signal })
-        : await waitForChildren(deps.conversations, conversationId, { ...opt("targets", targets), timeoutMs, signal: deps.signal });
+    const many =
+        mixed && targets !== undefined
+            ? await waitForNamedWork(deps.conversations, conversationId, { targets, until: DEFAULT_UNTIL, timeoutMs, signal: deps.signal })
+            : await waitForChildren(deps.conversations, conversationId, { ...opt("targets", targets), timeoutMs, signal: deps.signal });
     const said = childrenWaitAnswer(many, deps.lookups);
-    const command = "job" in many && many.job !== undefined
-        ? workWaitAnswer({ outcome: many.outcome === "failed" ? "finished" : many.outcome, job: many.job }, deps.lookups)
-        : {};
+    const command =
+        "job" in many && many.job !== undefined
+            ? workWaitAnswer({ outcome: many.outcome === "failed" ? "finished" : many.outcome, job: many.job }, deps.lookups)
+            : {};
     // A timeout's progress already says each command's last lines.
     const told = (job: JobReport): object => (many.progress === undefined ? job : untailed(job));
     return {
@@ -166,19 +164,19 @@ export const waitTool = (deps: WaitToolDeps) =>
                 .string()
                 .min(1)
                 .optional()
-                .describe('A subagent\'s id (from spawn, or your runtime\'s own agent call), a background command\'s ID, "any" or "all". Leave it out with `targets`.'),
-            targets: z
-                .array(z.string().min(1))
-                .min(1)
-                .optional()
-                .describe("Several subagent or background command ids, waited on as one."),
+                .describe(
+                    'A subagent\'s id (from spawn, or your runtime\'s own agent call), a background command\'s ID, "any" or "all". Leave it out with `targets`.',
+                ),
+            targets: z.array(z.string().min(1)).min(1).optional().describe("Several subagent or background command ids, waited on as one."),
             until: UntilSchema.describe(UNTIL_WORDS),
             timeoutSeconds: z.number().optional().describe(`Default ${DEFAULT_TIMEOUT_S}; clamped to 5..${MAX_TIMEOUT_S} seconds`),
         },
         async (args) => {
             const told = (json: string) => asText(deps.answerText?.(json) ?? json);
             if (deps.conversationId === undefined) {
-                return asText(JSON.stringify({ outcome: "unknown-target", note: "This turn has no conversation, so it has no children to wait on." }));
+                return asText(
+                    JSON.stringify({ outcome: "unknown-target", note: "This turn has no conversation, so it has no children to wait on." }),
+                );
             }
             const asked = untilAsked(args.until);
             if ("refused" in asked) {

@@ -14,7 +14,14 @@ import type { TurnContext } from "../../providers/adapter.js";
 import { planTurn } from "../../run/turn/turn-plan.js";
 import { base, codexServices, context, turn, wire } from "../../run/turn/turn-plan.testing.js";
 import { DISPATCHED_CHILD_NOTES } from "../../../runners/held-turns/dispatched-child-notes.js";
-import { asksForEvidence, type ChildPreambleFacts, type ChildTurn, childArtifactsDir, childNoteFor, childPreambleText } from "../starting/child-preamble.js";
+import {
+    asksForEvidence,
+    type ChildPreambleFacts,
+    type ChildTurn,
+    childArtifactsDir,
+    childNoteFor,
+    childPreambleText,
+} from "../starting/child-preamble.js";
 import { withBrief } from "../starting/child-brief.js";
 import { CHILDREN } from "../child-records.js";
 import { childRecordOf } from "../child-spec.js";
@@ -39,7 +46,13 @@ const FACTS: ChildPreambleFacts = {
     landing: "parent",
     artifacts: ARTIFACTS,
     siblings: [
-        { id: "sub-net", task: "Netcode rollback", status: "running", after: undefined, files: ["game/net/a.rs", "game/net/b.rs", "game/net/c.rs", "game/net/d.rs"] },
+        {
+            id: "sub-net",
+            task: "Netcode rollback",
+            status: "running",
+            after: undefined,
+            files: ["game/net/a.rs", "game/net/b.rs", "game/net/c.rs", "game/net/d.rs"],
+        },
         { id: "sub-ui", task: "Lobby screen", status: "pending", after: ["you", "sub-net"], files: [] },
     ],
     moreSiblings: 2,
@@ -57,38 +70,31 @@ describe("the note's text", () => {
                 "",
                 "You are `sub-kid`, a subagent of `conv-lead`. The sandbox adds this note to every subagent's first message; your parent wrote only the task.",
                 "",
-                '- Who reads you: your parent, not a person. It briefed this task, answers your question card and reads your final report, so where your instructions say "the user", read your parent. Decide what you can yourself and ask it only what is genuinely its call. The paragraphs on redirecting a person\'s message and on keeping a rule the owner states do not apply: your brief is your parent\'s words.',
-                "- Instructions: `AGENTS.md` is already in your instructions: do not read it again. Not in your instructions, so read a repository's own before you change it: `game/AGENTS.md`.",
-                "- Your work: do not commit or push. When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
-                `- Artifacts (screenshots, logs, probe scripts) go in \`${ARTIFACTS}/\`, never in a repository.`,
+                "- Your parent supplied this task, receives your question cards and reads your final response.",
+                "- Instructions: `AGENTS.md` is already in your instructions. Repository instruction files not included here: `game/AGENTS.md`.",
+                "- Your work: When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
+                `- Artifacts (screenshots, logs, probe scripts) go in \`${ARTIFACTS}/\`.`,
                 "- You started once `sub-art` had finished: its work is in your checkout already.",
                 "- Siblings, your parent's other subagents, as they stood when this turn began:",
                 '  - `sub-net` ("Netcode rollback"): running; changed, not landed: `game/net/a.rs`, `game/net/b.rs`, `game/net/c.rs`, 1 more',
                 '  - `sub-ui` ("Lobby screen"): pending, starts after you, `sub-net`',
                 "  - and 2 more (`agents ls`)",
-                "  Ask your parent before you edit a file a sibling is changing.",
                 "- Builds and tests:",
-                "  - The heavy-command queue sets build and test parallelism (cargo's `-j` and test threads included) and takes turns across conversations: pass no `-j` and take no turns by hand.",
-                "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run.",
+                "  - The heavy-command queue sets build and test parallelism (cargo's `-j` and test threads included) and takes turns across conversations.",
+                "  - `quiet -- <command>` runs one command at a time sandbox-wide after every running build ends.",
                 "  - `base run <command>` runs a command at the commit your work started from, to tell a failure you caused from one you found.",
-                "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours.",
-                "- Tests: the ones the task asks for or the change plainly needs, a few focused cases; not one per sentence of the task.",
-                "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their results, decisions the task left open, what you did not verify.",
+                "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too.",
             ].join("\n"),
         );
-        // 350 until 2026-12-01, when the tests line (19 words) asked for tests in proportion to the change; 366 until
-        // 2026-12-03, when who reads a child moved here from its system prompt, so a child's prompt is its parent's.
-        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(436);
+        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(310);
     });
 
     // What the guidance said to a child in place of its paragraphs for a person until 2026-12-03 (child-prompt-parity.test.ts):
     // those paragraphs now stay in its system prompt, its parent's word for word, and this line says who they mean.
     it("tells a child its parent answers it, and a Claude Code child not to plan", () => {
-        expect(childPreambleText(FACTS)).toContain("your parent, not a person. It briefed this task, answers your question card and reads your final report");
+        expect(childPreambleText(FACTS)).toContain("Your parent supplied this task, receives your question cards and reads your final response");
         expect(childPreambleText(FACTS)).not.toContain("plan mode");
-        expect(childPreambleText({ ...FACTS, planMode: true })).toContain(
-            "what is genuinely its call. Do not enter plan mode: a plan's approval waits for the owner, not your parent. The paragraphs",
-        );
+        expect(childPreambleText({ ...FACTS, planMode: true })).toContain("Plan approvals go to the owner rather than your parent.");
     });
 
     // 2026-11-30: children told of a folder wrote evidence files for coding items nobody asked to see. The guidance every
@@ -126,7 +132,7 @@ describe("the note's text", () => {
 
     it("tells a scoped child what is present and where its work belongs", () => {
         expect(childPreambleText({ ...FACTS, scope: ["FIRMA/KADRY/Umowy", "src"] })).toContain(
-            "- Checkout scope: only `FIRMA/KADRY/Umowy`, `src` and repository root-level files are present. Keep your changes within those folders; work outside them does not belong to this child.",
+            "- Checkout scope: only `FIRMA/KADRY/Umowy`, `src` and repository root-level files are present.",
         );
     });
 });
@@ -153,10 +159,20 @@ const family = (brief = BRIEF) => {
     settleSpawnedChild(conversations, "sub-old", { status: "completed", report: "Audited." });
     openSpawnedChild(roster, { id: "sub-ui", description: "Lobby screen", ...CODEX, spawnDepth: 1 });
     noteSpawnedChild(conversations, "sub-ui", { status: "pending", summary: "Waiting after `sub-kid`." });
-    conversations.holdings(CHILDREN).hold(PARENT, "sub-ui", { ...childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: "Lobby", ...CODEX }, 1, "after"), after: ["sub-kid"] }, "sub-ui");
+    conversations
+        .holdings(CHILDREN)
+        .hold(
+            PARENT,
+            "sub-ui",
+            { ...childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: "Lobby", ...CODEX }, 1, "after"), after: ["sub-kid"] },
+            "sub-ui",
+        );
     const inFlight = { pathsOf: (id: string) => (id === "sub-net" ? ["game/net/rollback.rs"] : []) };
     // The parent works in a checkout of its own here, so the child's work comes back into it.
-    const agents = { entry: (id: string) => (id === PARENT ? conversationEntry({ id, placement: { kind: "worktree", branch: "agent/lead", repos: [] } }) : undefined) };
+    const agents = {
+        entry: (id: string) =>
+            id === PARENT ? conversationEntry({ id, placement: { kind: "worktree", branch: "agent/lead", repos: [] } }) : undefined,
+    };
     return { conversations, kid, deps: { conversations, agents, inFlight, memoryFiles: workspaceMemoryFiles } };
 };
 
@@ -176,18 +192,25 @@ describe("the note a spawned child's turn opens with", () => {
         const root = await workspace();
         const { deps } = family();
         const note = await childNoteFor(deps, childTurn(root));
-        const installed = { queue: await onPath("queue-run"), quiet: await onPath("quiet"), base: await onPath("base"), digest: await onPath("agent-output-filter") };
+        const installed = {
+            queue: await onPath("queue-run"),
+            quiet: await onPath("quiet"),
+            base: await onPath("base"),
+            digest: await onPath("agent-output-filter"),
+        };
 
         expect(note?.title).toBe(CHILD_NOTE_TITLE);
         const text = note?.text ?? "";
-        expect(text).toContain("- Instructions: `AGENTS.md` is already in your instructions: do not read it again. Not in your instructions, so read a repository's own before you change it: `game/AGENTS.md`.");
+        expect(text).toContain(
+            "- Instructions: `AGENTS.md` is already in your instructions. Repository instruction files not included here: `game/AGENTS.md`.",
+        );
         expect(text).not.toContain("CLAUDE.md");
         expect(text).toContain("the sandbox brings your changes into your parent's checkout");
         // A code task's brief asks for no evidence, so no folder is offered for any; one that asks is told where it goes.
         expect(text).not.toContain(childArtifactsDir("sub-kid"));
         const asking = "Restyle the lobby and attach a screenshot of each state.";
         const shown = await childNoteFor(family(asking).deps, childTurn(root, { prompt: asking }));
-        expect(shown?.text).toContain(`- Artifacts (screenshots, logs, probe scripts) go in \`${childArtifactsDir("sub-kid")}/\`, never in a repository.`);
+        expect(shown?.text).toContain(`- Artifacts (screenshots, logs, probe scripts) go in \`${childArtifactsDir("sub-kid")}/\`.`);
         // Live first, then the ones that ended; this child itself is not its own sibling, and one waiting after it says so.
         expect(text).toContain('\n  - `sub-net` ("Netcode rollback"): running; changed, not landed: `game/net/rollback.rs`\n');
         expect(text).toContain('\n  - `sub-ui` ("Lobby screen"): pending, starts after you\n');
@@ -215,7 +238,9 @@ describe("the note a spawned child's turn opens with", () => {
         const root = await workspace();
         const { deps, kid } = family();
         // The brief re-sent ahead of the parent's message, no model having read it yet (child-brief.ts).
-        expect(await childNoteFor(deps, childTurn(root, { prompt: withBrief(kid, "There is room now: carry on.") }))).toMatchObject({ title: CHILD_NOTE_TITLE });
+        expect(await childNoteFor(deps, childTurn(root, { prompt: withBrief(kid, "There is room now: carry on.") }))).toMatchObject({
+            title: CHILD_NOTE_TITLE,
+        });
         // A re-run opening a fresh session on the turn that carried it: that session never read it.
         kid.briefRead = true;
         expect(await childNoteFor(deps, childTurn(root))).toMatchObject({ title: CHILD_NOTE_TITLE });

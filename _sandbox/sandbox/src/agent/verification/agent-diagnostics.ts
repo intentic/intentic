@@ -131,8 +131,8 @@ const staleNote = (missing: readonly string[]): string =>
     `${missing.length === 1 ? "is" : "are"} not installed (${missing.slice(0, NAMED_MISSING).join(", ")}${
         missing.length > NAMED_MISSING ? `, and ${missing.length - NAMED_MISSING} more` : ""
     }). Unresolved-import errors naming ${missing.length === 1 ? "it" : "those"} are the install being behind, not ` +
-    "a mistake in this code: do not edit working source to satisfy one. `mcp__deps__status` says whether the daemon " +
-    "is already repairing it; otherwise run the package's own install and check again.";
+    "a mistake in this code. `mcp__deps__status` reports whether the daemon " +
+    "is already repairing it.";
 
 // A second reader of an edit: what a `file.edited` rule's command says about the file. `how` names what changed it;
 // undefined means nothing to say.
@@ -247,7 +247,7 @@ export const editDiagnostics = (
         if (repeat && qualifier === undefined) {
             return undefined;
         }
-        return `Python diagnostics for ${file} after ${how}:\n${errors}\n${qualifier === undefined ? "" : `${qualifier}\n`}Fix the errors ${how} introduced before finishing.`;
+        return `Python diagnostics for ${file} after ${how}:\n${errors}\n${qualifier === undefined ? "" : `${qualifier}\n`}`;
     };
     // Everything to say about one file after one edit call: python's check when it is python, then every reviewer, each
     // gating itself, all at once. A TypeScript file is only remembered for the turn's end.

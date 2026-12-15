@@ -376,7 +376,10 @@ test("tool search reaches the CLI as the turn decided it, and never past a trans
     await collect(request, capture);
     expect(captured.at(-1)?.env?.["ENABLE_TOOL_SEARCH"]).toBe(ambient("ENABLE_TOOL_SEARCH"));
 
-    await collect({ ...request, credential: { kind: "claude-oauth", token: "tok", gateway }, policy: { ...request.policy, toolSearch: true } }, capture);
+    await collect(
+        { ...request, credential: { kind: "claude-oauth", token: "tok", gateway }, policy: { ...request.policy, toolSearch: true } },
+        capture,
+    );
     expect(captured.at(-1)?.env?.["ENABLE_TOOL_SEARCH"]).toBe("true");
 
     await collect({ ...request, policy: { ...request.policy, toolSearch: false } }, capture);
@@ -487,9 +490,8 @@ test("a spawned child's or an unattended turn lets a foreground Bash call run an
     }
 });
 
-// Claude Code hides the Task* tools unless CLAUDE_CODE_ENABLE_TASKS is set, while CHECKLIST_GUIDANCE still tells the
-// model to look for them; both halves are asserted together.
-test("every turn pins the checklist tools on, and says so in the prompt it pins them for", async () => {
+// Claude Code exposes the optional task tools on every turn.
+test("every turn exposes the task tools", async () => {
     const captured: Options[] = [];
     const capture: QueryFn = async function* (args) {
         captured.push(args.options);
@@ -502,7 +504,6 @@ test("every turn pins the checklist tools on, and says so in the prompt it pins 
     expect(captured.at(-1)?.env?.["CLAUDE_CODE_ENABLE_TODO_TOOLS"]).toBe("1");
     // Enables the Task* half of the tool family, the one the prompt names and task-checklist.ts parses.
     expect(captured.at(-1)?.env?.["CLAUDE_CODE_ENABLE_TASKS"]).toBe("1");
-    expect(captured.at(-1)?.systemPrompt as string).toContain("select:TaskCreate,TaskUpdate,TaskList");
 });
 
 // The CLI keeps the token it started with; a stored account's turn sends through the gateway, which spends the
@@ -519,7 +520,11 @@ test("a stored account's turn sends through the gateway as Anthropic's API, and 
     const relay = "http://127.0.0.1:8790/privacy/gateway/relay.sig";
 
     await collect({ ...request, credential: { kind: "claude-oauth", token: "tok-1", relay } }, capture);
-    expect(captured.at(-1)?.env).toMatchObject({ CLAUDE_CODE_OAUTH_TOKEN: "tok-1", ANTHROPIC_BASE_URL: relay, _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "1" });
+    expect(captured.at(-1)?.env).toMatchObject({
+        CLAUDE_CODE_OAUTH_TOKEN: "tok-1",
+        ANTHROPIC_BASE_URL: relay,
+        _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "1",
+    });
     expect(captured.at(-1)?.settings).toMatchObject({ env: { ANTHROPIC_BASE_URL: relay, _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL: "1" } });
 
     const gateway = "http://127.0.0.1:8790/privacy/gateway/shield.sig";
@@ -570,14 +575,12 @@ test("a request with no mode runs Intentic's prompt, and each mode reaches the S
     await collect(request, capture);
     const intentic = captured.at(-1)?.systemPrompt as string;
     expect(intentic.startsWith("For actions that are hard to reverse, confirm first.")).toBe(true);
-    expect(intentic).toContain("AskUserQuestion");
-    expect(intentic).toContain("TaskCreate");
     expect(intentic).toContain("mcp__web__browser_take_screenshot");
 
     await collect({ ...request, spec: { ...request.spec, systemPromptMode: "claude" } }, capture);
     const preset = captured.at(-1)?.systemPrompt as { type: string; preset: string; append: string };
     expect(preset).toMatchObject({ type: "preset", preset: "claude_code" });
-    expect(preset.append).toContain("AskUserQuestion");
+    expect(preset.append).toContain("You run inside Intentic");
 
     await collect({ ...request, spec: { ...request.spec, systemPromptMode: "claude", systemAppend: "## Delegating\nUse codex exec." } }, capture);
     const withAppend = captured.at(-1)?.systemPrompt as { append: string };
@@ -598,7 +601,7 @@ test("hook sets are concatenated per event, not overwritten", () => {
     expect(merged.PostToolUse).toHaveLength(1);
 });
 
-test("every turn registers the install steer and the post-edit diagnostics hook", async () => {
+test("every turn registers the command hooks and edit diagnostics", async () => {
     const captured: Options[] = [];
     const capture: QueryFn = async function* (args) {
         captured.push(args.options);
@@ -731,7 +734,20 @@ const decide = async (
                     continue;
                 }
                 for (const hook of matcher.hooks) {
-                    const output = await hook({ hook_event_name: "PostToolUse", tool_name: call.tool, tool_input: {}, tool_response: {}, tool_use_id: "call-ExitPlanMode", session_id: "s", transcript_path: "", cwd: WORKSPACE_ROOT }, "call-ExitPlanMode", { signal: turn.signal });
+                    const output = await hook(
+                        {
+                            hook_event_name: "PostToolUse",
+                            tool_name: call.tool,
+                            tool_input: {},
+                            tool_response: {},
+                            tool_use_id: "call-ExitPlanMode",
+                            session_id: "s",
+                            transcript_path: "",
+                            cwd: WORKSPACE_ROOT,
+                        },
+                        "call-ExitPlanMode",
+                        { signal: turn.signal },
+                    );
                     if ("hookSpecificOutput" in output && output.hookSpecificOutput?.hookEventName === "PostToolUse") {
                         approvalContext = output.hookSpecificOutput.additionalContext;
                     }
@@ -1169,7 +1185,10 @@ test("any other non-success result is the harness failing, and says so", async (
 test("a rate_limit assistant error is tagged with a code and a human message, not a bare crash line", async () => {
     // The CLI's own sentence for a spent window, as the title namer's suite has it (title-namer.test.ts).
     const spent = "You've hit your session limit · resets 11:50pm (UTC)";
-    const events = await collect(request, fakeQuery({ type: "assistant", session_id: "s", error: "rate_limit", message: { content: [{ type: "text", text: spent }] } }));
+    const events = await collect(
+        request,
+        fakeQuery({ type: "assistant", session_id: "s", error: "rate_limit", message: { content: [{ type: "text", text: spent }] } }),
+    );
     expect(events).toEqual([
         { kind: "session", sessionId: "s" },
         {
@@ -1183,7 +1202,13 @@ test("a rate_limit assistant error is tagged with a code and a human message, no
     // With no words at all, nothing shows an allowance spent: a throttle, said in the sandbox's own words.
     const bare = await collect(request, fakeQuery({ type: "assistant", session_id: "s", error: "rate_limit", message: { content: [] } }));
     expect(bare.filter((event) => event.kind === "error")).toEqual([
-        { kind: "error", code: "provider-outage", throttle: true, message: expect.stringMatching(/^The provider is rate-limiting this model for now/u), own: true },
+        {
+            kind: "error",
+            code: "provider-outage",
+            throttle: true,
+            message: expect.stringMatching(/^The provider is rate-limiting this model for now/u),
+            own: true,
+        },
     ]);
 });
 
@@ -1260,19 +1285,29 @@ test("the CLI's own category codes a refused credential or a disabled seat, word
 // CLI's "Not logged in" read as a Claude sign-in to reconnect, on a chat that has none (2026-11-07). Said as the key.
 test("a routed turn sent with no key is refused as the missing key, never as a sign-in to reconnect", async () => {
     const said = "Not logged in · Please run /login";
-    const refused = fakeQuery({ type: "assistant", session_id: "s", error: "authentication_failed", message: { content: [{ type: "text", text: said }] } });
+    const refused = fakeQuery({
+        type: "assistant",
+        session_id: "s",
+        error: "authentication_failed",
+        message: { content: [{ type: "text", text: said }] },
+    });
     const keyless = {
         ...request,
         spec: { ...request.spec, model: "claude-opus-5-5" },
         credential: { kind: "routed" as const, baseUrl: "https://api.anthropic.com", authToken: "" },
     };
     const events = await collect(keyless, refused);
-    expect(events).toContainEqual(expect.objectContaining({ kind: "error", code: "model-unavailable", message: expect.stringContaining("No API key is set") }));
+    expect(events).toContainEqual(
+        expect.objectContaining({ kind: "error", code: "model-unavailable", message: expect.stringContaining("No API key is set") }),
+    );
     // A key that is there and refused stays the credential refusal it was.
     const keyed = { ...keyless, credential: { ...keyless.credential, authToken: "sk-ant-1" } };
-    expect(await collect(keyed, fakeQuery({ type: "assistant", session_id: "s", error: "authentication_failed", message: { content: [{ type: "text", text: said }] } }))).toContainEqual(
-        expect.objectContaining({ kind: "error", code: "claude-token-refused" }),
-    );
+    expect(
+        await collect(
+            keyed,
+            fakeQuery({ type: "assistant", session_id: "s", error: "authentication_failed", message: { content: [{ type: "text", text: said }] } }),
+        ),
+    ).toContainEqual(expect.objectContaining({ kind: "error", code: "claude-token-refused" }));
 });
 
 // 5xx/socket failures (server_error) and pre-retry capacity refusals (overloaded) are both coded provider-outage,
@@ -1394,7 +1429,16 @@ test("a spent allowance ending the stream interrupts the CLI's backoff rather th
         Object.assign(
             (async function* () {
                 // SAFETY: the fields the fold reads off an api_retry, as the CLI sends them.
-                yield { type: "system", subtype: "api_retry", session_id: "s", attempt: 1, max_retries: 10, retry_delay_ms: 3 * 3_600_000, error_status: 429, error: "rate_limit" } as SDKMessage;
+                yield {
+                    type: "system",
+                    subtype: "api_retry",
+                    session_id: "s",
+                    attempt: 1,
+                    max_retries: 10,
+                    retry_delay_ms: 3 * 3_600_000,
+                    error_status: 429,
+                    error: "rate_limit",
+                } as SDKMessage;
             })(),
             {
                 interrupt: async () => {
@@ -1413,7 +1457,15 @@ test("a spent allowance ending the stream interrupts the CLI's backoff rather th
    horizon is the provider slowing requests down: ridden out live, as any retry is, and past the in-turn bound an outage
    marked as the throttle it was, never a spent allowance. */
 test("a rate-limited retry with a short wait is ridden out live, not ended as a spent allowance", async () => {
-    const throttled = { type: "system", subtype: "api_retry", session_id: "s", max_retries: 10, retry_delay_ms: 2_000, error_status: 429, error: "rate_limit" } as const;
+    const throttled = {
+        type: "system",
+        subtype: "api_retry",
+        session_id: "s",
+        max_retries: 10,
+        retry_delay_ms: 2_000,
+        error_status: 429,
+        error: "rate_limit",
+    } as const;
     const events = await collect(request, fakeQuery({ ...throttled, attempt: 1 }));
     expect(events).toEqual([
         { kind: "session", sessionId: "s" },
@@ -1422,7 +1474,13 @@ test("a rate-limited retry with a short wait is ridden out live, not ended as a 
     ]);
     const storm = await collect(request, fakeQuery({ ...throttled, attempt: 8 }));
     expect(storm.filter((event) => event.kind === "error")).toEqual([
-        { kind: "error", code: "provider-outage", throttle: true, message: expect.stringMatching(/rate-limited 8 requests.*HTTP 429.*nothing it said shows an allowance spent/u), own: true },
+        {
+            kind: "error",
+            code: "provider-outage",
+            throttle: true,
+            message: expect.stringMatching(/rate-limited 8 requests.*HTTP 429.*nothing it said shows an allowance spent/u),
+            own: true,
+        },
     ]);
 });
 
@@ -1595,8 +1653,20 @@ test("a stream whose result accounted for its messages owes nothing more", async
     const events = await collect(
         request,
         fakeQuery(
-            { type: "assistant", session_id: "s", parent_tool_use_id: null, message: { id: "m1", content: [], usage: { input_tokens: 5, output_tokens: 9 } } },
-            { type: "result", subtype: "success", session_id: "s", usage: { input_tokens: 5, output_tokens: 9 }, total_cost_usd: 0.01, modelUsage: {} },
+            {
+                type: "assistant",
+                session_id: "s",
+                parent_tool_use_id: null,
+                message: { id: "m1", content: [], usage: { input_tokens: 5, output_tokens: 9 } },
+            },
+            {
+                type: "result",
+                subtype: "success",
+                session_id: "s",
+                usage: { input_tokens: 5, output_tokens: 9 },
+                total_cost_usd: 0.01,
+                modelUsage: {},
+            },
         ),
     );
     expect(events.filter((event) => event.kind === "usage")).toEqual([expect.objectContaining({ kind: "usage", inputTokens: 5, outputTokens: 9 })]);
@@ -1650,7 +1720,12 @@ test.each([
     const events = await collect(
         {
             ...request,
-            credential: { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local", allowance: { vendor: "Google", capacity: async () => capacity } },
+            credential: {
+                kind: "routed",
+                baseUrl: "http://127.0.0.1:8788",
+                authToken: "local",
+                allowance: { vendor: "Google", capacity: async () => capacity },
+            },
         },
         fakeQuery({ ...retryFrame, retry_delay_ms: 620, error: "rate_limit" }),
     );
@@ -1715,10 +1790,21 @@ test("a routed refusal takes the translator's own reset_seconds over the recorde
    (limit-cause.ts). 2026-11-19: each was a spent allowance, filed against the account until something answered it. */
 describe("a rate_limit assistant error is a spent allowance only on evidence", () => {
     const refusedWith = (text: string) =>
-        fakeQuery({ type: "assistant", session_id: "s", parent_tool_use_id: null, error: "rate_limit", message: { content: [{ type: "text", text }] } });
+        fakeQuery({
+            type: "assistant",
+            session_id: "s",
+            parent_tool_use_id: null,
+            error: "rate_limit",
+            message: { content: [{ type: "text", text }] },
+        });
     const routedOn = (capacity: FleetCapacity) => ({
         ...request,
-        credential: { kind: "routed" as const, baseUrl: "http://127.0.0.1:8788", authToken: "local", allowance: { vendor: "Google", capacity: async () => capacity } },
+        credential: {
+            kind: "routed" as const,
+            baseUrl: "http://127.0.0.1:8788",
+            authToken: "local",
+            allowance: { vendor: "Google", capacity: async () => capacity },
+        },
     });
     const errors = (events: readonly AgentEvent[]) => events.filter((event) => event.kind === "error");
 
@@ -1737,10 +1823,13 @@ describe("a rate_limit assistant error is a spent allowance only on evidence", (
     });
 
     test("the translator's own reset is spent past a retry's horizon, and a throttle short of it", async () => {
-        const cooldown = (seconds: number) => `API Error: 429 {"error":{"code":"model_cooldown","message":"${THROTTLE_WORDS.translator}","reset_seconds":${seconds}}}`;
+        const cooldown = (seconds: number) =>
+            `API Error: 429 {"error":{"code":"model_cooldown","message":"${THROTTLE_WORDS.translator}","reset_seconds":${seconds}}}`;
         const serving = routedOn({ kind: "serving", serving: 2, accounts: 31 });
         expect(errors(await collect(serving, refusedWith(cooldown(1_800))))).toEqual([expect.objectContaining({ code: "rate_limit" })]);
-        expect(errors(await collect(serving, refusedWith(cooldown(20))))).toEqual([expect.objectContaining({ code: "provider-outage", throttle: true })]);
+        expect(errors(await collect(serving, refusedWith(cooldown(20))))).toEqual([
+            expect.objectContaining({ code: "provider-outage", throttle: true }),
+        ]);
     });
 });
 
@@ -2037,7 +2126,10 @@ test("the first main-thread request's cache reading goes out at once and rides t
     const start = (read: number, written: number) => ({
         type: "stream_event",
         session_id: "s",
-        event: { type: "message_start", message: { model: "m", usage: { input_tokens: 10, cache_read_input_tokens: read, cache_creation_input_tokens: written } } },
+        event: {
+            type: "message_start",
+            message: { model: "m", usage: { input_tokens: 10, cache_read_input_tokens: read, cache_creation_input_tokens: written } },
+        },
     });
     const events = await collect(
         request,
@@ -2061,7 +2153,12 @@ test("a cache refresh forks its session unsaved, answers once, refuses every too
     };
     await collect({ ...request, policy: { ...request.policy, keepWarm: true } }, capture as unknown as QueryFn);
     const [options] = captured;
-    expect(options).toMatchObject({ forkSession: true, persistSession: false, maxTurns: 1, settings: expect.objectContaining({ disableAllHooks: true }) });
+    expect(options).toMatchObject({
+        forkSession: true,
+        persistSession: false,
+        maxTurns: 1,
+        settings: expect.objectContaining({ disableAllHooks: true }),
+    });
     expect(Object.keys(options?.hooks ?? {})).toEqual(["PreToolUse"]);
 });
 
@@ -2078,7 +2175,13 @@ test("a sealed request offers no tool or server, reads no settings file, saves n
     const sealed: HarnessRequest = {
         // The loop takes the context as handed; armPlan is where a request is held to it (adapter.test.ts).
         execution: unstubbed("execution", {}),
-        spec: { prompt: "Write a commit subject.", cwd: WORKSPACE_ROOT, model: "claude-haiku-4-5", systemPromptMode: "custom", systemPrompt: "Answer with exactly what the prompt asks for." },
+        spec: {
+            prompt: "Write a commit subject.",
+            cwd: WORKSPACE_ROOT,
+            model: "claude-haiku-4-5",
+            systemPromptMode: "custom",
+            systemPrompt: "Answer with exactly what the prompt asks for.",
+        },
         policy: { sealed: true },
         tools: {},
         credential: { kind: "claude-oauth", token: "tok-xyz" },
@@ -2262,8 +2365,24 @@ test("a background command whose notice arrived after the model's last request i
 // The CLI's own stop of a background command (its time limit, memory running short) only signals tmux-run, which
 // outlives it: mid-turn, the sandbox ends the job for real, so what the agent is told is true.
 const cliStop = (toolUseId: string, taskId: string) => [
-    { type: "system", subtype: "task_started", session_id: "s", task_id: taskId, tool_use_id: toolUseId, task_type: "local_bash", description: "pnpm dev" },
-    { type: "system", subtype: "task_notification", session_id: "s", task_id: taskId, tool_use_id: toolUseId, status: "stopped", summary: "pnpm dev" },
+    {
+        type: "system",
+        subtype: "task_started",
+        session_id: "s",
+        task_id: taskId,
+        tool_use_id: toolUseId,
+        task_type: "local_bash",
+        description: "pnpm dev",
+    },
+    {
+        type: "system",
+        subtype: "task_notification",
+        session_id: "s",
+        task_id: taskId,
+        tool_use_id: toolUseId,
+        status: "stopped",
+        summary: "pnpm dev",
+    },
 ];
 
 // The job's exit status once the stop the fold set off has written it, waited out briefly; undefined if none came.
@@ -2533,7 +2652,11 @@ test("a steered turn whose CLI holds itself open only for a background shell end
     const after: unknown[] = [
         { type: "system", subtype: "task_notification", session_id: "s", task_id: "bsh-1", status: "stopped", summary: "pnpm dev" },
         { type: "system", subtype: "init", session_id: "s" },
-        { type: "stream_event", session_id: "s", event: { type: "content_block_delta", delta: { type: "text_delta", text: "The server hit its time limit." } } },
+        {
+            type: "stream_event",
+            session_id: "s",
+            event: { type: "content_block_delta", delta: { type: "text_delta", text: "The server hit its time limit." } },
+        },
         { type: "result", subtype: "success" },
     ];
     const holding: QueryFn = (args) => {
@@ -2564,7 +2687,9 @@ test("a steered turn whose CLI holds itself open only for a background shell end
         };
     };
     const started = Date.now();
-    const events = await withoutTheGraceWait(() => collect({ ...request, spec: { ...request.spec, conversationId: "c-shell-hold", steering } }, holding));
+    const events = await withoutTheGraceWait(() =>
+        collect({ ...request, spec: { ...request.spec, conversationId: "c-shell-hold", steering } }, holding),
+    );
     expect(events).toEqual([{ kind: "session", sessionId: "s" }, { kind: "done" }]);
     expect(drained).toEqual(["add a /ping route", "absorbed mid-turn"]);
     // The grace window, then the closed input's last one: seconds of the fake clock, never the shell's half hour.
@@ -2635,12 +2760,17 @@ const wake = {
         session_id: "s",
         tasks: [{ task_id: "bsh-1", task_type: "local_bash", description: "pnpm dev" }],
     } as SDKMessage,
-    pong: { type: "stream_event", session_id: "s", event: { type: "content_block_delta", delta: { type: "text_delta", text: "Pong." } } } as SDKMessage,
+    pong: {
+        type: "stream_event",
+        session_id: "s",
+        event: { type: "content_block_delta", delta: { type: "text_delta", text: "Pong." } },
+    } as SDKMessage,
     answered: { type: "result", subtype: "success", num_turns: 1, total_cost_usd: 0.1 } as SDKMessage,
 };
 
 // SAFETY: a steerable turn always streams its prompt (promptInput), so the fake reads it as the stream it is.
-const promptStream = (args: Parameters<QueryFn>[0]): AsyncIterator<SDKUserMessage> => (args.prompt as AsyncIterable<SDKUserMessage>)[Symbol.asyncIterator]();
+const promptStream = (args: Parameters<QueryFn>[0]): AsyncIterator<SDKUserMessage> =>
+    (args.prompt as AsyncIterable<SDKUserMessage>)[Symbol.asyncIterator]();
 
 // What the CLI does far more often: the stale notice's own run ends empty, and it goes straight on to answer the prompt.
 // Redelivering then had the agent answer twice, and the copy made the turn read as steered, so a background shell held
@@ -2967,7 +3097,10 @@ test("a seeded skill the policy denies is off in the turn's skills list, and an 
         // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
         yield { type: "result", subtype: "success" } as SDKMessage;
     };
-    await collect({ ...request, policy: { ...request.policy, disallowedTools: ["Skill(links)", "Skill(wallet)", "Skill(reddit)", "Bash"] } }, capture);
+    await collect(
+        { ...request, policy: { ...request.policy, disallowedTools: ["Skill(links)", "Skill(wallet)", "Skill(reddit)", "Bash"] } },
+        capture,
+    );
     const options = captured.at(-1);
     expect(options?.settings).toMatchObject({ skillOverrides: { links: "off", wallet: "off", loop: "off" } });
     expect(options?.settings).not.toHaveProperty("skillOverrides.reddit");
@@ -3046,7 +3179,11 @@ test("the flag layer pins where model requests go to the daemon's own env and em
         },
         capture,
     );
-    expect(captured.at(-1)?.settings).toMatchObject({ disableAllHooks: true, apiKeyHelper: "", env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8788" } });
+    expect(captured.at(-1)?.settings).toMatchObject({
+        disableAllHooks: true,
+        apiKeyHelper: "",
+        env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8788" },
+    });
 });
 
 // Fast mode can decline silently for reasons the composer can't see (plan, model, pool, endpoint); without this frame,
@@ -3298,7 +3435,7 @@ test("a rejected plan's notes reach the agent framed as a rejection, so words li
 
     expect(result).toEqual({
         behavior: "deny",
-        message: "The user rejected the plan with this feedback:\nProceed, approved with these changes\n\nRevise the plan. Still do not execute it.",
+        message: "The user rejected the plan. It is not approved for execution. Feedback:\nProceed, approved with these changes",
     });
 });
 
@@ -3309,7 +3446,7 @@ test("a plan rejected without notes still says to keep planning", async () => {
         (event) => ({ kind: "plan", requestId: event.requestId, approve: false }),
     );
 
-    expect(result).toEqual({ behavior: "deny", message: "The user rejected the plan. Revise it. Still do not execute it." });
+    expect(result).toEqual({ behavior: "deny", message: "The user rejected the plan. It is not approved for execution." });
 });
 
 // The provider's safety classifier stopped the turn. Left alone, the real CLI answers the stopped response's tool call
@@ -3448,7 +3585,11 @@ test("a turn that asks for a safeguard fallback keeps the CLI's switch, and its 
     const events = await collect({ ...request, policy: { ...request.policy, safeguardFallback: true } }, queryFn);
     expect(seen?.env?.["CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK"]).toBeUndefined();
     expect(events.filter((event) => event.kind === "agent_notice")).toEqual([
-        { kind: "agent_notice", level: "warning", text: "Claude Opus 5.5's safeguards stopped this turn (cyber): it went on with Claude Opus 4.8, as this turn allows." },
+        {
+            kind: "agent_notice",
+            level: "warning",
+            text: "Claude Opus 5.5's safeguards stopped this turn (cyber): it went on with Claude Opus 4.8, as this turn allows.",
+        },
     ]);
     expect(events.filter((event) => event.kind === "error")).toEqual([]);
 });
@@ -3491,7 +3632,6 @@ test("a turn that ends unstopped leaves nothing listening on its signal", async 
     expect(getEventListeners(turn.signal, "abort")).toHaveLength(0);
 });
 
-
 test("an approval carries its notes to Claude before releasing the plan gate", async () => {
     const { result, approvalContext } = await decide(
         { ...request, policy: { ...request.policy, permissionMode: "plan" as const } },
@@ -3499,5 +3639,5 @@ test("an approval carries its notes to Claude before releasing the plan gate", a
         (event) => ({ kind: "plan", requestId: event.requestId, approve: true, feedback: "Use the v2 endpoint" }),
     );
     expect(result.behavior).toBe("allow");
-    expect(approvalContext).toBe("The plan is approved. Follow these instructions while executing it:\nUse the v2 endpoint");
+    expect(approvalContext).toBe("The user approved the plan with these instructions:\nUse the v2 endpoint");
 });

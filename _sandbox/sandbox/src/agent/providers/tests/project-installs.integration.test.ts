@@ -203,7 +203,7 @@ describe("the owner's setting", () => {
     test("a role without the power to change the workspace is refused whatever the setting", async () => {
         expect(await verdictOf("pnpm add zod", ROOT_INSTALL, gateOf(shared, { canInstall: false }))).toMatchObject({
             allow: false,
-            reason: expect.stringContaining("ask the owner"),
+            reason: expect.stringContaining("cannot install dependencies"),
         });
     });
 

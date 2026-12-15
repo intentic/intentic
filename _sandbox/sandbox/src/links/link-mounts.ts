@@ -65,7 +65,7 @@ const recordsTools = (card: LinkCard, sandbox: string) =>
     });
 
 const NOT_HERE =
-    "This turn may not hand work on: it was started by outside content, or its role does not delegate. Do the work here, or say what you left undone.";
+    "This turn may not hand work on: it was started by outside content, or its role does not delegate.";
 
 const linkServer = (deps: LinkMountDeps, card: LinkCard, conversationId: string | undefined) => {
     const sandbox = card.config.name ?? card.id;

@@ -226,18 +226,18 @@ const ownersApproval = async (deps: PaymentGateDeps, request: PaidFetchRequest, 
             409,
             "awaiting_owner",
             "Still waiting for the owner: a card asks them to approve this payment, and nothing has been paid yet. The card stays up until they answer. " +
-                "Make exactly the same request again to collect their answer, or carry on with other work and end your turn: if they approve it after, you are woken to make the request again.",
+                "Exactly the same request made again collects their answer; if they approve it after this turn ends, you are woken to make the request again.",
         );
     }
     if (answered.decision === "unanswered") {
         return refusalAnswer(
             408,
             "unanswered",
-            "The turn ended before the owner answered the payment offer: nothing was spent. Continue without it; offer again only if the owner shows up.",
+            "The turn ended before the owner answered the payment offer: nothing was spent.",
         );
     }
     if (answered.decision === "declined") {
-        return refusalAnswer(403, "declined", "The owner skipped this payment: nothing was spent. Continue without it.");
+        return refusalAnswer(403, "declined", "The owner skipped this payment: nothing was spent.");
     }
     return { card: answered };
 };
@@ -290,7 +290,7 @@ export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRe
         return refusalAnswer(
             409,
             "no_wallet",
-            'This sandbox has no wallet. Ask the owner to connect one: `capabilities request wallet --why "..."`, nothing can be paid until they do.',
+            'This sandbox has no wallet, so nothing can be paid. Only the owner can connect one: `capabilities request wallet --why "..."` asks them.',
         );
     }
     if (config.address === undefined || config.address === "") {
@@ -387,7 +387,7 @@ export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRe
         return refusalAnswer(
             500,
             "ledger_unreadable",
-            `This payment cannot be checked against the daily cap, so nothing was spent: ${errorMessage(error)}. Tell the owner.`,
+            `This payment cannot be checked against the daily cap, so nothing was spent: ${errorMessage(error)}.`,
         );
     }
     const deny = hostListOf(config.deny);
