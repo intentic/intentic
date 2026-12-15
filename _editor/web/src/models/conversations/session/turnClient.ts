@@ -438,7 +438,7 @@ export class TurnClient {
         const sent: SentMessage = { text, attachments };
         // Everything but the run, which the daemon only names in the ack below.
         const turn: Omit<TurnContext, "run"> = { sent, provider: settings.agent, account: settings.account, harness: settings.harness };
-        const messageId = this.messageIdFor(text);
+        const messageId = host.transcript.nameSent(userMessageId, this.messageIdFor(text));
         this.message = messageId;
         let elsewhere: LeftTo | undefined;
         const body = messageRequestBody(this.host, { text, attachments, messageId, editorContext }, { opened: { settings, session }, forkOf, errand });

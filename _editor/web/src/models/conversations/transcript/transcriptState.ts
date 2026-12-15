@@ -86,6 +86,19 @@ export const rebuildKeeping = (standing: readonly ChatMessage[], rows: readonly 
     return { ...emptyTranscriptState, messages, nextId };
 };
 
+/* A PROMPT THIS WINDOW DREW FOR ITS OWN SEND, known by the id its words went out under (TranscriptClock.nameSent), as
+   long as no run or record has claimed it yet. Its only other tie to the daemon's row for the same words is the `drawn`
+   handle the send keeps, which a reload loses; the mirror may still hold the bubble, written while the send was out. On
+   2026-12-15 an edited prompt was drawn, mirrored before the daemon's ack, and the tab reloaded mid-run: the bubble
+   painted from the mirror, the run's head was attached below it, and the prompt stood twice, its record's copy and the
+   one drawn. Words still waiting to send are the outbox's (`unsent`), never taken here. */
+const sentPrompt = (message: ChatMessage): string | undefined =>
+    message.role === `user` && message.run === undefined && message.rowId === undefined && message.unsent !== true ? message.messageId : undefined;
+
+// The ids of the prompts among `rows`, which a drawn prompt under the same id is the same message as.
+const promptIds = (rows: readonly Omit<ChatMessage, "id">[]): Set<string> =>
+    new Set(rows.flatMap((row) => (row.role === `user` && row.messageId !== undefined ? [row.messageId] : [])));
+
 // Rows as the sandbox sent them, news about a subagent that an older record holds as the owner's words read as the news
 // it is (child-news.ts asChildNews), so every way rows come in draws it the same.
 export const readRows = (rows: readonly TranscriptRow[]): TranscriptRow[] => rows.map(asChildNews);
@@ -144,6 +157,17 @@ export const mergeRecorded = (state: TranscriptState, rows: readonly Omit<ChatMe
             held.set(message.rowId, message);
         }
     }
+    // A prompt this window drew and the record now holds is that row too, though it never had the row's id (sentPrompt).
+    for (const { role, rowId, messageId } of rows) {
+        if (role !== `user` || rowId === undefined || messageId === undefined || held.has(rowId)) {
+            continue;
+        }
+        const drawn = below.find((message) => sentPrompt(message) === messageId);
+        if (drawn !== undefined) {
+            held.set(rowId, drawn);
+        }
+    }
+    const taken = new Set(held.values());
     let nextId = state.nextId;
     // Each recorded row, with where its held copy stood in `below` (undefined for a row this window never held).
     const recorded = rows.flatMap((row): { readonly message: ChatMessage; readonly drawnAt: number | undefined }[] => {
@@ -165,7 +189,7 @@ export const mergeRecorded = (state: TranscriptState, rows: readonly Omit<ChatMe
     const rest: ChatMessage[] = [];
     const settled = [...recorded];
     for (const [drawnAt, message] of below.entries()) {
-        if (message.rowId !== undefined && held.has(message.rowId)) {
+        if (taken.has(message)) {
             continue;
         }
         if (!over(message)) {
@@ -241,7 +265,12 @@ const withoutCards = (messages: readonly ChatMessage[], raised: ReadonlySet<stri
    than carried forward. */
 export const attachRun = (state: TranscriptState, head: AttachHead, drawn?: number): TranscriptState => {
     const base = baseFor(state.messages, head.run, drawn);
-    const kept = withoutCards(state.messages.slice(0, base), new Set(head.rows.flatMap(cardIds)));
+    // A prompt drawn for this run's send that no longer knows it is (sentPrompt) goes: the head's own row says it.
+    const told = promptIds(head.rows);
+    const kept = withoutCards(
+        state.messages.slice(0, base).filter((message) => !told.has(sentPrompt(message) ?? ``)),
+        new Set(head.rows.flatMap(cardIds)),
+    );
     let nextId = state.nextId;
     const rows = readRows(head.rows).map((row, index): ChatMessage => {
         const existing = state.messages[base + index];

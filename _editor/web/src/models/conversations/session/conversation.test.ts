@@ -1198,6 +1198,9 @@ describe(`Conversation`, () => {
         expect(conversation.transcript.messages.value.map(({ role, text }) => ({ role, text }))).toEqual([
             { role: `user`, text: `fix the failing check` },
         ]);
+        // Named by the id the words went out under, so a mirror written now holds a bubble the run's own row matches.
+        expect(conversation.transcript.messages.value[0]?.messageId).toEqual(expect.any(String));
+        expect(conversation.transcript.messages.value[0]?.messageId).toBe(turnBodies()[0]?.messageId);
         expect(conversation.draft.value).toBe(``);
 
         ack({ delivered: `started`, run: `r1` });

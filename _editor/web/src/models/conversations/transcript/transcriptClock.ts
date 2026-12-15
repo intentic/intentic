@@ -215,6 +215,18 @@ export class TranscriptClock {
         }));
     }
 
+    // Names a bubble THIS window drew by the id its words go out under, which the daemon's row for them carries too. The
+    // `drawn` handle a send keeps is this window's alone and gone on a reload, while the bubble may already be in the
+    // mirror; named, the run's head or the record still finds it as their own prompt (transcriptState.ts sentPrompt).
+    // Named before the words leave, so a mirror written meanwhile already holds the name. Returns the id it named.
+    nameSent(id: number, messageId: string): string {
+        this.write((state) => ({
+            ...state,
+            messages: state.messages.map((message) => (message.id === id && message.run === undefined && message.rowId === undefined ? { ...message, messageId } : message)),
+        }));
+        return messageId;
+    }
+
     /**
      * Drops a bubble THIS window drew for a send the daemon never accepted. Refuses any row carrying a `run` stamp:
      * the daemon addresses those by index, so deleting one here lands every later patch on the wrong row.

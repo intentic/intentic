@@ -329,6 +329,50 @@ describe(`row ids`, () => {
         expect(merged?.messages.map((message) => message.text)).toEqual([`found it`, `The sandbox is short of memory`, `and the tests`, `Stopped.`, `now the docs`]);
     });
 
+    // puppy-cq3y, 2026-12-15: an edited prompt's bubble reached the mirror before the daemon's ack, the tab reloaded
+    // mid-run and painted it, and the run's head was attached under it: the prompt stood twice, one copy offering rewind.
+    it(`takes a reloaded prompt for the run's own when the head carries its id, drawing it once`, () => {
+        const painted = live([
+            { id: 1, role: `notice`, text: `Edited: 4 messages dropped`, local: true },
+            { id: 2, role: `user`, text: `fix it`, attachments: [`a.md`], messageId: `m1` },
+        ]);
+        const attached = attachRun(painted, {
+            kind: `attached`,
+            run: `r1`,
+            startedAt: 1,
+            seq: 0,
+            rows: [
+                { role: `user`, text: `fix it`, attachments: [`a.md`], messageId: `m1`, rowId: `u1`, run: `r1` },
+                { role: `assistant`, text: `on it`, rowId: `a1`, run: `r1` },
+            ],
+        });
+        expect(attached.messages.map((message) => [message.role, message.text, message.rowId])).toEqual([
+            [`notice`, `Edited: 4 messages dropped`, undefined],
+            [`user`, `fix it`, `u1`],
+            [`assistant`, `on it`, `a1`],
+        ]);
+        expect(attached.attached).toEqual({ run: `r1`, base: 1 });
+        // A prompt the head does not carry, or words still waiting to send, are not its to take.
+        const other = live([
+            { id: 1, role: `user`, text: `earlier`, messageId: `m0` },
+            { id: 2, role: `user`, text: `fix it`, messageId: `m1`, local: true, unsent: true },
+        ]);
+        const kept = attachRun(other, { kind: `attached`, run: `r1`, startedAt: 1, seq: 0, rows: [{ role: `user`, text: `fix it`, messageId: `m1`, rowId: `u1`, run: `r1` }] });
+        expect(kept.messages.map((message) => message.text)).toEqual([`earlier`, `fix it`, `fix it`]);
+    });
+
+    it(`takes a drawn prompt the record gained as that row, under the id it was drawn with`, () => {
+        const state = live([
+            { id: 1, role: `assistant`, text: `found it`, rowId: `a1`, at: 0 },
+            { id: 2, role: `user`, text: `fix it`, messageId: `m2` },
+        ]);
+        const merged = mergeRecorded(state, positioned([{ role: `user`, text: `fix it`, messageId: `m2`, rowId: `u2`, run: `r2`, checkpointId: `cp`, rewindIndex: 1 }], 1), `a1`);
+        expect(merged?.messages.map((message) => [message.id, message.text, message.rowId, message.at])).toEqual([
+            [1, `found it`, `a1`, 0],
+            [2, `fix it`, `u2`, 1],
+        ]);
+    });
+
     it(`cannot add after a row this window no longer holds`, () => {
         const state = live([{ id: 1, role: `user`, text: `fix it`, rowId: `u1`, at: 0 }]);
         expect(mergeRecorded(state, positioned([{ role: `assistant`, text: `on it`, rowId: `a1` }], 1), `gone`)).toBeUndefined();
