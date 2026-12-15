@@ -13926,7 +13926,6 @@
                 "title": "In the directory",
                 "recent": "Recently listed",
                 "failed": "Couldn't search the directory",
-                "confirmed": "Checked",
                 "unconfirmed": "Unconfirmed",
                 "unconfirmedWhy": "Its address did not answer, so the card could not be checked.",
                 "ownDomain": "Own domain",
@@ -13937,7 +13936,8 @@
                 "dropped": "{count} card left out: its address contradicts it. | {count} cards left out: their addresses contradict them.",
                 "vouches": "Vouched for once | Vouched for {count} times",
                 "trusted": "{count} by issuers you trust",
-                "offers": "Offers"
+                "offers": "Offers",
+                "languages": "Languages"
             },
             "recovery": {
                 "key": "Recovery key",

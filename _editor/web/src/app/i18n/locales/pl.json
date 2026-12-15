@@ -13203,7 +13203,6 @@
                 "title": "W katalogu",
                 "recent": "Ostatnio wpisane",
                 "failed": "Nie udało się przeszukać katalogu",
-                "confirmed": "Sprawdzony",
                 "unconfirmed": "Niepotwierdzony",
                 "unconfirmedWhy": "Jego adres nie odpowiedział, więc nie dało się sprawdzić wizytówki.",
                 "ownDomain": "Własna domena",
@@ -13214,7 +13213,8 @@
                 "dropped": "Pominięto {count} wizytówkę: jej adres jej przeczy. | Pominięto {count} wizytówki: ich adresy im przeczą. | Pominięto {count} wizytówek: ich adresy im przeczą.",
                 "vouches": "Poręczony raz | Poręczony {count} razy | Poręczony {count} razy",
                 "trusted": "{count} od zaufanych wystawców",
-                "offers": "Oferuje"
+                "offers": "Oferuje",
+                "languages": "Języki"
             },
             "recovery": {
                 "key": "Klucz odzyskiwania",

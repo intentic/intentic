@@ -9,7 +9,9 @@ import { z } from "zod";
 // PresentationSchema). Only the platform decides them; the sandbox keeps a copy so that whatever reaches it directly
 // shows them while the platform is down (2026-11-09: an outage of the platform cost every client the names and logos).
 // The daemon's GET /system/presentation answers it, and the machine that runs the sandbox reads it as `ic` does
-// platform-row.json, through `docker cp`, so the name and logo survive with no network at all.
+// platform-row.json, through `docker cp`, so the name and logo survive with no network at all. The name is also the one
+// the s2s identity document carries (s2s/identity/identity-slice.ts), so contacts and the directory read it rather than
+// the container's name (2026-12-15: the directory listed "intentic-sandbox-sandbox-6e770be08898").
 // A plain file rather than a converted document, for platform-row.ts's reasons: written whole, and read by a host that is
 // not this build, so its shape is fixed here: `{ name, image?, digest?, at, runnerOf? }`, `at` the ISO time the daemon heard it.
 // It sits in store/, beside platform-row.ts, so whichever layer reads it next (auth/'s host scripts) need not import

@@ -65,11 +65,11 @@ export const s2sDirectorySlice = defineSlice<S2sDirectorySlice>({
 });
 
 /**
- * Signs, announces and withdraws what is due, now, whenever that falls, and after every key or domain change; and the
+ * Signs, announces and withdraws what is due, now, whenever that falls, and after every key, domain or name change; and the
  * same card on every other platform it is listed on, whenever the home listing signs a new one or a person changes it.
  * Unref'd.
  */
-export const startS2sDirectory = (services: Pick<Services, "s2sDirectory" | "s2sIdentity">): (() => void) => {
+export const startS2sDirectory = (services: Pick<Services, "s2sDirectory" | "s2sIdentity" | "presentation">): (() => void) => {
     const { listing, listedOn } = services.s2sDirectory;
     const stops = [
         listing.onCardChanged(listedOn.kick),
@@ -77,6 +77,8 @@ export const startS2sDirectory = (services: Pick<Services, "s2sDirectory" | "s2s
         listedOn.start(),
         services.s2sIdentity.onRotated(listing.kick),
         services.s2sIdentity.onDomainsChanged(listing.kick),
+        // The owner renamed the sandbox: its document says the new name, so the card is signed and announced again.
+        services.presentation.onChanged(listing.kick),
     ];
     return () => {
         for (const stop of stops) {

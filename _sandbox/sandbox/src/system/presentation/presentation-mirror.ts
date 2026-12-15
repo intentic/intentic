@@ -1,7 +1,7 @@
 import { presentationDigest } from "@intentic/api-contract/ingress";
 import { serialLock, SingleFlight } from "@intentic/base/async";
 import type { Logger } from "pino";
-import { filePresentationStore, type HeldPresentation, type PresentationStore } from "./presentation-store.js";
+import { filePresentationStore, type HeldPresentation, type PresentationStore, sameCopy } from "./presentation-store.js";
 import type { Config } from "../../env.config.js";
 import type { AnnounceListeners } from "../boot/announce.js";
 import { opt } from "../../opt.js";
@@ -29,6 +29,9 @@ export interface PresentationMirror {
     readonly adopted: (sent: { readonly name?: string; readonly image?: string }) => Promise<void>;
     // The platform's answer as a bundle carries it, kept on the way. Never a throw: an export must not fail over it.
     readonly forExport: () => Promise<SandboxPresentation | undefined>;
+    // Told after the copy changed (kept anew or removed): the s2s identity's document carries the name, so the
+    // directory's card is signed again on a rename (s2s/directory/directory-slice.ts). Answers the unsubscribe.
+    readonly onChanged: (listener: () => void) => () => void;
 }
 
 export interface PresentationMirrorDeps {
@@ -48,18 +51,33 @@ export const createPresentationMirror = ({ store, ask, logger, now = () => new D
     const changes = serialLock();
     // One ask of the platform at a time: an announce and a refresh arriving together share it.
     const flight = new SingleFlight<"ask", Asked>();
+    const listeners = new Set<() => void>();
+    const told = <T>(changed: boolean, value: T): T => {
+        if (changed) {
+            for (const listener of listeners) {
+                listener();
+            }
+        }
+        return value;
+    };
 
     // The digest comes with the platform's answer; computed here for one that carries none (an adoption's copy, an older
     // platform's answer), by the same rule, so the next announce's digest matches it when nothing changed.
     const keepCopy = async (name: string, image: string | undefined, digest: string | undefined): Promise<HeldPresentation> =>
-        changes(async () =>
-            store.keep({ name, ...opt("image", image), digest: digest ?? (await presentationDigest(name, image)), at: now().toISOString() }),
-        );
+        changes(async () => {
+            const before = await store.read();
+            const kept = await store.keep({ name, ...opt("image", image), digest: digest ?? (await presentationDigest(name, image)), at: now().toISOString() });
+            return told(before === undefined || !sameCopy(before, kept), kept);
+        });
 
     const keepAnswer = async (answer: PresentationAnswer): Promise<HeldPresentation | undefined> => {
         const image = answer.image === "" ? undefined : answer.image;
         if (answer.name === "" && image === undefined) {
-            await changes(() => store.forget());
+            await changes(async () => {
+                const before = await store.read();
+                await store.forget();
+                told(before !== undefined, undefined);
+            });
             return undefined;
         }
         return keepCopy(answer.name, image, answer.digest);
@@ -97,6 +115,10 @@ export const createPresentationMirror = ({ store, ask, logger, now = () => new D
                 await keepAnswer(answer).catch((error: Error) => logger.warn({ err: error }, "presentation: the platform's answer for an export was not kept"));
             }
             return presentationOf(answer);
+        },
+        onChanged: (listener) => {
+            listeners.add(listener);
+            return () => void listeners.delete(listener);
         },
     };
 };

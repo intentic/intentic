@@ -183,6 +183,18 @@ export const languageName = (tag: string): string => {
     }
 };
 
+/** Why a card's address did not confirm it, without that address, which the card shows above it: the daemon's "x.app
+ *  did not answer: asleep" reads "Did not answer: asleep"; none given, the general reason. */
+export const problemWords = (hit: Pick<S2sDirectoryHit, `card` | `problem`>): string => {
+    const problem = hit.problem?.trim() ?? ``;
+    if (problem === ``) {
+        return t(`sandbox.messages.directory.unconfirmedWhy`);
+    }
+    const lead = `${hit.card.address.toLowerCase()} `;
+    const rest = problem.toLowerCase().startsWith(lead) ? problem.slice(lead.length).trim() : problem;
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
+
 /** A hit's vouches as a trust hint: how many, and how many of them from issuers this sandbox trusts; none says nothing. */
 export const vouchLine = (hit: Pick<S2sDirectoryHit, `vouches` | `trustedVouches`>): string | undefined => {
     if (hit.vouches === 0) {

@@ -54,7 +54,7 @@ const vouchAbout = (doc: Pick<SandboxIdentity, "sandbox" | "fingerprint">, issue
         keySetFor(issuer),
     );
 
-const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`))) => {
+const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`)), name?: () => Promise<string | undefined>) => {
     const txt = new Map<string, TxtAnswer>();
     const clock = { now: START };
     const rotations: S2sRotation[] = [];
@@ -64,8 +64,10 @@ const setup = (root = mkdtempSync(join(tmpdir(), `s2s-identity-`))) => {
         domainsPath: join(root, `history`, `s2s`, `identity-domains.json`),
         attestationsPath: join(root, `history`, `s2s`, `identity-attestations.json`),
         self: () => ({ sandbox: `0123456789ab`, name: `ops`, host: HOST }),
-        resolveTxt: async (name) => txt.get(name) ?? { kind: `missing` },
+        ...(name === undefined ? {} : { name }),
+        resolveTxt: async (record) => txt.get(record) ?? { kind: `missing` },
         now: () => clock.now,
+        warn: () => undefined,
     });
     identity.onRotated((rotation) => rotations.push(rotation));
     const app = serveRawRoutes(new Hono<AppEnv>(), identityRoutesOf(identity));
@@ -89,6 +91,26 @@ test(`serves a document that verifies, makes its keys on first need in a 0600 fi
     expect(statSync(keysPath).mode & 0o777).toBe(0o600);
     clock.now += 60_000;
     expect(await served()).toEqual(first);
+});
+
+test(`is named by the owner's name for the sandbox while it has one, signing again on a rename, else by its own`, async () => {
+    let owners: string | Error | undefined;
+    const { clock, served } = setup(undefined, async () => {
+        if (owners instanceof Error) {
+            throw owners;
+        }
+        return owners;
+    });
+    expect((await served()).name).toBe(`ops`);
+    owners = `  Radarsu's desk `;
+    clock.now += 60_000;
+    const renamed = await served();
+    expect(renamed).toMatchObject({ name: `Radarsu's desk`, issuedAt: START + 60_000 });
+    expect(verifyIdentity(renamed)).toEqual({ ok: true });
+    owners = `   `;
+    expect((await served()).name).toBe(`ops`);
+    owners = new Error(`presentation.json: unreadable`);
+    expect((await served()).name).toBe(`ops`);
 });
 
 test(`answers the Identity section's view: the document as served, no domains, no recovery key, no earlier keys`, async () => {

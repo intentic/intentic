@@ -145,3 +145,18 @@ describe("an export's ask", () => {
         expect(await store.read()).toEqual(heard);
     });
 });
+
+describe("a change to the copy", () => {
+    // The s2s identity's document carries the name, so the directory card is signed again when it changes.
+    it("is told when a new name is kept or the copy is removed, and not when the platform says what is held", async () => {
+        const { mirror } = mirrorOver(heard, { name: heard.name, image: logo, digest: heard.digest }, { name: "renamed", digest: "aaaa" }, { name: "", image: "", digest: "cccc" });
+        const changed = jest.fn();
+        mirror.onChanged(changed);
+        await mirror.refresh();
+        expect(changed).not.toHaveBeenCalled();
+        await mirror.refresh();
+        expect(changed).toHaveBeenCalledTimes(1);
+        await mirror.refresh();
+        expect(changed).toHaveBeenCalledTimes(2);
+    });
+});

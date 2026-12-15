@@ -13926,7 +13926,6 @@
                 "title": "Im Verzeichnis",
                 "recent": "Zuletzt eingetragen",
                 "failed": "Verzeichnis konnte nicht durchsucht werden",
-                "confirmed": "Geprüft",
                 "unconfirmed": "Unbestätigt",
                 "unconfirmedWhy": "Ihre Adresse hat nicht geantwortet, daher konnte die Karte nicht geprüft werden.",
                 "ownDomain": "Eigene Domain",
@@ -13937,7 +13936,8 @@
                 "dropped": "{count} Karte ausgelassen: Ihre Adresse widerspricht ihr. | {count} Karten ausgelassen: Ihre Adressen widersprechen ihnen.",
                 "vouches": "Einmal bestätigt | {count}-mal bestätigt",
                 "trusted": "{count} von Ausstellern, denen du vertraust",
-                "offers": "Bietet"
+                "offers": "Bietet",
+                "languages": "Sprachen"
             },
             "recovery": {
                 "key": "Wiederherstellungsschlüssel",

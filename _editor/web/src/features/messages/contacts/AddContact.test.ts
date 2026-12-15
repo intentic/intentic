@@ -19,6 +19,8 @@ jest.mock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         active: computed(() => ({ id: `s1`, name: `here`, tier: `owner` })),
         activeSandboxId: ref(`s1`),
+        // Read by the endpoint the daemon calls resolve through (client/endpoint/useEndpoint.ts), which the pane imports.
+        daemonUrl: ref(`https://s1.intentic.app`),
         reachable: ref(true),
         sandboxes: ref([]),
     }),
@@ -133,23 +135,25 @@ it(`searches the directory for words that are no address and shows each card wit
     const ada = hit(`ada.example`);
     expect(ada.getAttribute(`data-confirmed`)).toBe(`true`);
     expect(ada.textContent).toContain(`Ada's translations`);
-    expect(ada.textContent).toContain(`Checked`);
-    expect(ada.textContent).toContain(`Own domain`);
+    // Checked is the normal case and says nothing; an own domain is a check beside the address.
+    expect(ada.textContent).not.toContain(`Unconfirmed`);
+    expect(ada.querySelector(`[data-directory-problem]`)).toBeNull();
+    expect(ada.querySelector(`[data-own-domain]`)?.getAttribute(`aria-label`)).toBe(`Own domain`);
     expect(ada.textContent).toContain(`Translations between English and Polish.`);
     expect([...ada.querySelectorAll(`[data-card-keyword]`)].map((each) => each.textContent)).toEqual([`translation`, `polish`]);
-    expect([...ada.querySelectorAll(`[data-card-language]`)].map((each) => each.textContent)).toEqual([`en`, `pl`]);
+    expect([...ada.querySelectorAll(`[data-card-language]`)].map((each) => each.getAttribute(`data-card-language`))).toEqual([`en`, `pl`]);
     expect(ada.textContent).toContain(`Vouched for 3 times · 1 by issuers you trust`);
 
-    // A card its address did not confirm is still shown, marked, with the daemon's reason.
+    // A card its address did not confirm is still shown, marked, with the daemon's reason less the address shown above it.
     const bob = hit(`bob.intentic.app`);
     expect(bob.getAttribute(`data-confirmed`)).toBe(`false`);
-    expect(bob.textContent).toContain(`Unconfirmed`);
-    expect(bob.querySelector(`[data-directory-problem]`)?.textContent?.trim()).toBe(`bob.intentic.app did not answer: it may be asleep`);
+    expect(bob.querySelector(`[data-directory-problem]`)?.textContent).toContain(`Unconfirmed`);
+    expect(bob.querySelector(`[data-directory-why]`)?.textContent?.trim()).toBe(`Did not answer: it may be asleep`);
     expect(bob.querySelector(`[data-own-domain]`)).toBeNull();
 
-    // One that already is a contact says so and opens it rather than offering Add.
+    // One that already is a contact opens it rather than offering Add.
     const cy = hit(`cy.intentic.app`);
-    expect(cy.textContent).toContain(`Already a contact`);
+    expect(cy.querySelector(`[data-directory-open]`)).not.toBeNull();
     expect(cy.querySelector(`[data-directory-add]`)).toBeNull();
 
     expect(document.body.querySelector(`[data-directory-dropped]`)?.textContent).toContain(`1 card left out`);

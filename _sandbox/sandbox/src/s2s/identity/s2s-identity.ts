@@ -111,6 +111,9 @@ export interface IdentityDeps {
     readonly domainsPath: string;
     readonly attestationsPath: string;
     readonly self: () => IdentitySelf;
+    // The owner's name for this sandbox, as the platform last gave it (system/presentation/), which the document carries
+    // in place of the self's while there is one: what a contact and the directory show, rather than a container's name.
+    readonly name?: () => Promise<string | undefined>;
     readonly resolveTxt: (name: string) => Promise<TxtAnswer>;
     readonly now: () => number;
     readonly random?: RandomBytes;
@@ -194,6 +197,21 @@ const rotationListeners = (deps: Pick<IdentityDeps, "warn">) => {
     return { tell, onRotated };
 };
 
+// The longest name an identity document carries (schemas/s2s-identity.ts).
+const DOCUMENT_NAME_MAX = 120;
+
+// Who this sandbox is as its document says it: the self, named by the owner's name when it has one. A name that cannot
+// be read leaves the self's, so a broken copy never stops the sandbox from signing.
+const namedSelf = async (deps: Pick<IdentityDeps, "self" | "name" | "warn">): Promise<IdentitySelf> => {
+    const self = deps.self();
+    const named = await (deps.name?.() ?? Promise.resolve(undefined)).catch((error: unknown) => {
+        deps.warn?.("s2s identity: the sandbox's name could not be read", error instanceof Error ? error : new Error(String(error)));
+        return undefined;
+    });
+    const name = named?.trim().slice(0, DOCUMENT_NAME_MAX).trim();
+    return name === undefined || name === "" ? self : { ...self, name };
+};
+
 const createCore = (deps: IdentityDeps): IdentityCore => {
     const keysFile = openIdentityKeys(deps.keysPath);
     const domainsFile = openIdentityDomains(deps.domainsPath);
@@ -224,7 +242,7 @@ const createCore = (deps: IdentityDeps): IdentityCore => {
     const document = async (): Promise<SandboxIdentityV2> => {
         const stored = await keys();
         const current = currentKeySetOf(stored.current);
-        const self = deps.self();
+        const self = await namedSelf(deps);
         const expected = domainExpected(stored.current, self.host);
         const domains = (await domainsFile.read()).domains.filter((row) => verifiedFor(row, expected)).map((row) => row.domain);
         // Those that hold as of now: one that lapsed since the last signing changes the key, so the document is signed again.

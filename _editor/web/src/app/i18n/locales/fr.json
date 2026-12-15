@@ -13926,7 +13926,6 @@
                 "title": "Dans l'annuaire",
                 "recent": "Inscrites récemment",
                 "failed": "Impossible de chercher dans l'annuaire",
-                "confirmed": "Vérifiée",
                 "unconfirmed": "Non confirmée",
                 "unconfirmedWhy": "Son adresse n'a pas répondu, la fiche n'a donc pas pu être vérifiée.",
                 "ownDomain": "Domaine propre",
@@ -13937,7 +13936,8 @@
                 "dropped": "{count} fiche écartée : son adresse la contredit. | {count} fiches écartées : leurs adresses les contredisent.",
                 "vouches": "Recommandée une fois | Recommandée {count} fois",
                 "trusted": "{count} par des émetteurs de confiance",
-                "offers": "Propose"
+                "offers": "Propose",
+                "languages": "Langues"
             },
             "recovery": {
                 "key": "Clé de récupération",
