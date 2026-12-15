@@ -1,6 +1,7 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { PublicFile, PublicList, PublishResult } from "@intentic/sandbox-contract/schemas/public";
-import type { SharedConversation, ShareDetail, ShareList } from "@intentic/sandbox-contract/schemas/share";
+import type { SharedConversation, ShareDetail, ShareList, ShareTurnList } from "@intentic/sandbox-contract/schemas/share";
+import { pickTurns, turnOutline } from "@intentic/sandbox-contract/share/turns";
 import { SHARE_DIR, shareId } from "@intentic/sandbox-contract/ids/share-paths";
 import { refuse } from "@intentic/contract-serve";
 import { REVIEW_AGENT_ID } from "../../fixture/fleet";
@@ -110,9 +111,9 @@ const sharesNow = (): Omit<SharedConversation, `url`>[] =>
 const withUrl = (share: Omit<SharedConversation, `url`>): SharedConversation => ({ ...share, url: `${OUTBOX_URL}/${SHARE_DIR}/${share.id}/` });
 const randomHex = (): string => Array.from(crypto.getRandomValues(new Uint8Array(4)), (byte) => byte.toString(16).padStart(2, `0`)).join(``);
 
-// What travels behind the link: the two speakers' words alone, or the whole record.
-const messagesOf = (conversationId: string, detail: ShareDetail): number => {
-    const messages = transcriptFor(conversationId, `shop`).messages;
+// What travels behind the link: the turns picked (all when none is named), the two speakers' words alone or the whole record.
+const messagesOf = (conversationId: string, detail: ShareDetail, turns?: readonly string[]): number => {
+    const messages = pickTurns(transcriptFor(conversationId, `shop`).messages, turns);
     return detail === `everything` ? messages.length : messages.filter((message) => message.role === `user` || message.role === `assistant`).length;
 };
 
@@ -120,9 +121,9 @@ const snapshot = (share: Omit<SharedConversation, `url` | `sharedAt` | `messages
     if (!roster.agents.some((agent) => agent.id === share.conversationId)) {
         refuse(`unknown conversation`, 404);
     }
-    const messages = messagesOf(share.conversationId, share.detail);
+    const messages = messagesOf(share.conversationId, share.detail, share.turns);
     if (messages === 0) {
-        refuse(`this conversation has nothing to share yet`, 400);
+        refuse(share.turns === undefined ? `this conversation has nothing to share yet` : `none of the chosen turns is on record any more`, 400);
     }
     const taken = { ...share, sharedAt: Date.now(), messages };
     const index = sharesNow().findIndex((entry) => entry.id === share.id);
@@ -133,17 +134,25 @@ const snapshot = (share: Omit<SharedConversation, `url` | `sharedAt` | `messages
 
 export const shareList = (): ShareList => ({ shares: sharesNow().map(withUrl) });
 
-export const shareCreate = (conversationId: string, title: string, detail: ShareDetail): SharedConversation => {
+// The Share dialog's list of a conversation's turns to pick from, as the sandbox's own share.turns lists them.
+export const shareTurns = (conversationId: string): ShareTurnList => {
+    if (!roster.agents.some((agent) => agent.id === conversationId)) {
+        refuse(`unknown conversation`, 404);
+    }
+    return { turns: turnOutline(transcriptFor(conversationId, `shop`).messages) };
+};
+
+export const shareCreate = (conversationId: string, title: string, detail: ShareDetail, turns?: readonly string[]): SharedConversation => {
     const trimmed = title.trim();
     if (trimmed === ``) {
         refuse(`a shared conversation needs a title`, 400);
     }
-    return snapshot({ id: shareId(trimmed, randomHex()), conversationId, title: trimmed, detail });
+    return snapshot({ id: shareId(trimmed, randomHex()), conversationId, title: trimmed, detail, ...(turns === undefined ? {} : { turns: [...turns] }) });
 };
 
 export const shareUpdate = (id: string): SharedConversation => {
     const existing = sharesNow().find((share) => share.id === id) ?? refuse(`unknown share`, 404);
-    return snapshot({ id, conversationId: existing.conversationId, title: existing.title, detail: existing.detail });
+    return snapshot({ id, conversationId: existing.conversationId, title: existing.title, detail: existing.detail, ...(existing.turns === undefined ? {} : { turns: existing.turns }) });
 };
 
 export const shareRemove = (id: string): void => {

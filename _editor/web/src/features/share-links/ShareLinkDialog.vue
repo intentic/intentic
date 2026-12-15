@@ -7,7 +7,7 @@
 import type { PublishResult } from "@intentic/sandbox-contract/schemas/public";
 import type { SharedConversation } from "@intentic/sandbox-contract/schemas/share";
 import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { AddressField, Button, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice } from "@intentic/ui";
+import { AddressField, Button, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, writeClipboard } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -144,6 +144,13 @@ const failure = computed(
     () => making.failure.value ?? changing.failure.value ?? paging.failure.value ?? placing.failure.value ?? retrying.failure.value,
 );
 
+// THE LINK GOES STRAIGHT TO THE CLIPBOARD once it is made, a link being made to be pasted somewhere (2026-12-15): the
+// field still shows it to copy again, and a line says it is already there. A browser that refuses the write says nothing.
+const copied = ref(false);
+const copyMade = async (url: string | undefined): Promise<void> => {
+    copied.value = url !== undefined && (await writeClipboard(url, anchor));
+};
+
 const create = async (): Promise<void> => {
     const at = source.value;
     pressed.value = true;
@@ -158,13 +165,17 @@ const create = async (): Promise<void> => {
         return;
     }
     const input = createInput(at, draft.value);
-    await making.run({
+    const ended = await making.run({
         what: t(`shareLinks.shareLinkDialog.sharing`, { title: input.title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
         task: () => scope.rpc.shareLinks.create(input),
     });
     void invalidate();
+    const link = ended?.state === `done` ? ended.value : undefined;
+    if (link !== undefined && link.state !== `failed`) {
+        await copyMade(link.url);
+    }
 };
 
 watch(list, (answer) => {
@@ -216,17 +227,20 @@ const tryAgain = async (): Promise<void> => {
 const sharePage = async (): Promise<void> => {
     const at = source.value;
     pressed.value = true;
-    if (at?.kind !== `conversation` || draft.value.title.trim() === ``) {
+    if (at?.kind !== `conversation` || draft.value.title.trim() === `` || draft.value.turns?.length === 0) {
         return;
     }
     const title = draft.value.title.trim();
-    const detail = draft.value.detail;
-    await paging.run({
+    const { detail, turns } = draft.value;
+    const ended = await paging.run({
         what: t(`shareLinks.shareLinkDialog.sharing`, { title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
-        task: () => scope.rpc.share.create({ conversationId: at.conversationId, title, detail }),
+        task: () => scope.rpc.share.create({ conversationId: at.conversationId, title, detail, ...(turns === undefined ? {} : { turns: [...turns] }) }),
     });
+    if (ended?.state === `done`) {
+        await copyMade(ended.value?.url);
+    }
 };
 
 // …and a file or folder is put there, where it is served for as long as this sandbox is on.
@@ -308,6 +322,10 @@ const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? pla
                 </Notice>
                 <Notice v-else-if="failure" :of="failure" size="sm" />
                 <ul v-else class="flex flex-col gap-1.5 text-xs text-muted">
+                    <li v-if="copied" class="flex items-start gap-2">
+                        <Icon name="check" class="shrink-0 text-success" />
+                        <span>{{ t(`shareLinks.shareLinkDialog.copied`) }}</span>
+                    </li>
                     <li class="flex items-start gap-2">
                         <Icon name="cloud" class="shrink-0 text-subtle" />
                         <span>{{ t(`shareLinks.shareLinkDialog.opensWhileOff`) }}</span>
@@ -322,6 +340,10 @@ const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? pla
             <!-- The fallbacks' result: an address in `public/`, which is only there while the sandbox is. -->
             <div v-else-if="(phase === `paged` || phase === `placed`) && madeUrl" class="flex flex-col gap-3">
                 <AddressField :value="madeUrl" openable :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)" :open-label="t(`shareLinks.shareLinkDialog.openLink`)" />
+                <p v-if="copied" class="flex items-start gap-2 text-xs text-muted">
+                    <Icon name="check" class="shrink-0 text-success" />
+                    <span>{{ t(`shareLinks.shareLinkDialog.copied`) }}</span>
+                </p>
                 <p class="flex items-start gap-2 text-xs text-muted">
                     <Icon name="globe" class="shrink-0 text-subtle" />
                     <span>{{ phase === `paged` ? t(`shareLinks.shareLinkDialog.pageMade`) : t(`shareLinks.shareLinkDialog.placedMade`) }}</span>
@@ -358,6 +380,7 @@ const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? pla
                 <ShareLinkForm
                     v-model="draft"
                     :conversation="source?.kind === `conversation`"
+                    :conversation-id="editId === undefined && source?.kind === `conversation` ? source.conversationId : undefined"
                     :editing="editing"
                     :problem="pressed ? problem : undefined"
                     :access-only="phase === `page`"

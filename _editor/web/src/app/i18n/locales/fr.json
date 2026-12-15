@@ -1114,7 +1114,6 @@
             "stoppingRun": "Arrêt de l'exécution {name}"
         },
         "cardMenu": {
-            "exportTranscript": "Exporter la transcription",
             "openIn": "Ouvrir dans {name}",
             "openInItsSandbox": "Ouvrir dans son sandbox",
             "stopAll": "Tout arrêter",
@@ -4511,6 +4510,7 @@
         },
         "chatTabs": {
             "archiveChat": "Archiver le chat",
+            "shareChat": "Partager le chat…",
             "couldntRenameAgent": "Impossible de renommer l'agent.",
             "newWindow": "Nouvelle fenêtre",
             "nextNeedsYou": "Chat suivant qui a besoin de vous",
@@ -17370,6 +17370,10 @@
             "messagesOnlyNote": "Vos consignes et les réponses écrites de l'agent.",
             "everything": "Tout",
             "everythingNote": "Ajoute le travail de l'agent : les fichiers lus et modifiés, les commandes lancées, sa réflexion.",
+            "allTurns": "Le seul tour | Les {count} tours",
+            "someTurns": "{n} sur {count} tours",
+            "picturesOnly": "Images seules",
+            "pickATurn": "Cochez au moins un tour.",
             "whoCanOpen": "Qui peut l'ouvrir",
             "accessInviteNote": "Ils se connectent avec Google ou avec un code envoyé à leur adresse e-mail.",
             "password": "Mot de passe",
@@ -17401,6 +17405,7 @@
             "putInPublic": "Le mettre dans public/",
             "copyLink": "Copier le lien",
             "openLink": "Ouvrir le lien dans un nouvel onglet",
+            "copied": "Copié dans le presse-papiers.",
             "tryAgain": "Réessayer",
             "opensWhileOff": "S'ouvre même quand ce sandbox est éteint.",
             "editsNeedUpdate": "Les modifications suivantes n'y arrivent que si vous appuyez sur Mettre à jour.",

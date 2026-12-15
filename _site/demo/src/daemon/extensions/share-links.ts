@@ -14,6 +14,7 @@ import { refuse } from "@intentic/contract-serve";
 import { REVIEW_AGENT_ID } from "../../fixture/fleet";
 import { HANDOVER_PATH } from "../../fixture/document";
 import { PAGE_FILES } from "../../fixture/pages";
+import { pickTurns } from "@intentic/sandbox-contract/share/turns";
 import { transcriptFor } from "../../fixture/transcripts";
 import { workspaceTree } from "../../fixture/workspace";
 import { demoQuiet, deskEdition, freshEdition } from "../../mode";
@@ -114,7 +115,7 @@ const filesOf = (entry: WorkspaceTreeEntry): number[] => (entry.type === `file` 
 // What a copy of the source holds, from the fixture's own files; something the fixture never recorded is given a size.
 const sizeOf = (source: ShareLinkSource) => {
     if (source.kind === `conversation`) {
-        const messages = transcriptFor(source.conversationId, `shop`).messages;
+        const messages = pickTurns(transcriptFor(source.conversationId, `shop`).messages, source.turns);
         const kept = source.detail === `everything` ? messages : messages.filter((message) => message.role === `user` || message.role === `assistant`);
         return { bytes: sealed(Math.max(JSON.stringify(kept).length, 2_400), 1), files: 1 };
     }

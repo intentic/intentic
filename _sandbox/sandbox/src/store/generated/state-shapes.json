@@ -251,6 +251,10 @@
     {
       "type": "{ links: ({ access: { kind: \"link\" } | { kind: \"password\" } | { emails: string[]; kind: \"invite\" }; attempted: number; bytes: number; createdAt: number; error?: string; expiresAt: number | null; expiry: \"7d\" | \"30d\" | \"90d\" | \"never\"; id: string; lastViewedAt: number | null; manifest?: { entry: string; files: { blob: string; path: string; size: number; type: string }[]; key: string; kind: \"file\" | \"folder\" | \"conversation\" }; masterKey?: string; notify: boolean; origin: string; pending?: { access: { kind: \"link\" } | { kind: \"password\" } | { emails: string[]; kind: \"invite\" }; manifest: { entry: string; files: { blob: string; path: string; size: number; type: string }[]; key: string; kind: \"file\" | \"folder\" | \"conversation\" }; masterKey?: string; title: string; updatedAt: number; version: number }; secret: string; source: { kind: \"file\"; path: string } | { kind: \"folder\"; path: string } | { conversationId: string; detail: \"messages\" | \"everything\"; kind: \"conversation\" }; state: \"pending\" | \"live\" | \"expired\" | \"removed\" | \"held\" | \"failed\"; title: string; updatedAt: number; version: number; viewers: { email: string; lastAt: number; views: number }[]; views: number })[] }",
       "since": "v1.449.0"
+    },
+    {
+      "type": "{ links: ({ access: { kind: \"link\" } | { kind: \"password\" } | { emails: string[]; kind: \"invite\" }; attempted: number; bytes: number; createdAt: number; error?: string; expiresAt: number | null; expiry: \"7d\" | \"30d\" | \"90d\" | \"never\"; id: string; lastViewedAt: number | null; manifest?: { entry: string; files: { blob: string; path: string; size: number; type: string }[]; key: string; kind: \"file\" | \"folder\" | \"conversation\" }; masterKey?: string; notify: boolean; origin: string; pending?: { access: { kind: \"link\" } | { kind: \"password\" } | { emails: string[]; kind: \"invite\" }; manifest: { entry: string; files: { blob: string; path: string; size: number; type: string }[]; key: string; kind: \"file\" | \"folder\" | \"conversation\" }; masterKey?: string; title: string; updatedAt: number; version: number }; secret: string; source: { kind: \"file\"; path: string } | { kind: \"folder\"; path: string } | { conversationId: string; detail: \"messages\" | \"everything\"; kind: \"conversation\"; turns?: string[] }; state: \"pending\" | \"live\" | \"expired\" | \"removed\" | \"held\" | \"failed\"; title: string; updatedAt: number; version: number; viewers: { email: string; lastAt: number; views: number }[]; views: number })[] }",
+      "since": "unreleased"
     }
   ],
   "auth:stack-grants.json": [
@@ -1161,6 +1165,10 @@
     {
       "type": "{ shares: ({ conversationId: string; detail: \"messages\" | \"everything\"; id: string; messages: number; sharedAt: number; title: string })[] }",
       "since": "v1.312.0"
+    },
+    {
+      "type": "{ shares: ({ conversationId: string; detail: \"messages\" | \"everything\"; id: string; messages: number; sharedAt: number; title: string; turns?: string[] })[] }",
+      "since": "unreleased"
     }
   ],
   "history:skill-uses.json": [

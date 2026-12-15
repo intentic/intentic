@@ -24,6 +24,8 @@ export interface ShareDraft {
     readonly title: string;
     /** A conversation's depth; ignored for a file or folder. */
     readonly detail: ShareDetail;
+    /** The turns of a conversation it carries, by the row each opens with; undefined for all of them. */
+    readonly turns: readonly string[] | undefined;
     readonly access: ShareAccessKind;
     /** Typed for a password link. Empty on a link that already has one means "keep it". */
     readonly password: string;
@@ -55,6 +57,7 @@ export const defaultTitle = (source: ShareLinkSource, title?: string): string =>
 export const newDraft = (source: ShareLinkSource, title?: string): ShareDraft => ({
     title: defaultTitle(source, title),
     detail: source.kind === `conversation` ? source.detail : `messages`,
+    turns: source.kind === `conversation` ? source.turns : undefined,
     access: `link`,
     password: ``,
     emails: [],
@@ -66,6 +69,7 @@ export const newDraft = (source: ShareLinkSource, title?: string): ShareDraft =>
 export const draftOf = (link: ShareLink): ShareDraft => ({
     title: link.title,
     detail: link.source.kind === `conversation` ? link.source.detail : `messages`,
+    turns: link.source.kind === `conversation` ? link.source.turns : undefined,
     access: link.access.kind,
     password: ``,
     emails: link.access.kind === `invite` ? link.access.emails : [],
@@ -96,12 +100,15 @@ export const addEmails = (emails: readonly string[], typed: string): string[] =>
 };
 
 /** Which field stops the draft from being sent, first in the order they are drawn. */
-export type DraftProblem = `title` | `password` | `emails` | `bad-email`;
+export type DraftProblem = `title` | `turns` | `password` | `emails` | `bad-email`;
 
 /** `had` is the access of the link being edited, which decides whether an empty password field keeps one. */
 export const draftProblem = (draft: ShareDraft, had?: ShareLink[`access`]): DraftProblem | undefined => {
     if (draft.title.trim() === ``) {
         return `title`;
+    }
+    if (draft.turns?.length === 0) {
+        return `turns`;
     }
     if (draft.access === `password`) {
         const keeps = had?.kind === `password` && draft.password === ``;
@@ -127,9 +134,18 @@ const accessInput = (draft: ShareDraft): ShareLinkAccessInput =>
           ? { kind: `invite`, emails: [...draft.emails] }
           : { kind: `link` };
 
-/** A conversation's depth comes from the draft, so the dialog's "What to include" is what the copy holds. */
-const sourceWith = (source: ShareLinkSource, draft: ShareDraft): ShareLinkSource =>
-    source.kind === `conversation` ? { ...source, detail: draft.detail } : source;
+/** A conversation's depth and turns come from the draft, so the dialog's "What to include" is what the copy holds. */
+const sourceWith = (source: ShareLinkSource, draft: ShareDraft): ShareLinkSource => {
+    if (source.kind !== `conversation`) {
+        return source;
+    }
+    return {
+        kind: `conversation`,
+        conversationId: source.conversationId,
+        detail: draft.detail,
+        ...(draft.turns === undefined ? {} : { turns: [...draft.turns] }),
+    };
+};
 
 export const createInput = (source: ShareLinkSource, draft: ShareDraft): ShareLinkCreate => ({
     source: sourceWith(source, draft),

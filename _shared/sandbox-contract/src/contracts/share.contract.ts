@@ -1,11 +1,30 @@
 import { procedure } from "../protocol/route-meta.js";
-import { ShareCreateSchema, SharedConversationSchema, ShareListSchema, ShareRemoveSchema, ShareUpdateSchema } from "../schemas/share.js";
+import {
+    ShareCreateSchema,
+    SharedConversationSchema,
+    ShareListSchema,
+    ShareRemoveSchema,
+    ShareTurnListSchema,
+    ShareTurnsInputSchema,
+    ShareUpdateSchema,
+} from "../schemas/share.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // Conversations published as read-only pages. Separate from `public`: a share takes a conversation id and renders it,
 // `public` copies bytes at a workspace path. No route reads a share back, the page itself is the read, on the
-// unauthenticated `public-<slot>` hostname.
+// unauthenticated `public-<slot>` hostname. `turns` is the one read, of the conversation rather than a share: the Share
+// dialog's list to pick a part from, for a page here and a shared link alike.
 export const shareContract = {
+    turns: procedure
+        .route({
+            method: "GET",
+            path: "/share/turns/{id}",
+            summary: "A conversation's turns, to share some",
+            description:
+                "Every turn of a conversation on record, oldest first, each named by the row it opens with and headed by its prompt's first words. What a share's `turns` picks from.",
+        })
+        .input(ShareTurnsInputSchema)
+        .output(ShareTurnListSchema),
     list: procedure
         .route({
             method: "GET",

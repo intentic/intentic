@@ -7,6 +7,7 @@ import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { agentWork } from "../../../../models/fleet/agentActions";
 import { startOperation } from "../../../../workbench/operations/operations";
 import { downloadBundle } from "../session/agentBundle";
+import { askConversationShare } from "../../../../models/share-links/shareLinkAsk";
 import { changesToRead, drillTarget, reviewAction } from "../../../../models/agent-status/agentStatus-attention";
 import { unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import {
@@ -75,6 +76,8 @@ export interface MenuActions extends AgentMenuActions {
     // Saves the conversation's debug bundle (session/agentBundle.ts): its transcript, how its turns ended, the sandbox's
     // log lines about it and the system prompt it ran on, as one file to analyse elsewhere.
     readonly exportTranscript: (agent: FleetAgent) => void;
+    // The Share panel on the conversation: a link or a page of it, all of it or the turns picked there.
+    readonly share: (agent: FleetAgent) => void;
 }
 
 // The BUNDLE route, asked of the daemon and of the reader's access alike.
@@ -84,12 +87,19 @@ const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
 const closeRows = (agent: FleetAgent, act: MenuActions): MenuItem[] =>
     unregistered(agent.status) ? [{ label: t(`ui.action.close`), icon: `times`, command: () => act.closeAgent(agent) }] : [];
 
-// A read beside the session's name: the whole conversation as one file, for looking into what the agent did. A card the
-// sandbox never registered has no record to export.
-const exportRows = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] =>
-    facts.exportable === true && !unregistered(agent.status)
-        ? [{ label: t(`agents.cardMenu.exportTranscript`), icon: `download`, command: () => act.exportTranscript(agent) }]
-        : [];
+// Beside the session's name, the conversation passed on: Share for a person to read (a link or a page, the chat's own
+// look), then the debug bundle for looking into what the agent did, named as the agent page names it so the two are never
+// taken for one another (2026-12-15: "Export transcript" here read as the way to share a session). A card the sandbox
+// never registered has no record to give; another sandbox's card shares there, where its page opens.
+const exportRows = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] => {
+    if (unregistered(agent.status)) {
+        return [];
+    }
+    return [
+        ...(facts.here ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => act.share(agent) }] : []),
+        ...(facts.exportable === true ? [{ label: t(`agents.agentSessionMenu.bundle`), icon: `download`, command: () => act.exportTranscript(agent) }] : []),
+    ];
+};
 
 // The card's own presses, beside the name they act on.
 const ownRows = ({ rename, react }: CardPresses = {}): MenuItem[] => [
@@ -206,6 +216,7 @@ export const useCardMenu = (host: MenuHost) => {
                 task: () => downloadBundle(agent.id, at),
             });
         },
+        share: (agent) => void askConversationShare(agent.id, agent.title),
     };
     const ownPresses = (): CardPresses | undefined => {
         const presses = menuPresses.value;

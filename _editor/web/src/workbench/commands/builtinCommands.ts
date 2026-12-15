@@ -162,9 +162,10 @@ export const BUILTIN_COMMANDS = {
     "side.toggleSplit": { title: () => t(`shell.sidePanel.toggleSplit`), category: SIDE_PANEL, icon: `split-columns`, when: onSurface(`side`) },
     "side.toggleTucked": { title: () => t(`shell.sidePanel.toggleTucked`), category: SIDE_PANEL, icon: `chevrons-right` },
 
-    // The chat's tabs (ChatTabs.vue). Close Finished, Archive, Reopen, Close Pane and Switch are unbound: no file-tab
+    // The chat's tabs (ChatTabs.vue). Share, Close Finished, Archive, Reopen, Close Pane and Switch are unbound: no file-tab
     // twin, and no chord left free for them; the palette and this page reach them.
     "chat.rename": { title: () => t(`ui.action.renameEllipsis`), category: CHAT, icon: `pencil`, keybinding: `F2`, when: onSurface(`chat`) },
+    "chat.share": { title: () => t(`chat.chatTabs.shareChat`), category: CHAT, icon: `send`, when: onSurface(`chat`) },
     "chat.closeTab": { title: () => t(`ui.action.close`), category: CHAT, icon: `times`, ...CLOSE_TAB, when: onSurface(`chat`) },
     "chat.closeOtherTabs": { title: () => t(`chat.words.closeOthers`), category: CHAT, icon: `times`, keybinding: `Ctrl+Shift+,`, when: onSurface(`chat`) },
     "chat.closeTabsToRight": { title: () => t(`ui.action.closeToRight`), category: CHAT, icon: `times`, keybinding: `Ctrl+Shift+.`, when: onSurface(`chat`) },

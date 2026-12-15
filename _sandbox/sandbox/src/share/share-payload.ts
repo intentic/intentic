@@ -145,6 +145,10 @@ export interface ShareOptions {
     readonly keepNames?: boolean;
 }
 
+// Why a share holds no message: the conversation has none yet, or none of the turns picked is still on record.
+export const nothingToShare = (turns: readonly string[] | undefined): string =>
+    turns === undefined ? "this conversation has nothing to share yet" : "none of the chosen turns is on record any more";
+
 export const shareTranscript = (messages: readonly TranscriptRow[], detail: ShareDetail, options: ShareOptions = {}): SharedTranscript => {
     const pictures = new Pictures(options.keepNames ?? true);
     const pages = new Pages();

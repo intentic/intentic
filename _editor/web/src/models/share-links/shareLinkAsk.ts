@@ -1,5 +1,7 @@
 import type { ShareLink, ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
 import { computed, shallowRef } from "vue";
+import { unregistered } from "../agent-status/agentStatus-standing";
+import type { FleetAgent } from "../fleet/useAgents-fleet";
 
 // The app's one Share dialog, asked for from wherever a file, a folder or a conversation is (an answer's file chips, the
 // file tree's menu, an open file's bar, a chat's menu, the preview extension's list through `api.shareLinks`) and drawn
@@ -46,3 +48,13 @@ export const askShareLink = (target: ShareLinkTarget, anchor?: HTMLElement): Pro
         asked.value = { target, anchor, settle: resolve };
     });
 };
+
+/**
+ * The Share panel on a conversation, as each menu that offers it asks (a chat's row, the board's card, the agent page's
+ * menu, the chat bar): its words alone to begin with, every turn ticked, under the conversation's own name.
+ */
+export const askConversationShare = (conversationId: string, title: string | undefined, anchor?: HTMLElement): Promise<ShareLink | undefined> =>
+    askShareLink({ source: { kind: `conversation`, conversationId, detail: `messages` }, title }, anchor);
+
+/** Whether a chat has anything to share: this sandbox has it on record (a draft nobody sent has not, nor another box's chat). */
+export const shareableChat = (agent: FleetAgent | undefined): agent is FleetAgent => agent !== undefined && !unregistered(agent.status);

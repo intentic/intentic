@@ -52,6 +52,18 @@ describe(`a new share's draft`, () => {
         const input = createInput(source, { ...newDraft(source, `Plan`), detail: `everything` });
         expect(input.source).toEqual({ ...source, detail: `everything` });
     });
+
+    it(`carries the turns the dialog unticked out, and names none when all are kept`, () => {
+        const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
+        expect(createInput(source, { ...newDraft(source, `Plan`), turns: [`u2`] }).source).toEqual({ ...source, turns: [`u2`] });
+        expect(createInput(source, newDraft(source, `Plan`)).source).toEqual(source);
+        expect(ShareLinkCreateSchema.safeParse(createInput(source, { ...newDraft(source, `Plan`), turns: [`u2`] })).success).toBe(true);
+    });
+
+    it(`holds the press while no turn is ticked`, () => {
+        const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
+        expect(draftProblem({ ...newDraft(source, `Plan`), turns: [] })).toBe(`turns`);
+    });
 });
 
 describe(`what holds the press back`, () => {

@@ -248,4 +248,8 @@
 // It reports whether a provider and harness can generate images with their own tool.
 // 2.73.0 (2026-12-15) records sandbox-to-sandbox file sharing in `@intentic/sandbox-contract/schemas/s2s`.
 // The wire surface adds a `files` grant, file calls, change notifications and mirror status.
-export const extensionApiVersion = "2.73.0";
+// 2.74.0 (2026-12-15) lets a share carry part of a conversation: `turns` on `ShareCreateSchema` and on a shared
+// conversation in `@intentic/sandbox-contract/schemas/share` names the turns it holds, and `ShareTurnSchema`,
+// `ShareTurnListSchema`, `ShareTurnsSchema` and `ShareTurnsInputSchema` are the Share dialog's list to pick them from.
+// Additive: a share that names none carries the whole conversation, as before.
+export const extensionApiVersion = "2.74.0";

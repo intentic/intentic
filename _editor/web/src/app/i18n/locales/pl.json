@@ -1114,7 +1114,6 @@
             "stoppingRun": "Zatrzymywanie przebiegu {name}"
         },
         "cardMenu": {
-            "exportTranscript": "Eksportuj transkrypcję",
             "openIn": "Otwórz w {name}",
             "openInItsSandbox": "Otwórz w jego sandboxie",
             "stopAll": "Zatrzymaj wszystko",
@@ -4511,6 +4510,7 @@
         },
         "chatTabs": {
             "archiveChat": "Zarchiwizuj czat",
+            "shareChat": "Udostępnij czat…",
             "couldntRenameAgent": "Nie udało się zmienić nazwy agenta.",
             "newWindow": "Nowe okno",
             "nextNeedsYou": "Następny czat, który na ciebie czeka",
@@ -17370,6 +17370,10 @@
             "messagesOnlyNote": "Twoje prompty i pisane odpowiedzi agenta.",
             "everything": "Wszystko",
             "everythingNote": "Dodaje pracę agenta: pliki, które przeczytał i zmienił, polecenia, które uruchomił, jego rozumowanie.",
+            "allTurns": "Ta jedna tura | Wszystkie {count} tury | Wszystkie {count} tur",
+            "someTurns": "{n} z {count} tur",
+            "picturesOnly": "Same obrazy",
+            "pickATurn": "Zaznacz co najmniej jedną turę.",
             "whoCanOpen": "Kto może to otworzyć",
             "accessInviteNote": "Logują się przez Google albo kodem wysłanym na ich e-mail.",
             "password": "Hasło",
@@ -17401,6 +17405,7 @@
             "putInPublic": "Umieść w public/",
             "copyLink": "Kopiuj link",
             "openLink": "Otwórz link w nowej karcie",
+            "copied": "Skopiowano do schowka.",
             "tryAgain": "Spróbuj ponownie",
             "opensWhileOff": "Otwiera się nawet wtedy, gdy ten sandbox jest wyłączony.",
             "editsNeedUpdate": "Późniejsze zmiany trafią tam dopiero, gdy naciśniesz Zaktualizuj.",

@@ -1,6 +1,6 @@
 // share-link: a file, folder or conversation shared as a link that opens while the sandbox is off
 import { z } from "zod";
-import { ShareDetailSchema } from "./share.js";
+import { ShareDetailSchema, ShareTurnsSchema } from "./share.js";
 
 // A shared link is an encrypted copy (ishare/1, protocol/crypto/ishare.ts) the sandbox hands the platform to keep. The
 // link carries the key in its fragment, so the platform stores what it cannot read; the sandbox keeps the link, and
@@ -18,6 +18,7 @@ export const ShareLinkSourceSchema = z.discriminatedUnion("kind", [
         kind: z.literal("conversation"),
         conversationId: z.string().min(1).describe("Which conversation."),
         detail: ShareDetailSchema.describe("The two speakers' words alone, or the agent's work and thinking too."),
+        turns: ShareTurnsSchema.optional(),
     }),
 ]);
 export type ShareLinkSource = z.infer<typeof ShareLinkSourceSchema>;

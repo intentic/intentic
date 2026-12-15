@@ -29,6 +29,7 @@ import { keptWarm, warmOffer } from "../../../../models/fleet/promptCache";
 import { isRemote } from "../../../../models/fleet/fleetScope";
 import { asksFirst, cleared } from "../../../../models/fleet/presses/foreignPress";
 import { downloadBundle } from "./agentBundle";
+import { askConversationShare } from "../../../../models/share-links/shareLinkAsk";
 import { AUTO_APPROVE_ROUTE, pressAutoApprove } from "../../../../models/fleet/presses/agentMenu";
 
 // Session-level actions (refresh, rename, land, hold, archive, discard), as opposed to diff actions; once-per-session
@@ -238,6 +239,14 @@ const run = (action: () => void): void => {
     emit(`selected`);
 };
 
+// The conversation for a person to read, as a link or a page in the chat's own look (the Share panel); this sandbox's own
+// conversations, since the panel speaks to it.
+const shareOffered = computed(() => marked.value !== undefined && !isRemote(marked.value));
+const share = (): void => {
+    const title = marked.value?.title;
+    run(() => void askConversationShare(agentId, title));
+};
+
 // One file holding this conversation's record and the sandbox's log lines about it, to look into it from elsewhere
 // (agentBundle.ts). It carries the daemon's log, so it is offered at the floor the logs are read at, asked of the route
 // itself (useAccess), and only on a daemon that serves it and a conversation it has an entry for. The menu closes on the
@@ -374,6 +383,10 @@ const ITEM = `flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left t
         <button type="button" :class="ITEM" @click="run(() => changes.refresh())">
             <Icon name="refresh" class="text-xs text-subtle" :spin="changes.fetching.value" />
             <span class="text-sm text-content md:text-xs">{{ t(`ui.action.refresh`) }}</span>
+        </button>
+        <button v-if="shareOffered" type="button" :class="ITEM" @click="share">
+            <Icon name="send" class="text-xs text-subtle" />
+            <span class="text-sm text-content md:text-xs">{{ t(`chat.chatTabList.share`) }}</span>
         </button>
         <!-- A read, not a change: what the sandbox recorded about this conversation, as one file to hand to whoever looks into it. -->
         <button v-if="bundleOffered" type="button" :class="ITEM" @click="saveBundle">

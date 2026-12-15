@@ -46,6 +46,7 @@ const actions = (): { [K in keyof MenuActions]: ReturnType<typeof jest.fn> & Men
     startFresh: jest.fn(),
     land: jest.fn(),
     exportTranscript: jest.fn(),
+    share: jest.fn(),
     setAutoApprove: jest.fn(),
     stopAll: jest.fn(),
 });
@@ -60,6 +61,8 @@ const landed = card(`a1`, { branch: `agent/sleek-arrow-uzgj` });
 const wrote = { ...landed, diff: { files: 1, insertions: 3, deletions: 0 } };
 const OPEN_CHAT = t(`agents.agentStatus.openChat`);
 const VIEW_CHANGES = t(`agents.agentStatus.viewChanges`);
+const SHARE = t(`chat.chatTabList.share`);
+const BUNDLE = t(`agents.agentSessionMenu.bundle`);
 const WATCH = { id: `w`, note: `CI on main passes`, intervalSeconds: 60, deadlineAt: 9_999 };
 
 describe(`what a card's menu offers`, () => {
@@ -74,6 +77,7 @@ describe(`what a card's menu offers`, () => {
             t(`agents.freshSession.menuFresh`),
             `—`,
             t(`agents.agentsView.copySessionName`),
+            SHARE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -83,27 +87,32 @@ describe(`what a card's menu offers`, () => {
             OPEN_CHAT,
             `—`,
             t(`agents.agentsView.copySessionName`),
+            SHARE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
     });
 
-    // The whole conversation as one file, beside its session name, only where the daemon serves it to this reader, and never
-    // for a card the sandbox holds no record of.
-    it(`exports a registered card's transcript beside its session name, where the reader may take it`, () => {
+    // Share, then the debug bundle, beside the session name: the bundle only where the daemon serves it to this reader,
+    // Share only on this sandbox's own cards, and neither for a card the sandbox holds no record of.
+    it(`offers a registered card's Share and debug bundle beside its session name`, () => {
         const act = actions();
         const items = menuItemsFor(landed, facts({ exportable: true }), act);
         expect(rows(items)).toEqual([
             OPEN_CHAT,
             `—`,
             t(`agents.agentsView.copySessionName`),
-            t(`agents.cardMenu.exportTranscript`),
+            SHARE,
+            BUNDLE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
-        press(items, t(`agents.cardMenu.exportTranscript`));
+        press(items, SHARE);
+        expect(act.share.mock.calls).toEqual([[landed]]);
+        press(items, BUNDLE);
         expect(act.exportTranscript.mock.calls).toEqual([[landed]]);
-        expect(rows(menuItemsFor(landed, facts(), actions()))).not.toContain(t(`agents.cardMenu.exportTranscript`));
+        expect(rows(menuItemsFor(landed, facts(), actions()))).not.toContain(BUNDLE);
+        expect(rows(menuItemsFor(landed, facts({ here: false, exportable: true }), actions()))).not.toContain(SHARE);
         expect(rows(menuItemsFor(card(`new`, { status: `draft` }), facts({ exportable: true }), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.close`)]);
     });
 
@@ -148,6 +157,7 @@ describe(`what a card's menu offers`, () => {
             OPEN_CHAT,
             `—`,
             t(`agents.agentsView.copySessionName`),
+            SHARE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -176,15 +186,15 @@ describe(`what a card's menu offers`, () => {
     });
 
     it(`restores an archived card, and closes a draft that has nothing to file`, () => {
-        expect(rows(menuItemsFor(card(`old`, { archivedAt: 9 }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.restore`)]);
+        expect(rows(menuItemsFor(card(`old`, { archivedAt: 9 }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE, `—`, t(`ui.action.restore`)]);
         expect(rows(menuItemsFor(card(`new`, { status: `draft` }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.close`)]);
     });
 
     it(`ends every armed watch in one row, counting them past one`, () => {
         const one = card(`w1`, { status: `running`, watches: [WATCH], awaitingWake: true });
         const three = card(`w3`, { status: `running`, watches: [WATCH, WATCH, WATCH], awaitingWake: true });
-        expect(rows(menuItemsFor(one, facts(), actions()))).toEqual([OPEN_CHAT, `—`, `Stop watching`]);
-        expect(rows(menuItemsFor(three, facts(), actions()))).toEqual([OPEN_CHAT, `—`, `Stop watching (3)`]);
+        expect(rows(menuItemsFor(one, facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE, `—`, `Stop watching`]);
+        expect(rows(menuItemsFor(three, facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE, `—`, `Stop watching (3)`]);
     });
 
     // A workflow run starts the next agent as each one stops, with its card at rest: Stop everything is the press that ends
@@ -195,11 +205,11 @@ describe(`what a card's menu offers`, () => {
         const helped = card(`s2`, { status: `running`, subagents: { running: 2, total: 5 }, watches: [WATCH], awaitingWake: true });
         const act = actions();
         const items = menuItemsFor(scripted, facts(), act);
-        expect(rows(items)).toEqual([OPEN_CHAT, `—`, t(`agents.cardMenu.stopAll`), `—`, t(`agents.agentsView.archive`)]);
-        expect(rows(menuItemsFor(helped, facts(), actions()))).toEqual([OPEN_CHAT, `—`, t(`agents.cardMenu.stopAll`), `Stop watching`]);
+        expect(rows(items)).toEqual([OPEN_CHAT, `—`, SHARE, `—`, t(`agents.cardMenu.stopAll`), `—`, t(`agents.agentsView.archive`)]);
+        expect(rows(menuItemsFor(helped, facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE, `—`, t(`agents.cardMenu.stopAll`), `Stop watching`]);
         items.find((item) => item.label === t(`agents.cardMenu.stopAll`))?.command?.({ originalEvent: new Event(`click`), item: {} });
         expect(act.stopAll).toHaveBeenCalledWith(scripted);
-        expect(rows(menuItemsFor(card(`s3`, { status: `running`, subagents: { running: 0, total: 5 } }), facts(), actions()))).toEqual([OPEN_CHAT]);
+        expect(rows(menuItemsFor(card(`s3`, { status: `running`, subagents: { running: 0, total: 5 } }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE]);
         expect(rows(menuItemsFor(card(`s4`, { status: `idle`, scriptRuns: [run], archivedAt: 3 }), facts(), actions()))).not.toContain(t(`agents.cardMenu.stopAll`));
     });
 
@@ -222,6 +232,7 @@ describe(`what a card's menu offers`, () => {
             t(`agents.agentReactions.addReaction`),
             `—`,
             t(`agents.agentsView.copySessionName`),
+            SHARE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -313,6 +324,7 @@ describe(`the one menu`, () => {
             OPEN_CHAT,
             `—`,
             t(`agents.agentsView.copySessionName`),
+            SHARE,
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -382,7 +394,7 @@ describe(`a card's auto-approve row`, () => {
     it(`sits between the watch and the filing, marks this card alone, and is not offered without the reader's reach`, () => {
         const act = actions();
         const items = menuItemsFor(landed, marking([landed]), act);
-        expect(rows(items)).toEqual([OPEN_CHAT, `—`, t(`agents.agentsView.copySessionName`), `—`, MARK, `—`, t(`agents.agentsView.archive`)]);
+        expect(rows(items)).toEqual([OPEN_CHAT, `—`, t(`agents.agentsView.copySessionName`), SHARE, `—`, MARK, `—`, t(`agents.agentsView.archive`)]);
         expect(rowOf(items, MARK)).toMatchObject({ icon: `bolt`, hint: t(`agents.autoApprove.markHint`) });
         press(items, MARK);
         expect(act.setAutoApprove.mock.calls).toEqual([[[`a1`], true]]);

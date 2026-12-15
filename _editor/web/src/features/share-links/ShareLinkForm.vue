@@ -1,4 +1,4 @@
-<!-- The Share panel's answers: a conversation's depth, who can open it, until when, and whether its owner hears when it is
+<!-- The Share panel's answers: a conversation's depth and which of its turns, who can open it, until when, and whether its owner hears when it is
      opened (the title is the panel's head, ShareLinkDialog.vue). One form for a new link and for a link already made, which
      differ only in what an empty password field and an unpicked expiry mean (keep what the link has).
      LAID OUT FOR A NARROW PANEL, ONE ANSWER A LINE (2026-12-14). Three access answers side by side in a 33rem dialog left
@@ -17,17 +17,21 @@ import type { ShareDetail } from "@intentic/sandbox-contract/schemas/share";
 import { ACCESS_GLYPH } from "../../models/share-links/shareLinkWords";
 import { type DraftProblem, EXPIRIES, PASSWORD_MIN, type ShareAccessKind, type ShareDraft } from "../../models/share-links/shareLinkDraft";
 import EmailChipsField from "./EmailChipsField.vue";
+import ShareTurnPicker from "./ShareTurnPicker.vue";
 
 const t = useT();
 
 const {
     conversation = false,
+    conversationId,
     editing,
     problem,
     accessOnly = false,
 } = defineProps<{
     /** Asks what of a conversation goes in. */
     conversation?: boolean;
+    /** The conversation a new share is cut from, whose turns it lists to pick (a link already made keeps its own). */
+    conversationId?: string | undefined;
     /** The link being changed, whose password and date are kept unless the reader changes them. */
     editing?: ShareLink | undefined;
     /** The field holding the press back, once the reader has pressed. */
@@ -87,6 +91,14 @@ const showPassword = ref(false);
                 :labelled-by="ids.detail"
                 across="never"
                 @update:model-value="$event !== undefined && set(`detail`, $event)"
+            />
+            <ShareTurnPicker
+                v-if="conversationId && !editing"
+                class="mt-2"
+                :conversation-id="conversationId"
+                :model-value="draft.turns"
+                :invalid="problem === `turns`"
+                @update:model-value="set(`turns`, $event)"
             />
         </div>
 

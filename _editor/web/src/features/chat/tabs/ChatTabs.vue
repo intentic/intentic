@@ -24,6 +24,7 @@ import ChatTabList from "./ChatTabList.vue";
 import PastChatList from "../panel/PastChatList.vue";
 import { computerAgents, supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
+import { askConversationShare, shareableChat } from "../../../models/share-links/shareLinkAsk";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { localFace } from "../../../app/environments/local";
 
@@ -200,9 +201,23 @@ const pastSessions = computed(() => {
 });
 
 // Right-click on the bar's chrome opens window-wide sweeps (Close Finished/All, pop-out), not a pop-out on the
-// spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat.
+// spot. A card's own menu acts on that card; this one and the keyboard commands act on the active chat, which Share
+// leads with, since the bar is where a reader looks for it while reading that chat.
 const barMenu = ref<{ show: (event: Event) => void } | undefined>();
+// A chat this reader may drive, of this sandbox (the Share panel speaks to the sandbox it is opened in), that the sandbox
+// has on record: a draft nobody sent has nothing to share.
+const shareable = computed(
+    () => !readOnly.value && !computerAgents.value && active.value.box.value === undefined && shareableChat(agentById(active.value.conversationId)),
+);
+const shareActive = (): void => {
+    if (shareable.value) {
+        void askConversationShare(active.value.conversationId, tabLabel(active.value));
+    }
+};
 const barVerbs = (): MenuItem[] => [
+    ...(shareable.value
+        ? [{ label: t(`chat.chatTabs.shareChat`), icon: `send`, shortcut: commandShortcut(`chat.share`), command: shareActive }, { separator: true }]
+        : []),
     {
         label: t(`chat.words.closeFinished`),
         disabled: tabsInLane(`finished`).size === 0,
@@ -293,6 +308,7 @@ onMounted(() => {
             beginRename();
         }),
         registerBuiltin(`chat.closeTab`, () => emit(`close`, new Set([activeId.value]))),
+        registerBuiltin(`chat.share`, shareActive),
         registerBuiltin(`chat.closeOtherTabs`, (): void => {
             const others = othersOf(activeId.value);
             if (others.size > 0) {

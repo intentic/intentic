@@ -9,6 +9,7 @@ import ChatTabs from "../ChatTabs.vue";
 import { installUi } from "@intentic/ui";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { useChat } from "../../../../models/conversations/run/useChat";
+import { settleShareLink, shareLinkAsk } from "../../../../models/share-links/shareLinkAsk";
 import { draftConversation, openAgentConversation, reveal } from "../../../../models/conversations/panel/useChat-reveal";
 import { setAgents } from "../../../../models/fleet/useAgents-registry";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
@@ -175,11 +176,11 @@ it(`closes the set the RIGHT-CLICKED tab names, not the active tab's`, async () 
     await nextTick();
     expect(tabs()).toHaveLength(4);
 
-    // Right-click the second tab: "Close to the Right" takes the two after it, leaving the first two.
+    // Right-click the second tab: "Close to the Right" takes the two after it, leaving the first two. A draft nobody sent
+    // has nothing to share, so it offers no Share.
     await openMenuOn(ids[1]!);
     expect(labels()).toEqual([
         `Rename`,
-        `Share…`,
         `Close`,
         `Close Others`,
         `Close to the Right`,
@@ -240,6 +241,30 @@ it(`offers the card-less rows from the bar's own menu instead of popping out on 
     await openBarMenu();
     await clickRow(`Move chat into new window`);
     expect(open).toHaveBeenCalledTimes(1);
+});
+
+// Share was only on a chat row's own right-click, which a reader of the chat never found (2026-12-15): the bar's menu
+// leads with it, on the chat being read, once the sandbox has that chat on record (a draft nobody sent has nothing to share).
+it(`opens the Share panel on the chat being read from the bar's menu`, async () => {
+    const sent: AgentSummary = {
+        id: `sent-1`,
+        title: `fix the parser`,
+        status: `ready`,
+        provider: `claude`,
+        harness: `native`,
+        updatedAt: 1_000,
+        startedAt: 1,
+        attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
+    };
+    setAgents([sent], 1_000_000);
+    openAgentConversation({ id: sent.id, provider: `claude`, harness: `native` });
+    await flush();
+
+    await openBarMenu();
+    expect(labels()[0]).toBe(`Share chat…`);
+    await clickRow(`Share chat…`);
+    expect(shareLinkAsk.value?.target).toEqual({ source: { kind: `conversation`, conversationId: `sent-1`, detail: `messages` }, title: `fix the parser` });
+    settleShareLink();
 });
 
 // The pop-out action has no other visible control: it lived behind a right-click that tab chrome ate before
@@ -353,5 +378,6 @@ it(`offers a ready agent's board rows on its chat, Land now among them`, async (
     expect(at(`Land now`)).toBeLessThan(at(`Rename`));
     expect(at(`Fresh session on this work`)).toBeLessThan(at(`Rename`));
     expect(at(`Copy session name`)).toBeGreaterThan(at(`Rename`));
+    expect(at(`Share…`)).toBe(at(`Rename`) + 1);
     expect(at(`Archive`)).toBe(at(`Close`) + 1);
 });

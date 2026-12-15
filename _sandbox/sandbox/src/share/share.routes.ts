@@ -1,13 +1,14 @@
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import { randomBytes } from "node:crypto";
-import type { SharedConversation, ShareDetail } from "@intentic/sandbox-contract/schemas/share";
+import type { SharedConversation, ShareDetail, ShareTurn } from "@intentic/sandbox-contract/schemas/share";
 import { shareContract } from "@intentic/sandbox-contract/contracts/share.contract";
 import { SHARE_DIR, SHARE_ID, shareId } from "@intentic/sandbox-contract/share-paths";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { publishShare, unpublishShare, viewerDist } from "./share-publish.js";
-import { redactSecrets, shareTranscript } from "./share-payload.js";
+import { pickTurns, turnOutline } from "@intentic/sandbox-contract/share/turns";
+import { nothingToShare, redactSecrets, shareTranscript } from "./share-payload.js";
 import type { StoredShare } from "./share-store.js";
 import { publicAddressOf } from "../env.config.js";
 import { redactStrings } from "../privacy/privacy-shield.js";
@@ -21,6 +22,16 @@ export type ShareRoutesDeps = Pick<Services, "agents" | "config" | "privacyShiel
 
 // 64 bits of the share address, the only thing between a stranger and the conversation (share-paths.ts).
 const RANDOM_BYTES = 8;
+
+// The Share dialog's list of a conversation's turns. Their prompts are the conversation's own words, so they are read only by
+// those who may read the conversation itself.
+const turnsOf = async (services: ShareRoutesDeps, id: string, caller: OrpcContext["identity"]): Promise<ShareTurn[]> => {
+    const agent = services.agents.entry(id);
+    if (agent === undefined || !conversationReader(caller, registryProvenance(services.agents))(id)) {
+        throw new ORPCError("NOT_FOUND", { message: "unknown conversation" });
+    }
+    return turnOutline(await services.transcripts.read(agent));
+};
 
 export const createShareRoutes = (services: ShareRoutesDeps) => {
     const i = implement(shareContract).$context<OrpcContext>();
@@ -36,7 +47,7 @@ export const createShareRoutes = (services: ShareRoutesDeps) => {
 
     // Takes the snapshot and writes the page; the one path both create and update run, differing only in where the id
     // comes from.
-    const snapshot = async (id: string, conversationId: string, title: string, detail: ShareDetail): Promise<SharedConversation> => {
+    const snapshot = async (id: string, conversationId: string, title: string, detail: ShareDetail, turns: readonly string[] | undefined): Promise<SharedConversation> => {
         const agent = services.agents.entry(conversationId);
         if (agent === undefined) {
             throw new ORPCError("NOT_FOUND", { message: "unknown conversation" });
@@ -45,9 +56,9 @@ export const createShareRoutes = (services: ShareRoutesDeps) => {
         // kind it was, as a native push notification's is, its pictures are painted over the same way (or not published
         // where they cannot be read), and no file name goes with them.
         const shielded = (await services.privacyShield.policy()).mode === "on";
-        const { messages, pictures, pages } = shareTranscript(await services.transcripts.read(agent), detail, { keepNames: !shielded });
+        const { messages, pictures, pages } = shareTranscript(pickTurns(await services.transcripts.read(agent), turns), detail, { keepNames: !shielded });
         if (messages.length === 0) {
-            throw new ORPCError("BAD_REQUEST", { message: "this conversation has nothing to share yet" });
+            throw new ORPCError("BAD_REQUEST", { message: nothingToShare(turns) });
         }
         const sharedAt = Date.now();
         // Resolved per share, not at route build time, so a sandbox image missing the page bundle fails one call with a
@@ -74,12 +85,14 @@ export const createShareRoutes = (services: ShareRoutesDeps) => {
             shielded ? services.privacyShield.redactPictureForDisplay : undefined,
             pages,
         );
-        const stored: StoredShare = { id, conversationId, title, detail, sharedAt, messages: messages.length };
+        const stored: StoredShare = { id, conversationId, title, detail, sharedAt, messages: messages.length, ...(turns === undefined ? {} : { turns: [...turns] }) };
         await services.shares.put(stored);
         return withUrl(stored);
     };
 
     return {
+        turns: i.turns.handler(async ({ input, context }) => ({ turns: await turnsOf(services, input.id, context.identity) })),
+
         // A link opens the frozen transcript to anyone, so it is listed only to those who may read the conversation.
         list: i.list.handler(async ({ context }) => {
             const reads = conversationReader(context.identity, registryProvenance(services.agents));
@@ -96,7 +109,7 @@ export const createShareRoutes = (services: ShareRoutesDeps) => {
             if (!SHARE_ID.test(id)) {
                 throw new ORPCError("BAD_REQUEST", { message: "that title can't be used as a link name" });
             }
-            return snapshot(id, input.conversationId, title, input.detail);
+            return snapshot(id, input.conversationId, title, input.detail, input.turns);
         }),
 
         update: i.update.handler(async ({ input }) => {
@@ -104,8 +117,8 @@ export const createShareRoutes = (services: ShareRoutesDeps) => {
             if (existing === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "unknown share" });
             }
-            // Title and detail are the share's own; update means the same link and terms, later state.
-            return snapshot(existing.id, existing.conversationId, existing.title, existing.detail);
+            // Title, detail and the turns picked are the share's own; update means the same link and terms, later state.
+            return snapshot(existing.id, existing.conversationId, existing.title, existing.detail, existing.turns);
         }),
 
         remove: i.remove.handler(async ({ input }) => {

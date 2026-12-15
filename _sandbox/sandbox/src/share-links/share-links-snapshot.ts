@@ -11,7 +11,8 @@ import { redactStrings } from "../privacy/privacy-shield.js";
 import { BLOCK_REASON, blockByContent, blockByName, contentTypeOf } from "../public/public-files.js";
 import { stateRelPath } from "../state-paths.js";
 import { sharedPageText, sharedPictureBytes, shareSource } from "../share/share-publish.js";
-import { redactSecrets, shareTranscript } from "../share/share-payload.js";
+import { pickTurns } from "@intentic/sandbox-contract/share/turns";
+import { nothingToShare, redactSecrets, shareTranscript } from "../share/share-payload.js";
 import { isUnder } from "../workspace/files/workspace-files-paths.js";
 
 // WHAT A LINK COPIES, taken before anything is sealed or sent: a file is itself; a folder is its files, less what the
@@ -177,7 +178,8 @@ const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snap
     return { kind: "folder", entry, files };
 };
 
-// The conversation as a conversation share publishes it (share/share.routes.ts snapshot): its words at the chosen detail,
+// The conversation as a conversation share publishes it (share/share.routes.ts snapshot): the turns picked, if any, their
+// words at the chosen detail,
 // every string masked for credentials and, while the privacy shield is on, for personal data, its pictures painted over
 // and their names dropped; then its pictures and pages beside it.
 const conversationSnapshot = async (
@@ -191,9 +193,9 @@ const conversationSnapshot = async (
         throw new SnapshotRefusal("unknown conversation", true);
     }
     const shielded = (await deps.privacyShield.policy()).mode === "on";
-    const { messages, pictures, pages } = shareTranscript(await deps.transcripts.read(agent), source.detail, { keepNames: !shielded });
+    const { messages, pictures, pages } = shareTranscript(pickTurns(await deps.transcripts.read(agent), source.turns), source.detail, { keepNames: !shielded });
     if (messages.length === 0) {
-        throw new SnapshotRefusal("this conversation has nothing to share yet");
+        throw new SnapshotRefusal(nothingToShare(source.turns));
     }
     const redact = deps.privacyShield.redactForDisplay;
     const payload: SharePayload = {

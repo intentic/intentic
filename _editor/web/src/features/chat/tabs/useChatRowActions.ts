@@ -3,7 +3,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, type InjectionKey, provide, ref, shallowReactive } from "vue";
 import { joinGroups } from "../../../models/fleet/presses/agentMenu";
-import { askShareLink } from "../../../models/share-links/shareLinkAsk";
+import { askConversationShare, shareableChat } from "../../../models/share-links/shareLinkAsk";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useChatRowAgentRows } from "./chatRowAgentRows";
 import type HoverCard from "./HoverCard.vue";
@@ -33,7 +33,7 @@ const KEY: InjectionKey<ChatRowActions> = Symbol(`chat-row-actions`);
 export const createChatRowActions = (host: ChatRowHost) => {
     const t = useT();
     const { conversations, activeId, panes, openBeside, closePane, collapsePanes, setPanes, keepChat } = useChat();
-    const { rename } = useAgents();
+    const { rename, agentById } = useAgents();
     const { floats } = useChatFloating();
 
     // Broadcasts the same reveal to other windows (relaySummons) so their fleet boards ring the conversation this rail
@@ -133,15 +133,6 @@ export const createChatRowActions = (host: ChatRowHost) => {
         hoverCard.value?.hide();
     };
 
-    // The shell's Share dialog, named with the chat's title as it reads now: the right-clicked chat may no longer be on
-    // screen by the time it's answered.
-    const openShare = (id: string): void => {
-        const conversation = conversations.value.find((entry) => entry.conversationId === id);
-        if (conversation !== undefined) {
-            void askShareLink({ source: { kind: `conversation`, conversationId: id, detail: `messages` }, title: tabLabel(conversation) });
-        }
-    };
-
     // Acts on the right-clicked card (menuId), never the active one — its keyboard commands live with the panel header.
     const menu = ref<{ show: (event: Event) => void } | undefined>();
     const menuId = ref<string>();
@@ -168,8 +159,11 @@ export const createChatRowActions = (host: ChatRowHost) => {
             agent.fresh,
             [
                 { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: () => beginRename(id) },
-                // Share opens a dialog rather than acting directly; it shares a frozen snapshot, the conversation is unchanged.
-                { label: t(`chat.chatTabList.share`), icon: `send`, command: () => openShare(id) },
+                // Share opens the shell's dialog on a frozen snapshot, the conversation unchanged, named with the chat's title as
+                // it reads when pressed. A draft nobody sent, or another box's chat, has nothing this sandbox can share.
+                ...(shareableChat(conversation.box.value === undefined ? agentById(id) : undefined)
+                    ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => void askConversationShare(id, tabLabel(conversation)) }]
+                    : []),
                 ...agent.name,
             ],
             [...agent.watch, ...agent.autoApprove],

@@ -8,6 +8,27 @@ import { z } from "zod";
 // any code or command output they contain.
 export const ShareDetailSchema = z.enum(["messages", "everything"]);
 export type ShareDetail = z.infer<typeof ShareDetailSchema>;
+// Which turns of a conversation go in, named by the id of the row each opens with (the prompt, or the first row of a
+// conversation that opens on the agent). Absent shares every turn, as a share always did; the Share dialog sends it only
+// when the reader unticked one.
+export const ShareTurnsSchema = z
+    .array(z.string().min(1).max(200))
+    .min(1)
+    .max(5000)
+    .describe(
+        "The turns to share, each named by the id of the row it opens with (`share.turns` lists them). Absent shares the whole conversation; a turn missing from the record is skipped.",
+    );
+// One turn of a conversation as the Share dialog lists it, to tick or untick.
+export const ShareTurnSchema = z.object({
+    id: z.string().describe("The id of the row the turn opens with, which is what a share's `turns` names."),
+    text: z.string().describe("What opens it, usually the prompt: its first words on one line."),
+    at: z.number().optional().describe("When the prompt was sent, in milliseconds. Absent on a turn that opens on the agent."),
+    rows: z.number().describe("How many rows the turn holds, the prompt included."),
+});
+export type ShareTurn = z.infer<typeof ShareTurnSchema>;
+export const ShareTurnsInputSchema = z.object({ id: z.string().min(1).describe("Which conversation.") });
+export const ShareTurnListSchema = z.object({ turns: z.array(ShareTurnSchema).describe("Every turn on record, oldest first.") });
+export type ShareTurnList = z.infer<typeof ShareTurnListSchema>;
 // One shared conversation, as the Public view lists it.
 export const SharedConversationSchema = z.object({
     // The share's own id, minted per share, not the conversation's id; re-sharing the same conversation yields two
@@ -31,6 +52,8 @@ export const SharedConversationSchema = z.object({
         ),
     // How many messages the snapshot holds.
     messages: z.number().describe("How many messages are behind the link."),
+    // Kept so Update re-takes the same part of the conversation.
+    turns: ShareTurnsSchema.optional(),
     // The page's URL; absent when the sandbox has no tunnel to publish to.
     url: z.string().optional().describe("The page's address. Absent on a sandbox with nowhere to publish to."),
 });
@@ -45,6 +68,7 @@ export const ShareCreateSchema = z.object({
     detail: ShareDetailSchema.describe(
         "How much to publish. Two levels rather than a set of switches, because every extra toggle is another thing to get wrong about a link that cannot be recalled.",
     ),
+    turns: ShareTurnsSchema.optional(),
 });
 // Re-takes an existing share's snapshot; the id, and its already-sent link, stays the same.
 export const ShareUpdateSchema = z.object({

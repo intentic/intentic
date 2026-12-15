@@ -1114,7 +1114,6 @@
             "stoppingRun": "Stopping the {name} run"
         },
         "cardMenu": {
-            "exportTranscript": "Export transcript",
             "openIn": "Open in {name}",
             "openInItsSandbox": "Open in its sandbox",
             "stopAll": "Stop everything",
@@ -4511,6 +4510,7 @@
         },
         "chatTabs": {
             "archiveChat": "Archive Chat",
+            "shareChat": "Share chat…",
             "couldntRenameAgent": "Couldn't rename the agent.",
             "newWindow": "New window",
             "nextNeedsYou": "Next Chat That Needs You",
@@ -17370,6 +17370,10 @@
             "messagesOnlyNote": "Your prompts and the agent's written answers.",
             "everything": "Everything",
             "everythingNote": "Adds the work the agent did: files it read and changed, commands it ran, its thinking.",
+            "allTurns": "The one turn | All {count} turns",
+            "someTurns": "{n} of {count} turns",
+            "picturesOnly": "Pictures only",
+            "pickATurn": "Tick at least one turn.",
             "whoCanOpen": "Who can open it",
             "accessInviteNote": "They sign in with Google or a code sent to their email.",
             "password": "Password",
@@ -17401,6 +17405,7 @@
             "putInPublic": "Put it in public/",
             "copyLink": "Copy link",
             "openLink": "Open the link in a new tab",
+            "copied": "Copied to your clipboard.",
             "tryAgain": "Try again",
             "opensWhileOff": "Opens even while this sandbox is off.",
             "editsNeedUpdate": "Later changes reach it only when you press Update.",

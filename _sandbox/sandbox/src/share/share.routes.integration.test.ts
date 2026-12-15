@@ -107,3 +107,51 @@ test.skipIf(!page.runs)(page.title("a share made while the shield is on publishe
     expect(data[(20 * info.width + 10) * info.channels]).toBe(GREY);
     expect(data[(11 * info.width + 150) * info.channels]).toBe(255);
 });
+
+// THE PART OF A CONVERSATION THE DIALOG PICKED. The list it picks from names each turn, and a page made from some of
+// them carries those alone, and keeps them for Update.
+describe("a share of some turns", () => {
+    const rows: TranscriptRow[] = [
+        { role: "user", text: "first question", rowId: "u1", sentAt: 1000 },
+        { role: "assistant", text: "first answer", rowId: "a1" },
+        { role: "user", text: "second question", rowId: "u2", sentAt: 2000 },
+        { role: "assistant", text: "second answer", rowId: "a2" },
+    ];
+    const agent = { identity: { startedBy: undefined, areas: undefined, home: undefined, fresh: undefined }, social: { owner: undefined }, seal: undefined };
+    const servicesAt = (root: string, put: (share: unknown) => void = () => undefined): ShareRoutesDeps => ({
+        // SAFETY: the routes read a conversation's provenance alone (conversation-reader.ts provenanceOf).
+        agents: unstubbed<ShareRoutesDeps["agents"]>("agents", { entry: (id) => (id === "c1" ? (agent as never) : undefined) }),
+        config: unstubbed<ShareRoutesDeps["config"]>("config", { zone: "", sandbox: unstubbed("sandbox", { publicUrl: "" }), connectToken: "" }),
+        privacyShield: privacySliceFake({ policy: { mode: "off" } }).privacyShield,
+        shares: unstubbed<ShareRoutesDeps["shares"]>("shares", { put: async (share) => put(share) }),
+        transcripts: unstubbed<ShareRoutesDeps["transcripts"]>("transcripts", { read: async () => rows }),
+        workspace: unstubbed<ShareRoutesDeps["workspace"]>("workspace", { root }),
+    });
+
+    test("lists the turns to pick from, each by the row it opens with", async () => {
+        const answer = await call(createShareRoutes(servicesAt(tmpdir())).turns, { id: "c1" }, { context });
+        expect(answer.turns.map((turn) => [turn.id, turn.text])).toEqual([
+            ["u1", "first question"],
+            ["u2", "second question"],
+        ]);
+    });
+
+    test("refuses a conversation it does not know", async () => {
+        await expect(call(createShareRoutes(servicesAt(tmpdir())).turns, { id: "nope" }, { context })).rejects.toThrow("unknown conversation");
+    });
+
+    test.skipIf(!page.runs)(page.title("publishes the picked turns alone, and keeps them for Update"), async () => {
+        const root = await mkdtemp(join(tmpdir(), "share-turns-"));
+        const stored: unknown[] = [];
+        const share = await call(
+            createShareRoutes(servicesAt(root, (entry) => stored.push(entry))).create,
+            { conversationId: "c1", title: "Second", detail: "messages", turns: ["u2"] },
+            { context },
+        );
+        const html = await readFile(join(shareRoot(root), share.id, "index.html"), "utf8");
+        expect(html.includes("second answer")).toBe(true);
+        expect(html.includes("first question")).toBe(false);
+        expect(share.messages).toBe(2);
+        expect(stored).toEqual([expect.objectContaining({ turns: ["u2"] })]);
+    });
+});
