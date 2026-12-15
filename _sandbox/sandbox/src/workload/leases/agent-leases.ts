@@ -137,3 +137,12 @@ export const steadyHostOf = (taken: Taken, recent: readonly Taken[]): MemoryRead
     const sorted = (seen.length === 0 ? [host.availableBytes] : seen).toSorted((left, right) => left - right);
     return { ...taken.reading, host: { ...host, availableBytes: sorted[Math.floor((sorted.length - 1) / 2)] ?? host.availableBytes } };
 };
+
+/* A TURN DUE AT A MOMENT WAITS ON MEMORY, NOT ON WHAT OTHER TURNS MIGHT GROW INTO (2026-12-15, x-grow). An automation's
+   10:23 and 16:23 fires each waited the door's ten minutes and never started: "6 agent turns running here may each grow
+   to 2.1 GiB, so 11.6 GiB is kept for them", on a reading that left 12.7 GiB of the sandbox's 18 free before them. Leases keep a
+   fan-out from starting sixteen children into room the first ones will grow into; they only shrink as those turns end,
+   and long turns do not end on an automation's schedule. So a turn due at a moment is held by them for this grace, in
+   case one does end, and then judged on the reading, what admitted work still reserves, the host's floor and a person's
+   turn: real memory still holds it, and its own envelope is priced and held for the work after it. */
+export const ON_TIME_LEASE_GRACE_MS = 2 * 60_000;

@@ -6,6 +6,8 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import type { Services } from "../../composition.js";
 import { admissionFloorOf, sessionStart } from "../../guard/actions.js";
 import { wakeSourceFor } from "./wake-source.js";
+import { fireLatestAt } from "./fire-due.js";
+import { nextRunOf, sandboxZone } from "../schedule-zone.js";
 import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { automationPending, automationQuarantined, turnFinished } from "../../push/notifications.js";
@@ -494,6 +496,7 @@ export const runFire = async (
         // opens a fresh one, as it always did.
         const sessionId =
             resumedSessionId === undefined ? undefined : sessionFor(services, { conversationId, agent: pin.provider, harness: pin.harness, account, sessionId: resumedSessionId });
+        const firedAt = Date.now();
         // Every fire lands in a conversation; a channel or visitor keeps one active, a schedule wake mints a fresh one.
         const turn: TurnInput & { conversationId: string } = {
             // STREAM_NOTE is applied here, not folded into `body`, so it belongs to this fire, not the journal entry.
@@ -501,6 +504,8 @@ export const runFire = async (
             conversationId,
             // Marks nobody is at a composer: the command gate refuses instead of prompting, plan/ask withheld.
             unattended: true,
+            // Due now: it waits for memory as long as it is still this slot's run, and not on other turns' leases (fire-due.ts).
+            due: { at: firedAt, latestAt: fireLatestAt(firedAt, nextRunOf(automation, await sandboxZone(services))) },
             // Whether a safety stop moves the wake onto another model rather than holding it for a person (2026-12-01).
             ...opt("safeguardFallback", (await currentlyFallsBack(services, automation)) ? true : undefined),
             // Names the provider when a listener started this turn, for the guard layer; a check that read the outside

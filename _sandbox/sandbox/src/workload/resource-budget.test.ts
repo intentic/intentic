@@ -1,6 +1,7 @@
 import { askRoom, COST_BYTES, type MemoryReading } from "@intentic/constants/memory-room";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import { activityCell } from "../seams/gates/activity.js";
+import { ON_TIME_LEASE_GRACE_MS } from "./leases/agent-leases.js";
 import {
     type Admission,
     type AdmitRequest,
@@ -427,6 +428,32 @@ describe("a lead's fan-out in a 7 GiB sandbox", () => {
             message: "Sandbox memory is low: 1.6 GiB of 6.0 GiB used, and 3.0 GiB held for work that just started",
         });
         expect((await budget.snapshot()).freeBytes).toBe(1.375 * GIB);
+    });
+});
+
+// (2026-12-15, x-grow) An 18 GiB sandbox using 5.5 GiB, six agent turns running whose 2.1 GiB envelopes, less the 0.17
+// GiB each holds, keep 11.6 GiB: an automation's fire waited the door's ten minutes on them and never started.
+describe("a turn due at a moment, beside six leased agent turns", () => {
+    const sixRunning = new Map(["a", "b", "c", "d", "e", "f"].map((id) => [id, 0.17 * GIB] as const));
+    const leased = (reading: () => MemoryReading, now: () => number): ResourceBudget =>
+        createResourceBudget({ read: async () => reading(), now, sampleMs: 0, waitIntervalMs: 1, waitDeadlineMs: 20, leases: () => ({ envelopeBytes: 2.1 * GIB, learnedFrom: 50, agents: sixRunning }) });
+    const fire = (dueAt?: number): AdmitRequest => ({ ...background("a-x-grow-1"), dueAt });
+
+    test("waits on the other turns' leases for its grace, then starts on the room memory measures", async () => {
+        let at = 1_000;
+        const budget = leased(() => box(18, 5.5), () => at);
+        expect(await budget.admit(fire(0))).toMatchObject({ verdict: "wait", message: expect.stringContaining("Sandbox memory is spoken for: 6 agent turns") });
+        at = ON_TIME_LEASE_GRACE_MS;
+        expect(await budget.admit(fire(0))).toEqual({ verdict: "run", waitedMs: 0 });
+        // Admitted, it holds its envelope for the work after it.
+        expect((await budget.snapshot()).reservedBytes).toBe(2.1 * GIB);
+    });
+
+    test("a turn due at no moment is still held by the leases, and one past its grace still by memory", async () => {
+        let at = ON_TIME_LEASE_GRACE_MS * 10;
+        expect((await leased(() => box(18, 5.5), () => at).admit(fire())).verdict).toBe("wait");
+        at += 2_000;
+        expect((await leased(() => box(18, 15.5), () => at).admit(fire(0))).verdict).toBe("wait");
     });
 });
 

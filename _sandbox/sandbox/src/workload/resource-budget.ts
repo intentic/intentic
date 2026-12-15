@@ -19,7 +19,7 @@ import {
     STALL_SUSTAINED_PERCENT,
 } from "@intentic/constants/memory-room";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
-import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, steadyHostOf } from "./leases/agent-leases.js";
+import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, ON_TIME_LEASE_GRACE_MS, steadyHostOf } from "./leases/agent-leases.js";
 import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
 
@@ -159,6 +159,9 @@ export interface AdmitRequest {
     // Whose fan-out it is part of (a child's parent): held work of different groups takes turns for room, so one parent's
     // wide fan-out cannot keep another's first child waiting behind all of its own (room-wait-queue.ts fairOrder).
     readonly group?: string | undefined;
+    // An agent turn due at a moment (an automation's fire, epoch ms): other agent turns' leases hold it only for
+    // ON_TIME_LEASE_GRACE_MS past it, then it is judged on the room memory measures (agent-leases.ts).
+    readonly dueAt?: number | undefined;
 }
 
 export type Admission =
@@ -494,7 +497,9 @@ export const createResourceBudget = ({
         const lease = leaseFor(request, leases());
         supersede(reservations, lease?.owners);
         const judgedOn = leasedTurn(request) ? steadyHostOf(taken, recent) : taken.reading;
-        const judged = verdictOf(request, judgedOn, localHeld(taken, request.owner), lease);
+        // A turn due at a moment, past its grace: priced at its envelope, but the other turns' leases no longer hold it.
+        const overdue = lease !== undefined && request.dueAt !== undefined && taken.at >= request.dueAt + ON_TIME_LEASE_GRACE_MS;
+        const judged = verdictOf(request, judgedOn, localHeld(taken, request.owner), overdue ? { ...lease, heldBytes: 0 } : lease);
         if (judged.verdict === "run") {
             claim(request, taken, lease?.costBytes);
         }

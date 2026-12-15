@@ -104,4 +104,9 @@ test("a wake's ending names what happens next, and only a failure nothing carrie
     const booked = await wakeEnding(services, wake, "Out of allowance.", { code: "rate_limit", autoResume: "scheduled", nextAt });
     expect(booked).toEqual({ failed: false, run: { outcome: "carried", detail: `Out of allowance. Goes again at ${new Date(nextAt * 1000).toISOString().slice(11, 16)} UTC.` } });
     expect(await wakeEnding(services, wake, "The provider crashed.", { code: "agent-busy" })).toEqual({ run: { outcome: "error", detail: "The provider crashed." }, failed: true });
+    // Turned away for memory after waiting as long as it was this slot's run: a missed slot, never counted against it.
+    expect(await wakeEnding(services, wake, "Sandbox memory is low.", { code: "sandbox-memory-low" })).toEqual({
+        run: { outcome: "skipped", detail: "Sandbox memory is low. This slot was missed; the next runs at its own time." },
+        failed: false,
+    });
 });

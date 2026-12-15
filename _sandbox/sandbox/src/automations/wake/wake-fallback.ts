@@ -135,7 +135,7 @@ const clock = (epochSeconds: number): string => new Date(epochSeconds * 1000).to
 
 /** How a wake's turn ended, as its automation's run records it, and whether that counts toward quarantine. */
 export interface WakeEnding {
-    readonly run: { readonly outcome: "completed" } | { readonly outcome: "error" | "carried"; readonly detail: string };
+    readonly run: { readonly outcome: "completed" } | { readonly outcome: "error" | "carried" | "skipped"; readonly detail: string };
     // A failure the sandbox is not carrying on by itself: only these count toward disabling the automation.
     readonly failed: boolean;
 }
@@ -153,6 +153,11 @@ export const wakeEnding = async (
 ): Promise<WakeEnding> => {
     if (failure === undefined) {
         return { run: { outcome: "completed" }, failed: false };
+    }
+    // Turned away for memory once it had waited as long as it was still this slot's run (fire-due.ts): the slot is
+    // missed, which says nothing against the automation, so it never counts toward disabling it.
+    if (refusal?.code === "sandbox-memory-low") {
+        return { run: { outcome: "skipped", detail: `${failure} This slot was missed; the next runs at its own time.` }, failed: false };
     }
     const moved = await moveWakeOnward(services, { ...wake, ladder: wake.ladder ?? [] }, refusal);
     if (moved !== undefined) {

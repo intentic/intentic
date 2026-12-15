@@ -71,6 +71,9 @@ export type TurnInput = AgentTurn & {
     // a maintainer's to whether finished work lands by itself (`conversationAutoLand`). Read only by the turn that opens
     // the conversation, so no later turn overwrites an answer its owner gave since.
     readonly postures?: { readonly limit?: LimitPolicy; readonly stopped?: RetryPolicy; readonly autoLand?: boolean };
+    // A turn due at a moment, set by an automation's fire alone (run-fire.ts): when it fell due, and until when it waits for
+    // memory at the door before it is turned away, in place of the door's ten minutes (resource-budget.ts dueAt).
+    readonly due?: { readonly at: number; readonly latestAt: number };
     // Set by POST /agent alone, once it verified the id is the speaker's own home conversation (agent.routes.ts homeTurn);
     // read only by the turn that opens the conversation.
     readonly home?: true;

@@ -400,16 +400,23 @@ const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promis
         : { posture: state.guardrails.posture, questions: resolveGuardrail(state.guardrails, "agents.questions").rule };
 };
 
-export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {
-    // First, so a held turn costs no settings read, capability list, dependency probe or role load.
-    // Work nobody is waiting on is held here until there is room; a child the budget already admitted is not judged again.
-    const admission = await services.resources.admit({
+// Work nobody is waiting on is held here until there is room; a child the budget already admitted is not judged again. A
+// turn due at a moment (an automation's fire) waits until its own latest moment rather than the door's ten minutes.
+const admitTurn = (services: Pick<TurnFactsDeps, "resources">, input: RoutedTurn, context: TurnContext): ReturnType<TurnFactsDeps["resources"]["admit"]> => {
+    const deadlineMs = input.due === undefined ? undefined : Math.max(0, input.due.latestAt - Date.now());
+    return services.resources.admit({
         workload: "agentRuntime",
         attended: input.unattended !== true,
         owner: input.conversationId,
         actor: input.actor,
-        ...(input.unattended === true ? { wait: { signal: context.base.signal } } : {}),
+        ...(input.unattended === true ? { wait: { signal: context.base.signal, ...opt("deadlineMs", deadlineMs) } } : {}),
+        ...opt("dueAt", input.due?.at),
     });
+};
+
+export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {
+    // First, so a held turn costs no settings read, capability list, dependency probe or role load.
+    const admission = await admitTurn(services, input, context);
     if (admission.verdict !== "run") {
         return { held: { message: admission.message, ...(admission.verdict === "refuse" && admission.memory !== undefined ? { memory: admission.memory } : {}) } };
     }
