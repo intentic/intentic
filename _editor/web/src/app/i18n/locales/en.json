@@ -14243,7 +14243,7 @@
             },
             "daily": {
                 "title": "Daily backups",
-                "on": "Each sandbox once a day, encrypted",
+                "on": "Each sandbox once a day, compressed and encrypted, keeping 10% of the disk free",
                 "off": "Off: no sandbox here is backed up by itself",
                 "failed": "Couldn't change {name}'s daily backups"
             },

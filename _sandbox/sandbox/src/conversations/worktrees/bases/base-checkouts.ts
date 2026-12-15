@@ -205,7 +205,14 @@ const standUp = async (ctx: Context, base: Located): Promise<boolean> => {
         throw new BaseRefused(room.kind === "own" ? checkoutRefusal(room.space.freeBytes, 0, room.space.limitedBy) : `No base is checked out on this runner now: ${verdict.reason.replace(/\.$/u, "")}.`);
     }
     await mkdir(dirname(base.dir), { recursive: true });
-    await ctx.deps.withRepoLock(base.repo, () => ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "add", "--detach", "-q", base.dir, base.commit]));
+    await ctx.deps.withRepoLock(base.repo, async () => {
+        // A base's folder can be gone with git still naming it: backups leave the bases out (ic sandbox/backup.rs, they
+        // are made again from their commit), so a restored sandbox has the links and none of the folders, and git
+        // refuses to add a worktree where a missing one is registered.
+        // allow(silent-catch): a link prune cannot drop is dropped by the next; the add below says what is wrong.
+        await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "prune"]).catch(() => undefined);
+        await ctx.git(ctx.deps.mainDir(base.repo), ["worktree", "add", "--detach", "-q", base.dir, base.commit]);
+    });
     return true;
 };
 

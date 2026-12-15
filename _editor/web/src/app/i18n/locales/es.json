@@ -14243,7 +14243,7 @@
             },
             "daily": {
                 "title": "Copias diarias",
-                "on": "Cada sandbox una vez al día, cifrada",
+                "on": "Cada sandbox una vez al día, comprimida y cifrada, dejando libre el 10 % del disco",
                 "off": "Desactivadas: ningún sandbox de aquí se copia solo",
                 "failed": "No se pudieron cambiar las copias diarias de {name}"
             },

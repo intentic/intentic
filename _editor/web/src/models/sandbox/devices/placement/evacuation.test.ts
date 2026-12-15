@@ -4,7 +4,7 @@ import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import { listedDevice } from "../../../../testing/listedDevice";
 import { machineRows } from "../deviceRows";
 import { type Placement, type PlacementColumn, placementOf } from "./devicePlacement";
-import { evacuable, evacuationStarted, evacuationTargets, evacuationWords, evacueeState, fitsIn, foldEvacuationLine, goingSlugs } from "./evacuation";
+import { evacuable, evacuationStarted, evacuationTargets, evacuationWords, evacueeState, foldEvacuationLine, goingSlugs } from "./evacuation";
 
 // "Move all to…": which computer has the room for everything on another, what the plan says before the press, and the
 // run folded from its stream.
@@ -46,12 +46,6 @@ const column = (placement: Placement, key: string): PlacementColumn => {
     return found;
 };
 
-test(`keeps a tenth of the target free, as the daemon does, and lets unknown room through`, () => {
-    expect(fitsIn(90, 100)).toBe(true);
-    expect(fitsIn(91, 100)).toBe(false);
-    expect(fitsIn(1_000, undefined)).toBe(true);
-});
-
 test(`weighs every other computer by its room for everything on this one`, () => {
     const placement = board([computer(`rog`, 100, [box(`a`, 60), box(`b`, 40)]), computer(`omen`, 300), computer(`small`, 100)]);
     const targets = evacuationTargets(placement, column(placement, `rog`));
@@ -60,7 +54,8 @@ test(`weighs every other computer by its room for everything on this one`, () =>
         [`small`, `cannot`],
     ]);
     expect(targets[0]?.verdict.words).toBe(`Fits · 300 GiB free`);
-    expect(targets[1]?.verdict.words).toBe(`Can't · not enough disk, 10 GiB short`);
+    // A tenth of small's 1000 GiB disk stays free: of its 100 GiB free, none is room for the 100 GiB arriving.
+    expect(targets[1]?.verdict.words).toBe(`Can't · not enough disk, 100 GiB short`);
 });
 
 test(`offers "Move all to…" on a column with sandboxes, when another computer takes them`, () => {

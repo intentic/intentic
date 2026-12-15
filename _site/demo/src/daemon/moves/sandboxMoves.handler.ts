@@ -1,11 +1,12 @@
 import { Frames } from "@intentic/contract-serve";
-import type {
-    SandboxEvacuateAsk,
-    SandboxEvacuateLine,
-    SandboxEvacuatePlan,
-    SandboxMoveLine,
-    SandboxMovePlanAnswer,
-    SandboxMoveStart,
+import {
+    evacuationFits,
+    type SandboxEvacuateAsk,
+    type SandboxEvacuateLine,
+    type SandboxEvacuatePlan,
+    type SandboxMoveLine,
+    type SandboxMovePlanAnswer,
+    type SandboxMoveStart,
 } from "@intentic/sandbox-contract/schemas/device-move";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { demoDevices, moveDemoSandbox } from "../../fixture/devices";
@@ -205,10 +206,6 @@ const moveOf = (start: SandboxMoveStart): Frames<SandboxMoveLine> =>
 // EMPTYING A COMPUTER (evacuatePlan / evacuate), as the daemon's sandboxes/evacuate.ts does it: every sandbox it keeps
 // (or the ones asked), each moved as the single move above streams it, one after another and waiting until idle, the
 // page's own last. One that cannot go is named and the rest go on; the page's own ends the stream at its handover.
-const KEEP_FREE = 0.1;
-
-const fitsIn = (total: number, free: number | undefined): boolean => free === undefined || total <= free * (1 - KEEP_FREE);
-
 // What the daemon moves when none are named: the computer's own, never a runner nor one another side keeps.
 const evacuationOrder = (from: Device, slugs: readonly string[] | undefined): string[] => {
     const chosen =
@@ -246,7 +243,7 @@ const evacuationPlanOf = (ask: SandboxEvacuateAsk): SandboxEvacuatePlan => {
         to: { hostId: ask.to, name: nameOf(ends.devices, ends.to) },
         sandboxes,
         totalBytes,
-        fits: fitsIn(totalBytes, freeBytes),
+        fits: evacuationFits(totalBytes, freeBytes, ends.to.facts?.disk?.totalBytes),
     };
     if (freeBytes !== undefined) {
         plan.freeBytes = freeBytes;
@@ -307,7 +304,7 @@ const counted = (tally: Tally, line: SandboxEvacuateLine, ends: Arrived): boolea
 // Refused before anything moves when what the sandboxes already said they hold does not fit the target's room.
 const roomRefusal = (ends: Arrived, order: readonly string[]): string | undefined => {
     const known = order.reduce((sum, slug) => sum + (ends.from.sandboxes?.find((box) => box.slug === slug)?.usage?.diskBytes ?? 0), 0);
-    if (fitsIn(known, ends.to.facts?.disk?.freeBytes)) {
+    if (evacuationFits(known, ends.to.facts?.disk?.freeBytes, ends.to.facts?.disk?.totalBytes)) {
         return undefined;
     }
     const name = nameOf(ends.devices, ends.to);

@@ -116,6 +116,17 @@ test("one base per commit, shared: a second conversation is handed the same chec
     expect((await bases.list()).map((base) => base.path)).toEqual([first.path]);
 });
 
+// Backups leave the bases out (ic sandbox/backup.rs): a restored sandbox has git's links to them and none of the folders.
+test("a base whose folder did not come back from a backup is made again", async () => {
+    const f = await fixture();
+    const bases = createBaseCheckouts(f.deps);
+    const first = await bases.ensure(askFrom(f.checkout), "c1");
+    await rm(join(basesRoot(f.history), "root"), { recursive: true, force: true });
+    const again = await bases.ensure(askFrom(f.checkout), "c1");
+    expect(again).toMatchObject({ path: first.path, created: true });
+    expect(await readFile(join(again.path, "src", "lib.rs"), "utf8")).toBe("pub const V: u32 = 1;\n");
+});
+
 test("letting go removes a base nobody else holds, and leaves one another conversation still holds", async () => {
     const f = await fixture();
     const bases = createBaseCheckouts(f.deps);

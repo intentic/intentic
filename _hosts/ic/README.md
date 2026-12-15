@@ -434,6 +434,20 @@ flowchart LR
   The machine agent runs it daily (`--auto`) for every sandbox, a stopped one included, which `--auto` skips once it has been backed up since it stopped (2026-12-15: the agent took running ones only, so a sandbox asleep at its daily round was never backed up); every swap takes a quick one of the state an update converts first.
   `backups` lists them and names the repository, and `backup-restore` puts one into a folder or back into a sandbox's
   volumes.
+  - **Disk space** (2026-12-15, `backup.rs`, `backup_room.rs`). restic compresses at its strongest level
+    (`RESTIC_COMPRESSION=max`). A backup leaves out what regrows: `node_modules`, `.venv`, `__pycache__`, anything under
+    a `CACHEDIR.TAG`, the workspace's cache and tmp, `/history`'s engines, logs, overlays, pnpm store, Nix store, compiler
+    cache (`/history/cache`) and base checkouts (`/history/bases`), the reference shelf (`/work/refs`), and the browser
+    profiles' caches (their cookies and site storage stay). Old snapshots go after each full run, in two series chosen by
+    path and grouped by host alone, whatever else a snapshot carried: the full ones keep the last 3, 7 dailies and 4
+    weeklies, the pre-update ones the last 3, then one prune. Every snapshot carries `/src/ic` (empty when nothing is
+    sealed), so its paths and therefore restic's parent never change from one run to the next. A backup into a folder
+    keeps a floor on that folder's disk: this computer's own (the one `~/.intentic` is on; inside WSL, the Windows drive
+    under the distro's disk) keeps 10% free, 15 GiB at least, another drive 1 GiB. It does not start within 1 GiB of the
+    floor (`--auto` says `skipped`, by hand it stops with the reason), and a running backup is stopped when the disk
+    comes down to it. A run stopped by the floor or its deadline has its lock and what it wrote cleared at once
+    (`restic unlock --remove-all`, `prune --max-unused unlimited`). Near the floor the daily prune only deletes and
+    repacks nothing.
   - **Onto a drive** (2026-12-15, `backup_drive.rs`). `ic sandbox backup <slug> --to <folder>` (or `--all`, every
     sandbox this side keeps, running or stopped) takes a one-off backup into `<folder>/intentic-backups/<slug>/repo`,
     opened with the sandbox's usual backup key, beside an index `sandbox.json` (slug, name, platform id, side, ic

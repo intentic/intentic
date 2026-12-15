@@ -1,18 +1,13 @@
-import type { SandboxEvacuateLine, SandboxEvacuatePlan } from "@intentic/sandbox-contract/schemas/device-move";
+import { evacuationFits, evacuationRoom, type SandboxEvacuateLine, type SandboxEvacuatePlan } from "@intentic/sandbox-contract/schemas/device-move";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { blockerWords, type FoldedComputer, type MoveTarget, type MoveVerdict, type Placement, type PlacementColumn } from "./devicePlacement";
 
 // EVERY SANDBOX OFF ONE COMPUTER (2026-12-15): before an OS reinstall, a disk swap, retiring it. The board's "Move all
 // to…" weighs each other computer by the one thing the daemon refuses the whole move for, the room on its disk for what
-// the sandboxes hold together with a tenth kept free (the daemon's evacuate.ts `fitsIn`); each sandbox's own gate still
-// says its own refusal in the plan (`sandboxMoves.evacuatePlan`). Then the run folded from its stream. Pure (evacuation.test.ts).
-
-/** The share of the target's free room kept free beside what arrives: an engine run to its last byte stops working. */
-const KEEP_FREE = 0.1;
-
-/** Whether `total` bytes fit in `free`, a tenth kept; unknown room is not a refusal. */
-export const fitsIn = (total: number, free: number | undefined): boolean => free === undefined || total <= free * (1 - KEEP_FREE);
+// the sandboxes hold together with a tenth of its whole disk kept free (device-move.ts `evacuationFits`, as the daemon's
+// evacuate.ts weighs it); each sandbox's own gate still says its own refusal in the plan (`sandboxMoves.evacuatePlan`).
+// Then the run folded from its stream. Pure (evacuation.test.ts).
 
 /** What a column's sandboxes hold together, the ones that said; undefined when none did. */
 const evacuationBytes = (column: PlacementColumn): number | undefined => {
@@ -41,8 +36,9 @@ const evacuationVerdict = (from: PlacementColumn, to: PlacementColumn | FoldedCo
     if (need === undefined || free === undefined) {
         return verdict(`tight`, t(`sandbox.placement.verdict.unreported`, { what: t(`sandbox.placement.fact.disk`) }), { kind: `unreported`, what: [`disk`] });
     }
-    if (!fitsIn(need, free)) {
-        const short = need - free * (1 - KEEP_FREE);
+    const total = to.disk?.totalBytes;
+    if (!evacuationFits(need, free, total)) {
+        const short = need - evacuationRoom(free, total);
         return verdict(`cannot`, t(`sandbox.placement.verdict.cannot`, { why: t(`sandbox.placement.verdict.diskShort`, { size: formatBinaryBytes(short) }) }), {
             kind: `disk-short`,
             bytes: short,

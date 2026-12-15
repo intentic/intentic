@@ -13519,7 +13519,7 @@
             },
             "daily": {
                 "title": "Codzienne kopie",
-                "on": "Każdy sandbox raz dziennie, zaszyfrowany",
+                "on": "Każdy sandbox raz dziennie, skompresowany i zaszyfrowany, z zachowaniem 10% wolnego miejsca na dysku",
                 "off": "Wyłączone: żaden sandbox tutaj nie kopiuje się sam",
                 "failed": "Nie udało się zmienić codziennych kopii na {name}"
             },

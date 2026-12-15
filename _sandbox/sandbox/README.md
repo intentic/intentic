@@ -1969,7 +1969,7 @@ flowchart LR
   passed only between two `sandbox-move-warm` computers; and it may move this very sandbox, direct only (the relay stops
   with it), saying `handover` before the source stops it. (2026-12-15) `sandboxMoves.evacuatePlan`/`evacuate`
   (`evacuate.ts`) empty a computer: each sandbox through that same editor move, one at a time, the page's own last,
-  refused before anything stops when what they hold does not fit the target's engine with a tenth kept free, a failed
+  refused before anything stops when what they hold does not fit the target's engine with a tenth of its disk kept free, a failed
   one left where it was while the rest go on. `sandboxBackups.*` (`sandbox-backups.ts`, same floor) is a computer's
   Backups section: `toFolder` backs its sandboxes up onto a drive one after another (`backup-to` per sandbox, run to its
   end whether or not the page still reads), `inFolder` lists what a folder holds, `kit`/`openKit` make and open the

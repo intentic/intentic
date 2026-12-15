@@ -1,4 +1,4 @@
-import type { SandboxEvacuateAsk, SandboxEvacuateLine, SandboxEvacuatePlan } from "@intentic/sandbox-contract/schemas/device-move";
+import { evacuationFits, type SandboxEvacuateAsk, type SandboxEvacuateLine, type SandboxEvacuatePlan } from "@intentic/sandbox-contract/schemas/device-move";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { ORPCError } from "@orpc/server";
 import { backgroundLines, HANDOVER, planEditorMove, startEditorMove } from "./editor-move.js";
@@ -11,9 +11,6 @@ goes through the editor's move exactly as a single press would (editor-move.ts, 
 since one move at a time is the rule, with "wait until idle" as the board's default. A sandbox that cannot go or fails
 stays where it was and the rest go on. The sandbox serving the page goes last: its move ends this daemon, and with it the
 stream, at its handover. */
-
-// The room kept free on the target beside what the sandboxes hold: an engine run to its last byte stops working.
-const KEEP_FREE = 0.1;
 
 const hostOf = (devices: readonly Device[], hostId: string): Device => {
     const device = devices.find((each) => each.hostId === hostId);
@@ -29,9 +26,6 @@ export const evacuationOrder = (from: Device, slugs: readonly string[] | undefin
     return [...chosen.filter((slug) => slug !== self), ...chosen.filter((slug) => slug === self)];
 };
 
-/** Whether `total` bytes fit in the target's `free`, with a tenth kept. Unknown room is not a refusal. Pure. */
-export const fitsIn = (total: number, free: number | undefined): boolean => free === undefined || total <= free * (1 - KEEP_FREE);
-
 const labelOf = (from: Device, slug: string): string => from.sandboxes?.find((box) => box.slug === slug)?.name ?? slug;
 
 export const planEvacuation = async (deps: MoveGateDeps, ask: SandboxEvacuateAsk): Promise<SandboxEvacuatePlan> => {
@@ -45,12 +39,13 @@ export const planEvacuation = async (deps: MoveGateDeps, ask: SandboxEvacuateAsk
     }
     const totalBytes = sandboxes.reduce((sum, each) => sum + (each.plan.ok ? each.plan.bytes : 0), 0);
     const freeBytes = to.facts?.disk?.freeBytes;
+    // A tenth of the target's whole disk stays free beside what the sandboxes hold (device-move.ts `evacuationRoom`).
     const plan: SandboxEvacuatePlan = {
         from: { hostId: ask.from, name: from.label },
         to: { hostId: ask.to, name: to.label },
         sandboxes,
         totalBytes,
-        fits: fitsIn(totalBytes, freeBytes),
+        fits: evacuationFits(totalBytes, freeBytes, to.facts?.disk?.totalBytes),
     };
     if (freeBytes !== undefined) {
         plan.freeBytes = freeBytes;
@@ -92,10 +87,10 @@ export const evacuate = (deps: MoveGateDeps, ask: SandboxEvacuateAsk): AsyncGene
             const order = evacuationOrder(from, ask.slugs, deps.selfSlug());
             const known = order.reduce((sum, slug) => sum + (from.sandboxes?.find((box) => box.slug === slug)?.usage?.diskBytes ?? 0), 0);
             const free = to.facts?.disk?.freeBytes;
-            if (!fitsIn(known, free)) {
+            if (!evacuationFits(known, free, to.facts?.disk?.totalBytes)) {
                 push({
                     kind: "error",
-                    message: `${to.label} has ${gigabytes(free ?? 0)} free and these sandboxes hold ${gigabytes(known)}: they do not fit. Nothing was moved. Move fewer of them, or free room on ${to.label} first.`,
+                    message: `${to.label} has ${gigabytes(free ?? 0)} free, of which a tenth of its disk stays free, and these sandboxes hold ${gigabytes(known)}: they do not fit. Nothing was moved. Move fewer of them, or free room on ${to.label} first.`,
                 });
                 return;
             }

@@ -250,7 +250,7 @@ export const reserveRow = (config: MachineConfig, file: HostReserve | undefined,
 export const switchRows = (config: MachineConfig): readonly SwitchRow[] => [
     switchRow("agent", config.agentUpdates !== false, "updated by itself, the whole device at once", "updated only when asked"),
     switchRow("sandboxes", config.sandboxUpdates !== false, "each next update downloads in the background", "each update downloads when it is taken"),
-    switchRow("backups", config.sandboxBackups !== false, "each sandbox daily (a stopped one once after it ran), encrypted, on this device", "none taken by themselves"),
+    switchRow("backups", config.sandboxBackups !== false, "each sandbox daily (a stopped one once after it ran), compressed and encrypted, on this device, never below 10% of its disk free", "none taken by themselves"),
     switchRow("tidy", config.sandboxTidy !== false, "daily: old images, removed sandboxes' records, week-old trash", "left until tidied by hand"),
     switchRow("disk", config.engineDiskRelief !== false, "the engine's build cache and dangling images cleared when its disk runs short", "the engine's disk watched and told, never cleared by itself"),
     switchRow(

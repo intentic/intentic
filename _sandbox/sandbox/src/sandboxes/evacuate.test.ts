@@ -1,7 +1,8 @@
 import type { SandboxEvacuateLine } from "@intentic/sandbox-contract/schemas/device-move";
 import type { Device, DeviceFlowLine, DeviceSandbox, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
-import { evacuate, evacuationOrder, fitsIn, planEvacuation } from "./evacuate.js";
+import { evacuationFits } from "@intentic/sandbox-contract/schemas/device-move";
+import { evacuate, evacuationOrder, planEvacuation } from "./evacuate.js";
 import { createMoveLedger, type MoveGateDeps } from "./move-gate.js";
 
 // Emptying a computer is the editor's move, one sandbox after another: the page's own last, the sizes checked against
@@ -80,10 +81,15 @@ it("moves the page's own sandbox last", () => {
     expect(evacuationOrder(device("rog", []), ["page", "b"], "page")).toEqual(["b", "page"]);
 });
 
-it("keeps a tenth of the target free and does not refuse over room nobody said", () => {
-    expect(fitsIn(90, 100)).toBe(true);
-    expect(fitsIn(91, 100)).toBe(false);
-    expect(fitsIn(1e15, undefined)).toBe(true);
+it("keeps a tenth of the target's whole disk free and does not refuse over room nobody said", () => {
+    // 20 of 500 free: 18 used to fit, leaving 2; a tenth of the disk is 50, so nothing does now.
+    expect(evacuationFits(18, 20, 500)).toBe(false);
+    expect(evacuationFits(150, 200, 500)).toBe(true);
+    expect(evacuationFits(151, 200, 500)).toBe(false);
+    // The disk's size unsaid: a tenth of its free room, as before.
+    expect(evacuationFits(90, 100, undefined)).toBe(true);
+    expect(evacuationFits(91, 100, undefined)).toBe(false);
+    expect(evacuationFits(1e15, undefined, undefined)).toBe(true);
 });
 
 it("plans each sandbox's move and sums what they hold against the target's room", async () => {

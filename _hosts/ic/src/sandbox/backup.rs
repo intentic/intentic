@@ -9,6 +9,7 @@ use crate::logfile::{intentic_home, Log};
 use crate::record::{self, Phase};
 use crate::sandbox::at_rest;
 use crate::sandbox::backup_repo::{self, Location};
+use crate::sandbox::backup_room;
 use crate::sandbox::backup_seal::{self, KeyPlan, TargetKey};
 use crate::sandbox::backup_target::{self, Identity, Opened, NO_REPOSITORY};
 use crate::sandbox::inside::{self, Read};
@@ -58,7 +59,13 @@ pub enum Scope {
 
 /// Rebuildable or regrowable, and some of it large: never worth a backup's time or disk. `/history/nix` is the Nix store
 /// of a container that bound it onto /nix itself (nix_store.rs), rebuilt from the workspace's declaration.
-const ALWAYS_EXCLUDED: [&str; 13] = [
+/// (2026-12-15) Measured on the intentic sandbox, every full backup also carried 31 GB of compiler cache
+/// (`/history/cache/sccache`, which sets no CACHEDIR.TAG), 14 GB of other projects' clones on the reference shelf
+/// (`/work/refs`, cloned from their remotes and never edited), 2.8 GB of the browser profiles' caches (Chromium's
+/// `Cache`, `Code Cache`, `GPUCache`, its shaders' and service workers' `CacheStorage`; the cookies and site storage that
+/// keep the accounts signed in stay) and 3 GB of base checkouts (`/history/bases`, a commit's files checked out again
+/// whenever asked), each new day of the cache pinned by a month of snapshots.
+const ALWAYS_EXCLUDED: [&str; 18] = [
     "node_modules",
     ".venv",
     "__pycache__",
@@ -72,6 +79,11 @@ const ALWAYS_EXCLUDED: [&str; 13] = [
     "/src/history/.pnpm-store",
     "/src/history/.ic/backup-restore",
     "/src/history/nix",
+    "/src/history/cache",
+    "/src/history/bases",
+    "/src/work/refs",
+    "/src/work/.intentic/local/browser/**/*Cache",
+    "/src/work/.intentic/local/browser/**/CacheStorage",
 ];
 
 /// Also left out of the quick pre-update backup: the big stores an update does not convert.
@@ -385,6 +397,80 @@ fn restic(
     restic_run(slug, repo, mounts, script, log, Writes::Yes)
 }
 
+/// [`restic`] for a backup, which writes into the repository: its folder's disk watched so the run never takes it under
+/// its floor (backup_room.rs), and what a stopped run wrote cleared again (`after_stopped`).
+fn restic_writing(
+    slug: &str,
+    repo: &Repo,
+    mounts: &[String],
+    script: &str,
+    log: &Log,
+) -> Result<docker::Bounded> {
+    let (name, args) = restic_args(slug, repo, mounts, script, Writes::Yes)?;
+    log.line(&crate::logfile::command_for_log("docker", &args));
+    let guard = guard_for(&name, repo);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let ran = docker::capture_bounded(&refs, LIMIT);
+    let tripped = guard.and_then(backup_room::Guard::finish);
+    let ran = ran?;
+    log.line(&ran.stdout);
+    log.line(&ran.stderr);
+    if ran.timed_out {
+        docker::quiet(&["rm", "-f", &name]);
+    }
+    after_stopped(slug, repo, log, ran.timed_out, tripped)?;
+    Ok(ran)
+}
+
+/// The watch on a folder repository's disk while `worker` writes into it; None for a remote one, whose room is its host's.
+fn guard_for(worker: &str, repo: &Repo) -> Option<backup_room::Guard> {
+    match &repo.location {
+        Location::Folder(path) => backup_room::Guard::start(worker, path),
+        Location::Remote(_) => None,
+    }
+}
+
+/// A run stopped from outside, by its deadline or by its disk coming down to the floor, leaves its lock and the packs it
+/// wrote, which no snapshot holds: a killed backup of 1.4 GB left 700 MB and a lock that refused the next prune for half
+/// an hour (2026-12-15). Both are cleared at once, so the disk gets back what the run took. The lock removed is that run's
+/// own: this side holds the sandbox's lock (lock.rs) for every run into its repository, and the worker is gone. A run the
+/// disk stopped then fails, saying so.
+fn after_stopped(
+    slug: &str,
+    repo: &Repo,
+    log: &Log,
+    timed_out: bool,
+    tripped: Option<backup_room::Tripped>,
+) -> Result<()> {
+    if (timed_out || tripped.is_some()) && !repo.location.is_remote() {
+        let _ = restic(
+            slug,
+            repo,
+            &[],
+            "restic unlock --remove-all >/dev/null; restic prune --max-unused unlimited >/dev/null",
+            log,
+        );
+    }
+    match tripped {
+        Some(backup_room::Tripped { place, floor }) => bail!(
+            "{slug}'s backup was stopped: {place} came down to {} free, the least a backup leaves there, and what it had written was cleared again. Free some space, or back up onto another drive with `ic sandbox backup {slug} --to <folder>`.",
+            crate::util::human_bytes(floor)
+        ),
+        None => Ok(()),
+    }
+}
+
+/// Why a backup into `repo` should not start now: its folder's disk already near the floor (backup_room.rs). A folder
+/// that is not there is not measured (its parent's disk is not the drive's), and backup_target.rs says why it is missing.
+pub(crate) fn short_of_room(repo: &Location) -> Option<String> {
+    match repo {
+        Location::Folder(path) if path.is_dir() || path.starts_with(intentic_home()) => {
+            backup_room::short_now(path)
+        }
+        _ => None,
+    }
+}
+
 /// Whether a restic run may write into a folder repository, which is then handed back to this user (`chown -R`, a
 /// walk of every file in it: not paid for a run that only reads).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -484,9 +570,14 @@ fn restic_args(
     args.extend(labels.iter().cloned());
     args.extend(["--rm".into(), "--name".into(), name.clone()]);
     args.extend(setup);
+    // (2026-12-15) restic's best compression (zstd at its strongest level) rather than its fast default: a backup's disk
+    // matters more than its minutes, and only what changed since the last snapshot is compressed at all. A prune repacks
+    // at the same level.
     args.extend([
         "-e".into(),
         "RESTIC_PASSWORD_FILE=/key".into(),
+        "-e".into(),
+        "RESTIC_COMPRESSION=max".into(),
         "-v".into(),
         key_mount,
     ]);
@@ -511,13 +602,15 @@ fn quoted(value: &str) -> String {
 /// The restic command lines a backup runs, pure over what it knows, so the paths and exclusions are asserted.
 /// `sealed` is the at-rest key sealed under the backup password (backup_seal.rs), written into the worker's own
 /// filesystem and backed up in the same snapshot; None when the sandbox has no at-rest key, and then nothing is.
+/// SEALED_DIR is in every snapshot, empty when nothing sealed rides in it (2026-12-15): restic reads again every file of
+/// a run whose paths differ from the last snapshot's (its parent is the newest snapshot of the same paths), so a key or a
+/// definition there one day and not the next cost a re-read of the whole sandbox each time.
 pub fn backup_script(
     slug: &str,
     scope: Scope,
     database_staged: bool,
     reason: &str,
     sealed: Option<&str>,
-    carries_definition: bool,
     progress: bool,
 ) -> String {
     let mut excludes: Vec<&str> = ALWAYS_EXCLUDED.to_vec();
@@ -540,19 +633,16 @@ pub fn backup_script(
         .iter()
         .map(|path| format!(" --exclude {}", quoted(path)))
         .collect();
-    let (stage_key, key_path) = match sealed {
-        Some(sealed) => (
-            format!(
-                "mkdir -p {dir} && printf '%s' {} > {file} && ",
-                quoted(sealed),
-                dir = backup_seal::SEALED_DIR,
-                file = backup_seal::SEALED_FILE,
-            ),
-            format!(" {}", backup_seal::SEALED_DIR),
+    let stage_key = match sealed {
+        Some(sealed) => format!(
+            "mkdir -p {dir} && printf '%s' {} > {file} && ",
+            quoted(sealed),
+            dir = backup_seal::SEALED_DIR,
+            file = backup_seal::SEALED_FILE,
         ),
-        None if carries_definition => (String::new(), format!(" {}", backup_seal::SEALED_DIR)),
-        None => (String::new(), String::new()),
+        None => format!("mkdir -p {} && ", backup_seal::SEALED_DIR),
     };
+    let key_path = format!(" {}", backup_seal::SEALED_DIR);
     // Without --quiet restic's JSON says where it is (a status line at RESTIC_PROGRESS_FPS), read for a drive backup's
     // progress (backup_drive.rs); the daily run keeps quiet.
     let quiet = if progress { "" } else { " --quiet" };
@@ -668,15 +758,35 @@ fn open_repository(slug: &str, repo: &Repo, log: &Log) -> Result<()> {
     Ok(())
 }
 
-/// Old snapshots of this sandbox forgotten and pruned: the last three, a week of dailies and a month of weeklies kept.
+/// Old snapshots of this sandbox forgotten and pruned (`forget_script`). Never stopped at the disk's floor, since it is
+/// what gives the disk back: with the disk already near it the prune only deletes, rather than first writing the packs
+/// it repacks.
 pub(crate) fn forget_old(slug: &str, repo: &Repo, log: &Log) {
-    let _ = restic(
-        slug,
-        repo,
-        &[],
-        &format!("restic forget --host {} --keep-last 3 --keep-daily 7 --keep-weekly 4 --prune >/dev/null", quoted(slug)),
-        log,
-    );
+    let tight = short_of_room(&repo.location).is_some();
+    let _ = restic(slug, repo, &[], &forget_script(slug, tight), log);
+}
+
+/// The full backups (daily, by hand, onto a drive: those of all of /work) keep the last three, a week of dailies and a
+/// month of weeklies; the quick ones before an update (/work/.intentic) the last three, since a month of full ones holds
+/// everything they do. Then one prune, which on a `tight` disk deletes what nothing holds and repacks nothing. Pure.
+///
+/// Each series is chosen by the path that tells them apart and grouped by host alone (2026-12-15). restic's own grouping
+/// is by host AND the exact set of paths, and a set that changed (the sealed key's /src/ic added on 2026-11-11, the
+/// definition on 2026-12-15) left the older snapshots a series of their own that no newer snapshot ever joins: `--keep-last
+/// 3 --keep-daily 7 --keep-weekly 4` counts within a series, so up to fourteen of them, and everything only they hold,
+/// were kept for good.
+pub fn forget_script(slug: &str, tight: bool) -> String {
+    let host = quoted(slug);
+    let prune = if tight {
+        "restic prune --max-unused unlimited"
+    } else {
+        "restic prune"
+    };
+    format!(
+        "restic forget --host {host} --path /src/work --group-by host --keep-last 3 --keep-daily 7 --keep-weekly 4 >/dev/null && \
+         restic forget --host {host} --path /src/work/.intentic --group-by host --keep-last 3 >/dev/null && \
+         {prune} >/dev/null"
+    )
 }
 
 /// A one-off drive repository opened, or made where the folder holds none (backup_drive.rs). Nothing is recorded: it
@@ -777,6 +887,11 @@ pub(crate) fn take_into(
     let (Some(work), Some(history)) = (work, history) else {
         bail!("{slug} has no workspace and history volumes on this machine to back up.");
     };
+    if let Some(why) = short_of_room(&repo.location) {
+        bail!(
+            "Nothing was backed up: {why}. Free some space, or back up onto another drive with `ic sandbox backup {slug} --to <folder>`."
+        );
+    }
     let container = [container_of(slug), parked_of(slug)]
         .into_iter()
         .find(|name| docker::container_exists(name))
@@ -797,18 +912,10 @@ pub(crate) fn take_into(
         )?);
     }
     let streamed = progress.is_some();
-    let script = backup_script(
-        slug,
-        scope,
-        staged,
-        reason,
-        sealed.as_deref(),
-        definition.is_some(),
-        streamed,
-    );
+    let script = backup_script(slug, scope, staged, reason, sealed.as_deref(), streamed);
     let ran = match progress {
         Some(progress) => restic_streamed(slug, repo, &mounts, &script, log, progress),
-        None => restic(slug, repo, &mounts, &script, log),
+        None => restic_writing(slug, repo, &mounts, &script, log),
     };
     if let Some(file) = &definition {
         let _ = std::fs::remove_file(file);
@@ -864,7 +971,8 @@ fn sealed_definition(slug: &str, repo: &Repo, log: &Log) -> Option<PathBuf> {
 
 /// [`restic`] with its output read as it comes: each JSON status line handed to `progress` (and kept out of the log, a
 /// multi-hour backup's worth of them), the rest kept as the run's stdout. The deadline is a drive's: a first backup of a
-/// large workspace onto a USB disk takes hours, past it the worker is removed.
+/// large workspace onto a USB disk takes hours, past it the worker is removed. Its disk is watched as `restic_writing`
+/// watches it.
 fn restic_streamed(
     slug: &str,
     repo: &Repo,
@@ -886,6 +994,7 @@ fn restic_streamed(
     command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    let guard = guard_for(&name, repo);
     let mut child = command
         .spawn()
         .map_err(|err| Fail(format!("could not run docker: {err}")))?;
@@ -926,12 +1035,15 @@ fn restic_streamed(
         .map_err(|err| Fail(format!("docker did not finish: {err}")))?;
     let _ = done.send(());
     let _ = watchdog.join();
+    let tripped = guard.and_then(backup_room::Guard::finish);
     let stderr = err_reader.join().unwrap_or_default();
     log.line(&stdout);
     log.line(&stderr);
+    let timed_out = timed_out.load(std::sync::atomic::Ordering::SeqCst);
+    after_stopped(slug, repo, log, timed_out, tripped)?;
     Ok(docker::Bounded {
         code: status.code(),
-        timed_out: timed_out.load(std::sync::atomic::Ordering::SeqCst),
+        timed_out,
         stdout,
         stderr,
     })
@@ -1245,6 +1357,12 @@ pub fn run(slug: Option<String>, repo: Option<String>, auto: bool, as_json: bool
             .is_some_and(|swap| swap.phase == Phase::Cutover);
         if let Some(reason) = auto_skip(last, now_ms(), disk_short, swapping, stopped_at(&slug)) {
             say("skipped", None, Some(reason));
+            return Ok(());
+        }
+        // The repository's own disk, which Docker's is not always (a drive, the Windows drive under WSL's): a daily
+        // run that would leave it under its floor waits for room as one on a short Docker disk does (backup_room.rs).
+        if let Some(why) = short_of_room(&location) {
+            say("skipped", None, Some(why.as_str()));
             return Ok(());
         }
     }
@@ -1917,8 +2035,11 @@ mod tests {
 
     #[test]
     fn a_full_backup_covers_both_volumes_and_leaves_out_what_regrows() {
-        let script = backup_script("abc", Scope::Full, true, "daily", None, false, false);
-        assert!(script.ends_with(" /src/work /src/history"), "{script}");
+        let script = backup_script("abc", Scope::Full, true, "daily", None, false);
+        assert!(
+            script.ends_with(" /src/work /src/history /src/ic"),
+            "{script}"
+        );
         assert!(
             script.contains("--host 'abc' --tag intentic --tag 'daily'"),
             "{script}"
@@ -1942,7 +2063,10 @@ mod tests {
         );
         // The backup never makes a repository: open_repository decides that first, and only where restic says there
         // is none (backup_target.rs).
-        assert!(script.starts_with("restic backup "), "{script}");
+        assert!(
+            script.starts_with("mkdir -p /src/ic && restic backup "),
+            "{script}"
+        );
         assert!(
             !script.contains("init") && !script.contains("cat config"),
             "{script}"
@@ -1979,9 +2103,9 @@ mod tests {
 
     #[test]
     fn the_quick_backup_before_a_swap_takes_the_state_an_update_converts() {
-        let script = backup_script("abc", Scope::State, false, "pre-update", None, false, false);
+        let script = backup_script("abc", Scope::State, false, "pre-update", None, false);
         assert!(
-            script.ends_with(" /src/work/.intentic /src/history"),
+            script.ends_with(" /src/work/.intentic /src/history /src/ic"),
             "{script}"
         );
         assert!(
@@ -1995,15 +2119,7 @@ mod tests {
     #[test]
     fn the_sealed_at_rest_key_rides_in_the_same_snapshot_only_when_there_is_one() {
         let sealed = r#"{"v":1,"keyId":"0123456789abcdef","nonce":"00","ciphertext":"11"}"#;
-        let script = backup_script(
-            "abc",
-            Scope::Full,
-            false,
-            "daily",
-            Some(sealed),
-            false,
-            false,
-        );
+        let script = backup_script("abc", Scope::Full, false, "daily", Some(sealed), false);
         assert!(
             script.contains(&format!(
                 "mkdir -p /src/ic && printf '%s' {} > /src/ic/at-rest-key.sealed.json && restic backup",
@@ -2022,14 +2138,69 @@ mod tests {
             "pre-update",
             Some(sealed),
             false,
-            false,
         );
         assert!(
             state.ends_with(" /src/work/.intentic /src/history /src/ic"),
             "{state}"
         );
-        let off = backup_script("abc", Scope::Full, false, "daily", None, false, false);
-        assert!(!off.contains("/src/ic"), "{off}");
+        let off = backup_script("abc", Scope::Full, false, "daily", None, false);
+        assert!(!off.contains("at-rest-key"), "{off}");
+    }
+
+    /* THE COST THIS GUARDS (2026-12-15): /src/ic was in a snapshot only when a key or a definition rode in it, so the
+    paths changed with them; restic then found no parent and read the whole sandbox again, and `forget` kept the two
+    path sets as two series. */
+    #[test]
+    fn every_snapshot_has_the_same_paths_whether_or_not_anything_is_sealed() {
+        let sealed = r#"{"v":1}"#;
+        for scope in [Scope::Full, Scope::State] {
+            let with = backup_script("abc", scope, false, "daily", Some(sealed), false);
+            let without = backup_script("abc", scope, false, "daily", None, false);
+            let paths = |script: &str| script.rsplit("--exclude").next().unwrap().to_string();
+            assert_eq!(paths(&with), paths(&without));
+        }
+    }
+
+    #[test]
+    fn caches_clones_of_other_projects_and_base_checkouts_stay_out_of_every_backup() {
+        let script = backup_script("abc", Scope::Full, false, "daily", None, false);
+        for gone in [
+            "/src/history/cache",
+            "/src/history/bases",
+            "/src/work/refs",
+            "/src/work/.intentic/local/browser/**/*Cache",
+            "/src/work/.intentic/local/browser/**/CacheStorage",
+        ] {
+            assert!(
+                script.contains(&format!("--exclude '{gone}'")),
+                "{gone}: {script}"
+            );
+        }
+        // The trash is kept: what was set aside there (a clone's unpushed commits) was backed up where it stood before.
+        assert!(!script.contains("'/src/history/trash'"), "{script}");
+    }
+
+    #[test]
+    fn old_snapshots_are_forgotten_as_two_series_whatever_paths_they_carried() {
+        let script = forget_script("abc", false);
+        assert!(
+            script.contains("restic forget --host 'abc' --path /src/work --group-by host --keep-last 3 --keep-daily 7 --keep-weekly 4"),
+            "{script}"
+        );
+        assert!(
+            script.contains("restic forget --host 'abc' --path /src/work/.intentic --group-by host --keep-last 3 "),
+            "{script}"
+        );
+        assert!(script.ends_with("&& restic prune >/dev/null"), "{script}");
+        assert!(
+            !script.contains("--prune"),
+            "one prune, after both: {script}"
+        );
+        assert!(
+            forget_script("abc", true)
+                .ends_with("&& restic prune --max-unused unlimited >/dev/null"),
+            "a disk near its floor is only deleted from"
+        );
     }
 
     #[test]

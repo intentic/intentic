@@ -14243,7 +14243,7 @@
             },
             "daily": {
                 "title": "Tägliche Backups",
-                "on": "Jede Sandbox einmal am Tag, verschlüsselt",
+                "on": "Jede Sandbox einmal am Tag, komprimiert und verschlüsselt, 10 % der Festplatte bleiben frei",
                 "off": "Aus: Keine Sandbox hier wird von selbst gesichert",
                 "failed": "Die täglichen Backups von {name} ließen sich nicht ändern"
             },

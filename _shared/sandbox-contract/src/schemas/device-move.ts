@@ -148,10 +148,24 @@ export const SandboxEvacuatePlanSchema = z.object({
     // The bytes of the sandboxes that can go; the target engine's free bytes when it said them.
     totalBytes: z.number().nonnegative(),
     freeBytes: z.number().nonnegative().optional(),
-    // False only when the target said its room and the total does not fit in it (with a tenth kept free).
+    // False only when the target said its room and the total does not fit in it (with a tenth of its disk kept free).
     fits: z.boolean(),
 });
 export type SandboxEvacuatePlan = z.infer<typeof SandboxEvacuatePlanSchema>;
+
+/** The share of the target's whole disk that emptying a computer onto it leaves free: an engine run to its last byte stops working. */
+export const EVACUATION_KEEP_FREE = 0.1;
+
+/**
+ * What may arrive on a disk with `free` of its `total` bytes free: the free room less a tenth of the whole disk (of the
+ * free room, where the disk's size is unsaid), never below nothing. (2026-12-15: a tenth of the free room alone let 18 GB
+ * onto a disk with 20 GB free, and left it 2 GB.) Pure.
+ */
+export const evacuationRoom = (free: number, total: number | undefined): number => Math.max(0, free - EVACUATION_KEEP_FREE * (total ?? free));
+
+/** Whether `need` bytes fit in `evacuationRoom`; room nobody said is no refusal. Pure. */
+export const evacuationFits = (need: number, free: number | undefined, total: number | undefined): boolean =>
+    free === undefined || need <= evacuationRoom(free, total);
 
 // One line of emptying a computer: which sandbox goes now, a line of its own move, and the summary at the end. The
 // sandbox serving the page goes last, and its move ends the stream at its handover, with no summary.

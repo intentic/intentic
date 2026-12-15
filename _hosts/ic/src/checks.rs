@@ -317,14 +317,6 @@ pub fn check_disk() -> Outcome {
 /// Free bytes available to this user on the drive %LOCALAPPDATA% is on, and that drive's root (`C:\`).
 #[cfg(windows)]
 pub fn windows_free_bytes() -> (Option<u64>, String) {
-    extern "system" {
-        fn GetDiskFreeSpaceExW(
-            directory: *const u16,
-            available: *mut u64,
-            total: *mut u64,
-            free: *mut u64,
-        ) -> i32;
-    }
     let root = std::env::var("LOCALAPPDATA")
         .ok()
         .and_then(|dir| {
@@ -335,13 +327,28 @@ pub fn windows_free_bytes() -> (Option<u64>, String) {
         })
         .map(|drive| format!("{drive}\\"))
         .unwrap_or_else(|| "C:\\".to_string());
-    let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+    (windows_room_of(&root).map(|(available, _)| available), root)
+}
+
+/// Bytes available to this user on the drive holding `dir`, and that drive's whole size: Windows' own answer
+/// (sandbox/backup_room.rs measures a backup folder's drive with it).
+#[cfg(windows)]
+pub fn windows_room_of(dir: &str) -> Option<(u64, u64)> {
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            directory: *const u16,
+            available: *mut u64,
+            total: *mut u64,
+            free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = dir.encode_utf16().chain(std::iter::once(0)).collect();
     let mut available: u64 = 0;
     let mut total: u64 = 0;
     let mut free: u64 = 0;
     // SAFETY: a NUL-terminated wide string and three out-pointers to locals, which is the whole contract.
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, &mut total, &mut free) };
-    ((ok != 0).then_some(available), root)
+    (ok != 0).then_some((available, total))
 }
 
 //

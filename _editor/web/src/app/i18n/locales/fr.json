@@ -14243,7 +14243,7 @@
             },
             "daily": {
                 "title": "Sauvegardes quotidiennes",
-                "on": "Chaque sandbox une fois par jour, chiffrée",
+                "on": "Chaque sandbox une fois par jour, compressée et chiffrée, en gardant 10 % du disque libre",
                 "off": "Désactivées : aucune sandbox ici n'est sauvegardée d'elle-même",
                 "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}"
             },
