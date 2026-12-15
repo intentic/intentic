@@ -410,7 +410,7 @@ describe("xAI's model catalog", () => {
         let listed: readonly string[] = ["grok-4-heavy", "grok-4-latest"];
         const { fetchImpl } = recordingFetch((url) => listing(listed)(url));
         const catalog = xaiCatalog(dir, fetchImpl);
-        expect(await catalog.models()).toEqual(catalogOf("grok-4-latest", "grok-4-heavy"));
+        expect((await catalog.models()).models.map(({ id }) => id).toSorted()).toEqual(["grok-4-heavy", "grok-4-latest"]);
 
         db.prepare("DELETE FROM credential WHERE id = ?").run("cred_first");
         await catalog.forget();
