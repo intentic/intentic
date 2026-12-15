@@ -1,5 +1,6 @@
 import { join, win32 } from "node:path";
 import {
+    BackupDeletedSchema,
     DriveBackupFoundSchema,
     DriveBackupResultSchema,
     lineOf,
@@ -23,7 +24,7 @@ its stdin only, never its argv, which anyone on the machine can read, nor a line
 restore makes a sandbox. `set-daily-backups` writes the same machine.json switch `intentic-machine updates --backups`
 does, which the daily round (sandbox-rounds/auto-backup.ts) reads. */
 
-export type BackupOp = "backup-to" | "backups-in" | "backup-kit" | "backup-kit-open" | "set-daily-backups" | "restore-create";
+export type BackupOp = "backup-to" | "backups-in" | "backup-kit" | "backup-kit-open" | "set-daily-backups" | "restore-create" | "backup-delete";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const MACHINE_SLUG = "*";
@@ -44,6 +45,8 @@ export const icBackupArgs = (op: Exclude<BackupOp, "set-daily-backups">, slug: s
             return ["sandbox", "backup-kit", "--out", "-", "--passphrase-stdin"];
         case "backup-kit-open":
             return ["sandbox", "backup-kit-open", "-", "--passphrase-stdin", "--json"];
+        case "backup-delete":
+            return ["sandbox", "backup-delete", slug, "--json"];
         case "restore-create":
             return [
                 "sandbox",
@@ -71,6 +74,7 @@ const FIELDS = {
     "backup-kit-open": { reads: ["passphrase", "kit"], needs: ["passphrase", "kit"] },
     "set-daily-backups": { reads: ["on"], needs: ["on"] },
     "restore-create": { reads: ["folder", "snapshot"], needs: ["folder"] },
+    "backup-delete": { reads: [], needs: [] },
 } as const satisfies Record<BackupOp, { readonly reads: readonly BackupField[]; readonly needs: readonly BackupField[] }>;
 
 const BACKUP_FIELDS: readonly BackupField[] = ["folder", "snapshot", "passphrase", "kit", "on"];
@@ -124,8 +128,8 @@ const RUNS: Readonly<Record<BackupOp, Run>> = {
         const on = given.on === true;
         await updateMachineConfig((config) => withSwitches(config, { backups: on ? "on" : "off" }));
         return on
-            ? "Daily backups are on: each sandbox here is backed up once a day, a stopped one once after it ran."
-            : "Daily backups are off on this device. Backups onto a drive still work.";
+            ? "Daily backups are on: each sandbox here is backed up once a day, a stopped one once after it ran, keeping one backup of each."
+            : "Daily backups are off on this device. The backups already here stay until deleted; backups onto a drive still work.";
     },
     "backup-to": async (slug, given, onLine) => {
         findIn(await fleet({ fresh: true }), slug);
@@ -161,6 +165,15 @@ const RUNS: Readonly<Record<BackupOp, Run>> = {
         }
         return JSON.stringify(answer);
     },
+    // The one backup this device keeps of a sandbox on its own disk; the slug may be of a sandbox gone from here.
+    "backup-delete": async (slug, given) => {
+        const run = await runIc(icBackupArgs("backup-delete", slug, given), quiet);
+        const answer = linesOf(run.output, BackupDeletedSchema).at(-1);
+        if (run.code !== 0 || answer === undefined) {
+            throw new Error(`${slug}'s backup was not deleted: ${failureOf(run.output)}`);
+        }
+        return JSON.stringify(answer);
+    },
     "restore-create": async (slug, given, onLine) => {
         // Fresh: a sandbox of that name made here since the last listing is one the restore would collide with.
         if ((await fleet({ fresh: true })).some((box) => box.slug === slug)) {
@@ -191,4 +204,10 @@ export const backupFlow = async (
 };
 
 export const isBackupOp = (op: DeviceSandboxOp): op is BackupOp =>
-    op === "backup-to" || op === "backups-in" || op === "backup-kit" || op === "backup-kit-open" || op === "set-daily-backups" || op === "restore-create";
+    op === "backup-to" ||
+    op === "backups-in" ||
+    op === "backup-kit" ||
+    op === "backup-kit-open" ||
+    op === "set-daily-backups" ||
+    op === "restore-create" ||
+    op === "backup-delete";

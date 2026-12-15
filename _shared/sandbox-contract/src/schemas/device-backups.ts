@@ -7,9 +7,10 @@ sandbox/backup_drive.rs, backup_kit.rs), each with the flow's `backup` object, s
 `backup-drive` (`restore-create` for the last). `backup-to` backs one sandbox (`slug`) up into `backup.folder`; the four
 machine-wide ones take `slug: "*"`: `backups-in` lists the drive backups `backup.folder` holds, `backup-kit` seals every
 key there under `backup.passphrase` and answers the sealed kit, `backup-kit-open` writes `backup.kit`'s keys there, and
-`set-daily-backups` turns the agent's daily backup round on or off (`backup.on`). `restore-create` makes the sandbox
-`slug` there from its drive backup in `backup.folder`, as itself. */
-export const DEVICE_BACKUP_OP_NAMES = ["backup-to", "backups-in", "backup-kit", "backup-kit-open", "set-daily-backups", "restore-create"] as const;
+`set-daily-backups` turns the agent's daily backup round on or off (`backup.on`; off by default, since 2026-12-15).
+`restore-create` makes the sandbox `slug` there from its drive backup in `backup.folder`, as itself, and `backup-delete`
+deletes the one backup that computer keeps of `slug` on its own disk (sent only to an agent advertising it). */
+export const DEVICE_BACKUP_OP_NAMES = ["backup-to", "backups-in", "backup-kit", "backup-kit-open", "set-daily-backups", "restore-create", "backup-delete"] as const;
 export const DEVICE_MACHINE_BACKUP_OPS: ReadonlySet<DeviceSandboxOp> = new Set(["backups-in", "backup-kit", "backup-kit-open", "set-daily-backups"]);
 export const DEVICE_BACKUP_OPS: ReadonlySet<DeviceSandboxOp> = new Set(DEVICE_BACKUP_OP_NAMES);
 
@@ -31,6 +32,10 @@ export type DeviceSandboxBackup = z.infer<typeof DeviceSandboxBackupSchema>;
 // A sandbox row's `lastBackup`: this side's newest full backup of it, daily or onto a drive (`ic sandbox backup --to`),
 // when, into which repository, which snapshot. Null when this side has taken none; absent from an ic without `backup-drive`.
 export const DeviceLastBackupSchema = z.object({ at: z.number(), repo: z.string(), snapshot: z.string().nullable().optional() });
+
+// (2026-12-15) What `ic sandbox backup-delete --json` answers: `none` when that computer's disk held no backup of it.
+export const BackupDeletedSchema = z.object({ slug: z.string(), result: z.enum(["deleted", "none"]), bytes: z.number() });
+export type BackupDeleted = z.infer<typeof BackupDeletedSchema>;
 
 /* BACKUPS ONTO A DRIVE, AS ic SAYS THEM (2026-12-15; ic's sandbox/backup_drive.rs, backup_kit.rs,
 device_move/from_backup.rs). The machine agent passes ic's `--json` lines on as flow lines (devices.ts, the backup ops),
@@ -171,6 +176,9 @@ export type SandboxBackupRestore = z.infer<typeof SandboxBackupRestoreSchema>;
 
 export const SandboxBackupDailySchema = z.strictObject({ hostId: z.string().min(1), on: z.boolean() });
 export const SandboxBackupDailyAnswerSchema = z.object({ message: z.string() });
+
+// The one backup a computer keeps of a sandbox on its own disk, deleted (`backup-delete`).
+export const SandboxBackupDeleteSchema = z.strictObject({ hostId: z.string().min(1), slug: z.string().min(1) });
 
 // One line of a backup onto a folder, or a restore, as the editor reads it: a sandbox's progress (a backup's restic
 // reading, a restore's step), how it ended, and with several, a last summary. `error` ends a stream that could not go on.

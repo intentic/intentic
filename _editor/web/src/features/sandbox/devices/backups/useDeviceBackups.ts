@@ -1,4 +1,4 @@
-import type { DriveBackupFound, RecoveryKitOpened, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
+import type { BackupDeleted, DriveBackupFound, RecoveryKitOpened, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { NoticeModel } from "@intentic/ui";
 import { messageOr, noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
@@ -16,7 +16,8 @@ import { type OperationReport, type OperationView, useOperation } from "../../..
 // side whose agent backs up (deviceBackups.ts `backupDoorOf`). A backup onto a folder and a run of restores take minutes
 // to hours, so each is the operations ledger's (as a runner's build is), its stream folded into the run's progress
 // (deviceBackups.ts `foldRunLine`): leaving the page and coming back finds it still moving, and a receipt says how it
-// ended when nobody was there. The daemon runs them to their end whether or not a page reads (backgroundLines).
+// ended when nobody was there. The daemon runs them to their end whether or not a page reads (backgroundLines). The
+// switch, the kit and deleting one sandbox's backup on that disk are one call each.
 
 /** A sandbox to back up or restore, by its slug and the name the reader knows it by. */
 export interface RunEntry {
@@ -57,6 +58,8 @@ export interface DeviceBackups {
     /** Seals the kit and saves it; answers the file name it was saved as. */
     readonly saveKit: (passphrase: string) => Promise<string>;
     readonly openKit: (content: string, passphrase: string) => Promise<RecoveryKitOpened>;
+    /** Deletes the one backup the computer keeps of the sandbox on its own disk, then reads the computer again. */
+    readonly deleteHere: (slug: string) => Promise<BackupDeleted>;
     /** The folder last used on this computer from this browser, for the next backup or the restore after a reinstall. */
     readonly lastFolder: ComputedRef<string | undefined>;
 }
@@ -227,6 +230,14 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
             return kit.fileName;
         },
         openKit: (content, passphrase) => scope.rpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),
+        deleteHere: async (slug) => {
+            try {
+                return await scope.rpc.sandboxBackups.deleteHere({ hostId: hostId(), slug });
+            } finally {
+                // Its row says what is left there either way: a refusal may still have taken part of it.
+                await refreshDevices(scope);
+            }
+        },
         lastFolder,
     };
 }

@@ -1,8 +1,10 @@
 import { procedure } from "../protocol/route-meta.js";
 import { streamOf } from "../protocol/routes.js";
 import {
+    BackupDeletedSchema,
     SandboxBackupDailyAnswerSchema,
     SandboxBackupDailySchema,
+    SandboxBackupDeleteSchema,
     SandboxBackupFolderSchema,
     SandboxBackupKitAskSchema,
     SandboxBackupKitSchema,
@@ -79,8 +81,18 @@ export const sandboxBackupsContract = {
             path: "/system/sandbox-backups/daily",
             summary: "Turn a computer's daily backups on or off",
             description:
-                "Turns the daily backup round on one of your computers on or off: once a day it backs each sandbox there up into its saved repository, a stopped one once after it ran.",
+                "Turns the daily backup round on one of your computers on or off (off until you turn it on): once a day it backs each sandbox there up into its saved repository, a stopped one once after it ran, keeping one backup of each, the newest.",
         })
         .input(SandboxBackupDailySchema)
         .output(SandboxBackupDailyAnswerSchema),
+    deleteHere: systemRoute
+        .route({
+            method: "POST",
+            path: "/system/sandbox-backups/delete",
+            summary: "Delete a sandbox's backup on a computer's own disk",
+            description:
+                "Deletes the one backup one of your computers keeps of a sandbox on its own disk, giving that space back. Its backup key stays, so a backup of it on a drive still opens, and a repository saved elsewhere is left as it is.",
+        })
+        .input(SandboxBackupDeleteSchema)
+        .output(BackupDeletedSchema),
 };

@@ -10,9 +10,9 @@ import { backupsRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { useMachineRows } from "../../placement/useMoveTo";
 import { BACKUP_MACHINES } from "./backupMachines";
 
-// THIS SANDBOX'S COPIES ELSEWHERE, two ways. On a computer of the owner's that backs it up (deviceBackups.ts), a warning
-// while it has never been backed up, has not been for days, or that computer's daily round is off, leading to that
-// computer's Backups section, where the fix is. On a cloud machine read from the app on a computer that could hold a
+// THIS SANDBOX'S COPIES ELSEWHERE, two ways. On a computer of the owner's whose daily backups they turned on
+// (deviceBackups.ts), a warning once its backup there is days old, leading to that computer's Backups section, where the
+// fix is; backups being optional, no backup at all and a round that is off say nothing. On a cloud machine read from the app on a computer that could hold a
 // second copy, desktop sync offered: not a warning, nothing is broken, and not dismissible, because turning sync on is
 // what makes it go away, and it is one tab from here.
 

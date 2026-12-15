@@ -78,6 +78,9 @@ test("a tidy is one line of counts, with the volumes nobody claims named", () =>
         "auto-tidy: cleared 2 sandboxes from the trash",
     );
     expect(tidyNews({ code: 0, output: '{"dryRun":false}' })).toBe("auto-tidy: nothing to clear");
+    expect(tidyNews({ code: 0, output: JSON.stringify({ trimmedBackups: [{ slug: "work", bytes: 9 }] }) })).toBe(
+        "auto-tidy: cleared older backups of work, each repository trimmed to its newest",
+    );
     // An ic that converges leftovers moves unclaimed volume sets into its trash instead of only naming them.
     const converging = JSON.stringify({
         images: [],

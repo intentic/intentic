@@ -1,18 +1,21 @@
 import type { SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
-import { timeAgo } from "@intentic/ui/format";
+import { formatBinaryBytes, timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { type MachineRow, managerOf } from "../deviceRows";
 
 // A COMPUTER'S BACKUPS, AS ITS PAGE AND A SANDBOX'S OVERVIEW SAY THEM (2026-12-15). The machine agent's `backup-drive`
 // feature brings the ops behind a computer's Backups section (contracts/sandbox-backups.contract.ts): its daily round's
-// switch, a backup onto a drive, the recovery kit, and with `restore-create` a restore onto a fresh computer. Its
-// listing carries each sandbox's newest backup (`lastBackup`) and its facts whether the daily round is on. This file
-// reads those into what the page draws: which side of the computer the ops go through, how each sandbox stands, what
-// to warn about, and a backup or restore folded from its stream. Pure (deviceBackups.test.ts); words built when read.
+// switch, a backup onto a drive, the recovery kit, and with `restore-create` a restore onto a fresh computer; with
+// `backup-delete`, the one backup it keeps of a sandbox deleted. Its listing carries each sandbox's newest backup
+// (`lastBackup`) and what its backup takes on that disk (`backupBytes`), and its facts whether the daily round is on. This
+// file reads those into what the page draws: which side of the computer the ops go through, how each sandbox stands,
+// what the daily round costs in disk, what to warn about, and a backup or restore folded from its stream. Backups are
+// optional (2026-12-15): off is a quiet state, and only a round the owner turned on that has missed days is warned of.
+// Pure (deviceBackups.test.ts); words built when read.
 
-/** A backup older than this is worth a warning: the daily round missed it for days. */
+/** A backup older than this, while the daily round is on, is worth a warning: the round missed it for days. */
 export const STALE_AFTER_MS = 3 * 24 * 60 * 60_000;
 
 /** The side of a computer its backup ops go through, and what its agent offers there. */
@@ -22,6 +25,8 @@ export interface BackupDoor {
     readonly online: boolean;
     /** It can make a sandbox from its drive backup (`restore-create`), not only back one up. */
     readonly restore: boolean;
+    /** It can delete the one backup it keeps of a sandbox on its own disk (`backup-delete`). */
+    readonly deletes: boolean;
 }
 
 const backsUp = (device: Device): boolean => device.hostId !== undefined && device.manages !== false && deviceSupports(device.facts, `backup-drive`);
@@ -38,7 +43,13 @@ export const backupDoorOf = (machine: MachineRow): BackupDoor | undefined => {
     if (door?.hostId === undefined) {
         return undefined;
     }
-    return { hostId: door.hostId, device: door, online: door.online === true, restore: deviceSupports(door.facts, `restore-create`) };
+    return {
+        hostId: door.hostId,
+        device: door,
+        online: door.online === true,
+        restore: deviceSupports(door.facts, `restore-create`),
+        deletes: deviceSupports(door.facts, `backup-delete`),
+    };
 };
 
 /** A person's sandbox this side keeps, as the daemon's backup of the whole computer takes them: no runner, none kept elsewhere. */
@@ -46,7 +57,8 @@ const ownSandbox = (sandbox: DeviceSandbox): boolean =>
     sandbox.keptElsewhere === undefined && (sandbox.runnerOf ?? undefined) === undefined && !sandbox.slug.startsWith(`runner-`);
 
 export type BackupStanding =
-    | { readonly kind: `never` }
+    /** This side holds none: never taken, or deleted. */
+    | { readonly kind: `none` }
     | { readonly kind: `stale` | `fresh`; readonly at: number; readonly repo: string }
     /** The ic did not say (no `lastBackup` on its row). */
     | { readonly kind: `unknown` };
@@ -57,7 +69,7 @@ export const standingOf = (sandbox: DeviceSandbox, now: number): BackupStanding 
         return { kind: `unknown` };
     }
     if (last === null) {
-        return { kind: `never` };
+        return { kind: `none` };
     }
     return { kind: now - last.at > STALE_AFTER_MS ? `stale` : `fresh`, at: last.at, repo: last.repo };
 };
@@ -68,63 +80,95 @@ export interface BackupRow {
     readonly name: string;
     readonly running: boolean;
     readonly standing: BackupStanding;
+    /** What its one backup takes on this computer's own disk; undefined with none there, or where the ic did not say. */
+    readonly bytes: number | undefined;
+    /** What the sandbox itself takes on disk, as the listing last measured it. */
+    readonly diskBytes: number | undefined;
 }
 
-const neverFirst = { never: 0, stale: 1, unknown: 2, fresh: 3 } satisfies Record<BackupStanding[`kind`], number>;
-
-/** The sandboxes the door lists, the ones needing a backup first, then by name. */
+/** The sandboxes the door lists, by name. */
 export const backupRows = (door: BackupDoor, now: number): BackupRow[] =>
     (door.device.sandboxes ?? [])
         .filter(ownSandbox)
-        .map((sandbox) => ({ slug: sandbox.slug, name: sandbox.name ?? sandbox.slug, running: sandbox.running, standing: standingOf(sandbox, now) }))
-        .toSorted((a, b) => neverFirst[a.standing.kind] - neverFirst[b.standing.kind] || a.name.localeCompare(b.name));
+        .map((sandbox) => ({
+            slug: sandbox.slug,
+            name: sandbox.name ?? sandbox.slug,
+            running: sandbox.running,
+            standing: standingOf(sandbox, now),
+            bytes: sandbox.backupBytes ?? undefined,
+            diskBytes: sandbox.usage?.diskBytes,
+        }))
+        .toSorted((a, b) => a.name.localeCompare(b.name));
 
 /** Whether the computer's daily round is on; undefined where its agent did not say. */
 const dailyOn = (door: BackupDoor): boolean | undefined => door.device.facts?.sandboxBackups;
 
-export type BackupWarning =
-    | { readonly kind: `daily-off` }
-    | { readonly kind: `never`; readonly names: readonly string[] }
-    | { readonly kind: `stale`; readonly names: readonly string[] };
+/** Backups days old while the daily round is on: the one thing the section warns about. */
+export interface BackupWarning {
+    readonly kind: `stale`;
+    readonly names: readonly string[];
+}
 
-/**
- * What the section warns about, most urgent first: sandboxes with no backup at all, the daily round being off (`daily`,
- * as last pressed or as the computer says), backups days old.
- */
+/** What the section warns about (`daily` as last pressed or as the computer says): only a round that is on and missed days. */
 export const backupWarnings = (rows: readonly BackupRow[], daily: boolean | undefined): BackupWarning[] => {
-    const named = (kind: BackupStanding[`kind`]): string[] => rows.filter((row) => row.standing.kind === kind).map((row) => row.name);
-    const never = named(`never`);
-    const stale = named(`stale`);
-    return [
-        ...(never.length > 0 ? [{ kind: `never` as const, names: never }] : []),
-        ...(daily === false ? [{ kind: `daily-off` as const }] : []),
-        ...(stale.length > 0 ? [{ kind: `stale` as const, names: stale }] : []),
-    ];
+    const stale = rows.filter((row) => row.standing.kind === `stale`).map((row) => row.name);
+    return daily === true && stale.length > 0 ? [{ kind: `stale`, names: stale }] : [];
 };
 
 /** A warning as one line. */
-export const warningWords = (warning: BackupWarning): string => {
-    switch (warning.kind) {
-        case `daily-off`:
-            return t(`sandbox.deviceBackups.warn.dailyOff`);
-        case `never`:
-            return t(`sandbox.deviceBackups.warn.never`, { names: warning.names.join(`, `), count: warning.names.length }, warning.names.length);
-        case `stale`:
-            return t(`sandbox.deviceBackups.warn.stale`, { names: warning.names.join(`, `), count: warning.names.length }, warning.names.length);
+export const warningWords = (warning: BackupWarning): string =>
+    t(`sandbox.deviceBackups.warn.stale`, { names: warning.names.join(`, `), count: warning.names.length }, warning.names.length);
+
+// ---- What the daily round costs in disk ----
+
+/**
+ * What the daily round takes on this computer's disk, one copy of each sandbox: while it is on and the copies are measured,
+ * what they take (`kept`); otherwise what they would, about the sandboxes' own size (`about`); `unknown` where the listing
+ * measured neither.
+ */
+export type DailyCost = { readonly kind: `kept` | `about`; readonly bytes: number } | { readonly kind: `unknown` };
+
+const total = (values: readonly (number | undefined)[]): number | undefined => {
+    const known = values.filter((value) => value !== undefined);
+    return known.length === 0 ? undefined : known.reduce((sum, value) => sum + value, 0);
+};
+
+export const dailyCost = (rows: readonly BackupRow[], daily: boolean | undefined): DailyCost => {
+    const kept = daily === true ? total(rows.map((row) => row.bytes)) : undefined;
+    if (kept !== undefined) {
+        return { kind: `kept`, bytes: kept };
+    }
+    const about = total(rows.map((row) => row.diskBytes));
+    return about === undefined ? { kind: `unknown` } : { kind: `about`, bytes: about };
+};
+
+/** The daily switch's line: what the round does, and what it takes or would take on this disk. */
+export const dailyWords = (daily: boolean | undefined, cost: DailyCost): string => {
+    const size = cost.kind === `unknown` ? `` : formatBinaryBytes(cost.bytes);
+    if (daily === false) {
+        return cost.kind === `unknown` ? t(`sandbox.deviceBackups.daily.off`) : t(`sandbox.deviceBackups.daily.offAbout`, { size });
+    }
+    switch (cost.kind) {
+        case `kept`:
+            return t(`sandbox.deviceBackups.daily.onKept`, { size });
+        case `about`:
+            return t(`sandbox.deviceBackups.daily.onAbout`, { size });
+        case `unknown`:
+            return t(`sandbox.deviceBackups.daily.on`);
     }
 };
 
-/** How a row says its newest backup: when, where it went, and whether that is worth a warning. */
+/** How a row says its newest backup: when, where it went, and whether that is worth a warning (days old, the round on). */
 export interface StandingWords {
     readonly when: string;
     readonly where: string | undefined;
     readonly warn: boolean;
 }
 
-export const standingWords = (standing: BackupStanding, now: number): StandingWords => {
+export const standingWords = (standing: BackupStanding, now: number, daily: boolean | undefined): StandingWords => {
     switch (standing.kind) {
-        case `never`:
-            return { when: t(`sandbox.deviceBackups.never`), where: undefined, warn: true };
+        case `none`:
+            return { when: t(`sandbox.deviceBackups.none`), where: undefined, warn: false };
         case `unknown`:
             return { when: t(`sandbox.deviceBackups.unknown`), where: undefined, warn: false };
         case `stale`:
@@ -132,33 +176,28 @@ export const standingWords = (standing: BackupStanding, now: number): StandingWo
             return {
                 when: t(`sandbox.deviceBackups.backedUp`, { ago: timeAgo(standing.at, { now, days: true }) }),
                 where: standing.repo,
-                warn: standing.kind === `stale`,
+                warn: daily === true && standing.kind === `stale`,
             };
     }
 };
 
 // ---- This sandbox, for its Overview ----
 
-/** Why this sandbox's Overview warns about its backups, and the computer whose Backups section answers it. */
+/** This sandbox's backup days old on a computer whose daily round is on, and that computer, whose Backups section answers it. */
 export interface SelfBackupWarning {
-    readonly kind: `never` | `stale` | `daily-off`;
+    readonly kind: `stale`;
     readonly machine: { readonly key: string; readonly label: string };
-    readonly at: number | undefined;
+    readonly at: number;
 }
 
 /** The Overview's warning as one line. */
-export const selfWarningWords = (warning: SelfBackupWarning, now: number): string => {
-    switch (warning.kind) {
-        case `never`:
-            return t(`sandbox.sandboxBackupCard.never`, { name: warning.machine.label });
-        case `stale`:
-            return t(`sandbox.sandboxBackupCard.stale`, { ago: warning.at === undefined ? `` : timeAgo(warning.at, { now, days: true }) });
-        case `daily-off`:
-            return t(`sandbox.sandboxBackupCard.dailyOff`, { name: warning.machine.label });
-    }
-};
+export const selfWarningWords = (warning: SelfBackupWarning, now: number): string =>
+    t(`sandbox.sandboxBackupCard.stale`, { ago: timeAgo(warning.at, { now, days: true }) });
 
-/** The warning for the sandbox serving the page, where a computer that backs it up says one is due; undefined otherwise. */
+/**
+ * The warning for the sandbox serving the page, where a computer whose daily round is on has let its backup go days old;
+ * undefined otherwise. A round that is off, or a sandbox with no backup, is the owner's choice and says nothing.
+ */
 export const selfBackupWarning = (rows: readonly MachineRow[], ownSlug: string | undefined, now: number): SelfBackupWarning | undefined => {
     if (ownSlug === undefined) {
         return undefined;
@@ -170,9 +209,9 @@ export const selfBackupWarning = (rows: readonly MachineRow[], ownSlug: string |
             continue;
         }
         const standing = standingOf(sandbox, now);
-        const at = standing.kind === `stale` || standing.kind === `fresh` ? standing.at : undefined;
-        const kind = standing.kind === `never` || standing.kind === `stale` ? standing.kind : dailyOn(door) === false ? `daily-off` : undefined;
-        return kind === undefined ? undefined : { kind, machine: { key: machine.key, label: machine.label }, at };
+        return standing.kind === `stale` && dailyOn(door) === true
+            ? { kind: `stale`, machine: { key: machine.key, label: machine.label }, at: standing.at }
+            : undefined;
     }
     return undefined;
 };

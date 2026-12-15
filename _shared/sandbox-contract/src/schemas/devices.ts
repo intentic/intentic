@@ -89,6 +89,9 @@ export const DeviceSandboxSchema = z.object({
     runnerOf: z.object({ url: z.string(), name: z.string().nullable().optional() }).nullable().optional(),
     usage: DeviceSandboxUsageSchema.optional(), // (2026-12-09) what it actually uses (device-move.ts)
     lastBackup: DeviceLastBackupSchema.nullable().optional(), // (2026-12-15) its newest full backup (device-backups.ts)
+    // (2026-12-15) What the one backup that computer keeps of it takes on its own disk, as ic last measured it (after each
+    // backup, and daily); null with none there, or not measured yet. Absent from an ic without `backup-delete`.
+    backupBytes: z.number().nullable().optional(),
 });
 export type DeviceSandbox = z.infer<typeof DeviceSandboxSchema>;
 // One operation on one sandbox, streamed as lines ending in a `result` or `error` frame. `prepare` builds the pending

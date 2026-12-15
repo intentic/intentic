@@ -973,6 +973,14 @@ enum SandboxCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Delete the backup this device keeps of a sandbox on its own disk; its key stays, for any backup of it on a drive
+    #[command(name = "backup-delete")]
+    BackupDelete {
+        /// The sandbox whose backup to delete, as named in `ic sandbox list` (it may be gone from this device)
+        slug: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// The backups kept for a sandbox on this device (read-only)
     Backups {
         /// The sandbox (omit when this device runs exactly one)
@@ -1697,6 +1705,7 @@ fn execute(mut cli: Cli) -> i32 {
             SandboxCommand::BackupKitOpen { kit, json, .. } => {
                 sandbox::backup_kit::open_into_keys(kit, json)
             }
+            SandboxCommand::BackupDelete { slug, json } => sandbox::backup::delete_here(slug, json),
             SandboxCommand::Backups { slug, json } => sandbox::backup::list(slug, json),
             SandboxCommand::BackupRestore {
                 slug,
@@ -4024,6 +4033,12 @@ mod tests {
             parse(&["sandbox", "backup", "abc", "--to", "/mnt/usb", "--auto"]).is_err(),
             "a drive backup is a person's"
         );
+        assert!(matches!(
+            parse(&["sandbox", "backup-delete", "gone-one", "--json"]),
+            Ok(Cli {
+                command: Command::Sandbox(SandboxCommand::BackupDelete { json: true, .. })
+            })
+        ));
         assert!(matches!(
             parse(&["sandbox", "backups-in", "/mnt/usb", "--json"]),
             Ok(Cli {

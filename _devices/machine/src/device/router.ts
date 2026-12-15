@@ -229,6 +229,10 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
         ({ slug, backup }, scopes) =>
         (onLine) =>
             backupFlow("restore-create", { slug, backup }, scopes, onLine),
+    "backup-delete":
+        ({ slug, backup }, scopes) =>
+        (onLine) =>
+            backupFlow("backup-delete", { slug, backup }, scopes, onLine),
 };
 
 // The flow an order asks for. `to` belongs to a rollback alone, and the egress fields to `set-egress`: an order carrying

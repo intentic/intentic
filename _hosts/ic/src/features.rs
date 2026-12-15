@@ -11,7 +11,7 @@ before this verb. golden/ic-features.json in the contract is this list, held the
 
 /// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
 /// it, never sooner: an agent advertises exactly this.
-pub const FEATURES: [&str; 13] = [
+pub const FEATURES: [&str; 14] = [
     "reshape-later",
     "set-shape",
     "rollback-to",
@@ -40,6 +40,9 @@ pub const FEATURES: [&str; 13] = [
     // (2026-12-15) `ic sandbox backup-restore --create`: a sandbox made from the definition its backup carries, as
     // itself (sandbox/device_move/from_backup.rs).
     "restore-create",
+    // (2026-12-15) `ic sandbox backup-delete <slug>`: the one backup this device keeps of a sandbox on its own disk
+    // deleted, and `backupBytes` on list rows, what it takes there (sandbox/backup.rs).
+    "backup-delete",
 ];
 
 /// The answer, as one JSON line.

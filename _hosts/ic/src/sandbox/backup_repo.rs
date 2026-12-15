@@ -9,7 +9,7 @@ use crate::util::{bail, Fail, Result};
 
 By default this machine's own disk (`~/.intentic/backups/<slug>/repo`, backup.rs). `ic sandbox backup --repo <where>`
 points a sandbox's backups somewhere else, and that choice is kept in `~/.intentic/backups/<slug>/repo.json`, so the
-machine agent's unattended daily run (`--auto`) and the quick backup before an update go there too: a folder (a NAS
+machine agent's unattended daily run (`--auto`) goes there too: a folder (a NAS
 share, another disk) or any repository restic reaches over the network (sftp:, s3:, rest:, b2:, azure:, gs:, swift:).
 
 ic never keeps a credential for a remote repository. restic reads them from its environment, so ic passes the restic
@@ -18,7 +18,7 @@ their values from ic's own environment: they appear on no command line, in no lo
 spells a password into itself is refused for the same reason; restic reads a REST server's login from
 RESTIC_REST_USERNAME and RESTIC_REST_PASSWORD. An sftp repository uses this user's ~/.ssh, copied into the worker.
 
-The unattended runs (the machine agent's daily `--auto`, the quick backup before an update it starts) do not run in the
+The unattended run (the machine agent's daily `--auto`) does not run in the
 shell the owner typed `--repo` in, and may not have those variables. So `--repo` also keeps the NAMES of the credential
 variables set when it was given (`needs` in repo.json, never a value), and a run missing any of them knows before it
 starts: a person's run stops and names them; an unattended one backs up to this machine's own disk for that run and says

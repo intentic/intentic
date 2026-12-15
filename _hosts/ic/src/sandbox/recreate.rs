@@ -1222,11 +1222,6 @@ fn recreate(
     };
     let left_reach = health::reach_state(&container);
 
-    // A copy of the state an update converts, outside Docker, before anything is stopped (backup.rs).
-    if !matches!(mode, Mode::Dev) {
-        crate::sandbox::backup::before_swap(&slug);
-    }
-
     if live.is_some() {
         ui::note(&format!("updating the running sandbox to {target_image}…"));
     } else {

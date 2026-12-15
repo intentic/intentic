@@ -10040,9 +10040,7 @@
             "turnOnSync": "Configurar la sincronización de escritorio",
             "whatSyncDoes": "Empareja este ordenador con el sandbox y refleja una carpeta en ambos sentidos.",
             "backups": "Copias de seguridad",
-            "never": "Este sandbox nunca ha tenido copia de seguridad en {name}.",
             "stale": "La última copia de este sandbox es de {ago}.",
-            "dailyOff": "Las copias diarias están desactivadas en {name}.",
             "openBackups": "Abrir las copias de {name}"
         },
         "syncCopyRow": {
@@ -14229,7 +14227,7 @@
         },
         "deviceBackups": {
             "heading": "Copias de seguridad",
-            "never": "Sin copia de seguridad",
+            "none": "Sin copia",
             "unknown": "Sin datos",
             "backedUp": "Copia {ago}",
             "empty": "No hay sandboxes en {name} que copiar.",
@@ -14237,15 +14235,22 @@
             "noDoor": "{name} no puede hacer copias de sandboxes.",
             "folderOn": "Carpeta en {name}",
             "warn": {
-                "never": "{names} nunca tiene copia de seguridad. | {names} nunca tienen copia de seguridad.",
-                "stale": "{names} lleva más de 3 días sin copia de seguridad. | {names} llevan más de 3 días sin copia de seguridad.",
-                "dailyOff": "Las copias diarias están desactivadas."
+                "stale": "{names} lleva más de 3 días sin copia de seguridad. | {names} llevan más de 3 días sin copia de seguridad."
             },
             "daily": {
                 "title": "Copias diarias",
-                "on": "Cada sandbox una vez al día, comprimida y cifrada, dejando libre el 10 % del disco",
-                "off": "Desactivadas: ningún sandbox de aquí se copia solo",
+                "on": "Una vez al día, una copia cifrada de cada sandbox, dejando libre el 10 % del disco",
+                "onKept": "Una vez al día, una copia cifrada de cada sandbox: {size} en este disco, dejando libre el 10 %",
+                "onAbout": "Una vez al día, una copia cifrada de cada sandbox: unos {size} en este disco, dejando libre el 10 %",
+                "off": "Desactivadas. Al activarlas se guarda una copia de cada sandbox en este disco",
+                "offAbout": "Desactivadas. Al activarlas se guarda una copia de cada sandbox en este disco: unos {size}",
                 "failed": "No se pudieron cambiar las copias diarias de {name}"
+            },
+            "delete": {
+                "header": "¿Borrar la copia de {name}?",
+                "detail": "Libera {size} en {machine}. Las copias hechas en una carpeta se conservan.",
+                "failed": "No se pudo borrar la copia de {name}",
+                "done": "Copia de {name} borrada: {size} liberados"
             },
             "phase": {
                 "backingUp": "Copiando",

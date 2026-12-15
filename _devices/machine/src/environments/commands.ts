@@ -9,7 +9,7 @@ import { buildRouteMap, type CommandContext } from "@stricli/core";
 import { buildCommand, machineUi } from "../cli-ui.js";
 import { ensureResident } from "../resident/resident.js";
 import { listDistros, WINDOWS_SIDE } from "./wsl.js";
-import { handToWindows, heldDistros, type MachineConfig, readMachineConfig, updateMachineConfig, windowsRoot, withChild } from "./machine.js";
+import { dailyBackupsOn, handToWindows, heldDistros, type MachineConfig, readMachineConfig, updateMachineConfig, windowsRoot, withChild } from "./machine.js";
 import { hostHintDir, reserveGbOf, reserveSaid, runnerName, withReserveGb } from "../device/sandbox-rounds/host-reserve/host-reserve-plan.js";
 
 // The commands that act on the PC as a whole rather than on this one environment of it.
@@ -101,6 +101,11 @@ export interface UpdatesFlags {
 const switchedTo = (flag: "on" | "off" | undefined, stored: boolean | undefined): boolean | undefined =>
     flag === undefined ? stored : flag === "on" ? undefined : false;
 
+// (2026-12-15) Off is the resting state of what takes disk the owner did not ask to give (daily backups): only an
+// explicit on is written down, so a machine.json from before, where absence meant on, reads as off.
+const switchedOnTo = (flag: "on" | "off" | undefined, stored: boolean | undefined): boolean | undefined =>
+    flag === undefined ? (stored === true ? true : undefined) : flag === "on" ? true : undefined;
+
 // The config with its switches set as asked, every other key as it was.
 type SwitchedConfig = { -readonly [K in keyof MachineConfig]: MachineConfig[K] };
 
@@ -109,7 +114,7 @@ export const withSwitches = (config: MachineConfig, flags: UpdatesFlags): Machin
     const next: SwitchedConfig = rest;
     const agent = switchedTo(flags.agent, agentUpdates);
     const sandboxes = switchedTo(flags.sandboxes, sandboxUpdates);
-    const backups = switchedTo(flags.backups, sandboxBackups);
+    const backups = switchedOnTo(flags.backups, sandboxBackups);
     const tidy = switchedTo(flags.tidy, sandboxTidy);
     const disk = switchedTo(flags.disk, engineDiskRelief);
     const memory = switchedTo(flags.memory, memorySleep);
@@ -158,7 +163,7 @@ export const updates = buildCommand<UpdatesFlags>({
                 kind: "parsed",
                 parse: onOff,
                 optional: true,
-                brief: "Back each sandbox up once a day, encrypted, on this device (on by default)",
+                brief: "Back each sandbox up once a day onto this device's disk, one copy each, compressed and encrypted (off by default)",
             },
             tidy: {
                 kind: "parsed",
@@ -250,7 +255,12 @@ export const reserveRow = (config: MachineConfig, file: HostReserve | undefined,
 export const switchRows = (config: MachineConfig): readonly SwitchRow[] => [
     switchRow("agent", config.agentUpdates !== false, "updated by itself, the whole device at once", "updated only when asked"),
     switchRow("sandboxes", config.sandboxUpdates !== false, "each next update downloads in the background", "each update downloads when it is taken"),
-    switchRow("backups", config.sandboxBackups !== false, "each sandbox daily (a stopped one once after it ran), compressed and encrypted, on this device, never below 10% of its disk free", "none taken by themselves"),
+    switchRow(
+        "backups",
+        dailyBackupsOn(config),
+        "each sandbox daily (a stopped one once after it ran), one copy each on this device, compressed and encrypted, never below 10% of its disk free",
+        "none taken by themselves",
+    ),
     switchRow("tidy", config.sandboxTidy !== false, "daily: old images, removed sandboxes' records, week-old trash", "left until tidied by hand"),
     switchRow("disk", config.engineDiskRelief !== false, "the engine's build cache and dangling images cleared when its disk runs short", "the engine's disk watched and told, never cleared by itself"),
     switchRow(

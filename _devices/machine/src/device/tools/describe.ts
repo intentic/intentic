@@ -31,7 +31,7 @@ import { rootsOf, rootsText } from "../policy.js";
 import { shellFor } from "./shell.js";
 import { listDistros, WINDOWS_SIDE, wslEnvironment } from "../../environments/wsl.js";
 import { errorMessage } from "@intentic/base/errors";
-import { readMachineConfig } from "../../environments/machine.js";
+import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
 import { machineId } from "../../machine-id.js";
 import { deviceFeatures, icOutOfDate, icOverrides, type InstalledIc, installedIc } from "./ic-binary.js";
 import { sharedReading } from "./listing/ic-readings.js";
@@ -238,14 +238,14 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     if (adminRuns !== undefined) {
         facts.adminRuns = adminRuns;
     }
-    return withHostReadings(facts, settings, wslMemoryFacts(), await dailyBackupsOn(log));
+    return withHostReadings(facts, settings, wslMemoryFacts(), await dailyBackupsSwitch(log));
 };
 
 // (2026-12-15) The daily backup round's switch (sandbox-rounds/auto-backup.ts), for the editor's Backups section; unsaid
 // when machine.json does not read, which `log` hears.
-const dailyBackupsOn = (log: (message: string) => void): Promise<boolean | undefined> =>
+const dailyBackupsSwitch = (log: (message: string) => void): Promise<boolean | undefined> =>
     readMachineConfig().then(
-        (config) => config.sandboxBackups !== false,
+        (config) => dailyBackupsOn(config),
         (error: unknown) => {
             log(`machine.json did not read, so whether daily backups are on is not said: ${errorMessage(error)}`);
             return undefined;

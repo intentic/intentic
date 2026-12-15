@@ -10040,9 +10040,7 @@
             "turnOnSync": "Configurer la synchronisation bureau",
             "whatSyncDoes": "Associe cet ordinateur au bac à sable et miroite un dossier dans les deux sens.",
             "backups": "Sauvegardes",
-            "never": "Cette sandbox n'a jamais été sauvegardée sur {name}.",
             "stale": "Cette sandbox a été sauvegardée pour la dernière fois {ago}.",
-            "dailyOff": "Les sauvegardes quotidiennes sont désactivées sur {name}.",
             "openBackups": "Ouvrir les sauvegardes de {name}"
         },
         "syncCopyRow": {
@@ -14229,7 +14227,7 @@
         },
         "deviceBackups": {
             "heading": "Sauvegardes",
-            "never": "Jamais sauvegardé",
+            "none": "Aucune sauvegarde",
             "unknown": "Non signalé",
             "backedUp": "Sauvegardé {ago}",
             "empty": "Aucune sandbox à sauvegarder sur {name}.",
@@ -14237,15 +14235,22 @@
             "noDoor": "{name} ne peut pas sauvegarder de sandboxes.",
             "folderOn": "Dossier sur {name}",
             "warn": {
-                "never": "{names} n'a jamais été sauvegardée. | {names} n'ont jamais été sauvegardées.",
-                "stale": "{names} n'a pas été sauvegardée depuis plus de 3 jours. | {names} n'ont pas été sauvegardées depuis plus de 3 jours.",
-                "dailyOff": "Les sauvegardes quotidiennes sont désactivées."
+                "stale": "{names} n'a pas été sauvegardée depuis plus de 3 jours. | {names} n'ont pas été sauvegardées depuis plus de 3 jours."
             },
             "daily": {
                 "title": "Sauvegardes quotidiennes",
-                "on": "Chaque sandbox une fois par jour, compressée et chiffrée, en gardant 10 % du disque libre",
-                "off": "Désactivées : aucune sandbox ici n'est sauvegardée d'elle-même",
+                "on": "Une fois par jour, une copie chiffrée de chaque sandbox, en gardant 10 % du disque libre",
+                "onKept": "Une fois par jour, une copie chiffrée de chaque sandbox : {size} sur ce disque, en gardant 10 % libre",
+                "onAbout": "Une fois par jour, une copie chiffrée de chaque sandbox : environ {size} sur ce disque, en gardant 10 % libre",
+                "off": "Désactivées. Activées, elles gardent une copie de chaque sandbox sur ce disque",
+                "offAbout": "Désactivées. Activées, elles gardent une copie de chaque sandbox sur ce disque : environ {size}",
                 "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}"
+            },
+            "delete": {
+                "header": "Supprimer la sauvegarde de {name} ?",
+                "detail": "Libère {size} sur {machine}. Les sauvegardes faites dans un dossier sont conservées.",
+                "failed": "Impossible de supprimer la sauvegarde de {name}",
+                "done": "Sauvegarde de {name} supprimée : {size} libérés"
             },
             "phase": {
                 "backingUp": "Sauvegarde en cours",

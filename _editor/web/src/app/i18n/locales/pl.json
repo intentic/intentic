@@ -9225,9 +9225,7 @@
             "turnOnSync": "Skonfiguruj synchronizację z pulpitem",
             "whatSyncDoes": "Paruje ten komputer z sandboxem i odzwierciedla folder w obie strony.",
             "backups": "Kopie zapasowe",
-            "never": "Ten sandbox nigdy nie miał kopii zapasowej na {name}.",
             "stale": "Ostatnia kopia tego sandboxa: {ago}.",
-            "dailyOff": "Codzienne kopie są wyłączone na {name}.",
             "openBackups": "Otwórz kopie na {name}"
         },
         "syncCopyRow": {
@@ -13505,7 +13503,7 @@
         },
         "deviceBackups": {
             "heading": "Kopie zapasowe",
-            "never": "Bez kopii zapasowej",
+            "none": "Brak kopii",
             "unknown": "Brak danych",
             "backedUp": "Kopia {ago}",
             "empty": "Na {name} nie ma sandboxów do skopiowania.",
@@ -13513,15 +13511,22 @@
             "noDoor": "{name} nie może robić kopii sandboxów.",
             "folderOn": "Folder na {name}",
             "warn": {
-                "never": "{names} nie ma żadnej kopii zapasowej. | {names} nie mają żadnej kopii zapasowej. | {names} nie mają żadnej kopii zapasowej.",
-                "stale": "{names} nie ma kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni.",
-                "dailyOff": "Codzienne kopie są wyłączone."
+                "stale": "{names} nie ma kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni. | {names} nie mają kopii od ponad 3 dni."
             },
             "daily": {
                 "title": "Codzienne kopie",
-                "on": "Każdy sandbox raz dziennie, skompresowany i zaszyfrowany, z zachowaniem 10% wolnego miejsca na dysku",
-                "off": "Wyłączone: żaden sandbox tutaj nie kopiuje się sam",
+                "on": "Raz dziennie jedna zaszyfrowana kopia każdego sandboxa, z zachowaniem 10% wolnego miejsca na dysku",
+                "onKept": "Raz dziennie jedna zaszyfrowana kopia każdego sandboxa: {size} na tym dysku, z zachowaniem 10% wolnego miejsca",
+                "onAbout": "Raz dziennie jedna zaszyfrowana kopia każdego sandboxa: około {size} na tym dysku, z zachowaniem 10% wolnego miejsca",
+                "off": "Wyłączone. Po włączeniu na tym dysku będzie jedna kopia każdego sandboxa",
+                "offAbout": "Wyłączone. Po włączeniu na tym dysku będzie jedna kopia każdego sandboxa: około {size}",
                 "failed": "Nie udało się zmienić codziennych kopii na {name}"
+            },
+            "delete": {
+                "header": "Usunąć kopię sandboxa {name}?",
+                "detail": "Zwalnia {size} na {machine}. Kopie zrobione do folderu zostają.",
+                "failed": "Nie udało się usunąć kopii sandboxa {name}",
+                "done": "Usunięto kopię sandboxa {name}: zwolniono {size}"
             },
             "phase": {
                 "backingUp": "Kopiowanie",

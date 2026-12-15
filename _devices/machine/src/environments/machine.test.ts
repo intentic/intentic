@@ -1,5 +1,5 @@
 import { reserveRow, switchRows, withSwitches } from "./commands.js";
-import { profileFromBase64, supervisedByWindows, withChild, withoutChild } from "./machine.js";
+import { dailyBackupsOn, profileFromBase64, supervisedByWindows, withChild, withoutChild } from "./machine.js";
 
 describe("the children registry", () => {
     it("adds a distro once, sorted, and removes it without leaving an empty list behind", () => {
@@ -35,11 +35,25 @@ describe("withSwitches", () => {
         expect(withSwitches({ agentUpdates: false }, { sandboxes: "on" })).toEqual({ agentUpdates: false });
     });
 
-    // The daily backup and the daily tidy are switches of their own, stored the same way beside the update ones.
-    it("stores the backup and tidy switches off under their own keys, and on as their absence", () => {
-        const off = withSwitches({ sandboxUpdates: false }, { backups: "off", tidy: "off" });
-        expect(off).toEqual({ sandboxUpdates: false, sandboxBackups: false, sandboxTidy: false });
-        expect(withSwitches(off, { backups: "on" })).toEqual({ sandboxUpdates: false, sandboxTidy: false });
+    // The daily tidy is a switch of its own, stored the same way beside the update ones.
+    it("stores the tidy switch off under its own key, and on as its absence", () => {
+        const off = withSwitches({ sandboxUpdates: false }, { tidy: "off" });
+        expect(off).toEqual({ sandboxUpdates: false, sandboxTidy: false });
+        expect(withSwitches(off, { tidy: "on" })).toEqual({ sandboxUpdates: false });
+    });
+
+    // Daily backups take the owner's disk, so they run only where the owner turned them on: on is written down, off is
+    // the key's absence, and a machine.json from when absence meant on reads as off.
+    it("stores daily backups on as an explicit true and off as their absence", () => {
+        const on = withSwitches({ sandboxUpdates: false }, { backups: "on" });
+        expect(on).toEqual({ sandboxUpdates: false, sandboxBackups: true });
+        expect(dailyBackupsOn(on)).toBe(true);
+        expect(withSwitches(on, { backups: "off" })).toEqual({ sandboxUpdates: false });
+        expect(withSwitches(on, { tidy: "off" })).toEqual({ sandboxUpdates: false, sandboxBackups: true, sandboxTidy: false });
+        expect(dailyBackupsOn({})).toBe(false);
+        expect(dailyBackupsOn({ sandboxBackups: false })).toBe(false);
+        expect(withSwitches({ sandboxBackups: false }, { tidy: "off" })).toEqual({ sandboxTidy: false });
+        expect(switchRows({}).find((row) => row.item.name === "backups")?.later).toEqual(["turn backups on", "intentic-machine updates --backups on"]);
     });
 
     // The engine's disk is cleared by itself when it runs short (sandbox-rounds/host-reserve/host-reserve.ts) unless this is off.

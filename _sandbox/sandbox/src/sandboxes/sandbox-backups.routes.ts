@@ -8,7 +8,7 @@ import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import { heldHostDevices, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { fleetList } from "./fleet-client.js";
-import { backupsInFolder, backupToFolder, type BackupDeps, makeKit, openKit, restoreFromFolder, setDaily } from "./sandbox-backups.js";
+import { backupsInFolder, backupToFolder, type BackupDeps, deleteBackupHere, makeKit, openKit, restoreFromFolder, setDaily } from "./sandbox-backups.js";
 import { fleetEntry } from "./sandboxes.routes.js";
 
 /* `sandboxBackups.*`: a computer's Backups section in the editor (sandbox-backups.ts). Floored as
@@ -71,6 +71,11 @@ export const createSandboxBackupsRoutes = (services: Services) => {
             await requireMaintainer(services, context.headers, REFUSAL);
             noteAudit({ target: input.hostId, details: { dailyBackups: input.on } });
             return await setDaily(deps, input.hostId, input.on);
+        }),
+        deleteHere: i.deleteHere.handler(async ({ input, context }) => {
+            await requireMaintainer(services, context.headers, REFUSAL);
+            noteAudit({ target: input.slug, details: { on: input.hostId, deleted: "backup on its own disk" } });
+            return await deleteBackupHere(deps, input.hostId, input.slug);
         }),
     };
 };

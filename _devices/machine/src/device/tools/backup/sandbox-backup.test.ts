@@ -16,6 +16,7 @@ it("spells each op's ic argv, never with the passphrase or the kit on it", () =>
     const opened = icBackupArgs("backup-kit-open", "*", { passphrase: "correct horse battery", kit: '{"format":"ickit/1"}' });
     expect(opened.join(" ")).not.toContain("correct horse");
     expect(opened.join(" ")).not.toContain("ickit");
+    expect(icBackupArgs("backup-delete", SLUG, {})).toEqual(["sandbox", "backup-delete", SLUG, "--json"]);
     expect(icBackupArgs("restore-create", SLUG, { folder: "/mnt/usb" }, "linux")).toEqual([
         "sandbox",
         "backup-restore",
@@ -42,6 +43,9 @@ it("refuses an order whose slug, fields or missing fields do not fit its op", ()
     expect(backupRefusal("backup-kit-open", "*", { passphrase: "correct horse battery" })).toContain("needs kit");
     expect(backupRefusal("set-daily-backups", "*", { on: false })).toBeUndefined();
     expect(backupRefusal("restore-create", SLUG, { folder: "/x", snapshot: "latest" })).toBeUndefined();
+    expect(backupRefusal("backup-delete", SLUG, {})).toBeUndefined();
+    expect(backupRefusal("backup-delete", "*", {})).toContain("not a sandbox name");
+    expect(backupRefusal("backup-delete", SLUG, { folder: "/x" })).toContain("does not take folder");
 });
 
 it("needs the Manage sandboxes switch before anything runs", async () => {

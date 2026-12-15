@@ -1008,6 +1008,17 @@ fn note_legacy_leftovers(source: &Target, names: &[String], to: Kind, said: &dyn
 
 /// `ic engine cleanup [--now]`: remove the copies a move left behind whose days are up (all of them with `now`).
 pub fn cleanup(now: bool) -> Result<()> {
+    cleanup_with(now, false)
+}
+
+/// (2026-12-15) The copies moves to another computer left on this one, whatever their days, while this machine's disk is
+/// short (sandbox/tidy.rs): each is a whole sandbox kept only so that moving it back sends just the changes, and a move
+/// back without it is a full copy, not a lost sandbox, which went on running on the computer it moved to.
+pub fn release_device_copies() -> Result<()> {
+    cleanup_with(false, true)
+}
+
+fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     // Off Windows the only copies left behind are a device move's (sandbox/device_move), on this machine's own docker.
     let device_only = !cfg!(windows);
     let mut acted = false;
@@ -1017,6 +1028,13 @@ pub fn cleanup(now: bool) -> Result<()> {
             .moved
             .iter()
             .filter(|moved| !moved.removed)
+            .cloned()
+            .collect()
+    } else if device_copies {
+        journal
+            .moved
+            .iter()
+            .filter(|moved| !moved.removed && moved.from == DEVICE_FROM)
             .cloned()
             .collect()
     } else {

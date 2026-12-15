@@ -1,5 +1,6 @@
 import { Frames, refuse } from "@intentic/contract-serve";
 import {
+    type BackupDeleted,
     type DriveBackupFound,
     type RecoveryKitOpened,
     RecoveryKitSchema,
@@ -12,14 +13,23 @@ import {
 } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { utcDayOf } from "@intentic/sandbox-contract/time";
-import { backUpDemoSandbox, demoDevices, demoKeyOpened, openDemoKeys, restoreDemoSandbox, setDemoDailyBackups } from "../../fixture/devices";
+import {
+    backUpDemoSandbox,
+    deleteDemoBackup,
+    demoDevices,
+    demoKeyOpened,
+    openDemoKeys,
+    restoreDemoSandbox,
+    setDemoDailyBackups,
+} from "../../fixture/devices";
 import type { Doors } from "../doors";
 
 // A COMPUTER'S BACKUPS (contracts/sandbox-backups.contract.ts), for the computer page's Backups section: its sandboxes
 // backed up into a folder there, paced so the progress can be watched and laid on the fleet at the end (each one's last
 // backup is then that folder); a recovery kit made under a passphrase; a folder's backups listed, two of them from a
 // computer that is gone, one whose key this computer has and one whose key only a kit gives; a restore that walks ic's
-// steps and then lists the sandbox on its new computer; and the daily round's switch, which the next reading shows.
+// steps and then lists the sandbox on its new computer; the daily round's switch, which the next reading shows; and the
+// one backup a computer keeps of a sandbox on its own disk deleted, answering the space it gave back.
 
 const STEP_MS = 450;
 const TICKS = 6;
@@ -207,6 +217,17 @@ const restore = ({ hostId, folder, slug }: SandboxBackupRestore): Frames<Sandbox
         );
     });
 
+// What ic's `backup-delete` answers: the bytes its repository took, or `none` where this disk held no backup of it.
+const deleteHere = (hostId: string, slug: string): BackupDeleted => {
+    const box = hostOf(hostId).sandboxes?.find((held) => held.slug === slug);
+    const bytes = box?.backupBytes ?? null;
+    if (bytes === null) {
+        return { slug, result: `none`, bytes: 0 };
+    }
+    deleteDemoBackup(slug);
+    return { slug, result: `deleted`, bytes };
+};
+
 export const sandboxBackupsDoors = {
     toFolder: (input) => toFolder(input),
     inFolder: (input) => inFolder(input),
@@ -218,4 +239,5 @@ export const sandboxBackupsDoors = {
         setDemoDailyBackups(cardOf(device), on);
         return { message: on ? `Daily backups on ${nameOf(device)} are on.` : `Daily backups on ${nameOf(device)} are off.` };
     },
+    deleteHere: ({ hostId, slug }) => deleteHere(hostId, slug),
 } satisfies Doors<`sandboxBackups`>;

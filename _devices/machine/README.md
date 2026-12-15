@@ -1097,7 +1097,9 @@ whose it is.
   does the sweep: ic answers each environment only for the sandboxes it keeps (`HOST_PLATFORM` on the container,
   [`ic`'s side.rs](../../_hosts/ic/src/sandbox/side.rs)).
 - **Daily**, in every environment, for the sandboxes it keeps: `ic sandbox backup <slug> --auto --json` for each
-  sandbox, running or stopped (2026-12-15: running ones only before, so one asleep at the round was never backed up; ic
+  sandbox, only where the owner turned daily backups on (2026-12-15: off by default, `machine.json` `sandboxBackups: true`
+  the one way on, so a file from when absence meant on reads as off; each backup takes the owner's disk, one copy per
+  sandbox), running or stopped (2026-12-15: running ones only before, so one asleep at the round was never backed up; ic
   skips a stopped one backed up since it stopped), one at a time, twenty to forty minutes after start (a supervised distro half an hour later than the
   root, so the two sides of a PC never read one engine's disks at once) and then every day, then one
   `ic sandbox tidy --json`. Volumes nobody claims are never deleted outright: ic moves each unclaimed set into its
@@ -1106,14 +1108,16 @@ whose it is.
   (2026-10-05) These ran on the root only, because a WSL distro shares the Windows side's engine. Once ic began leaving
   each side's sandboxes to that side, a sandbox made from WSL had nobody backing it up, preparing its update or tidying
   after it, so each environment now runs them for its own. Both back off from a slug that keeps failing, as auto-prepare does, and each has its switch
-  beside the update ones (`intentic-machine updates --backups off`, `--tidy off`).
+  beside the update ones (`intentic-machine updates --backups on`, `--tidy off`).
 - (2026-12-15) **Backups onto a drive and back** ([`tools/backup/sandbox-backup.ts`](src/device/tools/backup/sandbox-backup.ts)),
   each op one `ic` run behind "Manage sandboxes" carrying the flow's `backup` object, its `--json` lines passed on for
   the daemon to read (`@intentic/sandbox-contract/schemas/device-backups`): `backup-to` (`ic sandbox backup <slug> --to
   <folder>`), and with slug `*`, `backups-in` (what a folder holds), `backup-kit` (the recovery kit, answered as ic sealed
   it), `backup-kit-open` (its keys written here, never over a different one) and `set-daily-backups` (machine.json
   `sandboxBackups`, the daily round's switch, also reported as the `sandboxBackups` fact); `restore-create` makes a
-  sandbox here from its drive backup as itself (`ic sandbox backup-restore … --create`), marked as moving a container.
+  sandbox here from its drive backup as itself (`ic sandbox backup-restore … --create`), marked as moving a container;
+  `backup-delete` deletes the one backup this device keeps of a sandbox on its own disk (`ic sandbox backup-delete`), its
+  key left for any drive backup, sent only to an agent whose ic says `backup-delete`.
   The passphrase and the kit reach ic on stdin only. Sent only to an agent advertising `backup-drive` and
   `restore-create`, which it does exactly when its ic says them.
 - **File sync holds still while its sandbox is swapped here** ([`sync/holds.ts`](src/sync/holds.ts) `holdsSync`). A

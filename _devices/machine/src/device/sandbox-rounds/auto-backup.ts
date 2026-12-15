@@ -4,12 +4,13 @@ import { parseJsonWith } from "@intentic/base/json";
 import type { Log } from "@intentic/local-agent";
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
-import { readMachineConfig } from "../../environments/machine.js";
+import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
 import { type IcRun, lastLine, newRoundState, type RoundState, type Rounds, runRound, startRounds } from "./ic-rounds.js";
 import { fleet, icInFlight, runIc } from "../tools/sandboxes.js";
 
-// A copy of every sandbox on this machine once a day: `ic sandbox backup <slug> --auto` writes an encrypted,
-// incremental backup to the sandbox's repository (this machine's disk, or the folder or remote one `ic sandbox backup
+// A copy of every sandbox on this machine once a day, only where the owner turned daily backups on (off by default:
+// `dailyBackupsOn`): `ic sandbox backup <slug> --auto` writes an encrypted, incremental backup, the one copy ic keeps, to
+// the sandbox's repository (this machine's disk, or the folder or remote one `ic sandbox backup
 // --repo` saved for it, which ic reads itself), and decides everything itself (skipped when one ran in the last day or
 // so, when the disk is low, or while a swap is in flight). This file only keeps the clock, one sandbox at a time, and
 // backs off from a sandbox whose backups keep failing, as auto-prepare does.
@@ -90,6 +91,8 @@ const TidyAnswerSchema = z.object({
     trashedVolumeSets: z.array(z.string()).default([]),
     danglingBuilds: z.number().default(0),
     backups: z.array(z.object({ slug: z.string(), reason: z.string().optional() })).default([]),
+    // (2026-12-15) Repositories from when several backups were kept, trimmed to their newest (ic's backup.rs `trim_to_one`).
+    trimmedBackups: z.array(z.object({ slug: z.string(), bytes: z.number().optional() })).default([]),
 });
 
 const tidyAnswer = (line: string): z.infer<typeof TidyAnswerSchema> | undefined => parseJsonWith(line, TidyAnswerSchema);
@@ -111,6 +114,9 @@ export const tidyNews = (run: IcRun): string => {
         answer.records.length === 0 ? undefined : `${plural(answer.records.length, "record")} of sandboxes that are gone`,
         answer.purgedFromTrash.length === 0 ? undefined : `${plural(answer.purgedFromTrash.length, "sandbox", "sandboxes")} from the trash`,
         answer.backups.length === 0 ? undefined : `${plural(answer.backups.length, "stale backup")} (${answer.backups.map((backup) => backup.slug).join(", ")})`,
+        answer.trimmedBackups.length === 0
+            ? undefined
+            : `older backups of ${answer.trimmedBackups.map((trimmed) => trimmed.slug).join(", ")}, each repository trimmed to its newest`,
     ].filter((part) => part !== undefined);
     const trashed =
         answer.trashedVolumeSets.length === 0 ? "" : `; volumes no sandbox claims moved to the trash for a week: ${answer.trashedVolumeSets.join(", ")}`;
@@ -141,7 +147,7 @@ export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: 
         () => TICK_MS + Math.floor(Math.random() * JITTER_MS),
         async () => {
             const config = await readMachineConfig();
-            if (config.sandboxBackups !== false) {
+            if (dailyBackupsOn(config)) {
                 await runBackupRound(state, await fleet(), async (slug) => await runIc(autoBackupArgs(slug), () => undefined), log);
             }
             if (config.sandboxTidy !== false) {

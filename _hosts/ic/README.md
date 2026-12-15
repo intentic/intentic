@@ -279,7 +279,9 @@ flowchart LR
   `docker compose up -d`), writes the takeover marker (`takeover.rs`, `/history/.ic/takeover.json`, shared with the
   one-active-host work) before its first boot, starts it and waits for its tunnel. Only its verdict lets the source
   rename its copy `<container>.moved`, recorded in `moves.json` as `from: "device"` and removed after `KEEP_DAYS` by
-  the same cleanup an engine move's copies are (now on every platform for these). Any failure before that undoes both
+  the same cleanup an engine move's copies are (now on every platform for these), or (2026-12-15) by the daily tidy as
+  soon as this machine's disk is short (`release_device_copies`): the copy only makes a move back send just the
+  changes, and a move back without it is a full one. Any failure before that undoes both
   halves, each on its own; each run journals itself with a heartbeat in `~/.intentic/device-moves.json`, and the next
   `move-*` or `ic sandbox tidy` settles a run that died (removes a target's partial copy, starts a source it stopped).
   A source that sent everything and never heard the verdict stays stopped and says so: the target may be up, and two
@@ -431,16 +433,22 @@ flowchart LR
 - **Backups outside Docker.** `ic sandbox backup` copies `/work` and `/history` into an encrypted, incremental restic
   repository in `~/.intentic/backups/<slug>/`, keyed by `~/.intentic/keys/backup-<slug>.key` (64 hex digits from the
   operating system's random source; `backup.rs`), so a Docker reset or a lost WSL disk does not take the sandbox with it.
-  The machine agent runs it daily (`--auto`) for every sandbox, a stopped one included, which `--auto` skips once it has been backed up since it stopped (2026-12-15: the agent took running ones only, so a sandbox asleep at its daily round was never backed up); every swap takes a quick one of the state an update converts first.
-  `backups` lists them and names the repository, and `backup-restore` puts one into a folder or back into a sandbox's
-  volumes.
+  The machine agent runs it daily (`--auto`) where its owner turned daily backups on (off by default since 2026-12-15),
+  for every sandbox, a stopped one included, which `--auto` skips once it has been backed up since it stopped. A swap
+  takes none (until 2026-12-15 it took a quick one of the state an update converts; the swap's own rollback is the way
+  back from an update). `backups` lists them and names the repository, `backup-restore` puts one into a folder or back
+  into a sandbox's volumes, and `backup-delete <slug>` deletes the one this machine keeps on its own disk, its key left
+  for any backup of it on a drive.
   - **Disk space** (2026-12-15, `backup.rs`, `backup_room.rs`). restic compresses at its strongest level
     (`RESTIC_COMPRESSION=max`). A backup leaves out what regrows: `node_modules`, `.venv`, `__pycache__`, anything under
     a `CACHEDIR.TAG`, the workspace's cache and tmp, `/history`'s engines, logs, overlays, pnpm store, Nix store, compiler
     cache (`/history/cache`) and base checkouts (`/history/bases`), the reference shelf (`/work/refs`), and the browser
-    profiles' caches (their cookies and site storage stay). Old snapshots go after each full run, in two series chosen by
-    path and grouped by host alone, whatever else a snapshot carried: the full ones keep the last 3, 7 dailies and 4
-    weeklies, the pre-update ones the last 3, then one prune. Every snapshot carries `/src/ic` (empty when nothing is
+    profiles' caches (their cookies and site storage stay). **One backup per repository**: after each run every snapshot
+    of the sandbox but the newest is forgotten (`--group-by host --keep-last 1`, whatever paths an older one carried)
+    and pruned, so a repository holds one copy and what changed since. Until 2026-12-15 it kept 3, 7 dailies, 4 weeklies
+    and 3 pre-update ones, on owners' own 256 GB drives; the daily tidy trims a repository from then to its newest. What
+    ic's own repository of a sandbox takes is measured after each backup and by the tidy, and listed as `backupBytes`
+    (`repo-bytes` beside it). Every snapshot carries `/src/ic` (empty when nothing is
     sealed), so its paths and therefore restic's parent never change from one run to the next. A backup into a folder
     keeps a floor on that folder's disk: this computer's own (the one `~/.intentic` is on; inside WSL, the Windows drive
     under the distro's disk) keeps 10% free, 15 GiB at least, another drive 1 GiB. It does not start within 1 GiB of the
@@ -456,7 +464,9 @@ flowchart LR
     progress every two seconds (`{slug, phase: "backing-up", percent, bytesDone, bytesTotal}`), a result per sandbox
     and, with `--all`, a summary line. `ic sandbox backups-in <folder>` lists what a drive holds, with whether this
     device holds each one's key (`keyHere`) and a sandbox of that slug (`sandboxHere`). `ic sandbox list --json` rows
-    carry `lastBackup` (`{at, repo, snapshot}` of this side's newest full backup, daily or onto a drive, else null).
+    carry `lastBackup` (`{at, repo, snapshot}` of this side's newest full backup, daily or onto a drive, else null)
+    and `backupBytes` (what ic's own repository of it takes on this disk, else null). A drive keeps one backup of each
+    sandbox too.
   - **The recovery kit** (2026-12-15, `backup_kit.rs`). `ic sandbox backup-kit --out <file|-> --passphrase-stdin` seals
     every key in `~/.intentic/keys` (each sandbox's backup and at-rest key, the shared at-rest keys) with each
     sandbox's name and saved repository into one `ickit/1` file under a passphrase of at least 12 characters (Argon2id,
@@ -480,13 +490,13 @@ flowchart LR
     carries none. The key travels only in backups and in moves: never to the platform or a keyring.
   - **Elsewhere.** `ic sandbox backup --repo <where>` sends the sandbox's backups to an absolute folder (a NAS share,
     another disk) or a restic URL (`sftp:`, `s3:`, `rest:`, `b2:`, `azure:`, `gs:`, `swift:`), and keeps that choice in
-    `~/.intentic/backups/<slug>/repo.json`, so the daily `--auto` run and the pre-update backup go there too
+    `~/.intentic/backups/<slug>/repo.json`, so the daily `--auto` run goes there too
     (`--repo default` goes back to this disk; `backup_repo.rs`). ic stores no credential for it: restic reads them from
     the environment ic runs in, whose `RESTIC_*`, `AWS_*`, `B2_*` and `AZURE_*` variables are passed to the restic
     container by name only, and a URL with a password in it is refused. An sftp repository uses your `~/.ssh`.
     `repo.json` also keeps the NAMES of those variables set when `--repo` was given (`needs`). A run missing any of
-    them never reaches restic: run by hand it stops and names them; the unattended ones (the daily `--auto`, the
-    backup before a swap) back up to this machine's disk for that run instead and say so, the daily one as
+    them never reaches restic: run by hand it stops and names them; the unattended one (the daily `--auto`) backs up
+    to this machine's disk for that run instead and says so, as
     `result: "fell-back"` with the reason in its `--json` answer, so a sandbox does not silently stop being backed up.
     Which repository the last full backup went into is kept with it (`last-full-backup`, `{at, repo}`), so a newly
     chosen repository is not taken for one that already has backups; `ic sandbox backups` on a repository with none

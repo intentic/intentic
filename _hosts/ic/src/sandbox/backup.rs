@@ -49,14 +49,6 @@ const DRIVE_LIMIT: Duration = Duration::from_secs(12 * 60 * 60);
 /// Where a consistent copy of the conversation database is taken while the daemon runs (see `stage_database`).
 const STAGED_DB: &str = "/history/.ic/backup/conversations.db";
 
-/// What a backup covers. `State` is the quick one taken before every swap: the daemon's own files and the
-/// conversation database, which is what an update converts, without the worktrees and caches.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    Full,
-    State,
-}
-
 /// Rebuildable or regrowable, and some of it large: never worth a backup's time or disk. `/history/nix` is the Nix store
 /// of a container that bound it onto /nix itself (nix_store.rs), rebuilt from the workspace's declaration.
 /// (2026-12-15) Measured on the intentic sandbox, every full backup also carried 31 GB of compiler cache
@@ -86,18 +78,6 @@ const ALWAYS_EXCLUDED: [&str; 18] = [
     "/src/work/.intentic/local/browser/**/CacheStorage",
 ];
 
-/// Also left out of the quick pre-update backup: the big stores an update does not convert.
-const STATE_EXCLUDED: [&str; 8] = [
-    "/src/history/conversations",
-    "/src/history/worktrees",
-    "/src/history/gits",
-    "/src/history/scopes",
-    "/src/history/blobs",
-    "/src/history/backups",
-    "/src/history/trash",
-    "/src/history/exports",
-];
-
 pub fn backups_dir(slug: &str) -> PathBuf {
     intentic_home().join("backups").join(slug)
 }
@@ -114,6 +94,12 @@ pub fn key_path(slug: &str) -> PathBuf {
 
 fn last_path(slug: &str) -> PathBuf {
     backups_dir(slug).join("last-full-backup")
+}
+
+/// What ic's own repository of a sandbox takes on this machine's disk, written down whenever it changes (`measure_held`):
+/// the listing's `backupBytes`, read far more often than a repository's thousands of packs should be walked.
+fn held_path(slug: &str) -> PathBuf {
+    backups_dir(slug).join("repo-bytes")
 }
 
 /// 32 bytes from the operating system's random source, as hex: the backup password's format since the first backup.
@@ -235,7 +221,7 @@ pub fn location_of(slug: &str) -> Location {
     backup_repo::saved(slug).unwrap_or_else(|| Location::Folder(repo_dir(slug)))
 }
 
-/// Whether a run is a person's or the machine agent's (`--auto`, and the backup before a swap it may have started).
+/// Whether a run is a person's or the machine agent's (`--auto`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Who {
     Person,
@@ -372,15 +358,6 @@ fn last_full_any(text: &str) -> Option<u64> {
 fn last_full(slug: &str, location: &Location) -> Option<u64> {
     let text = std::fs::read_to_string(last_path(slug)).ok()?;
     last_full_into(&text, location, &repo_dir(slug))
-}
-
-/// Whether a repository holds backups already, as far as this machine can tell without opening it: a folder's restic
-/// config, or for a remote one the stamp a finished full backup into it leaves.
-fn has_backups(slug: &str, location: &Location) -> bool {
-    match location {
-        Location::Folder(path) => path.join("config").exists(),
-        Location::Remote(_) => last_full(slug, location).is_some(),
-    }
 }
 
 /// `docker run` of restic with the repository and key mounted, running `script` in the image's shell (restic's image
@@ -607,16 +584,12 @@ fn quoted(value: &str) -> String {
 /// definition there one day and not the next cost a re-read of the whole sandbox each time.
 pub fn backup_script(
     slug: &str,
-    scope: Scope,
     database_staged: bool,
     reason: &str,
     sealed: Option<&str>,
     progress: bool,
 ) -> String {
     let mut excludes: Vec<&str> = ALWAYS_EXCLUDED.to_vec();
-    if scope == Scope::State {
-        excludes.extend_from_slice(&STATE_EXCLUDED);
-    }
     // The live database files are replaced by the consistent copy when there is one.
     if database_staged {
         excludes.extend_from_slice(&[
@@ -625,10 +598,7 @@ pub fn backup_script(
             "/src/history/conversations.db-shm",
         ]);
     }
-    let paths = match scope {
-        Scope::Full => "/src/work /src/history",
-        Scope::State => "/src/work/.intentic /src/history",
-    };
+    let paths = "/src/work /src/history";
     let exclude_args: String = excludes
         .iter()
         .map(|path| format!(" --exclude {}", quoted(path)))
@@ -758,23 +728,24 @@ fn open_repository(slug: &str, repo: &Repo, log: &Log) -> Result<()> {
     Ok(())
 }
 
-/// Old snapshots of this sandbox forgotten and pruned (`forget_script`). Never stopped at the disk's floor, since it is
-/// what gives the disk back: with the disk already near it the prune only deletes, rather than first writing the packs
-/// it repacks.
+/// Every snapshot of this sandbox but the newest forgotten and pruned (`forget_script`). Never stopped at the disk's
+/// floor, since it is what gives the disk back: with the disk already near it the prune only deletes, rather than first
+/// writing the packs it repacks.
 pub(crate) fn forget_old(slug: &str, repo: &Repo, log: &Log) {
     let tight = short_of_room(&repo.location).is_some();
     let _ = restic(slug, repo, &[], &forget_script(slug, tight), log);
 }
 
-/// The full backups (daily, by hand, onto a drive: those of all of /work) keep the last three, a week of dailies and a
-/// month of weeklies; the quick ones before an update (/work/.intentic) the last three, since a month of full ones holds
-/// everything they do. Then one prune, which on a `tight` disk deletes what nothing holds and repacks nothing. Pure.
+/// ONE BACKUP PER REPOSITORY (2026-12-15). A repository keeps the newest snapshot of the sandbox and nothing else: what a
+/// backup is for is getting the sandbox back after its disk or Docker's is lost, and a sandbox's own timeline already
+/// holds its history. Until then the daily ones kept the last three, a week of dailies and a month of weeklies, and the
+/// quick ones before an update three more: on a 256 GB drive with 100 GB of work that was the disk's free space gone in a
+/// month. The newest snapshot is kept until the next one has finished, so a run that fails leaves the last one whole.
 ///
-/// Each series is chosen by the path that tells them apart and grouped by host alone (2026-12-15). restic's own grouping
-/// is by host AND the exact set of paths, and a set that changed (the sealed key's /src/ic added on 2026-11-11, the
-/// definition on 2026-12-15) left the older snapshots a series of their own that no newer snapshot ever joins: `--keep-last
-/// 3 --keep-daily 7 --keep-weekly 4` counts within a series, so up to fourteen of them, and everything only they hold,
-/// were kept for good.
+/// Grouped by host alone, with no path filter: restic's own grouping is by host AND the exact set of paths, and a set that
+/// changed (the sealed key's /src/ic added on 2026-11-11, the quick pre-update ones' /src/work/.intentic) left the older
+/// snapshots a series of their own that `--keep-last` never reaches. Then one prune, which on a `tight` disk deletes what
+/// nothing holds and repacks nothing. Pure.
 pub fn forget_script(slug: &str, tight: bool) -> String {
     let host = quoted(slug);
     let prune = if tight {
@@ -782,11 +753,52 @@ pub fn forget_script(slug: &str, tight: bool) -> String {
     } else {
         "restic prune"
     };
-    format!(
-        "restic forget --host {host} --path /src/work --group-by host --keep-last 3 --keep-daily 7 --keep-weekly 4 >/dev/null && \
-         restic forget --host {host} --path /src/work/.intentic --group-by host --keep-last 3 >/dev/null && \
-         {prune} >/dev/null"
-    )
+    format!("restic forget --host {host} --group-by host --keep-last 1 >/dev/null && {prune} >/dev/null")
+}
+
+/// How many snapshots ic's own repository of a sandbox holds, read off its folder (restic writes one file per snapshot).
+fn snapshots_held(slug: &str) -> usize {
+    std::fs::read_dir(repo_dir(slug).join("snapshots"))
+        .map(|entries| entries.flatten().count())
+        .unwrap_or(0)
+}
+
+/// Measure ic's own repository of a sandbox and write the size down for the listing. The bytes it holds now.
+pub(crate) fn measure_held(slug: &str) -> u64 {
+    let bytes = dir_size(&repo_dir(slug));
+    let _ = std::fs::write(held_path(slug), bytes.to_string());
+    bytes
+}
+
+/// What ic's own repository of a sandbox takes on this machine's disk, as last measured; None where there is none, or it
+/// was never measured (tidy measures it). The listing's `backupBytes`.
+pub fn held_bytes(slug: &str) -> Option<u64> {
+    if !repo_dir(slug).join("config").exists() {
+        return None;
+    }
+    std::fs::read_to_string(held_path(slug))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+}
+
+/// A repository from before one backup was all one kept trimmed to its newest snapshot, and every one measured (tidy.rs,
+/// daily). Some(bytes given back) when it was trimmed; None when it held one or none, or has no key here.
+pub(crate) fn trim_to_one(slug: &str) -> Option<u64> {
+    let repo = Repo {
+        location: Location::Folder(repo_dir(slug)),
+        key: key_path(slug),
+    };
+    if snapshots_held(slug) <= 1 || !repo.key.exists() {
+        if held_bytes(slug).is_none() && repo_dir(slug).join("config").exists() {
+            measure_held(slug);
+        }
+        return None;
+    }
+    let before = dir_size(&repo_dir(slug));
+    let log = Log::create_named("backup", &format!("backup-{slug}")).ok()?;
+    forget_old(slug, &repo, &log);
+    let after = measure_held(slug);
+    (snapshots_held(slug) <= 1).then(|| before.saturating_sub(after))
 }
 
 /// A one-off drive repository opened, or made where the folder holds none (backup_drive.rs). Nothing is recorded: it
@@ -836,8 +848,9 @@ pub(crate) struct Taken {
     pub container: String,
 }
 
-/// Take a backup into `location`. Returns the snapshot id. The caller holds the sandbox's lock.
-fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<String> {
+/// Take a backup into `location`, the one it keeps from then on. Returns the snapshot id. The caller holds the sandbox's
+/// lock.
+fn take(slug: &str, reason: &str, location: Location) -> Result<String> {
     if sources(slug).0.is_none() || sources(slug).1.is_none() {
         bail!("{slug} has no workspace and history volumes on this machine to back up.");
     }
@@ -851,23 +864,23 @@ fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<St
         snapshot,
         container,
         ..
-    } = take_into(slug, scope, reason, &repo, &log, None)?;
+    } = take_into(slug, reason, &repo, &log, None)?;
     // Said on the sandbox's own volume, where every side reads it: tidy on another side removes its own stale copy of
     // this sandbox once this, the keeping side's, is newer than it (tidy.rs).
     if !container.is_empty() {
         let _ = inside::write_stamped(
             &container,
             BACKUP_FILE,
-            &backup_body(&side::here(), &snapshot, scope),
+            &backup_body(&side::here(), &snapshot),
         );
     }
-    if scope == Scope::Full {
-        let _ = std::fs::write(
-            last_path(slug),
-            last_full_body_of(now_ms(), &repo.location, Some(&snapshot)),
-        );
-        // Old snapshots go on the full, daily run only: a quick pre-update backup never waits on a prune.
-        forget_old(slug, &repo, &log);
+    let _ = std::fs::write(
+        last_path(slug),
+        last_full_body_of(now_ms(), &repo.location, Some(&snapshot)),
+    );
+    forget_old(slug, &repo, &log);
+    if repo.location == Location::Folder(repo_dir(slug)) {
+        measure_held(slug);
     }
     Ok(snapshot)
 }
@@ -877,7 +890,6 @@ fn take(slug: &str, scope: Scope, reason: &str, location: Location) -> Result<St
 /// status lines as they come (a drive backup's), and the run is then streamed rather than captured.
 pub(crate) fn take_into(
     slug: &str,
-    scope: Scope,
     reason: &str,
     repo: &Repo,
     log: &Log,
@@ -897,9 +909,7 @@ pub(crate) fn take_into(
         .find(|name| docker::container_exists(name))
         .unwrap_or_default();
     let sealed = sealed_key(slug, &container, repo, log);
-    let definition = (scope == Scope::Full)
-        .then(|| sealed_definition(slug, repo, log))
-        .flatten();
+    let definition = sealed_definition(slug, repo, log);
     let staged = !container.is_empty() && stage_database(&container);
     let mut mounts = vec![
         format!("{work}:/src/work:ro"),
@@ -912,7 +922,7 @@ pub(crate) fn take_into(
         )?);
     }
     let streamed = progress.is_some();
-    let script = backup_script(slug, scope, staged, reason, sealed.as_deref(), streamed);
+    let script = backup_script(slug, staged, reason, sealed.as_deref(), streamed);
     let ran = match progress {
         Some(progress) => restic_streamed(slug, repo, &mounts, &script, log, progress),
         None => restic_writing(slug, repo, &mounts, &script, log),
@@ -1097,14 +1107,15 @@ fn sealed_key(slug: &str, container: &str, repo: &Repo, log: &Log) -> Option<Str
 /// Where the last backup of a sandbox is said, on its own volume.
 pub const BACKUP_FILE: &str = "/history/.ic/backup.json";
 
-/// What `backup.json` says: which side took the backup, when (the container's clock), and which snapshot. Pure.
-pub fn backup_body(side: &Side, snapshot: &str, scope: Scope) -> Value {
+/// What `backup.json` says: which side took the backup, when (the container's clock), and which snapshot. Every backup
+/// is a full one since 2026-12-15; `scope` stays for the readers of before, to whom "state" was the pre-update one. Pure.
+pub fn backup_body(side: &Side, snapshot: &str) -> Value {
     json!({
         "side": side.platform,
         "env": side.env,
         "at": inside::NOW,
         "snapshot": snapshot,
-        "scope": if scope == Scope::Full { "full" } else { "state" },
+        "scope": "full",
     })
 }
 
@@ -1366,50 +1377,53 @@ pub fn run(slug: Option<String>, repo: Option<String>, auto: bool, as_json: bool
             return Ok(());
         }
     }
-    let snapshot = take(
-        &slug,
-        Scope::Full,
-        if auto { "daily" } else { "manual" },
-        location,
-    )?;
+    let snapshot = take(&slug, if auto { "daily" } else { "manual" }, location)?;
     say("done", Some(&snapshot), None);
     Ok(())
 }
 
-/// The quick backup before a swap: only when this sandbox already has a repository (a first, full backup can take a
-/// long time, and a person waiting on an update is not the one to pay for it), and never a reason to refuse the swap.
-pub fn before_swap(slug: &str) {
-    // Whoever started the swap, it may be the machine agent's: a saved repository whose credentials this run lacks is
-    // swapped for this machine's disk here as in a daily run, and said.
-    let Ok((location, fell_back)) = run_location(slug, Who::Unattended) else {
-        return;
-    };
-    if !has_backups(slug, &location) {
-        if let Some(why) = folder_gone(slug, &location) {
-            crate::ui::warn(&format!("no backup before the swap: {why}."));
-            return;
-        }
-        if let Some(why) = fell_back {
-            crate::ui::warn(&format!(
-                "no backup before the swap: {slug}'s saved repository {why}, and there are none there yet."
-            ));
-        }
-        return;
-    }
-    if let Some(why) = &fell_back {
-        crate::ui::warn(&format!("{slug}'s saved repository {why}."));
-    }
-    match take(slug, Scope::State, "pre-update", location) {
-        Ok(snapshot) => {
-            // The plain sentence is a stage mark the desktop app reads (deviceUpdateStages.ts): it opens with "backed up".
-            crate::ui::note(&format!(
-                "backed up {slug}'s state before the swap (snapshot {snapshot})."
+/// `ic sandbox backup-delete <slug> [--json]` (2026-12-15): the backup this device keeps of a sandbox on its own disk
+/// (`~/.intentic/backups/<slug>/repo`) deleted, what the editor's Backups section offers beside its size. Its key stays,
+/// since a backup onto a drive opens with it, and so does a repository saved elsewhere (`--repo`), which is not on this
+/// disk. The slug is taken as given: a sandbox removed from here may have left its backup behind.
+pub fn delete_here(slug: String, as_json: bool) -> Result<()> {
+    let _held = lock::hold_for_person(&slug)?;
+    let repo = repo_dir(&slug);
+    let bytes = dir_size(&repo);
+    let had = repo.exists();
+    if had {
+        std::fs::remove_dir_all(&repo).map_err(|err| {
+            Fail(format!(
+                "{slug}'s backup in {} was not deleted ({err}); part of it may be gone, so back it up again before relying on it.",
+                repo.display()
             ))
-        }
-        Err(Fail(reason)) => crate::ui::warn(&format!(
-            "the backup before the swap did not finish, continuing without it: {reason}"
-        )),
+        })?;
     }
+    let _ = std::fs::remove_file(held_path(&slug));
+    // The stamp of a backup into this folder goes with it, so a daily run takes a new one; one naming a saved repository
+    // elsewhere stays.
+    let ours = Location::Folder(repo.clone());
+    if std::fs::read_to_string(last_path(&slug))
+        .ok()
+        .is_some_and(|text| last_full_into(&text, &ours, &repo).is_some())
+    {
+        let _ = std::fs::remove_file(last_path(&slug));
+    }
+    if as_json {
+        // allow(terminal-output): the --json answer, one line the machine agent reads.
+        println!(
+            "{}",
+            json!({ "slug": slug, "result": if had { "deleted" } else { "none" }, "bytes": bytes })
+        );
+    } else if had {
+        crate::ui::done(&format!(
+            "Deleted {slug}'s backup on this device, {:.1} GB given back. Its key stays, for any backup of it on a drive.",
+            bytes as f64 / 1e9
+        ));
+    } else {
+        crate::ui::quiet(&format!("{slug} has no backup on this device's disk."));
+    }
+    Ok(())
 }
 
 /// `ic sandbox backups [slug] [--json]` — the snapshots kept for this sandbox (read-only).
@@ -2035,7 +2049,7 @@ mod tests {
 
     #[test]
     fn a_full_backup_covers_both_volumes_and_leaves_out_what_regrows() {
-        let script = backup_script("abc", Scope::Full, true, "daily", None, false);
+        let script = backup_script("abc", true, "daily", None, false);
         assert!(
             script.ends_with(" /src/work /src/history /src/ic"),
             "{script}"
@@ -2102,24 +2116,9 @@ mod tests {
     }
 
     #[test]
-    fn the_quick_backup_before_a_swap_takes_the_state_an_update_converts() {
-        let script = backup_script("abc", Scope::State, false, "pre-update", None, false);
-        assert!(
-            script.ends_with(" /src/work/.intentic /src/history /src/ic"),
-            "{script}"
-        );
-        assert!(
-            script.contains("--exclude '/src/history/worktrees'"),
-            "{script}"
-        );
-        // Without a consistent copy the database files themselves are the backup.
-        assert!(!script.contains("conversations.db"), "{script}");
-    }
-
-    #[test]
     fn the_sealed_at_rest_key_rides_in_the_same_snapshot_only_when_there_is_one() {
         let sealed = r#"{"v":1,"keyId":"0123456789abcdef","nonce":"00","ciphertext":"11"}"#;
-        let script = backup_script("abc", Scope::Full, false, "daily", Some(sealed), false);
+        let script = backup_script("abc", false, "daily", Some(sealed), false);
         assert!(
             script.contains(&format!(
                 "mkdir -p /src/ic && printf '%s' {} > /src/ic/at-rest-key.sealed.json && restic backup",
@@ -2131,19 +2130,7 @@ mod tests {
             script.ends_with(" /src/work /src/history /src/ic"),
             "{script}"
         );
-        let state = backup_script(
-            "abc",
-            Scope::State,
-            false,
-            "pre-update",
-            Some(sealed),
-            false,
-        );
-        assert!(
-            state.ends_with(" /src/work/.intentic /src/history /src/ic"),
-            "{state}"
-        );
-        let off = backup_script("abc", Scope::Full, false, "daily", None, false);
+        let off = backup_script("abc", false, "daily", None, false);
         assert!(!off.contains("at-rest-key"), "{off}");
     }
 
@@ -2153,17 +2140,15 @@ mod tests {
     #[test]
     fn every_snapshot_has_the_same_paths_whether_or_not_anything_is_sealed() {
         let sealed = r#"{"v":1}"#;
-        for scope in [Scope::Full, Scope::State] {
-            let with = backup_script("abc", scope, false, "daily", Some(sealed), false);
-            let without = backup_script("abc", scope, false, "daily", None, false);
-            let paths = |script: &str| script.rsplit("--exclude").next().unwrap().to_string();
-            assert_eq!(paths(&with), paths(&without));
-        }
+        let with = backup_script("abc", false, "daily", Some(sealed), false);
+        let without = backup_script("abc", false, "daily", None, false);
+        let paths = |script: &str| script.rsplit("--exclude").next().unwrap().to_string();
+        assert_eq!(paths(&with), paths(&without));
     }
 
     #[test]
     fn caches_clones_of_other_projects_and_base_checkouts_stay_out_of_every_backup() {
-        let script = backup_script("abc", Scope::Full, false, "daily", None, false);
+        let script = backup_script("abc", false, "daily", None, false);
         for gone in [
             "/src/history/cache",
             "/src/history/bases",
@@ -2180,22 +2165,16 @@ mod tests {
         assert!(!script.contains("'/src/history/trash'"), "{script}");
     }
 
+    /* THE COST THIS GUARDS (2026-12-15): three dailies, a week of them, a month of weeklies and three pre-update ones
+    were kept of every sandbox, on owners' own 256 GB drives. */
     #[test]
-    fn old_snapshots_are_forgotten_as_two_series_whatever_paths_they_carried() {
+    fn a_repository_keeps_the_newest_snapshot_alone_whatever_paths_the_older_ones_carried() {
         let script = forget_script("abc", false);
-        assert!(
-            script.contains("restic forget --host 'abc' --path /src/work --group-by host --keep-last 3 --keep-daily 7 --keep-weekly 4"),
-            "{script}"
+        assert_eq!(
+            script,
+            "restic forget --host 'abc' --group-by host --keep-last 1 >/dev/null && restic prune >/dev/null"
         );
-        assert!(
-            script.contains("restic forget --host 'abc' --path /src/work/.intentic --group-by host --keep-last 3 "),
-            "{script}"
-        );
-        assert!(script.ends_with("&& restic prune >/dev/null"), "{script}");
-        assert!(
-            !script.contains("--prune"),
-            "one prune, after both: {script}"
-        );
+        assert!(!script.contains("--path"), "{script}");
         assert!(
             forget_script("abc", true)
                 .ends_with("&& restic prune --max-unused unlimited >/dev/null"),
@@ -2267,7 +2246,7 @@ mod tests {
 
     #[test]
     fn the_last_backup_is_said_on_the_volume_with_its_side() {
-        let body = backup_body(&Side::new("linux", Some("arch")), "1234abcd", Scope::Full);
+        let body = backup_body(&Side::new("linux", Some("arch")), "1234abcd");
         let written: Value =
             serde_json::from_str(&inside::stamp(&body.to_string(), 9)).expect("JSON");
         assert_eq!(written["snapshot"], "1234abcd");

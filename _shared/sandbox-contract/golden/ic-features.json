@@ -12,6 +12,7 @@
     "sandbox-move-warm",
     "live-apply",
     "backup-drive",
-    "restore-create"
+    "restore-create",
+    "backup-delete"
   ]
 }

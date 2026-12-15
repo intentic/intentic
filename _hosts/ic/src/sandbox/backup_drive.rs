@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use crate::docker;
 use crate::logfile::Log;
-use crate::sandbox::backup::{self, Repo, Scope, Taken};
+use crate::sandbox::backup::{self, Repo, Taken};
 use crate::sandbox::backup_repo::Location;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::side::{self, Unattended};
@@ -209,7 +209,7 @@ fn one(slug: &str, folder: &Path, as_json: bool) -> Result<Taken> {
             println!("{}", progress_line(slug, status));
         }
     };
-    let taken = backup::take_into(slug, Scope::Full, "drive", &repo, &log, Some(&mut progress))?;
+    let taken = backup::take_into(slug, "drive", &repo, &log, Some(&mut progress))?;
     backup::forget_old(slug, &repo, &log);
     let at = now_ms();
     let index = index_body(

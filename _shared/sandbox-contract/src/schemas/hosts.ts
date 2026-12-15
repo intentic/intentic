@@ -142,8 +142,8 @@ export const DeviceFactsSchema = z.object({
     // there is one): where a sandbox moved here would land, so the placement board can say whether it fits before the
     // drop. Absent from an agent older than the field, and where no engine answered.
     disk: z.object({ path: z.string(), freeBytes: z.number().nonnegative(), totalBytes: z.number().nonnegative() }).optional(),
-    // (2026-12-15) Whether this agent's daily backup round is on (machine.json `sandboxBackups`, on unless turned off):
-    // the editor's Backups section shows it and warns while it is off. Absent from an agent older than the field.
+    // (2026-12-15) Whether this agent's daily backup round is on (machine.json `sandboxBackups`, off unless written true):
+    // the editor's Backups section shows it and what it costs in disk. Absent from an agent older than the field.
     sandboxBackups: z.boolean().optional(),
     // (2026-12-09) The GPUs the engine can hand a container (`--gpus`), by the vendor's own name and, when it says, their
     // memory. An empty list is "looked, none"; absent is "did not say" (an older agent, no engine).
@@ -350,6 +350,9 @@ export const DeviceFeatureSchema = z.enum([
     "backup-drive",
     // (2026-12-15) `restore-create`: a sandbox made from the definition its backup carries, as itself.
     "restore-create",
+    // (2026-12-15) `backup-delete`: the one backup a computer keeps of a sandbox on its own disk deleted, and
+    // `backupBytes` on sandbox rows, what it takes there.
+    "backup-delete",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";

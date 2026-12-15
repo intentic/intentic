@@ -342,6 +342,8 @@ struct Tally {
     trashed_sets: Vec<String>,
     other_sides: Vec<(String, Side)>,
     backups: Vec<(String, String, u64)>,
+    /// Repositories from before one backup was all one kept, trimmed to their newest snapshot: the bytes given back.
+    trimmed: Vec<(String, u64)>,
     build_cache: BuildCache,
 }
 
@@ -374,6 +376,18 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
             crate::ui::warn(&format!(
                 "the copies an engine move left behind were not removed this time: {reason}"
             ));
+        }
+        // A move to another computer keeps the sandbox's whole copy here for a week, for a fast move back: not on a disk
+        // that has run short, where the space is worth more than the speed (engine/moves.rs `release_device_copies`).
+        if matches!(
+            crate::checks::check_disk(),
+            crate::checks::Outcome::Warn { .. } | crate::checks::Outcome::Fail { .. }
+        ) {
+            if let Err(crate::util::Fail(reason)) = crate::engine::moves::release_device_copies() {
+                crate::ui::warn(&format!(
+                    "the copies of sandboxes moved away were not removed for room this time: {reason}"
+                ));
+            }
         }
     }
     let unattended = auto || !crate::tty::have_tty();
@@ -1001,6 +1015,21 @@ fn backups(dry_run: bool, known: &dyn Fn(&str) -> bool, tally: &mut Tally) {
             }
         ));
         let BackupFate::Remove(why) = fate else {
+            // One kept is one backup (backup.rs `forget_script`): a repository of older ones is trimmed to its newest.
+            if dry_run {
+                continue;
+            }
+            let Ok(Some(_held)) = lock::hold(&slug, Wait::Skip) else {
+                tally.busy.push(slug.clone());
+                continue;
+            };
+            if let Some(freed) = backup::trim_to_one(&slug) {
+                note(&format!(
+                    "backups of {slug}: trimmed to the newest, {:.1} GB given back",
+                    freed as f64 / 1e9
+                ));
+                tally.trimmed.push((slug.clone(), freed));
+            }
             continue;
         };
         if dry_run {
@@ -1049,6 +1078,7 @@ fn report(tally: &Tally, dry_run: bool, purged: &[String]) -> Value {
         "trashedVolumeSets": tally.trashed_sets,
         "otherSidesVolumes": tally.other_sides.iter().map(|(slug, side)| json!({ "slug": slug, "side": side.wire() })).collect::<Vec<Value>>(),
         "backups": tally.backups.iter().map(|(slug, why, bytes)| json!({ "slug": slug, "reason": why, "bytes": bytes })).collect::<Vec<Value>>(),
+        "trimmedBackups": tally.trimmed.iter().map(|(slug, bytes)| json!({ "slug": slug, "bytes": bytes })).collect::<Vec<Value>>(),
     })
 }
 
@@ -1133,6 +1163,16 @@ fn say(tally: &Tally, dry_run: bool, purged: &[String], unattended: bool) {
                 "{moved} those of {} into the trash for {} days",
                 tally.trashed_sets.join(", "),
                 trash::GRACE_DAYS
+            ),
+        ));
+    }
+    for (slug, freed) in &tally.trimmed {
+        rows.push(ui::Item::new(
+            ui::Tone::Ok,
+            format!("backups of {slug}"),
+            format!(
+                "trimmed to the newest, {:.1} GB given back",
+                *freed as f64 / 1e9
             ),
         ));
     }

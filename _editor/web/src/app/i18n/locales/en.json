@@ -10040,9 +10040,7 @@
             "turnOnSync": "Set up desktop sync",
             "whatSyncDoes": "Pairs this computer with the sandbox and mirrors a folder both ways.",
             "backups": "Backups",
-            "never": "This sandbox has never been backed up on {name}.",
             "stale": "This sandbox was last backed up {ago}.",
-            "dailyOff": "Daily backups are off on {name}.",
             "openBackups": "Open {name}'s backups"
         },
         "syncCopyRow": {
@@ -14229,7 +14227,7 @@
         },
         "deviceBackups": {
             "heading": "Backups",
-            "never": "Never backed up",
+            "none": "No backup",
             "unknown": "Not reported",
             "backedUp": "Backed up {ago}",
             "empty": "No sandboxes on {name} to back up.",
@@ -14237,15 +14235,22 @@
             "noDoor": "{name} can't back up sandboxes.",
             "folderOn": "Folder on {name}",
             "warn": {
-                "never": "{names} has never been backed up. | {names} have never been backed up.",
-                "stale": "{names} hasn't been backed up for over 3 days. | {names} haven't been backed up for over 3 days.",
-                "dailyOff": "Daily backups are off."
+                "stale": "{names} hasn't been backed up for over 3 days. | {names} haven't been backed up for over 3 days."
             },
             "daily": {
                 "title": "Daily backups",
-                "on": "Each sandbox once a day, compressed and encrypted, keeping 10% of the disk free",
-                "off": "Off: no sandbox here is backed up by itself",
+                "on": "Once a day, one encrypted copy of each sandbox, leaving 10% of the disk free",
+                "onKept": "Once a day, one encrypted copy of each sandbox: {size} on this disk, leaving 10% of it free",
+                "onAbout": "Once a day, one encrypted copy of each sandbox: about {size} on this disk, leaving 10% of it free",
+                "off": "Off. Turning it on keeps one copy of each sandbox on this disk",
+                "offAbout": "Off. Turning it on keeps one copy of each sandbox on this disk: about {size}",
                 "failed": "Couldn't change {name}'s daily backups"
+            },
+            "delete": {
+                "header": "Delete {name}'s backup?",
+                "detail": "Gives back {size} on {machine}. Backups made to a folder are kept.",
+                "failed": "Couldn't delete {name}'s backup",
+                "done": "Deleted {name}'s backup: {size} given back"
             },
             "phase": {
                 "backingUp": "Backing up",

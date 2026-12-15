@@ -1,6 +1,16 @@
 import type { SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { Device, DeviceFlowLine, DeviceSandbox, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
-import { answersElsewhere, type BackupDeps, backupToFolder, kitFileName, makeKit, ownSandboxes, restoreFromFolder, sandboxLineOf } from "./sandbox-backups.js";
+import {
+    answersElsewhere,
+    type BackupDeps,
+    backupToFolder,
+    deleteBackupHere,
+    kitFileName,
+    makeKit,
+    ownSandboxes,
+    restoreFromFolder,
+    sandboxLineOf,
+} from "./sandbox-backups.js";
 
 // What the daemon adds to the agent's backup ops: one sandbox after another with a summary, ic's lines read into the
 // page's, a failure that does not stop the rest, the kit handed back as ic sealed it, and a restore refused while the
@@ -126,4 +136,12 @@ it("asks for the recovery kit when the computer holds no key for the backup", as
     const lines = await collect(restoreFromFolder(deps, { hostId: "rog", folder: "/mnt/usb", slug: "sandbox-a" }));
     expect(lines).toEqual([{ kind: "error", message: "rog holds no key that opens Work's backup. Open the recovery kit it was saved in first." }]);
     expect(sent.map((flow) => flow.op)).toEqual(["backups-in"]);
+});
+
+it("deletes a sandbox's backup on the computer's own disk, a gone sandbox's too, and says what it gave back", async () => {
+    const { deps, sent } = fake([device("rog", [])], () => [{ kind: "result", message: JSON.stringify({ slug: "sandbox-a", result: "deleted", bytes: 41 }) }]);
+    expect(await deleteBackupHere(deps, "rog", "sandbox-a")).toEqual({ slug: "sandbox-a", result: "deleted", bytes: 41 });
+    expect(sent).toEqual([{ op: "backup-delete", slug: "sandbox-a" }]);
+    const { deps: garbled } = fake([device("rog", [])], () => [{ kind: "result", message: "not json" }]);
+    await expect(deleteBackupHere(garbled, "rog", "sandbox-a")).rejects.toThrow("did not read");
 });

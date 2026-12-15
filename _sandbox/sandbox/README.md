@@ -1973,7 +1973,8 @@ flowchart LR
   one left where it was while the rest go on. `sandboxBackups.*` (`sandbox-backups.ts`, same floor) is a computer's
   Backups section: `toFolder` backs its sandboxes up onto a drive one after another (`backup-to` per sandbox, run to its
   end whether or not the page still reads), `inFolder` lists what a folder holds, `kit`/`openKit` make and open the
-  recovery kit of its keys, `daily` sets its daily round, and `restore` makes a sandbox there from its drive backup as
+  recovery kit of its keys, `daily` sets its daily round (off until the owner turns it on), `deleteHere` deletes the one
+  backup it keeps of a sandbox on its own disk (`backup-delete`), and `restore` makes a sandbox there from its drive backup as
   itself, refused while that sandbox runs on another connected computer or answered the platform in the last ten
   minutes. `links/` hands tasks to them and
   takes tasks from them over owner-made links (docs/architecture/links.md); `hosts/` holds the owner's own computers,

@@ -277,8 +277,13 @@ fn listing(
 }
 
 /// (2026-12-15) Each row with `lastBackup`, this side's last full backup of it, daily or onto a drive (backup.rs
-/// `last_backup`): what the editor's Backups section and its warnings read. Null when this side has taken none.
-fn with_last_backup(listing: Value, last: &dyn Fn(&str) -> Value) -> Value {
+/// `last_backup`), and `backupBytes`, what ic's own repository of it takes on this machine's disk as last measured
+/// (`held_bytes`): what the editor's Backups section and its warnings read. Each null when there is none.
+fn with_last_backup(
+    listing: Value,
+    last: &dyn Fn(&str) -> Value,
+    held: &dyn Fn(&str) -> Option<u64>,
+) -> Value {
     let Value::Array(rows) = listing else {
         return listing;
     };
@@ -287,6 +292,7 @@ fn with_last_backup(listing: Value, last: &dyn Fn(&str) -> Value) -> Value {
             .map(|mut row| {
                 if let Some(slug) = row["slug"].as_str().map(str::to_string) {
                     row["lastBackup"] = last(&slug);
+                    row["backupBytes"] = json!(held(&slug));
                 }
                 row
             })
@@ -541,7 +547,11 @@ pub fn list_json() -> Result<()> {
         .filter_map(|row| row["container"].as_str().map(str::to_string))
         .collect();
     let listed = with_egress(listed, &inspected, &records);
-    let listed = with_last_backup(listed, &crate::sandbox::backup::last_backup);
+    let listed = with_last_backup(
+        listed,
+        &crate::sandbox::backup::last_backup,
+        &crate::sandbox::backup::held_bytes,
+    );
     let running: Vec<String> = listed
         .as_array()
         .into_iter()
@@ -692,15 +702,21 @@ mod tests {
     #[test]
     fn every_row_says_its_last_backup_or_null() {
         let listed = json!([{ "slug": "a" }, { "slug": "b" }]);
-        let rows = with_last_backup(listed, &|slug| {
-            if slug == "a" {
-                json!({ "at": 1, "repo": "/r", "snapshot": "s" })
-            } else {
-                Value::Null
-            }
-        });
+        let rows = with_last_backup(
+            listed,
+            &|slug| {
+                if slug == "a" {
+                    json!({ "at": 1, "repo": "/r", "snapshot": "s" })
+                } else {
+                    Value::Null
+                }
+            },
+            &|slug| (slug == "a").then_some(7),
+        );
         assert_eq!(rows[0]["lastBackup"]["snapshot"], "s");
+        assert_eq!(rows[0]["backupBytes"], 7);
         assert_eq!(rows[1]["lastBackup"], Value::Null);
+        assert_eq!(rows[1]["backupBytes"], Value::Null);
     }
 
     #[test]

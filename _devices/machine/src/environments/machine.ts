@@ -17,7 +17,7 @@ export const SUPERVISOR_ENV = "INTENTIC_MACHINE_SUPERVISOR";
 export const WINDOWS_SUPERVISOR = "windows";
 export const supervisedByWindows = (env: NodeJS.ProcessEnv = process.env): boolean => env[SUPERVISOR_ENV] === WINDOWS_SUPERVISOR;
 
-// Absent switches are on; `children` names distros by WSL registration name; `upgradeFailure` paces retries of one target.
+// Absent switches are on, but for `sandboxBackups`, which is on only where written `true` (`dailyBackupsOn`); `children` names distros by WSL registration name; `upgradeFailure` paces retries of one target.
 // `sandboxKeeper` is this environment's own (`intentic-machine sandbox keeper`), not the PC's: it acts on the sandboxes
 // this environment's ic keeps records of, which no other environment of the PC can see.
 // `skippedAgent` is a release whose agent kept stopping here and was rolled back from (agent-trial.ts): no upgrade
@@ -45,6 +45,10 @@ export interface MachineConfig {
     readonly upgradeFailure?: { readonly target: string; readonly count: number; readonly at: number };
     readonly skippedAgent?: { readonly version: string; readonly at: number };
 }
+
+// (2026-12-15) Whether the daily backup round runs (device/sandbox-rounds/auto-backup.ts): only where the owner turned it
+// on. A machine.json from before, where absence meant on, reads as off. Pure.
+export const dailyBackupsOn = (config: MachineConfig): boolean => config.sandboxBackups === true;
 
 // A missing file is a machine that has never been configured; one that will not parse is a fault and propagates.
 export const readMachineConfig = async (): Promise<MachineConfig> => {

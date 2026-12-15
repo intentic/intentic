@@ -10040,9 +10040,7 @@
             "turnOnSync": "Desktop-Sync einrichten",
             "whatSyncDoes": "Verbindet diesen Computer mit der Sandbox und spiegelt einen Ordner in beide Richtungen.",
             "backups": "Backups",
-            "never": "Diese Sandbox wurde auf {name} nie gesichert.",
             "stale": "Diese Sandbox wurde zuletzt {ago} gesichert.",
-            "dailyOff": "Tägliche Backups sind auf {name} aus.",
             "openBackups": "Backups von {name} öffnen"
         },
         "syncCopyRow": {
@@ -14229,7 +14227,7 @@
         },
         "deviceBackups": {
             "heading": "Backups",
-            "never": "Nie gesichert",
+            "none": "Kein Backup",
             "unknown": "Nicht gemeldet",
             "backedUp": "Gesichert {ago}",
             "empty": "Auf {name} gibt es keine Sandboxes zu sichern.",
@@ -14237,15 +14235,22 @@
             "noDoor": "{name} kann keine Sandboxes sichern.",
             "folderOn": "Ordner auf {name}",
             "warn": {
-                "never": "{names} wurde nie gesichert. | {names} wurden nie gesichert.",
-                "stale": "{names} wurde seit über 3 Tagen nicht gesichert. | {names} wurden seit über 3 Tagen nicht gesichert.",
-                "dailyOff": "Tägliche Backups sind aus."
+                "stale": "{names} wurde seit über 3 Tagen nicht gesichert. | {names} wurden seit über 3 Tagen nicht gesichert."
             },
             "daily": {
                 "title": "Tägliche Backups",
-                "on": "Jede Sandbox einmal am Tag, komprimiert und verschlüsselt, 10 % der Festplatte bleiben frei",
-                "off": "Aus: Keine Sandbox hier wird von selbst gesichert",
+                "on": "Einmal am Tag eine verschlüsselte Kopie jeder Sandbox, 10 % der Festplatte bleiben frei",
+                "onKept": "Einmal am Tag eine verschlüsselte Kopie jeder Sandbox: {size} auf dieser Festplatte, 10 % davon bleiben frei",
+                "onAbout": "Einmal am Tag eine verschlüsselte Kopie jeder Sandbox: etwa {size} auf dieser Festplatte, 10 % davon bleiben frei",
+                "off": "Aus. Eingeschaltet bleibt eine Kopie jeder Sandbox auf dieser Festplatte",
+                "offAbout": "Aus. Eingeschaltet bleibt eine Kopie jeder Sandbox auf dieser Festplatte: etwa {size}",
                 "failed": "Die täglichen Backups von {name} ließen sich nicht ändern"
+            },
+            "delete": {
+                "header": "Backup von {name} löschen?",
+                "detail": "Gibt {size} auf {machine} frei. Backups in einem Ordner bleiben erhalten.",
+                "failed": "Das Backup von {name} ließ sich nicht löschen",
+                "done": "Backup von {name} gelöscht: {size} frei"
             },
             "phase": {
                 "backingUp": "Wird gesichert",

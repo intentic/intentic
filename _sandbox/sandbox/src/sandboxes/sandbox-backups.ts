@@ -1,5 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import {
+    type BackupDeleted,
+    BackupDeletedSchema,
     type DeviceSandboxBackup,
     type DriveBackupFound,
     DriveBackupFoundSchema,
@@ -250,4 +252,15 @@ export const restoreFromFolder = (deps: BackupDeps, input: SandboxBackupRestore)
 export const setDaily = async (deps: BackupDeps, hostId: string, on: boolean): Promise<{ message: string }> => {
     await computerOf(deps, hostId);
     return { message: await answerOf(deps.runFlow(hostId, { op: "set-daily-backups", slug: "*", backup: { on } })) };
+};
+
+/** `sandboxBackups.deleteHere`: the one backup the computer keeps of a sandbox on its own disk, deleted. The slug may be of
+ * a sandbox gone from there, whose backup stayed behind. */
+export const deleteBackupHere = async (deps: BackupDeps, hostId: string, slug: string): Promise<BackupDeleted> => {
+    await computerOf(deps, hostId);
+    const deleted = lineOf(await answerOf(deps.runFlow(hostId, { op: "backup-delete", slug })), BackupDeletedSchema);
+    if (deleted === undefined) {
+        throw new ORPCError("BAD_GATEWAY", { message: "The computer's answer did not read." });
+    }
+    return deleted;
 };
