@@ -1,10 +1,11 @@
 import { parseWebextPairingCode } from "@intentic/sandbox-contract/webext-links";
 import type { PopupState, SandboxState } from "../background/messages.js";
-import { button, byId, h, say, send, show } from "./dom.js";
+import { button, byId, h, sandboxFace, say, send, show } from "./dom.js";
 
-// The popup's "Sandboxes": every sandbox this browser is paired with, whether its socket is up, its agent's own window,
-// and the way to end that one connection without touching the others. Below them, "Connect another sandbox", since
-// one extension serves every sandbox the person has (2026-10-28; before, pairing a second replaced the first).
+// The popup's Sandboxes tab: every sandbox this browser is paired with, by its face (its logo, or its name's first
+// letter), whether its socket is up, what its card lets its agent do here, its agent's own window, and the way to end
+// that one connection without touching the others. Above them, "Connect another", since one extension serves every
+// sandbox the person has (2026-10-28; before, pairing a second replaced the first).
 
 // Pairs a sandbox: hands the worker the code (or, with none, the parked offer), then asks Chrome for the sandbox's
 // origin while the click that started this is still on the stack. Chrome closes this popup the moment its own dialog
@@ -83,10 +84,20 @@ export const listed = (names: readonly string[]): string =>
     names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
 
 const LINK_WORDS = {
-    open: ["dot on", "Connected"],
-    connecting: ["dot wait", "Connecting…"],
-    closed: ["dot off", "Offline, reconnects by itself"],
+    open: ["on", "Connected"],
+    connecting: ["wait", "Connecting…"],
+    closed: ["off", "Offline, reconnects by itself"],
 } as const satisfies Record<SandboxState["link"], readonly [dot: string, words: string]>;
+
+// What its card holds back, in a word or two: its agent can do less here than the sites' own Read & act says.
+const limits = (sandbox: SandboxState): string | undefined =>
+    sandbox.scopes.read !== "on"
+        ? "Reading off"
+        : sandbox.scopes.act !== "on"
+          ? "Read only"
+          : sandbox.scopes.confirm === "always"
+            ? "Asks before each action"
+            : undefined;
 
 // Two clicks, since disconnecting means pairing again from that sandbox: the first arms, the second does it.
 const disconnect = (sandbox: SandboxState, refresh: () => Promise<void>): HTMLButtonElement => {
@@ -110,8 +121,9 @@ const disconnect = (sandbox: SandboxState, refresh: () => Promise<void>): HTMLBu
 };
 
 const sandboxRow = (sandbox: SandboxState, paused: boolean, refresh: () => Promise<void>): HTMLElement => {
-    const [dot, words] = paused ? (["dot held", "Paused"] as const) : LINK_WORDS[sandbox.link];
-    const sub = h("span", { class: "sub", text: words });
+    const [dot, words] = paused ? (["held", "Paused"] as const) : LINK_WORDS[sandbox.link];
+    const held = limits(sandbox);
+    const sub = h("span", { class: "sub", text: held === undefined ? words : `${words} · ${held}` });
     if (sandbox.agentWindowOpen) {
         const showWindow = h("button", { class: "link", text: "Show its window", title: `Bring ${sandbox.name}'s agent window in front of you` });
         showWindow.type = "button";
@@ -121,15 +133,15 @@ const sandboxRow = (sandbox: SandboxState, paused: boolean, refresh: () => Promi
     return h(
         "div",
         { class: "row" },
-        h("span", { class: dot }),
+        sandboxFace(sandbox, { state: dot }),
         h("div", { class: "host" }, h("span", { class: "name", text: sandbox.name, title: sandbox.url }), sub),
         disconnect(sandbox, refresh),
     );
 };
 
 export const renderSandboxes = (state: PopupState, refresh: () => Promise<void>): void => {
-    show(byId("sandboxes"), state.sandboxes.length > 0);
-    byId("sandbox-list").replaceChildren(...state.sandboxes.map((sandbox) => sandboxRow(sandbox, state.paused, refresh)));
+    const rows = state.sandboxes.map((sandbox) => sandboxRow(sandbox, state.paused, refresh));
+    byId("sandbox-list").replaceChildren(...(rows.length > 0 ? rows : [h("p", { class: "empty", text: "None connected. Connect one from its Capabilities." })]));
 };
 
 // Once, when the popup opens: the render above runs on every redraw.

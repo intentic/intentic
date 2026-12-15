@@ -101,8 +101,8 @@ chrome.permissions.onAdded.addListener((added) => {
 // One paired sandbox as the popup shows it: never its token, which the popup has no use for.
 const sandboxState = async (sandbox: PairedSandbox): Promise<SandboxState> => {
     const key = sandboxKey(sandbox.url);
-    const [scopes, window] = await Promise.all([store.scopes(key), agentWindow(key)]);
-    return { url: key, name: sandboxName(sandbox), link: linkState(key), scopes, agentWindowOpen: window !== undefined };
+    const [scopes, window, logo] = await Promise.all([store.scopes(key), agentWindow(key), store.logo(key)]);
+    return { url: key, name: sandboxName(sandbox), link: linkState(key), scopes, agentWindowOpen: window !== undefined, logo };
 };
 
 const readState = async (): Promise<PopupState> => {

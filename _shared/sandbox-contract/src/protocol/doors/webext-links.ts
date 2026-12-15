@@ -56,6 +56,10 @@ export const WEBEXT_FILE_TICKET_TTL_MS = 60_000;
 // Where the extension tells its sandbox that site access changed outside the popup (2026-10-20), bearer-authenticated.
 export const webextGrantsChangedUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/grants-changed`;
 
+// Where the extension reads the name and logo of a sandbox it is paired with (2026-12-15), for its popup,
+// bearer-authenticated like the doors above.
+export const webextPresentationUrl = (sandboxUrl: string): string => `${sandboxUrl.replace(/\/$/, "")}/system/webext/presentation`;
+
 // The tool the daemon calls on a browser to type a secret into its focused field, taking only a ticket the daemon
 // minted for that one call. The agent's own mount of the browser never lists it (webext-peer.ts): a model holding the
 // tool would hold nothing it could use, so it is not offered.

@@ -89,16 +89,21 @@ export const say = (node: HTMLElement, message: string | undefined): void => {
     show(node, message !== undefined);
 };
 
+// A hue of its own for a name, so a lettered stand-in keeps its colour from one opening to the next.
+const hueOf = (name: string): number => {
+    let hue = 7;
+    for (const char of name) {
+        hue = (hue * 31 + char.charCodeAt(0)) % 360;
+    }
+    return hue;
+};
+
 // The site's icon from the browser's own favicon cache (the `favicon` permission: nothing is fetched from the site),
 // over a letter in a colour of its own until it loads.
 export const favicon = (origin: string): HTMLElement => {
     const host = siteOf(origin).replace(/^www\./, "");
     const box = h("span", { class: "fav", text: (host[0] ?? "?").toUpperCase() });
-    let hue = 7;
-    for (const char of host) {
-        hue = (hue * 31 + char.charCodeAt(0)) % 360;
-    }
-    box.style.background = `oklch(58% 0.1 ${hue})`;
+    box.style.background = `oklch(58% 0.1 ${hueOf(host)})`;
     const image = new Image();
     image.alt = "";
     image.addEventListener("load", () => {
@@ -106,5 +111,27 @@ export const favicon = (origin: string): HTMLElement => {
         box.replaceChildren(image);
     });
     image.src = chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(origin.replace(/\/\*$/, "/"))}&size=32`);
+    return box;
+};
+
+// A sandbox's face: the logo its owner set (an image data URL its daemon hands this browser), or the first letter of
+// its name in a colour of its own, as the app's switcher draws a sandbox with none. `state` puts the link's dot on it.
+export const sandboxFace = (
+    sandbox: { readonly name: string; readonly logo?: string | undefined },
+    options: { readonly tiny?: boolean; readonly state?: "on" | "wait" | "held" | "off" } = {},
+): HTMLElement => {
+    const box = h("span", { class: ["logo", options.tiny === true ? "tiny" : "", options.state ?? ""].filter(Boolean).join(" ") });
+    if (sandbox.logo?.startsWith("data:image/") === true) {
+        const image = new Image();
+        image.alt = "";
+        image.src = sandbox.logo;
+        box.append(image);
+    } else {
+        box.append((sandbox.name.trim()[0] ?? "?").toUpperCase());
+        box.style.background = `oklch(52% 0.09 ${hueOf(sandbox.name)})`;
+    }
+    if (options.state !== undefined) {
+        box.append(h("span", { class: "badge" }));
+    }
     return box;
 };

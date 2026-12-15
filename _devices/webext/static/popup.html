@@ -11,89 +11,88 @@
 /* The app's own materials, stated rather than imported: the popup ships alone and loads nothing from a network.
    Light is the app's paper (_editor/ui/src/styles/semantic-colors.css), every surface stirred with the same warm
    tint. Dark is Sanctum (_editor/web/src/skins/sanctum.css), the look the app opens in on a dark system: warm ash,
-   cream ink, gold rules. The browser's own scheme picks. Change a value here only alongside the app's. */
+   cream ink, gold rules. The browser's own scheme picks. Change a value here only alongside the app's.
+
+   The popup is an overlay, so its ground is the app's overlay surface (a dialog's fill), not the page canvas. On the
+   near-black canvas the browser's own frame, which the page cannot round or recolour (Brave draws it square, in a
+   cool grey), cut a bright outline around the popup; on the overlay tone it reads as the soft edge every menu has. */
             :root {
                 color-scheme: light;
                 --tint: oklch(80% 0.11 55);
-                --canvas: color-mix(in oklab, oklch(96% 0.005 65) 94%, var(--tint));
-                --card: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
+                --canvas: color-mix(in oklab, oklch(99% 0.002 65) 97%, var(--tint));
                 --line: color-mix(in oklab, oklch(92% 0.007 65) 92%, var(--tint));
                 --line-strong: color-mix(in oklab, oklch(87% 0.009 65) 89%, var(--tint));
                 --ink: color-mix(in oklab, oklch(23% 0.008 65) 92%, oklch(50% 0.135 48));
                 --title: var(--ink);
                 --muted: color-mix(in oklab, oklch(48% 0.011 65) 88%, oklch(33% 0.085 45));
                 --subtle: color-mix(in oklab, oklch(58% 0.011 65) 78%, oklch(33% 0.085 45));
-                --heading: var(--muted);
                 --link: oklch(50% 0.135 48);
                 --accent: oklch(58% 0.16 50);
+                --mark: var(--accent);
                 --ok: oklch(48% 0.12 150);
                 --warn: oklch(46% 0.11 88);
                 --danger: oklch(50% 0.2 27);
-                --hover: color-mix(in oklab, oklch(67% 0.175 55) 8%, transparent);
+                --hover: color-mix(in oklab, oklch(67% 0.175 55) 7%, transparent);
                 --pill-on: color-mix(in srgb, var(--ink) 8%, transparent);
                 --pill-on-ink: var(--ink);
-                --ask: color-mix(in oklab, oklch(67% 0.175 55) 6%, var(--card));
+                --ask: color-mix(in oklab, oklch(67% 0.175 55) 8%, var(--canvas));
                 --ask-ink: var(--link);
-                --field: var(--card);
+                --held: color-mix(in oklab, var(--warn) 9%, var(--canvas));
+                --down: color-mix(in oklab, var(--danger) 7%, var(--canvas));
+                --field: color-mix(in oklab, oklch(96% 0.005 65) 94%, var(--tint));
                 --field-edge: inset 0 0 0 1px var(--line-strong);
-                --card-shadow: 0 1px 2px rgb(61 40 22 / 0.1), 0 2px 6px -1px rgb(61 40 22 / 0.12);
                 --knob-on: #fff;
                 --focus: var(--accent);
-                --radius-card: 12px;
                 --radius-control: 8px;
+                --radius-logo: 6px;
                 --w-normal: 400;
                 --w-medium: 500;
                 --w-strong: 600;
-                --label-track: 0.05em;
             }
             @media (prefers-color-scheme: dark) {
                 :root {
                     color-scheme: dark;
-                    --canvas: color-mix(in oklab, oklch(16% 0.007 65) 84%, black);
-                    --card: oklch(23% 0.008 65);
-                    --line: rgba(201, 160, 92, 0.14);
-                    --line-strong: rgba(201, 160, 92, 0.26);
+                    /* Sanctum's dialog fill (--sanctum-overlay): halfway between its card and its raised stone. */
+                    --canvas: color-mix(in oklab, oklch(23% 0.008 65) 50%, oklch(30% 0.009 65));
+                    --line: rgba(201, 160, 92, 0.13);
+                    --line-strong: rgba(201, 160, 92, 0.24);
                     --ink: #efe3cd;
                     --title: oklch(98% 0.003 65);
                     --muted: #b7a68d;
                     --subtle: #9c8b73;
-                    --heading: #c9a05c;
                     --link: #e5c489;
                     --accent: oklch(70% 0.15 55);
+                    --mark: #c9a05c;
                     --ok: oklch(68% 0.062 148);
                     --warn: oklch(78% 0.075 82);
                     --danger: oklch(66% 0.095 30);
-                    --hover: rgba(239, 227, 205, 0.06);
-                    --pill-on: color-mix(in oklab, oklch(30% 0.009 65) 93%, oklch(23% 0.008 65));
-                    --pill-on-ink: var(--ink);
-                    --ask: color-mix(in oklab, #c9a05c 9%, var(--card));
+                    --hover: rgba(239, 227, 205, 0.05);
+                    --pill-on: oklch(35% 0.011 65);
+                    --pill-on-ink: var(--title);
+                    --ask: color-mix(in oklab, #c9a05c 10%, var(--canvas));
                     --ask-ink: #e5c489;
-                    --field: color-mix(in oklab, oklch(16% 0.007 65) 66%, black);
-                    --field-edge: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(201, 160, 92, 0.1);
-                    --card-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.55), 0 12px 28px -12px rgba(0, 0, 0, 0.6);
+                    --held: color-mix(in oklab, var(--warn) 10%, var(--canvas));
+                    --down: color-mix(in oklab, var(--danger) 10%, var(--canvas));
+                    --field: color-mix(in oklab, oklch(16% 0.007 65) 70%, black);
+                    --field-edge: inset 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(201, 160, 92, 0.12);
                     --knob-on: oklch(16% 0.007 65);
                     --focus: #e5c489;
-                    --radius-card: 8px;
                     --radius-control: 5px;
+                    --radius-logo: 5px;
                     /* Dark writes lighter than light does, so the two read as the same weight (the app's tokens.css). */
                     --w-normal: 300;
                     --w-medium: 400;
                     --w-strong: 500;
-                    --label-track: 0.15em;
                 }
             }
 
             * {
                 box-sizing: border-box;
             }
-            /* The width is the document's, not the body's: a popup taller than Chrome's 600px grows a scrollbar inside
-               it, and a fixed-width body then overflows sideways by exactly that much. */
             html {
-                width: 360px;
-                overflow-x: hidden;
+                width: 380px;
+                overflow: hidden;
                 background: var(--canvas);
-                scrollbar-width: thin;
-                scrollbar-color: var(--line-strong) transparent;
             }
             body {
                 margin: 0;
@@ -105,12 +104,12 @@
             [hidden] {
                 display: none !important;
             }
-            #root:focus {
-                outline: none;
-            }
             :focus-visible {
                 outline: 2px solid var(--focus);
                 outline-offset: 2px;
+            }
+            #root:focus {
+                outline: none;
             }
             p,
             h2 {
@@ -124,58 +123,68 @@
                 color: var(--muted);
             }
 
-/* One grid for the whole popup. Surfaces sit 16px in; everything written sits 12px further, and every line of text
-   that follows an icon starts at the same column, 54px: the header's words, each site, each activity line. */
+/* The frame. The header never scrolls; below it one scroller holds what the agents are asking, then the tabs, which
+   stick to its top, then the open tab. Paired, the popup keeps one height, so changing tab never resizes it; Chrome
+   caps a popup at 600px. Every line of text starts 16px in, and every line that follows an icon at 42px. */
+            #root {
+                display: flex;
+                flex-direction: column;
+                max-height: 600px;
+            }
+            #root.tabbed {
+                height: 560px;
+            }
+            #scroller {
+                flex: 1;
+                min-height: 0;
+                overflow-y: auto;
+                scrollbar-width: thin;
+                scrollbar-color: var(--line-strong) transparent;
+            }
+
             header {
-                position: sticky;
-                top: 0;
-                z-index: 1;
+                flex: none;
                 display: flex;
                 align-items: center;
                 gap: 10px;
-                padding: 14px 16px 12px;
-                background: var(--canvas);
-                transition: box-shadow 0.15s;
-            }
-            /* Only a page that has scrolled under it needs an edge. */
-            header.scrolled {
-                box-shadow: 0 1px 0 var(--line);
+                padding: 12px 12px 10px 16px;
             }
             /* The state rides on the mark as a badge, so the words beside it keep the text column. */
             .mark {
                 position: relative;
                 flex: none;
-                width: 28px;
-                height: 28px;
+                width: 26px;
+                height: 26px;
             }
             .mark img {
                 display: block;
-                width: 28px;
-                height: 28px;
+                width: 26px;
+                height: 26px;
             }
-            .mark .badge {
+            .badge {
                 position: absolute;
                 right: -2px;
-                bottom: -1px;
+                bottom: -2px;
                 width: 9px;
                 height: 9px;
                 border-radius: 50%;
+                background: var(--subtle);
                 box-shadow: 0 0 0 2px var(--canvas);
             }
             .mark:not(.on, .wait, .held, .off) .badge {
                 display: none;
             }
-            .mark.on .badge {
+            .on > .badge {
                 background: var(--ok);
             }
-            .mark.wait .badge {
+            .wait > .badge {
                 background: var(--warn);
                 animation: blink 1.2s ease-in-out infinite;
             }
-            .mark.held .badge {
+            .held > .badge {
                 background: var(--warn);
             }
-            .mark.off .badge {
+            .off > .badge {
                 background: var(--danger);
             }
             .who {
@@ -195,32 +204,92 @@
                 white-space: nowrap;
             }
 
-            /* A gap rather than a margin on each section: a hidden section then leaves no space behind. */
-            main {
+/* Tabs: the open one in ink over the mark's colour, the others muted. A count says how many are behind a tab; a red
+   point says something there is wrong. */
+            .tabs {
+                position: sticky;
+                top: 0;
+                z-index: 1;
                 display: flex;
-                flex-direction: column;
-                gap: 20px;
-                padding: 2px 16px 4px;
+                align-items: stretch;
+                gap: 2px;
+                padding: 0 8px;
+                background: var(--canvas);
+                box-shadow: inset 0 -1px 0 var(--line);
             }
-            .label {
-                margin: 0 12px 8px;
-                font-size: 11px;
-                font-weight: var(--w-strong);
-                letter-spacing: var(--label-track);
-                text-transform: uppercase;
-                color: var(--heading);
+            .tab {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                height: 38px;
+                padding: 0 8px;
+                border: 0;
+                background: none;
+                color: var(--muted);
+                font: inherit;
+                font-size: 12.5px;
+                font-weight: var(--w-medium);
+                white-space: nowrap;
+                cursor: pointer;
+            }
+            .tab:hover {
+                color: var(--ink);
+            }
+            .tab[aria-selected="true"] {
+                color: var(--title);
+            }
+            .tab[aria-selected="true"]::after {
+                content: "";
+                position: absolute;
+                left: 8px;
+                right: 8px;
+                bottom: 0;
+                height: 2px;
+                border-radius: 2px 2px 0 0;
+                background: var(--mark);
+            }
+            .tab:focus-visible {
+                outline-offset: -4px;
+            }
+            .tab .count {
+                color: var(--subtle);
+                font-size: 11.5px;
+                font-weight: var(--w-normal);
+                font-variant-numeric: tabular-nums;
+            }
+            .tab .alarm {
+                width: 6px;
+                height: 6px;
+                border-radius: 50%;
+                background: var(--danger);
+            }
+            .tab.gear {
+                margin-left: auto;
+                padding: 0 9px;
+            }
+            .tab.gear::after {
+                left: 6px;
+                right: 6px;
+            }
+            .tab svg {
+                width: 15px;
+                height: 15px;
+            }
+            .panel {
+                padding: 4px 0 12px;
+            }
+            /* A panel's own action, top right, above its list. */
+            .panel-head {
+                display: flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: 8px;
+                padding: 10px 16px 6px;
             }
 
-/* The one surface: what you control sits on it, what already happened does not. */
-            .card {
-                border-radius: var(--radius-card);
-                background: var(--card);
-                box-shadow: var(--card-shadow);
-            }
-
-/* Buttons, in the app's three tiers. Light tints them (primeng.css): a solid fill is for the one action in a whole
-   screen that shouts, and nothing in a popup does. Sanctum cuts them as stone: limestone for the committing action,
-   basalt beside it. */
+/* Buttons, in the app's tiers. Light tints them (primeng.css). Sanctum cuts them as stone: limestone for the
+   committing action, basalt beside it. */
             .btn {
                 display: inline-flex;
                 align-items: center;
@@ -292,7 +361,7 @@
                 }
                 .btn:where(:not(.quiet)) {
                     border-color: rgba(10, 8, 5, 0.7);
-                    background-color: color-mix(in oklab, var(--ink) 8%, #37312a);
+                    background-color: color-mix(in oklab, var(--ink) 9%, #3b342d);
                     box-shadow:
                         inset 0 1px 0 rgba(255, 244, 222, 0.1),
                         0 1px 0 rgba(0, 0, 0, 0.4),
@@ -301,7 +370,7 @@
                 }
                 .btn:where(:not(.quiet)):hover {
                     border-color: rgba(10, 8, 5, 0.7);
-                    background-color: color-mix(in oklab, var(--ink) 11%, #423b33);
+                    background-color: color-mix(in oklab, var(--ink) 12%, #463e36);
                 }
                 .btn:where(:not(.quiet)):active {
                     background-color: color-mix(in oklab, var(--ink) 6%, #2c2721);
@@ -342,6 +411,10 @@
                 color: var(--danger);
                 background: color-mix(in srgb, var(--danger) 10%, transparent);
             }
+            .icon-btn.armed {
+                color: var(--danger);
+                background: color-mix(in srgb, var(--danger) 14%, transparent);
+            }
             .icon-btn svg {
                 width: 13px;
                 height: 13px;
@@ -363,72 +436,50 @@
                 text-decoration: underline;
                 text-underline-offset: 2px;
             }
-            .link svg {
-                width: 12px;
-                height: 12px;
-            }
 
-/* A note: paused, offline, or a switch on the sandbox's card that makes the site list moot. A line of text with its
-   icon in the icon column, not a box: the header already says the state, this says what it means. */
+/* A line with its icon in the icon column: what a switch on a sandbox's card means for the list under it. */
             .note {
                 display: grid;
                 grid-template-columns: 16px minmax(0, 1fr);
                 column-gap: 10px;
-                padding: 2px 12px 0;
+                padding: 8px 16px 2px;
                 font-size: 12.5px;
                 color: var(--muted);
-            }
-            .note + .note,
-            .note + .card,
-            .card + .note,
-            .card + .card {
-                margin-top: 12px;
             }
             .note svg {
                 width: 15px;
                 height: 15px;
                 margin-top: 1px;
+                color: var(--subtle);
             }
             .note strong {
                 color: var(--ink);
                 font-weight: var(--w-medium);
             }
-            .note.paused svg {
-                color: var(--warn);
-            }
-            .note.offline svg {
-                color: var(--danger);
-            }
-            .note.info svg {
-                color: var(--subtle);
-            }
-/* Where the agent works: a two-way choice, with what it means said under it. */
-            .work-row {
-                min-height: 36px;
-            }
-            .work-hint {
-                margin: 0;
-                padding: 0 12px 11px;
-                font-size: 11.5px;
-            }
 
-            #site-notes > .note {
-                margin-bottom: 12px;
+/* What needs the person, above the tabs: an agent waiting on an answer, a sandbox offering to connect, the browser
+   paused or the sandboxes out of reach. Tinted bands on the surface, one after another, never boxes. */
+            #alerts > * + * {
+                box-shadow: inset 0 1px 0 var(--line);
             }
-
-/* The request: the one thing the agent is blocked on, so it is first, and it is the only warm surface. */
             .ask {
-                padding: 12px;
+                padding: 12px 16px 14px;
                 background: var(--ask);
             }
             .ask .eyebrow {
                 display: flex;
-                align-items: baseline;
-                justify-content: space-between;
-                gap: 8px;
+                align-items: center;
+                gap: 6px;
                 font-size: 12px;
                 font-weight: var(--w-medium);
                 color: var(--ask-ink);
+            }
+            .ask .eyebrow .words {
+                flex: 1;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .ask .eyebrow time {
                 font-weight: var(--w-normal);
@@ -450,7 +501,7 @@
                 white-space: nowrap;
             }
             .ask .reason {
-                margin-top: 6px;
+                margin-top: 4px;
                 overflow-wrap: anywhere;
             }
             .ask .actions {
@@ -463,9 +514,38 @@
                 flex: 1;
             }
             .ask .hint {
-                margin-top: 10px;
+                margin-top: 8px;
                 font-size: 11.5px;
                 color: var(--muted);
+            }
+            .band {
+                display: grid;
+                grid-template-columns: 16px minmax(0, 1fr);
+                column-gap: 10px;
+                padding: 9px 16px;
+                font-size: 12.5px;
+                color: var(--muted);
+            }
+            .band svg {
+                width: 15px;
+                height: 15px;
+                margin-top: 1px;
+            }
+            .band strong {
+                color: var(--ink);
+                font-weight: var(--w-medium);
+            }
+            .band.paused {
+                background: var(--held);
+            }
+            .band.paused svg {
+                color: var(--warn);
+            }
+            .band.offline {
+                background: var(--down);
+            }
+            .band.offline svg {
+                color: var(--danger);
             }
 
             .fav {
@@ -486,19 +566,57 @@
                 height: 16px;
             }
 
-/* Sites. A row is a site, how far it may go there, and the way to take it back. */
+/* A sandbox's face: its logo, or the first letter of its name in a colour of its own, as the app's switcher draws it. */
+            .logo {
+                position: relative;
+                display: inline-grid;
+                place-items: center;
+                flex: none;
+                width: 28px;
+                height: 28px;
+                border-radius: var(--radius-logo);
+                font-size: 13px;
+                font-weight: 700;
+                color: #fff;
+            }
+            .logo img {
+                display: block;
+                width: 100%;
+                height: 100%;
+                border-radius: inherit;
+                object-fit: cover;
+            }
+            /* A faint ring over the face, so a dark logo keeps its edge on the dark surface. */
+            .logo::after {
+                content: "";
+                position: absolute;
+                inset: 0;
+                border-radius: inherit;
+                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
+                pointer-events: none;
+            }
+            .logo.tiny {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                font-size: 9.5px;
+            }
+
+/* Rows. One list per tab, straight on the surface: a hairline between rows, a wash under the pointer. */
             .row {
                 display: flex;
                 align-items: center;
-                gap: 8px;
-                min-height: 42px;
-                padding: 6px 7px 6px 12px;
+                gap: 10px;
+                min-height: 40px;
+                padding: 5px 10px 5px 16px;
             }
-            .row + .row {
-                border-top: 1px solid var(--line);
+            .list > .row + .row,
+            .list > .script + .script,
+            .settings > .row:not(:first-child) {
+                box-shadow: inset 0 1px 0 var(--line);
             }
-            .row .fav {
-                margin-right: 2px;
+            .list .row:hover {
+                background: var(--hover);
             }
             .row .host {
                 display: flex;
@@ -522,47 +640,47 @@
             .row .sub.here {
                 color: var(--link);
             }
-            /* A row that is one setting: the whole row turns its switch. */
-            .toggle-row {
-                padding-right: 12px;
-                cursor: pointer;
-                user-select: none;
+            .row .sub.warn {
+                color: var(--warn);
+            }
+            .row .sub .link {
+                padding: 0;
+                font-size: 11.5px;
             }
             .row .buttons {
                 display: flex;
                 flex: none;
                 gap: 6px;
             }
+            /* The tab in front, above the list: allowed, it is its row lifted out; not allowed, the quickest way to allow it. */
+            #here:not(:empty) {
+                margin-bottom: 6px;
+                box-shadow: inset 0 -1px 0 var(--line);
+            }
+            #here .row {
+                min-height: 46px;
+            }
 
-/* The tab in front, when nobody allowed it yet: the quickest way to allow a site is to be on it. Its own surface,
-   above the list rather than in it, since it is not allowed; the name gets the whole first line, the choice the second. */
-            #here {
-                margin-bottom: 16px;
-            }
-            .offer {
-                display: grid;
-                grid-template-columns: 16px minmax(0, 1fr) auto;
-                align-items: center;
-                column-gap: 10px;
-                row-gap: 4px;
-                padding: 10px 10px 10px 12px;
-            }
-            .offer .name {
-                grid-column: 2 / 4;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font-weight: var(--w-medium);
-                color: var(--title);
-            }
-            .offer .sub {
-                grid-column: 2;
-                font-size: 11.5px;
-                color: var(--subtle);
-            }
-            .offer .buttons {
+/* Find or add: one field over the list, which narrows it as you type and offers what you typed when it is a site
+   not on it. */
+            .find {
+                position: relative;
                 display: flex;
-                gap: 6px;
+                padding: 10px 16px 6px;
+            }
+            .find svg {
+                position: absolute;
+                /* The field's middle: the form's 10px above it, then half of its 30px, less half of the glass. */
+                top: 18.5px;
+                left: 26px;
+                width: 13px;
+                height: 13px;
+                color: var(--subtle);
+                pointer-events: none;
+            }
+            .find input[type="text"] {
+                height: 30px;
+                padding-left: 31px;
             }
 
 /* Read | Read & act, the app's compact segmented control: no track and no edges, the chosen half lit. */
@@ -597,57 +715,15 @@
             }
 
             .empty {
-                padding: 12px;
+                padding: 10px 16px;
                 color: var(--muted);
                 font-size: 12.5px;
-            }
-            .passwords-card {
-                padding: 12px;
-            }
-            .passwords-lead {
-                margin: 0 0 8px;
-                font-size: 12.5px;
-            }
-            .passwords-detail {
-                margin: 0 0 10px;
-                font-size: 12px;
-            }
-            .passwords-actions {
-                display: flex;
-                gap: 8px;
-                flex-wrap: wrap;
-            }
-            .add-row {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                width: 100%;
-                min-height: 40px;
-                padding: 0 12px;
-                border: 0;
-                border-top: 1px solid var(--line);
-                border-radius: 0 0 var(--radius-card) var(--radius-card);
-                background: transparent;
-                color: var(--link);
-                font: inherit;
-                font-size: 12.5px;
-                font-weight: var(--w-medium);
-                text-align: left;
-                cursor: pointer;
-            }
-            .add-row:hover {
-                background: var(--hover);
-            }
-            .add-row svg {
-                width: 16px;
-                height: 12px;
-                flex: none;
             }
 
             form.add {
                 display: flex;
                 gap: 6px;
-                padding: 0 8px 8px 12px;
+                padding: 0 16px 10px;
             }
             #welcome form.add {
                 margin-top: 12px;
@@ -676,53 +752,28 @@
                     inset 0 0 0 1px var(--focus);
             }
             .error {
-                margin: 8px 12px 0;
+                margin: 6px 16px 0;
                 font-size: 12px;
                 color: var(--danger);
             }
-            .card .error {
-                margin: 0 12px 10px;
+            .ask .error {
+                margin: 8px 0 0;
+            }
+            .row + .error,
+            .settings .error {
+                margin: 0 16px 10px;
             }
 
-/* Sandboxes. A row is one connection: its state as a dot in the icon column, its name, and the way to end it. */
-            .dot {
-                flex: none;
-                width: 8px;
-                height: 8px;
-                margin: 0 6px 0 4px;
-                border-radius: 50%;
-                background: var(--subtle);
-            }
-            .dot.on {
-                background: var(--ok);
-            }
-            .dot.wait {
-                background: var(--warn);
-                animation: blink 1.2s ease-in-out infinite;
-            }
-            .dot.held {
-                background: var(--warn);
-            }
-            .dot.off {
-                background: var(--danger);
-            }
-            .row .sub .link {
-                padding: 0;
-                font-size: 11.5px;
-            }
-            #connect-more {
-                border-top: 1px solid var(--line);
-                padding-top: 10px;
-            }
+/* Sandboxes: a row is one connection, its face with its state on it, and the way to end it. */
             .connect-hint {
-                padding: 0 12px 8px;
+                padding: 0 16px 8px;
                 font-size: 12px;
             }
 
-/* Activity: a sentence per call, newest first, straight on the page. History is read, not handled. */
+/* Activity: a sentence per call, newest first. History is read, not handled. */
             .log {
                 margin: 0;
-                padding: 0 12px;
+                padding: 8px 16px 0;
                 list-style: none;
             }
             .log li {
@@ -761,6 +812,12 @@
                 color: var(--muted);
             }
             .log .text {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                min-width: 0;
+            }
+            .log .text > span:last-child {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -779,21 +836,14 @@
                 color: var(--danger);
                 font-size: 11.5px;
             }
-            .log .from {
-                color: var(--subtle);
-                font-weight: var(--w-medium);
-            }
             .log .raw {
                 font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
                 font-size: 11px;
             }
-            #log-more {
-                margin: 4px 0 0 38px;
-            }
 
 /* Welcome, before any sandbox is paired. */
             .welcome {
-                padding: 4px 12px 0;
+                padding: 6px 16px 16px;
             }
             .welcome h2 {
                 margin-bottom: 4px;
@@ -817,22 +867,11 @@
             }
             .steps li::before {
                 content: counter(step);
-                color: var(--heading);
+                color: var(--mark);
                 font-weight: var(--w-strong);
                 font-variant-numeric: tabular-nums;
             }
 
-            footer {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                margin-top: 20px;
-                padding: 10px 18px 12px 28px;
-                border-top: 1px solid var(--line);
-                font-size: 12px;
-                color: var(--muted);
-            }
             .switch {
                 display: inline-flex;
                 align-items: center;
@@ -860,7 +899,7 @@
                 width: 12px;
                 height: 12px;
                 border-radius: 50%;
-                background: var(--card);
+                background: var(--canvas);
                 box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
                 transition: transform 0.15s;
             }
@@ -871,7 +910,20 @@
                 transform: translateX(10px);
                 background: var(--knob-on);
             }
-
+            /* A row that is one setting: the whole row turns its switch. */
+            .toggle-row {
+                padding-right: 16px;
+                cursor: pointer;
+                user-select: none;
+            }
+            .settings .row {
+                min-height: 52px;
+                padding-right: 16px;
+            }
+            /* A setting's line is a sentence, so it wraps rather than being cut. */
+            .settings .row .host > span {
+                white-space: normal;
+            }
 
 /* Scripts. A request shows everything there is to decide on; an installed script is a row with its switch. */
             .script-ask .facts {
@@ -932,9 +984,6 @@
             .switch.auto-update input {
                 margin-top: 1px;
             }
-            .script + .script {
-                border-top: 1px solid var(--line);
-            }
             .script-name {
                 padding: 0;
                 border: 0;
@@ -943,24 +992,17 @@
                 text-align: left;
                 cursor: pointer;
             }
-            .row .sub.warn {
-                color: var(--warn);
-            }
-            .icon-btn.armed {
-                color: var(--danger);
-                background: color-mix(in srgb, var(--danger) 14%, transparent);
-            }
             .script-details {
                 display: grid;
                 gap: 4px;
-                padding: 0 12px 12px;
+                padding: 0 16px 12px;
                 font-size: 12px;
             }
             .turn-on {
                 display: grid;
                 justify-items: start;
                 gap: 10px;
-                padding: 12px;
+                padding: 12px 16px;
             }
 
             @keyframes blink {
@@ -969,10 +1011,9 @@
                 }
             }
             @media (prefers-reduced-motion: reduce) {
-                .mark.wait .badge {
+                .wait > .badge {
                     animation: none;
                 }
-                header,
                 .btn,
                 .seg button,
                 .switch input,
@@ -994,7 +1035,7 @@
                 </div>
                 <button id="pause" class="btn" type="button" hidden></button>
             </header>
-            <main>
+            <div id="scroller">
                 <section id="alerts" hidden></section>
                 <section id="welcome" class="welcome" hidden>
                     <h2>Connect a sandbox</h2>
@@ -1009,96 +1050,93 @@
                     </form>
                     <div id="pair-error" class="error" hidden></div>
                 </section>
-                <section id="passwords">
-                    <h2 class="label">Passwords</h2>
-                    <div class="card passwords-card">
-                        <p id="passwords-lead" class="passwords-lead"></p>
-                        <p id="passwords-detail" class="passwords-detail muted" hidden></p>
-                        <div id="passwords-actions" class="passwords-actions"></div>
-                        <div id="passwords-error" class="error" hidden></div>
-                    </div>
-                </section>
-                <section id="sites">
-                    <div id="here" class="card" hidden></div>
-                    <h2 class="label">Allowed sites</h2>
+                <nav id="tabs" class="tabs" role="tablist" aria-label="Sections" hidden>
+                    <button class="tab" type="button" role="tab" id="tab-sites" data-tab="sites" aria-controls="sites">
+                        Sites <span id="count-sites" class="count"></span>
+                    </button>
+                    <button class="tab" type="button" role="tab" id="tab-sandboxes" data-tab="sandboxes" aria-controls="sandboxes">
+                        Sandboxes <span id="count-sandboxes" class="count"></span><span id="alarm-sandboxes" class="alarm" hidden></span>
+                    </button>
+                    <button class="tab" type="button" role="tab" id="tab-scripts" data-tab="scripts" aria-controls="scripts" hidden>
+                        Scripts <span id="count-scripts" class="count"></span><span id="alarm-scripts" class="alarm" hidden></span>
+                    </button>
+                    <button class="tab" type="button" role="tab" id="tab-activity" data-tab="activity" aria-controls="activity">Activity</button>
+                    <button class="tab gear" type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="settings" aria-label="Settings" title="Settings">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M2.5 4.5h5M10.5 4.5h3M2.5 11.5h2M7.5 11.5h6" />
+                            <circle cx="9" cy="4.5" r="1.6" />
+                            <circle cx="6" cy="11.5" r="1.6" />
+                        </svg>
+                    </button>
+                </nav>
+                <section id="sites" class="panel" role="tabpanel" aria-labelledby="tab-sites" hidden>
                     <div id="site-notes"></div>
-                    <div class="card">
-                        <div id="site-list"></div>
-                        <button id="add-open" class="add-row" type="button">
-                            <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 1.5v9M3.5 6h9" /></svg>
-                            Add a site
+                    <form id="find-form" class="find" autocomplete="off">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="m10.4 10.4 3.4 3.4" /></svg>
+                        <input id="find-site" type="text" placeholder="Find or add a site" spellcheck="false" aria-label="Find or add a site" />
+                    </form>
+                    <div id="add-error" class="error" hidden></div>
+                    <div id="here"></div>
+                    <div id="site-list" class="list"></div>
+                </section>
+                <section id="sandboxes" class="panel" role="tabpanel" aria-labelledby="tab-sandboxes" hidden>
+                    <div class="panel-head">
+                        <button id="connect-open" class="btn small" type="button" aria-expanded="false" aria-controls="connect-more">
+                            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+                            Connect another
                         </button>
-                        <form id="add-form" class="add" autocomplete="off" hidden>
-                            <input id="add-site" type="text" placeholder="example.com" spellcheck="false" aria-label="Site to allow" />
-                            <button class="btn small" type="submit">Allow reading</button>
-                        </form>
-                        <div id="add-error" class="error" hidden></div>
                     </div>
+                    <div id="connect-more" hidden>
+                        <p class="connect-hint muted">In that sandbox, open <b>Capabilities</b> and press <b>Connect this browser</b>. Off intentic.dev, paste the code it shows:</p>
+                        <form id="connect-form" class="add" autocomplete="off">
+                            <input id="connect-code" type="text" placeholder="ixb1_…" spellcheck="false" aria-label="Connection code" />
+                            <button class="btn small primary" type="submit">Connect</button>
+                        </form>
+                        <div id="connect-error" class="error" hidden></div>
+                    </div>
+                    <div id="sandbox-list" class="list"></div>
                 </section>
                 <!-- Scripts the agent wrote and the person installed: they run on every visit to their sites. -->
-                <section id="scripts" hidden>
-                    <h2 class="label">Scripts</h2>
-                    <div class="card">
-                        <div id="script-list"></div>
-                    </div>
+                <section id="scripts" class="panel" role="tabpanel" aria-labelledby="tab-scripts" hidden>
+                    <div id="script-list" class="list"></div>
                 </section>
-                <section id="workspace" hidden>
-                    <h2 class="label">Where it works</h2>
-                    <div class="card">
-                        <div class="row work-row">
-                            <span id="work-in" class="seg" role="radiogroup" aria-label="Where your agent works"></span>
-                        </div>
-                        <p class="work-hint muted"><span id="work-hint"></span></p>
-                    </div>
-                </section>
-                <!-- The optional downloads permission: a file the agent's click downloads goes into its sandbox. -->
-                <section id="downloads" hidden>
-                    <h2 class="label">Downloads</h2>
-                    <div class="card">
-                        <label class="row toggle-row" title="Only files from your agent's own window. Your own downloads are never read.">
-                            <span class="host">
-                                <span class="name">Save my agent's downloads</span>
-                                <span class="sub">Into its sandbox, not your Downloads folder</span>
-                            </span>
-                            <span class="switch"><input id="downloads-on" type="checkbox" /></span>
-                        </label>
-                        <div id="downloads-error" class="error" hidden></div>
-                    </div>
-                </section>
-                <!-- Every sandbox this browser serves, one row each, and the way to add one more. -->
-                <section id="sandboxes" hidden>
-                    <h2 class="label">Sandboxes</h2>
-                    <div class="card">
-                        <div id="sandbox-list"></div>
-                        <button id="connect-open" class="add-row" type="button" aria-expanded="false" aria-controls="connect-more">
-                            <svg viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8 1.5v9M3.5 6h9" /></svg>
-                            Connect another sandbox
-                        </button>
-                        <div id="connect-more" hidden>
-                            <p class="connect-hint muted">
-                                In that sandbox, open <b>Capabilities</b>, choose this browser and press <b>Connect this browser</b>. On intentic.dev this
-                                popup opens with its request; anywhere else, paste the code it shows:
-                            </p>
-                            <form id="connect-form" class="add" autocomplete="off">
-                                <input id="connect-code" type="text" placeholder="ixb1_…" spellcheck="false" aria-label="Connection code" />
-                                <button class="btn small" type="submit">Connect</button>
-                            </form>
-                            <div id="connect-error" class="error" hidden></div>
-                        </div>
-                    </div>
-                </section>
-                <section id="activity" hidden>
-                    <h2 class="label">Activity</h2>
+                <section id="activity" class="panel" role="tabpanel" aria-labelledby="tab-activity" hidden>
                     <ul id="log" class="log"></ul>
-                    <button id="log-more" class="link" type="button" hidden></button>
                 </section>
-            </main>
-            <footer id="footer">
-                <label class="switch" title="Opens this popup by itself when your agent asks for a site, or asks you something on a page you cannot see, instead of only marking the icon.">
-                    <input id="open-on-ask" type="checkbox" />
-                    <span>Pop up when my agent asks</span>
-                </label>
-            </footer>
+                <section id="settings" class="panel settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+                    <div id="workspace" class="row">
+                        <span class="host">
+                            <span class="name">Where it works</span>
+                            <span id="work-hint" class="sub"></span>
+                        </span>
+                        <span id="work-in" class="seg" role="radiogroup" aria-label="Where your agent works"></span>
+                    </div>
+                    <label class="row toggle-row">
+                        <span class="host">
+                            <span class="name">Pop up when it asks</span>
+                            <span class="sub">Opens this popup when an agent needs your answer</span>
+                        </span>
+                        <span class="switch"><input id="open-on-ask" type="checkbox" /></span>
+                    </label>
+                    <!-- The optional downloads permission: a file the agent's click downloads goes into its sandbox. -->
+                    <label id="downloads" class="row toggle-row" title="Only files from your agent's own window. Your own downloads are never read.">
+                        <span class="host">
+                            <span class="name">Save its downloads</span>
+                            <span class="sub">Into its sandbox, not your Downloads folder</span>
+                        </span>
+                        <span class="switch"><input id="downloads-on" type="checkbox" /></span>
+                    </label>
+                    <div id="downloads-error" class="error" hidden></div>
+                    <div id="passwords" class="row">
+                        <span class="host">
+                            <span class="name">Passwords</span>
+                            <span id="passwords-detail" class="sub"></span>
+                        </span>
+                        <span id="passwords-actions" class="buttons"></span>
+                    </div>
+                    <div id="passwords-error" class="error" hidden></div>
+                </section>
+            </div>
         </div>
         <script src="popup.js"></script>
     </body>

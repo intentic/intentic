@@ -70,8 +70,8 @@ export const scriptRequestCard = (request: ScriptRequestView, who: string, refre
     ];
     return h(
         "div",
-        { class: "card ask script-ask" },
-        h("div", { class: "eyebrow" }, h("span", { text: `${who} wants to ${update ? "update" : "install"} a script` })),
+        { class: "ask script-ask" },
+        h("div", { class: "eyebrow" }, h("span", { class: "words", text: `${who} wants to ${update ? "update" : "install"} a script` })),
         h("div", { class: "title" }, h("span", { text: `${request.name}${request.version === "" ? "" : ` ${request.version}`}` })),
         h("p", { class: request.description === "" ? "reason muted" : "reason", text: request.description === "" ? "It gave no description." : request.description }),
         h("div", { class: "facts" }, ...facts),
@@ -215,14 +215,16 @@ const turnOn = (state: PopupState, refresh: () => Promise<void>): HTMLElement | 
     }
 };
 
-export const renderScripts = (state: PopupState, refresh: () => Promise<void>): void => {
+// Draws the Scripts tab and answers whether there is one: while some script is installed, or a sandbox's card lets
+// its agent write them.
+export const renderScripts = (state: PopupState, refresh: () => Promise<void>): boolean => {
     const wanted = state.sandboxes.some((sandbox) => sandbox.scopes.scripts === "on");
     const { rows } = state.scripts;
-    show(byId("scripts"), wanted || rows.length > 0);
     const intro = turnOn(state, refresh);
     const list: HTMLElement[] = rows.map((row) => scriptRow(row, refresh));
     if (rows.length === 0 && intro === undefined) {
         list.push(h("p", { class: "empty", text: "None yet. When your agent writes one, it asks you here first." }));
     }
     byId("script-list").replaceChildren(...(intro === undefined ? [] : [intro]), ...list);
+    return wanted || rows.length > 0;
 };

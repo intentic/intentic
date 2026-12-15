@@ -23,6 +23,9 @@ const KEY_SANDBOXES = "sandboxes";
 // Per sandbox, under `scopes:<sandbox>`: one key each, so two sandboxes pushing their switches at once never write
 // over each other.
 const KEY_SCOPES_OF = "scopes:";
+// Per sandbox, under `logo:<sandbox>`: the logo its daemon handed over (tools/presentation.ts), an image data URL of up to
+// ~150 kB, kept apart from the list of pairings so reading those never carries the pictures.
+const KEY_LOGO_OF = "logo:";
 const KEY_MODES = "modes";
 const KEY_PAUSED = "paused";
 const KEY_LOG = "log";
@@ -53,6 +56,7 @@ const WindowIdSchema = number().int();
 const BoundsSchema = object({ left: number(), top: number(), width: number(), height: number() });
 const AskingSchema = object({ id: string(), sandbox: string(), tabId: number(), origin: string(), question: string(), at: number() });
 const PendingSchema = object({ sandbox: string(), origin: string(), reason: string(), at: number() });
+const LogoSchema = string().startsWith("data:image/");
 
 // Which paired sandbox something belongs to: its URL without a trailing slash, so a code that carries one and a code
 // that does not name the same sandbox.
@@ -257,7 +261,25 @@ export const store = {
             const next = at === -1 ? [...list, sandbox] : list.map((paired, index) => (index === at ? sandbox : paired));
             await chrome.storage.local.set({ [KEY_SANDBOXES]: next });
         }),
-    // Forgets one sandbox: its token, its switches, the site its agent asked for, its window. The others are untouched.
+    // What the sandbox's owner calls it now (tools/presentation.ts), over the name its pairing code carried.
+    rename: async (key: SandboxKey, name: string): Promise<void> =>
+        await locked(async () => {
+            const renamed = sandboxKey(key);
+            const list = await readSandboxes();
+            await chrome.storage.local.set({ [KEY_SANDBOXES]: list.map((paired) => (sandboxKey(paired.url) === renamed ? { ...paired, name } : paired)) });
+        }),
+    // One sandbox's logo, as its daemon last handed it over; none for one that has none, or never said.
+    logo: async (key: SandboxKey): Promise<string | undefined> => {
+        const name = `${KEY_LOGO_OF}${sandboxKey(key)}`;
+        const kept = LogoSchema.safeParse((await chrome.storage.local.get([name]))[name]);
+        return kept.success ? kept.data : undefined;
+    },
+    setLogo: async (key: SandboxKey, logo: string | undefined): Promise<void> => {
+        const name = `${KEY_LOGO_OF}${sandboxKey(key)}`;
+        await (logo === undefined ? chrome.storage.local.remove([name]) : chrome.storage.local.set({ [name]: logo }));
+    },
+    // Forgets one sandbox: its token, its switches, its logo, the site its agent asked for, its window. The others are
+    // untouched.
     forgetSandbox: async (key: SandboxKey): Promise<void> =>
         await locked(async () => {
             const forgotten = sandboxKey(key);
@@ -266,7 +288,7 @@ export const store = {
                 [KEY_SANDBOXES]: list.filter((paired) => sandboxKey(paired.url) !== forgotten),
                 [KEY_REQUESTS]: (await readRequests()).filter((request) => request.sandbox !== forgotten),
             });
-            await chrome.storage.local.remove([`${KEY_SCOPES_OF}${forgotten}`]);
+            await chrome.storage.local.remove([`${KEY_SCOPES_OF}${forgotten}`, `${KEY_LOGO_OF}${forgotten}`]);
             const windows = await readAgentWindows();
             delete windows[forgotten];
             await chrome.storage.session.set({ [KEY_AGENT_WINDOWS]: windows });

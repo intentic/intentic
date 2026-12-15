@@ -2,9 +2,10 @@ import type { PopupState } from "../background/messages.js";
 import type { Settings } from "../background/settings.js";
 import { byId, h, send, show } from "./dom.js";
 
-// The popup's "Where it works": whether the agent opens its pages in a window of its own, behind the person's
-// (background/agent-window.ts), or in the tab in front of them, as it did before 2026-10-28. Each sandbox's agent has a
-// window of its own, and its row under "Sandboxes" (sandboxes-section.ts) is where "Show its window" brings it in front.
+// The popup's "Where it works", a row in its Settings tab: whether the agent opens its pages in a window of its own,
+// behind the person's (background/agent-window.ts), or in the tab in front of them, as it did before 2026-10-28. Each
+// sandbox's agent has a window of its own, and its row in the Sandboxes tab (sandboxes-section.ts) is where "Show its
+// window" brings it in front.
 
 export const saveSettings = async (settings: Settings, change: Partial<Settings>, refresh: () => Promise<void>): Promise<void> => {
     await send({ type: "settings", settings: { ...settings, ...change } });
@@ -32,13 +33,14 @@ export const renderWorkspace = (state: PopupState, refresh: () => Promise<void>)
         });
         group.append(option);
     }
+    // The picked answer's line, under the row's name.
     const own = state.settings.workIn === "own-window";
     const several = state.sandboxes.length > 1;
     byId("work-hint").textContent = own
         ? several
-            ? "Each sandbox's agent opens a window of its own behind yours, so the tab you are using is never taken over. Move one to a spare screen to watch it work."
-            : "It opens behind your windows, so the tab you are using is never taken over. Move its window to a spare screen to watch it work."
+            ? "Each agent opens a window of its own, behind yours"
+            : "It opens a window of its own, behind yours"
         : several
-          ? "They work in the tab in front of you, and open pages there, so you see every step. With several sandboxes at work, one may move the tab another is on."
-          : "It works in the tab in front of you, and opens pages there, so you see every step.";
+          ? "In the tab in front of you, where one agent may move another's"
+          : "In the tab in front of you, where you watch";
 };

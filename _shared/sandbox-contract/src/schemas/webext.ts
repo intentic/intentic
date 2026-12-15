@@ -137,6 +137,12 @@ export const WebExtMediaAnswerSchema = union([
 ]);
 export type WebExtMediaAnswer = z.infer<typeof WebExtMediaAnswerSchema>;
 
+// (2026-12-15) What a paired browser is told about the sandbox it serves (webextPresentationUrl), so its popup can show
+// the sandbox the way the app's switcher does: what the owner calls it and its logo, an image data URL. Both null until
+// the sandbox has heard them from the platform once (its GET /system/presentation copy, which only members may read).
+export const WebExtPresentationSchema = object({ name: string().nullable(), image: string().nullable() });
+export type WebExtPresentation = z.infer<typeof WebExtPresentationSchema>;
+
 // The extension collecting a sandbox file for a page's file input (webextFileUrl): the ticket the daemon added to the
 // `upload_file` call, and nothing else. The bytes come back as the answer's body, the file's name in its
 // `x-intentic-name` header; a refusal comes back as `{ ok: false, message }`.

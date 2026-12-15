@@ -21,6 +21,7 @@ test("POST /system/webext/grants-changed refreshes the browser and rechecks need
             logger: unstubbed("logger", { info: () => undefined }),
             secretTickets: unstubbed("secretTickets", {}),
             fileTickets: unstubbed("fileTickets", {}),
+            presentation: unstubbed("presentation", {}),
         })["POST /system/webext/grants-changed"],
     );
     const response = await app.request("/system/webext/grants-changed", { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } });

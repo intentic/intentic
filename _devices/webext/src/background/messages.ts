@@ -124,6 +124,8 @@ export interface SandboxState {
     readonly scopes: WebExtScopes;
     // Whether its agent's own window is open, for that row's "Show its window".
     readonly agentWindowOpen: boolean;
+    // Its logo, an image data URL its daemon handed over (tools/presentation.ts); none draws its name's first letter instead.
+    readonly logo: string | undefined;
 }
 
 export interface PopupState {

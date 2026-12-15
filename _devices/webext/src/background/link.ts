@@ -3,6 +3,7 @@ import { WEBEXT_HEARTBEAT_MS, webextConnectUrl } from "@intentic/sandbox-contrac
 import { dialPeer, PEER_LINK_BACKOFF, peerLinkSilenceMs, type PeerLink } from "@intentic/sandbox-contract/peer-dial";
 import { RPCHandler } from "@orpc/server/websocket";
 import { tellPopup } from "./messages.js";
+import { refreshPresentation } from "./tools/presentation.js";
 import { createWebExtRouter } from "./router.js";
 import { type SandboxKey, sandboxKey, sandboxName, store } from "./store.js";
 
@@ -34,6 +35,8 @@ const dial = (key: SandboxKey): PeerLink => {
             const socket = new WebSocket(webextConnectUrl(sandbox.url));
             // Heard before the dialler's own listeners, so by the time the popup asks, the link reads as it now is.
             socket.addEventListener("open", tellPopup);
+            // Its name and logo, for the popup, read once the sandbox answers (tools/presentation.ts).
+            socket.addEventListener("open", () => void refreshPresentation(key));
             socket.addEventListener("close", tellPopup);
             tellPopup();
             return { socket };

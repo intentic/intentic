@@ -355,6 +355,8 @@ export const RAW_ROUTES = {
     // for this browser and one host, handed back on the browser's own request rather than over the tool socket.
     "POST /system/webext/secret": { auth: "door", control: "never" },
     "POST /system/webext/grants-changed": { auth: "door", control: "never" },
+    // The sandbox's name and logo, for the browser's popup to draw it by (2026-12-15).
+    "GET /system/webext/presentation": { auth: "door", control: "never" },
     // A picture, video or file the agent saved from a page in that browser, as the raw body, onto the artifacts shelf;
     // and one shelf file going the other way, for a ticket the daemon added to the agent's `upload_file` call.
     "POST /system/webext/media": { auth: "door", control: "never", lane: "bulk" },

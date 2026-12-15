@@ -68,6 +68,7 @@ export const UNSERVED = {
     "GET /system/sync/changes": NOT_THE_EDITORS,
     "GET /system/sync/ssh": NOT_THE_EDITORS,
     "GET /system/webext/connect": NOT_THE_EDITORS,
+    "GET /system/webext/presentation": NOT_THE_EDITORS,
     "GET /wallet/history": NOT_THE_EDITORS,
     "GET /wallet/status": NOT_THE_EDITORS,
     "GET /webchat/widget.js": OFF_SITE,

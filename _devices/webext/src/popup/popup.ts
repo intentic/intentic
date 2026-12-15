@@ -1,19 +1,24 @@
 import type { WebExtGrant, WebExtScopes } from "@intentic/sandbox-contract/webext";
-import { describeCall } from "../background/activity.js";
 import { POPUP_CHANGED, type PopupState } from "../background/messages.js";
 import { originPattern, sandboxOwnOrigin, siteOf } from "../background/policy.js";
 import { DEFAULT_SETTINGS } from "../background/settings.js";
-import type { ActivityEntry, Asking, PendingAccess } from "../background/store.js";
+import type { Asking, PendingAccess } from "../background/store.js";
 import { tickTimes, when } from "./times.js";
-import { button, byId, favicon, h, icon, type IconName, say, send, show } from "./dom.js";
+import { button, byId, favicon, h, icon, type IconName, sandboxFace, say, send, show } from "./dom.js";
+import { renderActivity } from "./activity-section.js";
 import { renderDownloads } from "./downloads-section.js";
 import { renderPasswords } from "./passwords-section.js";
 import { renderScripts, scriptRequestCard } from "./scripts-section.js";
 import { agentOf, listed, pairSandbox, renderSandboxes, sandboxLabel, wirePasteForm, wireSandboxes } from "./sandboxes-section.js";
+import { domainOf } from "./site-order.js";
+import { renderTabs, wireTabs } from "./popup-tabs.js";
 import { renderWorkspace, saveSettings } from "./workspace-section.js";
 
 // Answers, in order: is the agent waiting on me, is it connected, what can it touch, what has it done, how do I stop
-// it. Every permission widening happens here, not in the worker: chrome.permissions.request needs a user gesture,
+// it. What waits on the person sits above the tabs, whichever is open; the rest is one tab each (Sites, Sandboxes,
+// Scripts while there are any, Activity, Settings), so a list that grows long scrolls inside its own tab instead of
+// pushing everything after it out of reach (2026-12-15; before, the popup was one long page of eight sections).
+// Every permission widening happens here, not in the worker: chrome.permissions.request needs a user gesture,
 // which only the popup has, so nothing the sandbox says can add to the grant list on its own. That is also why each
 // click handler below calls `chrome.permissions.request` before its first await: an await in front of it spends the
 // gesture, and Chrome then refuses without asking.
@@ -23,33 +28,28 @@ const modeLabel = (mode: WebExtGrant["mode"]): string => (mode === "act" ? "read
 // Hands the pick to the worker, then asks Chrome. Chrome closes this popup the moment its own dialog takes focus
 // (crbug.com/40721470), so nothing after the request is sure to run: the worker files the mode once Chrome holds the
 // site (background/site-grants.ts), never before. Sent, not awaited, since an await in front of the request would
-// spend the click.
-const allow = async (origin: string, mode: WebExtGrant["mode"], error?: HTMLElement): Promise<void> => {
+// spend the click. Answers whether Chrome granted it.
+const allow = async (origin: string, mode: WebExtGrant["mode"], error?: HTMLElement): Promise<boolean> => {
     void send({ type: "allow", origin, mode });
     const granted = await chrome.permissions.request({ origins: [origin] });
     if (!granted && error !== undefined) {
         say(error, `The browser did not allow ${siteOf(origin)}, so nothing changed.`);
     }
     await refresh();
+    return granted;
 };
 
-// What each choice means, from the switches on this browser's card, so "Read & act" never promises more than
-// policy.ts will let through.
+// What a choice on a request cannot do, from the switches on this browser's card, so "Read & act" never promises more
+// than policy.ts will let through. Nothing when both choices do what they say.
 // `card` names whose card: "your sandbox" while one is paired, the asking sandbox's name once there are several.
-const modeHint = (scopes: WebExtScopes, card: string): string => {
+const modeHint = (scopes: WebExtScopes, card: string): string | undefined => {
     if (scopes.read !== "on") {
-        return `Reading pages is switched off on this browser's card in ${card}, so neither choice does anything until it is on.`;
+        return `Reading pages is off on this browser's card in ${card}, so neither choice works until it is on.`;
     }
     if (scopes.act !== "on") {
-        return `Clicking and typing is switched off on this browser's card in ${card}, so either choice lets it read only.`;
+        return `Clicking and typing is off on this browser's card in ${card}, so either choice reads only.`;
     }
-    const asks =
-        scopes.confirm === "always"
-            ? `, asking you on the page before every action`
-            : scopes.confirm === "sensitive"
-              ? `; it still checks with you before passwords, payments or deleting`
-              : ``;
-    return `Read & act also lets it click and type${asks}.`;
+    return scopes.confirm === "always" ? `Read & act asks you on the page before every action.` : undefined;
 };
 
 // Every paired sandbox's own origin: none is a site to allow, and the tab in front on one is not offered as one.
@@ -99,13 +99,28 @@ const renderHeader = (state: PopupState): void => {
           : "Stop the agent from doing anything in this browser";
 };
 
-const askCard = (pending: PendingAccess, scopes: WebExtScopes | undefined, who: string, card: string): HTMLElement => {
-    const error = h("div", { class: "error" });
-    show(error, false);
+// Who is asking, as the eyebrow of a request says it: with several sandboxes paired, that sandbox's face leads it.
+const eyebrow = (state: PopupState, sandbox: string, words: string, at: number): HTMLElement => {
+    const paired = state.sandboxes.length > 1 ? state.sandboxes.find((each) => each.url === sandbox) : undefined;
     return h(
         "div",
-        { class: "card ask" },
-        h("div", { class: "eyebrow" }, h("span", { text: `${who} is asking for` }), when(pending.at, false)),
+        { class: "eyebrow" },
+        ...(paired === undefined ? [] : [sandboxFace(paired, { tiny: true })]),
+        h("span", { class: "words", text: words }),
+        when(at, false),
+    );
+};
+
+const askCard = (state: PopupState, pending: PendingAccess): HTMLElement => {
+    const error = h("div", { class: "error" });
+    show(error, false);
+    const scopes = scopesOf(state, pending.sandbox);
+    const card = state.sandboxes.length > 1 ? sandboxLabel(state, pending.sandbox) : "your sandbox";
+    const hint = scopes === undefined ? undefined : modeHint(scopes, card);
+    return h(
+        "div",
+        { class: "ask" },
+        eyebrow(state, pending.sandbox, `${agentOf(state, pending.sandbox)} is asking for`, pending.at),
         h("div", { class: "title" }, favicon(pending.origin), h("span", { text: siteOf(pending.origin), title: pending.origin })),
         h("p", {
             class: pending.reason === "" ? "reason muted" : "reason",
@@ -120,17 +135,17 @@ const askCard = (pending: PendingAccess, scopes: WebExtScopes | undefined, who: 
             button("Read & act", "primary", () => void allow(pending.origin, "act", error)),
         ),
         error,
-        ...(scopes === undefined ? [] : [h("p", { class: "hint", text: modeHint(scopes, card) })]),
+        ...(hint === undefined ? [] : [h("p", { class: "hint", text: hint })]),
     );
 };
 
 // A question the agent is waiting on, asked on a page that may be in its own window behind theirs: answered here, the
 // panel on the page is taken down (background/asking.ts); "Show me" brings that page in front instead.
-const askingCard = (asking: Asking, who: string): HTMLElement =>
+const askingCard = (state: PopupState, asking: Asking): HTMLElement =>
     h(
         "div",
-        { class: "card ask" },
-        h("div", { class: "eyebrow" }, h("span", { text: `${who} is asking` }), when(asking.at, false)),
+        { class: "ask" },
+        eyebrow(state, asking.sandbox, `${agentOf(state, asking.sandbox)} is asking`, asking.at),
         h("div", { class: "title" }, favicon(asking.origin), h("span", { text: siteOf(asking.origin), title: asking.origin })),
         h("p", { class: "reason", text: asking.question }),
         h(
@@ -141,19 +156,18 @@ const askingCard = (asking: Asking, who: string): HTMLElement =>
             button("Show me", "plain", () => void send({ type: "show", tabId: asking.tabId })),
             button("Allow", "primary", () => void send({ type: "answer", id: asking.id, allow: true }).then(refresh)),
         ),
-        h("p", { class: "hint", text: "It is asked on the page too: answer whichever is nearer." }),
     );
 
 // What connecting the offered sandbox means, said against what is already here: nothing, a renewal of the same
 // sandbox, or one more beside the others.
 const offerReason = (state: PopupState, offered: NonNullable<PopupState["offered"]>): string => {
     if (offered.paired) {
-        return "It is connected already. Connecting again gives it a fresh key; nothing else changes.";
+        return "It is connected already: connecting again gives it a fresh key, nothing else.";
     }
     const others = state.sandboxes.map((sandbox) => sandbox.name);
     return others.length === 0
-        ? "Its agent will work in this browser only on the sites you allow here, and you can pause or disconnect it at any time."
-        : `It joins ${listed(others)}: its agent works on the same sites you allow here, under the switches on its own card, in a window of its own.`;
+        ? "Its agent works in this browser only on the sites you allow here, until you pause or disconnect it."
+        : `It joins ${listed(others)} on the same sites, under the switches on its own card, in a window of its own.`;
 };
 
 // Where an offer comes from, beside the name, which is the offering page's own word: the sandbox's address, and the page
@@ -169,9 +183,9 @@ const offerCard = (state: PopupState, offered: NonNullable<PopupState["offered"]
     say(error, offered.failed);
     return h(
         "div",
-        { class: "card ask" },
-        h("div", { class: "eyebrow" }, h("span", { text: offered.paired ? "Your sandbox wants to connect again" : "A sandbox wants to connect" })),
-        h("div", { class: "title" }, favicon(`${new URL(offered.url).origin}/*`), h("span", { text: offered.name, title: offered.url })),
+        { class: "ask" },
+        h("div", { class: "eyebrow" }, h("span", { class: "words", text: offered.paired ? "Your sandbox wants to connect again" : "A sandbox wants to connect" })),
+        h("div", { class: "title" }, sandboxFace({ name: offered.name }, { tiny: true }), h("span", { text: offered.name, title: offered.url })),
         h("p", { class: "reason muted", text: offerSource(offered) }),
         h("p", { class: "reason muted", text: offerReason(state, offered) }),
         h(
@@ -186,30 +200,26 @@ const offerCard = (state: PopupState, offered: NonNullable<PopupState["offered"]
     );
 };
 
-// A line with its icon in the icon column: the header already says the state, this says what it means for you.
-const notice = (kind: "paused" | "offline" | "info", glyph: IconName, title: string, body: string): HTMLElement =>
-    h("div", { class: `note ${kind}` }, icon(glyph), h("p", {}, h("strong", { text: title }), ` ${body}`));
+// A line with its icon in the icon column, its first words the fact and the rest what it means for you.
+const notice = (className: string, glyph: IconName, title: string, body: string): HTMLElement =>
+    h("div", { class: className }, icon(glyph), h("p", {}, h("strong", { text: title }), ` ${body}`));
 
 // A sandbox's switches by its key; none for one no longer paired, whose request is about to go with it.
 const scopesOf = (state: PopupState, sandbox: string): WebExtScopes | undefined => state.sandboxes.find((each) => each.url === sandbox)?.scopes;
 
-// Paused or unreachable, said once for the whole browser. One sandbox of several offline is said on its own row.
+// Paused or unreachable, said once for the whole browser as a band above the tabs. One sandbox of several offline is
+// said on its own row, and by the red point on the Sandboxes tab.
 const stateNotice = (state: PopupState): HTMLElement | undefined => {
     const several = state.sandboxes.length > 1;
     if (state.paused) {
-        return notice(
-            "paused",
-            "paused",
-            several ? "No agent can do anything here." : "Your agent can't do anything here.",
-            "Everything it asks for is refused until you resume.",
-        );
+        return notice("band paused", "paused", "Paused.", `Everything ${several ? "the agents ask" : "your agent asks"} for is refused until you resume.`);
     }
     if (state.sandboxes.length > 0 && state.sandboxes.every((sandbox) => sandbox.link === "closed")) {
         return notice(
-            "offline",
+            "band offline",
             "offline",
             several ? "Can't reach your sandboxes." : "Can't reach your sandbox.",
-            "It reconnects by itself once the sandbox is running again.",
+            "It reconnects by itself once it is running again.",
         );
     }
     return undefined;
@@ -218,22 +228,21 @@ const stateNotice = (state: PopupState): HTMLElement | undefined => {
 const renderAlerts = (state: PopupState): void => {
     const node = byId("alerts");
     const items: HTMLElement[] = [];
+    const said = stateNotice(state);
+    if (said !== undefined) {
+        items.push(said);
+    }
     if (state.offered !== undefined) {
         items.push(offerCard(state, state.offered));
     }
     for (const asking of state.asking) {
-        items.push(askingCard(asking, agentOf(state, asking.sandbox)));
+        items.push(askingCard(state, asking));
     }
     for (const pending of state.pending) {
-        const card = state.sandboxes.length > 1 ? sandboxLabel(state, pending.sandbox) : "your sandbox";
-        items.push(askCard(pending, scopesOf(state, pending.sandbox), agentOf(state, pending.sandbox), card));
+        items.push(askCard(state, pending));
     }
     for (const request of state.scripts.requests) {
         items.push(scriptRequestCard(request, agentOf(state, request.sandbox), refresh));
-    }
-    const said = stateNotice(state);
-    if (said !== undefined) {
-        items.push(said);
     }
     node.replaceChildren(...items);
     show(node, items.length > 0);
@@ -241,6 +250,27 @@ const renderAlerts = (state: PopupState): void => {
 
 const renderWelcome = (state: PopupState): void => {
     show(byId("welcome"), state.sandboxes.length === 0 && state.offered === undefined);
+};
+
+// ── Sites ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// Sites of one domain side by side (api.intentic.dev beside app.intentic.dev), then by name.
+const bySite = (a: WebExtGrant, b: WebExtGrant): number => {
+    const [siteA, siteB] = [siteOf(a.origin), siteOf(b.origin)];
+    return domainOf(siteA).localeCompare(domainOf(siteB)) || siteA.localeCompare(siteB);
+};
+
+// What was typed into "Find or add a site", as the site it names: an origin pattern, or why it is none.
+const typedSite = (state: PopupState, typed: string): { readonly origin: string } | { readonly refusal: string } => {
+    const origin = originPattern(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+    const site = origin === undefined ? "" : siteOf(origin);
+    if (typed === "" || origin === undefined || (!site.includes(".") && !site.startsWith("localhost"))) {
+        return { refusal: `Type a site like github.com or https://example.com.` };
+    }
+    if (sandboxOrigins(state).has(origin)) {
+        return { refusal: `That is one of your sandboxes itself, which no agent works on.` };
+    }
+    return { origin };
 };
 
 const segment = (grant: WebExtGrant): HTMLElement => {
@@ -265,182 +295,104 @@ const segment = (grant: WebExtGrant): HTMLElement => {
     return group;
 };
 
+// An allowed site: its name, how far it may go there, and the way to take it back.
+const grantRow = (grant: WebExtGrant, sub?: string): HTMLElement => {
+    const site = siteOf(grant.origin);
+    const remove = h("button", { class: "icon-btn", title: `Remove ${site}` }, icon("remove"));
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove ${site}`);
+    remove.addEventListener("click", () => void send({ type: "revoke", origin: grant.origin }).then(refresh));
+    const host = h("div", { class: "host" }, h("span", { class: "name", text: site, title: `${grant.origin} — ${modeLabel(grant.mode)}` }));
+    if (sub !== undefined) {
+        host.append(h("span", { class: "sub here", text: sub }));
+    }
+    return h("div", { class: "row" }, favicon(grant.origin), host, segment(grant), remove);
+};
+
+// A site not allowed yet, offered with both choices: the tab in front, or what was typed into the field. Two equal
+// buttons, since this is a suggestion and the popup's one loud surface is the agent's own request.
+const offerRow = (origin: string, sub: string): HTMLElement => {
+    const error = byId("add-error");
+    const take = (mode: WebExtGrant["mode"]) => () =>
+        void allow(origin, mode, error).then((granted) => {
+            if (granted) {
+                clearFind();
+            }
+        });
+    return h(
+        "div",
+        { class: "row" },
+        favicon(origin),
+        h("div", { class: "host" }, h("span", { class: "name", text: siteOf(origin), title: origin }), h("span", { class: "sub", text: sub })),
+        h("div", { class: "buttons" }, button("Read", "plain", take("read"), "small"), button("Read & act", "plain", take("act"), "small")),
+    );
+};
+
 // What a switch on a sandbox's card does to the list, said above it rather than inside it. The sites are the same for
 // every sandbox, the switches are each sandbox's own, so with several the note names the ones it is true of.
 const siteNotes = (state: PopupState): HTMLElement[] => {
     const readOff = state.sandboxes.filter((sandbox) => sandbox.scopes.read !== "on");
     const actOff = state.sandboxes.filter((sandbox) => sandbox.scopes.read === "on" && sandbox.scopes.act !== "on");
-    const one = state.sandboxes.length === 1;
+    const where = (off: typeof readOff): string =>
+        state.sandboxes.length === 1 ? "on this browser's card in your sandbox" : `on this browser's card in ${listed(off.map((sandbox) => sandbox.name))}`;
     const notes: HTMLElement[] = [];
     if (readOff.length > 0) {
-        notes.push(
-            notice(
-                "info",
-                "info",
-                one ? "Reading pages is off." : `Reading pages is off in ${listed(readOff.map((sandbox) => sandbox.name))}.`,
-                one
-                    ? "It is switched off on this browser's card in your sandbox, so these sites do nothing until it is on."
-                    : "It is switched off on this browser's card there, so these sites do nothing for that agent until it is on.",
-            ),
-        );
+        notes.push(notice("note", "info", "Reading pages is off", `${where(readOff)}, so these sites do nothing there for now.`));
     }
     if (actOff.length > 0 && state.grants.some((grant) => grant.mode === "act")) {
-        notes.push(
-            notice(
-                "info",
-                "info",
-                one ? "Clicking and typing is off." : `Clicking and typing is off in ${listed(actOff.map((sandbox) => sandbox.name))}.`,
-                one
-                    ? "It is switched off on this browser's card in your sandbox, so every site works as read only for now."
-                    : "It is switched off on this browser's card there, so every site works as read only for that agent for now.",
-            ),
-        );
+        notes.push(notice("note", "info", "Clicking and typing is off", `${where(actOff)}, so every site works as read only there.`));
     }
     return notes;
 };
 
-const renderSites = (state: PopupState, here: string | undefined): void => {
-    const section = byId("sites");
-    show(section, state.sandboxes.length > 0 || state.grants.length > 0);
-    const grants = state.grants.toSorted((a, b) => siteOf(a.origin).localeCompare(siteOf(b.origin)));
+let here: string | undefined;
 
-    // The tab in front, when it is a site nobody allowed yet: the quickest way to allow one is to be on it.
-    const card = byId("here");
-    // Left out while a request is waiting: that card is the decision in front of the person, and one is enough.
-    const offerHere = here !== undefined && state.pending.length === 0 && !grants.some((grant) => grant.origin === here);
-    const error = byId("add-error");
-    card.replaceChildren();
-    if (offerHere) {
-        // Two equal choices: this is a suggestion, and the popup's one loud surface is the agent's own request.
-        card.append(
-            h(
-                "div",
-                { class: "offer" },
-                favicon(here),
-                h("span", { class: "name", text: siteOf(here), title: here }),
-                h("span", { class: "sub", text: "This tab isn't allowed" }),
-                h(
-                    "div",
-                    { class: "buttons" },
-                    button("Read", "plain", () => void allow(here, "read", error), "small"),
-                    button("Read & act", "plain", () => void allow(here, "act", error), "small"),
-                ),
-            ),
-        );
-    }
-    show(card, offerHere);
-
+const renderSites = (state: PopupState): void => {
+    const grants = state.grants.toSorted(bySite);
     byId("site-notes").replaceChildren(...siteNotes(state));
+    const typed = byId<HTMLInputElement>("find-site").value.trim();
+    const needle = typed.toLowerCase();
 
-    const rows: HTMLElement[] = [];
-    for (const grant of grants) {
-        const remove = h("button", { class: "icon-btn", title: `Remove ${siteOf(grant.origin)}` }, icon("remove"));
-        remove.type = "button";
-        remove.setAttribute("aria-label", `Remove ${siteOf(grant.origin)}`);
-        remove.addEventListener("click", () => void send({ type: "revoke", origin: grant.origin }).then(refresh));
-        const host = h(
-            "div",
-            { class: "host" },
-            h("span", { class: "name", text: siteOf(grant.origin), title: `${grant.origin} — ${modeLabel(grant.mode)}` }),
-        );
-        if (grant.origin === here) {
-            host.append(h("span", { class: "sub here", text: "This tab" }));
-        }
-        rows.push(h("div", { class: "row" }, favicon(grant.origin), host, segment(grant), remove));
+    // Above the list: the tab in front, allowed (its row, lifted out) or not (the quickest way to allow a site is to
+    // be on it), and what was typed when it is a site not on the list. The tab in front is left out while a request
+    // is waiting, since that card is the decision in front of the person and one is enough, and while searching.
+    const lifted: HTMLElement[] = [];
+    const front = needle === "" ? here : undefined;
+    const frontGrant = grants.find((grant) => grant.origin === front);
+    if (frontGrant !== undefined) {
+        lifted.push(grantRow(frontGrant, "This tab"));
+    } else if (front !== undefined && state.pending.length === 0) {
+        lifted.push(offerRow(front, "This tab isn't allowed"));
     }
-    if (grants.length === 0) {
-        rows.push(
-            h("p", {
-                class: "empty",
-                text: offerHere
-                    ? "None yet. Allow this tab above, or your agent will ask when it needs a site."
-                    : "None yet. Your agent asks when it needs a site, or open one and allow it here.",
-            }),
-        );
+    const named = needle === "" ? undefined : typedSite(state, typed);
+    if (named !== undefined && "origin" in named && !grants.some((grant) => grant.origin === named.origin)) {
+        lifted.push(offerRow(named.origin, "Not allowed yet"));
+    }
+    byId("here").replaceChildren(...lifted);
+
+    const shown = grants.filter((grant) => grant !== frontGrant && (needle === "" || siteOf(grant.origin).toLowerCase().includes(needle)));
+    const rows: HTMLElement[] = shown.map((grant) => grantRow(grant));
+    if (grants.length === 0 && lifted.length === 0) {
+        rows.push(h("p", { class: "empty", text: "None yet. Your agent asks when it needs a site, or type one above." }));
+    } else if (needle !== "" && shown.length === 0 && lifted.length === 0) {
+        rows.push(h("p", { class: "empty", text: "No allowed site matches." }));
     }
     byId("site-list").replaceChildren(...rows);
 };
 
-const LOG_SHORT = 5;
-const LOG_LONG = 60;
-let logExpanded = false;
-
-const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
-const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-// An entry as a sentence. Entries written before activity.ts hold the call's JSON and its failure in one string,
-// `{"ref":"e9"} — refused: …`, cut at 300 characters; those are read back through the same sentences when they parse.
-const sentence = (entry: ActivityEntry): { text: string; note: string | undefined; raw: boolean } => {
-    if (entry.tool === "owner") {
-        return { text: `You ${lowerFirst(entry.detail)}`, note: undefined, raw: false };
-    }
-    if (entry.note !== undefined || !entry.detail.startsWith("{")) {
-        return { text: upperFirst(entry.detail), note: entry.note, raw: false };
-    }
-    const cut = entry.detail.indexOf("} — ");
-    const json = cut === -1 ? entry.detail : entry.detail.slice(0, cut + 1);
-    const note = cut === -1 ? undefined : entry.detail.slice(cut + 4);
-    try {
-        const args = JSON.parse(json) as Record<string, unknown>;
-        // The old record kept a fill's length as "<86 characters>"; describeCall counts the text it is given.
-        const typed = /^<(\d+) characters>$/.exec(String(args["text"] ?? ""));
-        return { text: describeCall(entry.tool, typed === null ? args : { ...args, text: "x".repeat(Number(typed[1])) }), note, raw: false };
-    } catch {
-        // Cut mid-value at 300 characters, so it no longer parses: shown as it was written, which is what it said.
-        return { text: `${entry.tool} ${json}`, note, raw: true };
+const clearFind = (): void => {
+    byId<HTMLInputElement>("find-site").value = "";
+    say(byId("add-error"), undefined);
+    if (current !== undefined) {
+        renderSites(current);
     }
 };
 
-// The line's words, led by whose agent it was once several sandboxes share this browser. A connection's line names its
-// sandbox already.
-const entryText = (state: PopupState, entry: ActivityEntry, text: string, raw: boolean): HTMLElement => {
-    const line = h("span", { class: raw ? "text raw" : "text", title: text });
-    if (state.sandboxes.length > 1 && entry.sandbox !== undefined && entry.tool !== "connection") {
-        const from = sandboxLabel(state, entry.sandbox);
-        line.title = `${from}: ${text}`;
-        line.append(h("span", { class: "from", text: from }), " ");
-    }
-    line.append(text);
-    return line;
-};
-
-const renderActivity = (state: PopupState): void => {
-    const section = byId("activity");
-    show(section, state.sandboxes.length > 0 || state.log.length > 0);
-    const shown = state.log.slice(0, logExpanded ? LOG_LONG : LOG_SHORT);
-    const rows = shown.map((entry) => {
-        const { text, note, raw } = sentence(entry);
-        const kind = entry.tool === "owner" ? "you" : entry.tool === "connection" ? "sys" : entry.ok ? "ok" : "bad";
-        // A tick for a call that worked, a cross for one that did not, and a dot for what you or the link did.
-        const sign = kind === "ok" ? icon("done") : kind === "bad" ? icon("failed") : h("span", { class: "pip" });
-        const row = h("li", { class: kind }, h("span", { class: "sign" }, sign), entryText(state, entry, text, raw), when(entry.at, true));
-        if (!entry.ok && note !== undefined && note !== "") {
-            // The refusal's first sentence is the fact ("Not allowed on mail.google.com."); the rest is advice written
-            // for the agent, kept in the tooltip.
-            row.append(h("span", { class: "note-line", text: upperFirst(note.split(/(?<=\.)\s/)[0] ?? note), title: note }));
-        }
-        return row;
-    });
-    if (rows.length === 0) {
-        rows.push(
-            h(
-                "li",
-                { class: "sys" },
-                h("span", { class: "sign" }, h("span", { class: "pip" })),
-                h("span", { class: "text", text: "Nothing yet. What the agent does here shows up as it happens." }),
-            ),
-        );
-    }
-    byId("log").replaceChildren(...rows);
-    const more = byId<HTMLButtonElement>("log-more");
-    const hiddenCount = Math.min(state.log.length, LOG_LONG) - shown.length;
-    show(more, logExpanded || hiddenCount > 0);
-    more.textContent = logExpanded ? "Show less" : `Show ${hiddenCount} more`;
-};
-
-const renderFooter = (state: PopupState): void => {
-    show(byId("footer"), state.sandboxes.length > 0);
+const renderSettings = (state: PopupState): void => {
     byId<HTMLInputElement>("open-on-ask").checked = state.settings.openOnAsk;
+    renderWorkspace(state, refresh);
+    renderDownloads(state);
+    renderPasswords(state, refresh);
 };
 
 let current: PopupState | undefined;
@@ -449,32 +401,31 @@ let busy: Promise<void> | undefined;
 let again = false;
 
 // The site of the tab in front, when Chrome names it: `activeTab` does once the person clicks the toolbar icon, and
-// a popup that opened by itself (an agent's request) gets nothing, which simply leaves the "this tab" card out.
+// a popup that opened by itself (an agent's request) gets nothing, which simply leaves the "this tab" row out.
 const tabInFront = async (sandboxes: ReadonlySet<string>): Promise<string | undefined> => {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const pattern = originPattern(tab?.url);
+    const [inFront] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const pattern = originPattern(inFront?.url);
     return pattern === undefined || sandboxes.has(pattern) ? undefined : pattern;
 };
 
 const draw = async (): Promise<void> => {
     const state = await send<PopupState>({ type: "state" });
-    const here = await tabInFront(sandboxOrigins(state));
+    const front = await tabInFront(sandboxOrigins(state));
     current = state;
+    here = front;
     // Redraws only when something changed: replacing a button under a pointer mid-click loses the click.
-    const key = JSON.stringify([state, here, logExpanded]);
+    const key = JSON.stringify([state, front]);
     if (key !== drawn) {
         drawn = key;
         renderHeader(state);
         renderAlerts(state);
         renderWelcome(state);
-        renderPasswords(state, refresh);
-        renderSites(state, here);
-        renderScripts(state, refresh);
-        renderWorkspace(state, refresh);
-        renderDownloads(state);
+        renderSites(state);
+        const scripts = renderScripts(state, refresh);
         renderSandboxes(state, refresh);
         renderActivity(state);
-        renderFooter(state);
+        renderSettings(state);
+        renderTabs(state, scripts);
     }
     tickTimes();
 };
@@ -498,8 +449,48 @@ const refresh = async (): Promise<void> => {
     }
 };
 
+const wireFind = (): void => {
+    const form = byId<HTMLFormElement>("find-form");
+    const input = byId<HTMLInputElement>("find-site");
+    const error = byId("add-error");
+    input.addEventListener("input", () => {
+        say(error, undefined);
+        if (current !== undefined) {
+            renderSites(current);
+        }
+    });
+    input.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && input.value !== "") {
+            event.preventDefault();
+            clearFind();
+        }
+    });
+    // Enter on a site not on the list allows it to read, the careful choice; Read & act is one press on its row.
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (current === undefined || input.value.trim() === "") {
+            return;
+        }
+        const named = typedSite(current, input.value.trim());
+        if ("refusal" in named) {
+            say(error, named.refusal);
+            return;
+        }
+        if (current.grants.some((grant) => grant.origin === named.origin)) {
+            return;
+        }
+        void allow(named.origin, "read", error).then((granted) => {
+            if (granted) {
+                clearFind();
+            }
+        });
+    });
+};
+
 const wire = (): void => {
     wirePasteForm("pair-form", "pair-code", "pair-error", refresh);
+    wireTabs();
+    wireFind();
 
     byId<HTMLButtonElement>("pause").addEventListener("click", () => {
         if (current !== undefined) {
@@ -507,54 +498,9 @@ const wire = (): void => {
         }
     });
 
-    const addForm = byId<HTMLFormElement>("add-form");
-    const addInput = byId<HTMLInputElement>("add-site");
-    const addOpen = byId<HTMLButtonElement>("add-open");
-    addOpen.addEventListener("click", () => {
-        const opening = addForm.hidden !== false;
-        show(addForm, opening);
-        if (opening) {
-            addInput.focus();
-        }
-    });
-    addForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const error = byId("add-error");
-        const typed = addInput.value.trim();
-        const origin = originPattern(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
-        const site = origin === undefined ? "" : siteOf(origin);
-        if (typed === "" || origin === undefined || (!site.includes(".") && !site.startsWith("localhost"))) {
-            say(error, `Type a site like github.com or https://example.com.`);
-            return;
-        }
-        if (current !== undefined && sandboxOrigins(current).has(origin)) {
-            say(error, `That is one of your sandboxes itself, which no agent works on.`);
-            return;
-        }
-        say(error, undefined);
-        void allow(origin, "read", error).then(() => {
-            if (current?.grants.some((grant) => grant.origin === origin) === true) {
-                addInput.value = "";
-                show(addForm, false);
-            }
-        });
-    });
-
-    byId<HTMLButtonElement>("log-more").addEventListener("click", () => {
-        logExpanded = !logExpanded;
-        void refresh();
-    });
-
     byId<HTMLInputElement>("open-on-ask").addEventListener("change", (event) => {
         void saveSettings(current?.settings ?? DEFAULT_SETTINGS, { openOnAsk: (event.target as HTMLInputElement).checked }, refresh);
     });
-
-    // The header only needs an edge once something has scrolled under it.
-    const header = byId("header");
-    const edge = (): void => {
-        header.classList.toggle("scrolled", window.scrollY > 0);
-    };
-    window.addEventListener("scroll", edge, { passive: true });
 
     // Follows the worker while open, never on a timer: what it stores (a request arriving, the agent's next call, a
     // pause from another window), and what it holds in memory and tells (a sandbox's socket opening or dropping).
@@ -564,12 +510,12 @@ const wire = (): void => {
             void refresh();
         }
     });
-    // A site Chrome grants or takes back from its own menu, and the tab in front changing, for the "this tab" card.
+    // A site Chrome grants or takes back from its own menu, and the tab in front changing, for the "this tab" row.
     chrome.permissions.onAdded.addListener(() => void refresh());
     chrome.permissions.onRemoved.addListener(() => void refresh());
     chrome.tabs.onActivated.addListener(() => void refresh());
-    chrome.tabs.onUpdated.addListener((_id, change, tab) => {
-        if (tab.active === true && change.url !== undefined) {
+    chrome.tabs.onUpdated.addListener((_id, change, updated) => {
+        if (updated.active === true && change.url !== undefined) {
             void refresh();
         }
     });

@@ -7,6 +7,7 @@ import {
     type WebExtFileRefusal,
     WebExtFileRequestSchema,
     type WebExtMediaAnswer,
+    type WebExtPresentation,
     type WebExtSecretAnswer,
     WebExtSecretRequestSchema,
     WebExtSessionExportSchema,
@@ -204,14 +205,30 @@ const createWebExtGrantsChangedRoute =
         return c.json({ ok: true });
     };
 
+// The sandbox's name and logo, for the browser's popup to draw it by (2026-12-15), from the copy the daemon keeps
+// (system/presentation/): the paired browser holds no member session, so GET /system/presentation is not its to read.
+// Both null until the sandbox has heard them from the platform once.
+export const createWebExtPresentationRoute =
+    (services: Pick<Services, "webexts" | "presentation">) =>
+    async (c: Context): Promise<Response> => {
+        const id = await bearerPeer(services.webexts, c);
+        if (id instanceof Response) {
+            return id;
+        }
+        const held = await services.presentation.held();
+        return c.json({ name: held?.name ?? null, image: held?.image ?? null } satisfies WebExtPresentation, 200);
+    };
+
 // A browser's credential doors: `session` moves a site sign-in in, `lend` moves one back out, `secret` hands it one stored
 // secret to type for a ticket the daemon gave it (secret-tickets.ts); `media` stores what it saved from a page and `file`
-// hands it one shelf file for a ticket (file-tickets.ts); and `grants-changed`, its allowed sites moving.
-export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets">) => ({
+// hands it one shelf file for a ticket (file-tickets.ts); `grants-changed`, its allowed sites moving; and `presentation`,
+// the sandbox's name and logo for its popup.
+export const webextRawRoutes = defineRawRoutes((services: WebExtRoutesDeps & Pick<Services, "secretTickets" | "fileTickets" | "presentation">) => ({
     "POST /system/webext/session": createWebExtSessionRoute(services),
     "POST /system/webext/lend": createWebExtLendRoute(services),
     "POST /system/webext/secret": createWebExtSecretRoute(services),
     "POST /system/webext/grants-changed": createWebExtGrantsChangedRoute(services),
     "POST /system/webext/media": createWebExtMediaRoute(services),
     "POST /system/webext/file": createWebExtFileRoute(services),
+    "GET /system/webext/presentation": createWebExtPresentationRoute(services),
 }));

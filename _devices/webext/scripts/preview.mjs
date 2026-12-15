@@ -11,13 +11,19 @@ const dist = join(here, "..", "dist");
 
 // The state a listing screenshot should show: connected, working, and something waiting for the person, all
 // visible at once. The other states are for design work: preview.html#asking, #scripts, #paused, #offline, #quiet, #front,
-// #offered, #welcome, and with two sandboxes paired #several, #another (a second one offering to connect).
+// #offered, #welcome, and with two sandboxes paired #several, #another (a second one offering to connect), #many (a
+// long site list). Add ?tab=sites|sandboxes|scripts|activity|settings to open on that tab.
 const now = Date.now();
 const SANDBOX = "https://sandbox-4f2a91c7b8e0.intentic.dev";
 const SECOND = "https://sandbox-9c03d5e1a27b.intentic.dev";
 const scopes = { read: "on", act: "on", screenshot: "off", cookies: "off", scripts: "off", confirm: "sensitive" };
+// Sample logos, as a sandbox's daemon hands them over: image data URLs (an owner's upload, or a preset SVG).
+const svgLogo = (fill, body) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${fill}"/>${body}</svg>`)}`;
+const LOGO = svgLogo("#2a1f14", '<path d="M16 6c3 4.3 4.6 8 4.6 11.4 0 3-1.5 5.6-4.6 7.6-3.1-2-4.6-4.6-4.6-7.6C11.4 14 13 10.3 16 6z" fill="#e07b27"/>');
+const LOGO_2 = svgLogo("#1d3b5c", '<path d="M8 22 14 10l4 7 3-4 4 9z" fill="#8fc1ff"/>');
 const working = {
-    sandboxes: [{ url: SANDBOX, name: "intentic", link: "open", scopes, agentWindowOpen: true }],
+    sandboxes: [{ url: SANDBOX, name: "intentic", link: "open", scopes, agentWindowOpen: true, logo: LOGO }],
     grants: [
         { origin: "https://github.com/*", mode: "act" },
         { origin: "https://acme.atlassian.net/*", mode: "act" },
@@ -51,14 +57,46 @@ const working = {
 const several = {
     ...working,
     sandboxes: [
-        { url: SANDBOX, name: "intentic", link: "open", scopes, agentWindowOpen: true },
-        { url: SECOND, name: "marketing", link: "closed", scopes: { ...scopes, act: "off" }, agentWindowOpen: false },
+        { url: SANDBOX, name: "intentic", link: "open", scopes, agentWindowOpen: true, logo: LOGO },
+        { url: SECOND, name: "marketing", link: "closed", scopes: { ...scopes, act: "off" }, agentWindowOpen: false, logo: LOGO_2 },
     ],
     pending: [{ sandbox: SECOND, origin: "https://x.com/*", reason: "To draft the launch thread you asked for.", at: now - 12_000 }],
+};
+// A list the size people's grow to, with the tab in front among them.
+const MANY_SITES = [
+    ["http://192.168.0.103:9120", "act"],
+    ["https://api.intentic.dev", "read"],
+    ["https://api.slack.com", "read"],
+    ["https://app.intentic.dev", "act"],
+    ["https://chatgpt.com", "act"],
+    ["https://chrome.google.com", "act"],
+    ["https://community.fly.io", "act"],
+    ["https://console.cloud.google.com", "act"],
+    ["https://console.firebase.google.com", "act"],
+    ["https://dash.cloudflare.com", "act"],
+    ["https://github.com", "act"],
+    ["https://mail.google.com", "read"],
+    ["https://news.ycombinator.com", "read"],
+    ["https://www.producthunt.com", "act"],
+    ["https://www.reddit.com", "act"],
+    ["https://stripe.com", "read"],
+    ["https://dashboard.stripe.com", "act"],
+    ["https://x.com", "act"],
+    ["https://www.linkedin.com", "read"],
+    ["https://fly.io", "act"],
+    ["https://docs.google.com", "act"],
+    ["https://claude.ai", "act"],
+];
+const many = {
+    ...several,
+    pending: [],
+    sandboxes: [several.sandboxes[0], { ...several.sandboxes[1], link: "open" }],
+    grants: MANY_SITES.map(([origin, mode]) => ({ origin: `${origin}/*`, mode })),
 };
 const STATES = {
     working,
     several,
+    many,
     another: {
         ...working,
         pending: [],
@@ -118,7 +156,7 @@ const STATES = {
     offline: {
         ...working,
         pending: [],
-        sandboxes: [{ url: SANDBOX, name: "intentic", link: "closed", scopes: { ...scopes, act: "off" }, agentWindowOpen: false }],
+        sandboxes: [{ url: SANDBOX, name: "intentic", link: "closed", scopes: { ...scopes, act: "off" }, agentWindowOpen: false, logo: LOGO }],
     },
     offered: {
         ...working,
@@ -136,21 +174,37 @@ const stub = `<script>
 // popup is allowed to touch.
 const STATES = ${JSON.stringify(STATES)};
 const state = STATES[location.hash.slice(1)] ?? STATES.working;
+// Read, then dropped: a state named like a tab's panel (#scripts) would otherwise scroll the page to that panel.
+history.replaceState(null, "", location.pathname + location.search);
+const openOn = new URLSearchParams(location.search).get("tab");
+if (openOn !== null) {
+    localStorage.setItem("intentic.popup.tab", openOn);
+}
+const listener = { addListener: () => undefined };
 window.chrome = {
     runtime: {
+        id: "preview",
         sendMessage: async (message) => (message.type === "state" ? state : { ok: true }),
         // No favicon cache outside the extension: each site keeps its lettered stand-in.
         getURL: (path) => "about:blank#" + path,
+        onMessage: listener,
     },
-    tabs: { query: async () => [{ id: 1, url: "https://news.ycombinator.com/item?id=1", title: "Hacker News" }] },
+    tabs: {
+        query: async () => [{ id: 1, url: "https://news.ycombinator.com/item?id=1", title: "Hacker News" }],
+        create: async () => undefined,
+        onActivated: listener,
+        onUpdated: listener,
+    },
     // Granted permissions kept for the page's life, so a switch that reads them back (Downloads) stays where it was put.
     permissions: {
         granted: false,
         async request() { return (this.granted = true); },
         async remove() { this.granted = false; return true; },
         async contains() { return this.granted; },
+        onAdded: listener,
+        onRemoved: listener,
     },
-    storage: { onChanged: { addListener: () => undefined } },
+    storage: { onChanged: listener },
 };
 </script>`;
 
@@ -181,7 +235,7 @@ const shot = `<!doctype html>
             b { color: #efe3cd; font-weight: 500; }
             .accent { color: #f59b3f; }
             .mark { width: 64px; height: 64px; margin: 0 0 26px; display: block; }
-            iframe { width: 360px; height: 600px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+            iframe { width: 380px; height: 560px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 30px 80px rgba(0,0,0,.55); }
         </style>
     </head>
     <body>
@@ -196,5 +250,5 @@ const shot = `<!doctype html>
     </body>
 </html>`;
 writeFileSync(join(dist, "store-shot.html"), shot);
-console.log("dist/preview.html: the popup at its real 360px width.");
+console.log("dist/preview.html: the popup at its real 380px width.");
 console.log("dist/store-shot.html: the listing screenshot, at 1280x800.");

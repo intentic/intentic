@@ -54,7 +54,10 @@ flowchart LR
   pending site request, and every tool call acts for the sandbox whose socket it came over: its switches, its window,
   its token for `type_ticket`, `connect_site` and `lend_site`. What the person decides about the browser is shared: the
   allowed sites and their modes, pause, declines and settings. No sandbox's own app is a site any agent may work on.
-  The popup's Sandboxes section lists them, disconnects one at a time, and pairs another.
+  The popup's Sandboxes tab lists them by face, disconnects one at a time, and pairs another. A face is the logo the
+  owner set in the platform, read with the sandbox's name from its `GET /system/webext/presentation` on this browser's
+  token when its socket opens ([`presentation.ts`](src/background/tools/presentation.ts)), or the name's first letter where
+  it has none; a sandbox renamed there takes its new name here too.
 - `policy.ts` decides every call. Chrome's own permission for the site comes first, and only a click in the popup
   grants one, so the agent can only ask (`ask_access`), which opens the popup with its reason (Chrome 127+, else the
   badge alone); a decline holds for 15 minutes. Then the switches on the sandbox's capability card, then the
@@ -212,6 +215,14 @@ flowchart LR
   alarm redials a dropped link, set only while some sandbox is paired, so a browser with none never wakes the worker
   for it. No content script reads storage, so the worker narrows it to the extension's own pages at every start
   (`setAccessLevel`), where the browser offers that; Firefox does not.
+- The popup (2026-12-15; before, one long page of eight sections) is a header with the state and Pause, then what waits
+  on the person (an agent's request or question, a sandbox offering to connect, the browser paused or out of reach),
+  then tabs: Sites, Sandboxes, Scripts while there are any, Activity, and Settings (where it works, popping up, downloads,
+  Passwords). The tab last opened is remembered, and the popup keeps one height, so changing tab never resizes it. Sites
+  lifts the tab in front out of the list, keeps one owner's sites together
+  ([`site-order.ts`](src/popup/site-order.ts)), and has one field that narrows the list or offers the site typed into it.
+  Its ground is the app's overlay surface, not the page canvas: Brave draws a popup's frame square in a cool grey the
+  page cannot round or recolour, and on the near-black canvas that frame cut a bright edge around the popup.
 - The open popup draws again on the event that changed what it shows, never on a timer: a storage write, the worker
   telling it a socket opened or dropped (`tellPopup`, since that lives in the worker's memory), a site granted or taken
   back, the tab in front changing, and its own window coming back into sight. Its "24s ago" times rewrite themselves
@@ -247,13 +258,17 @@ flowchart LR
   into the sandbox.
 - [src/page/overlay.ts](src/page/overlay.ts) — what a tab shows the person: the action banner and the in-page Allow/No question.
 - [src/popup/popup.ts](src/popup/popup.ts) — the popup, where every permission is granted; `preview` renders its states.
-- [src/popup/sandboxes-section.ts](src/popup/sandboxes-section.ts) — the popup's list of paired sandboxes, and pairing another.
+- [src/popup/sandboxes-section.ts](src/popup/sandboxes-section.ts) — the popup's Sandboxes tab: paired sandboxes by face, and pairing another.
+- [src/popup/popup-tabs.ts](src/popup/popup-tabs.ts) — the popup's tabs: which there are, the one open, and their keys.
+- [src/popup/site-order.ts](src/popup/site-order.ts) — the order of the Sites tab: one owner's sites together.
+- [src/popup/activity-section.ts](src/popup/activity-section.ts) — the popup's Activity tab, a sentence per call.
+- [src/background/tools/presentation.ts](src/background/tools/presentation.ts) — each paired sandbox's name and logo, read from the sandbox.
 - [src/background/tools/scripts.ts](src/background/tools/scripts.ts) — the script tools, and the person's answers to install and update requests.
 - [src/background/scripts/header.ts](src/background/scripts/header.ts) — reads a `// ==UserScript==` header, and the rules on `@match` and `@connect`.
 - [src/background/scripts/kept.ts](src/background/scripts/kept.ts) — installed scripts, pending requests, logs and each script's storage.
 - [src/background/scripts/runtime.ts](src/background/scripts/runtime.ts) — registrations, each script's world and its policy, and what a script may say to the worker.
 - [src/background/scripts/view.ts](src/background/scripts/view.ts) — the popup's picture of scripts.
-- [src/popup/scripts-section.ts](src/popup/scripts-section.ts) — the popup's Scripts section: turning scripts on, install requests, the installed list.
+- [src/popup/scripts-section.ts](src/popup/scripts-section.ts) — the popup's Scripts tab and install requests: turning scripts on, the requests, the installed list.
 - [src/popup/line-diff.ts](src/popup/line-diff.ts) — the line diff an update is reviewed as.
 - [src/background/kits/kit.ts](src/background/kits/kit.ts) — what a site kit is, its gates, and the tab it works in.
 - [src/background/kits/chatgpt/chrome-host.ts](src/background/kits/chatgpt/chrome-host.ts) — the ChatGPT kit's Chrome host: what this browser does for the kit's engine in the chatgpt extension.
