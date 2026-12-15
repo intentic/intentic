@@ -1,3 +1,4 @@
+import type { DEVICE_BACKUP_OP_NAMES } from "@intentic/sandbox-contract/schemas/device-backups";
 import {
     type CardlessHost,
     type Device,
@@ -73,7 +74,10 @@ export function useDevices({ poll = true }: { poll?: boolean } = {}): {
 // One string field from a loosely-parsed stream frame, or undefined.
 const frameText = (line: Record<string, unknown>, key: string): string | undefined => (typeof line[key] === `string` ? line[key] : undefined);
 
-// Payload shared by every device-sandbox op, all issued through one streaming call. `onLine` gets progress
+// Backup actions use the sandboxBackups routes.
+type ManagedSandboxOp = Exclude<DeviceSandboxOp, (typeof DEVICE_BACKUP_OP_NAMES)[number]>;
+
+// Payload shared by device-sandbox management ops. `onLine` gets progress
 // as it prints; `hash` is rebuild's digest, `shape`/`when` are set-shape's whole shape and its timing, `resources`
 // the old reshape op's delta (sent only to an agent older than set-shape, see shapeFlow), `to` the older version a
 // rollback goes back to (sent only to an agent advertising `rollback-to`, see rollbackChoices).
@@ -139,11 +143,11 @@ const flowInput = (
 
 // Stands in for the device's own sentence when the op that succeeded took the connection carrying it down: the
 // daemon relaying the call lived in the container the call acted on, so no result frame can ever arrive.
-const severedOutcome = (op: DeviceSandboxOp, slug: string): string =>
+const severedOutcome = (op: ManagedSandboxOp, slug: string): string =>
     op === `remove` ? t(`sandbox.useDevices.removedSevered`, { slug }) : t(`sandbox.useDevices.severed`, { slug, op: OP_WORDS[op]() });
 
 // Each op as the sentence above names it: the op's own name in English, a noun in the reader's language.
-const OP_WORDS: Readonly<Record<DeviceSandboxOp, () => string>> = {
+const OP_WORDS: Readonly<Record<ManagedSandboxOp, () => string>> = {
     start: () => t(`sandbox.useDevices.ops.start`),
     stop: () => t(`sandbox.useDevices.ops.stop`),
     sleep: () => t(`sandbox.useDevices.ops.sleep`),
@@ -221,7 +225,7 @@ const outcomeOf = async (
     throw new DeviceFlowLostError(undefined);
 };
 
-export async function manageDeviceSandbox(hostId: string, slug: string, op: DeviceSandboxOp, payload: DeviceSandboxPayload = {}): Promise<string> {
+export async function manageDeviceSandbox(hostId: string, slug: string, op: ManagedSandboxOp, payload: DeviceSandboxPayload = {}): Promise<string> {
     const input = flowInput(hostId, slug, op, payload);
     const frames = await (payload.at === undefined
         ? sandboxRpc.system.manageDeviceSandbox(input)

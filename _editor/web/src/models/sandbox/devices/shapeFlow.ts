@@ -1,5 +1,5 @@
 import { DEVICE_FEATURE_SET_SHAPE, type DeviceFacts, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
-import type { DeviceSandboxOp, SandboxShapeWhen } from "@intentic/sandbox-contract/schemas/devices";
+import type { SandboxShapeWhen } from "@intentic/sandbox-contract/schemas/devices";
 import { askFrom, type ResourcesForm } from "@intentic/ui/sandbox-resources";
 import { t } from "@intentic/ui/i18n";
 import type { DeviceSandboxPayload } from "./useDevices";
@@ -45,7 +45,7 @@ export const shapeFlow = (
     canShape: boolean,
     running: ResourcesForm,
     refusal: string = tooOldWords(),
-): { readonly op: DeviceSandboxOp; readonly payload: Pick<DeviceSandboxPayload, `shape` | `when` | `resources`> } => {
+): { readonly op: `set-shape` | `forget-shape` | `reshape`; readonly payload: Pick<DeviceSandboxPayload, `shape` | `when` | `resources`> } => {
     if (canShape) {
         return `forget` in intent ? { op: `forget-shape`, payload: {} } : { op: `set-shape`, payload: { shape: contractFields(intent.shape), when: intent.when } };
     }

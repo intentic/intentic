@@ -31,7 +31,7 @@ import { installPerfConsole, installPerfReporter, observeLongFrames } from "./ap
 import { watchDragFrames } from "./app/perf/dragFrames";
 import { markBoot } from "./app/perf/boot";
 import { watchStalledQueries } from "./app/perf/queryStalls";
-import { startRequestRateReports } from "./app/perf/requestRate";
+import { type ReportFields, startRequestRateReports } from "./app/perf/requestRate";
 import { takeCarriedCount } from "./client/transport/muxCarrier";
 import { startStreamMux } from "./client/endpoint/useEndpoint";
 import { windowLabel } from "./lib/windows/windowRole";
@@ -173,9 +173,10 @@ startStreamMux();
 // A period ends when the window goes out of sight, so a hidden window says it on the way out instead of a quarter hour in.
 const requestRates = startRequestRateReports(
     windowLabel,
-    () => {
+    (): ReportFields => {
         const carried = takeCarriedCount();
-        return carried === 0 ? { visible: onScreen.value, siblings: siblingWindows() } : { visible: onScreen.value, siblings: siblingWindows(), carried };
+        const context = { visible: onScreen.value, siblings: siblingWindows() };
+        return carried === 0 ? context : { ...context, carried };
     },
     (fields) => reportClient(`perf.requests`, `daemon calls per window`, { level: `warn`, fields }),
 );

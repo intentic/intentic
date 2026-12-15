@@ -48,7 +48,7 @@ export class FakeMuxSocket extends EventTarget implements MuxSocket {
             this.cancelled.push(message.id);
             return;
         }
-        const init: RequestInit = { method: message.method, headers: message.headers.map(([name, value]) => [name, value]) };
+        const init: RequestInit = { method: message.method, headers: message.headers };
         if (message.body !== undefined) {
             init.body = message.body;
         }

@@ -41,7 +41,7 @@ import { type OpOutcome, syncSaid, verdictSaid } from "./opSaid";
 
 // Which machine op each verb sends; only `resources` differs from its verb name (the kit's word for the
 // form vs. the machine's word for what Apply does).
-const OP: Record<SandboxVerb, DeviceSandboxOp> = {
+const OP = {
     start: `start`,
     stop: `stop`,
     sleep: `sleep`,
@@ -51,7 +51,7 @@ const OP: Record<SandboxVerb, DeviceSandboxOp> = {
     resources: `reshape`,
     logs: `logs`,
     remove: `remove`,
-};
+} as const satisfies Record<SandboxVerb, DeviceSandboxOp>;
 
 // Ops that end this browser's own connection when aimed at the sandbox serving it. `reshape` belongs here like
 // the rest: it recreates the container, so the relay carrying the call dies with it and no result frame can

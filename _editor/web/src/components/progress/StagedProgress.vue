@@ -203,7 +203,7 @@ const spoken = computed(() => [running.value?.label, figure.value].filter((part)
                     <Icon :name="press.icon" class="text-sm" />
                 </button>
             </span>
-            <span v-if="$slots.controls" class="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:basis-auto"><slot name="controls" /></span>
+            <span v-if="$slots[`controls`]" class="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:basis-auto"><slot name="controls" /></span>
         </div>
 
         <!-- Read out once per step, not once per second: the label changes when the step does. -->
