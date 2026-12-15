@@ -15,6 +15,7 @@ import { type RemoteTerminalInfo, useRemoteApi, useRemoteStatus } from "../../..
 import { environmentName, primaryMonitor, remoteSide, type StatusRead, statusWanted, terminalTitle } from "../../../../models/sandbox/devices/remote/remoteOffers";
 import { closeDeviceTerminal, deviceTabName } from "../../../../models/terminal/deviceTerminals";
 import { environmentTitle } from "../machineEnvironments";
+import { FACT_LABEL, FACT_ROW } from "../map/panel";
 import { attachDeviceTerminal, openDeviceTerminal } from "./remoteActions";
 
 const {
@@ -26,7 +27,7 @@ const {
     row: DeviceRow;
     machineKey: string;
     machineName: string;
-    /** Drawn under the side's own row (a computer's page, its side open): titled by what it is, not the side's name again. */
+    /** Drawn in the side's own panel (a computer's page, its side open): one of its facts, not a row naming the side again. */
     underSide?: boolean;
 }>();
 
@@ -142,12 +143,40 @@ const terminalLine = (terminal: RemoteTerminalInfo): string =>
 
 <template>
     <template v-if="side">
-        <Row :description="note" indent>
-            <template #lead="{ mark: size, iconClass }">
-                <Icon v-if="underSide" name="screen" :class="iconClass" aria-hidden="true" />
-                <BrandMark v-else :size="size" :name="title" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="side.blocked !== undefined" />
+        <!-- In the side's own panel it is one of that panel's facts: a label, the two presses, and the shells under them. -->
+        <div v-if="underSide" :class="FACT_ROW">
+            <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.remote`) }}</span>
+            <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div class="flex flex-wrap items-center gap-1">
+                    <Button v-if="side.screen" size="small" tier="boring" :label="t(`sandbox.deviceRemote.screen`)" :disabled="!side.screen.ready" @click="openScreen">
+                        <template #icon><Icon name="screen" /></template>
+                    </Button>
+                    <Button
+                        size="small"
+                        tier="boring"
+                        :label="t(`sandbox.deviceRemote.terminal`)"
+                        :disabled="!side.terminal.ready"
+                        :loading="opening"
+                        @click="openTerminal"
+                    >
+                        <template #icon><Icon name="terminal" /></template>
+                    </Button>
+                </div>
+                <p v-if="note" class="text-2xs text-muted">{{ note }}</p>
+                <p v-if="failure" class="text-xs text-danger">{{ failure }}</p>
+                <div v-for="terminal in side.terminals" :key="terminal.session" class="flex min-w-0 items-center gap-2">
+                    <span class="shrink-0 font-mono text-2xs text-content">{{ terminal.title }}</span>
+                    <span class="min-w-0 flex-1 truncate text-2xs text-muted">{{ terminalLine(terminal) }}</span>
+                    <Button size="small" tier="quiet" :label="t(`sandbox.deviceRemote.attach`)" @click="attach(terminal)" />
+                    <Button size="small" tier="quiet" tone="danger" :label="t(`sandbox.deviceRemote.close`)" @click="closing = terminal" />
+                </div>
+            </div>
+        </div>
+        <Row v-else :description="note" indent>
+            <template #lead="{ mark: size }">
+                <BrandMark :size="size" :name="title" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="side.blocked !== undefined" />
             </template>
-            <template #title>{{ underSide ? t(`sandbox.deviceRemote.title`) : title }}</template>
+            <template #title>{{ title }}</template>
             <template #control>
                 <div class="flex shrink-0 items-center gap-1">
                     <Button

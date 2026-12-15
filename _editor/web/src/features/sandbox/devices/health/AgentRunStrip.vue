@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Button, DeviceRunLog, Icon, type IconName, toneTint } from "@intentic/ui";
+import { Button, DeviceRunLog, Icon, type IconName } from "@intentic/ui";
 import RunCommand from "../../../../components/RunCommand.vue";
+import { strip } from "../map/panel";
 import { spanWords } from "../../../../components/progress/progress";
 import { computed, ref } from "vue";
 import { type AgentRun, agentRunDetail, agentRunTitle } from "../../../../models/sandbox/devices/agentRun";
@@ -41,7 +42,7 @@ const GLYPH = computed(() => (failed.value ? `text-danger` : overdue.value ? `te
     <!-- `alert` when it was refused, the one ending a reader must act on; `status` otherwise. -->
     <div
         class="flex min-w-0 flex-col gap-2"
-        :class="failed ? toneTint(`danger`, undefined, `rounded-lg border px-3 py-2.5`) : undefined"
+        :class="failed ? strip(`danger`) : undefined"
         :role="failed ? `alert` : `status`"
     >
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

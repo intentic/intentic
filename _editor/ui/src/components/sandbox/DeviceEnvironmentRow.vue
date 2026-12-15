@@ -1,5 +1,5 @@
-<!-- One environment of a machine, as both Devices pages draw it: the masthead of a one-environment machine's page, and a
-     row of a many-sided machine's Environments list. -->
+<!-- One environment of a machine as a masthead: the desktop app's Devices window opens on it. The web Devices tab draws
+     the same facts and agent panel as its machine map's side panel (DeviceEnvironment.vue) instead. -->
 <script setup lang="ts" generic="Op extends string">
 import type { MenuItem } from "primevue/menuitem";
 import { computed, ref, shallowRef, type VNode } from "vue";

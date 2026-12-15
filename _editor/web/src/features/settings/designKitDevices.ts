@@ -82,7 +82,7 @@ const KIT_AGENT: AgentPanel = {
     blocked: undefined,
 };
 
-// A machine's masthead (<DeviceEnvironmentRow>), as both Devices pages open on it, carrying the agent above.
+// A machine's masthead (<DeviceEnvironmentRow>), as the desktop app's Devices window opens on it, carrying the agent above.
 export const KIT_MASTHEAD = {
     masthead: true,
     name: `ada-air`,

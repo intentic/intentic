@@ -141,7 +141,7 @@
         "syncPaused": "Sync pausiert",
         "working": "arbeitet…",
         "interruptedUpdate": "Update unterbrochen – Starten stellt es wieder her",
-        "interruptedUpdateHint": "Ein Update wurde unterbrochen und die vorherige Version beiseitegelegt: Starten stellt sie wieder her.",
+        "interruptedUpdateHint": "Update unterbrochen. Starten stellt die vorige Version wieder her.",
         "previousReadyUntil": "Zurücksetzen möglich bis {when}",
         "files": "Dateien",
         "notSyncedHere": "nicht mit diesem Computer synchronisiert",
@@ -158,24 +158,24 @@
         "portsAlone": "{count} bewusst ausgelassen",
         "tunnelOff": "Tunnel aus",
         "idle": "Auf diesem Computer inaktiv",
-        "idleHint": "Sandboxes, die auf anderen Computern laufen oder nicht mehr existieren und deren Dateien und Ports diesen Computer derzeit nicht erreichen: Ihre Synchronisierung ist pausiert oder gestoppt. Trennen oder entfernen Sie sie über ihr ⋯-Menü.",
+        "idleHint": "Ihre Dateien und Ports erreichen diesen Computer nicht mehr.",
         "notSyncing": "synchronisiert nicht",
         "cpuCount": "{count} CPU | {count} CPUs",
         "privileged": "privilegiert",
         "changesOnRestart": "ändert sich beim Neustart",
         "notBackedUp": "nicht gesichert",
-        "createdOnDevice": "auf diesem Gerät erstellt",
-        "changedOnDevice": "auf diesem Gerät geändert",
-        "deletedOnDevice": "auf diesem Gerät gelöscht",
-        "buildOutputOnDevice": "auf diesem Gerät verbliebene Build-Ausgabe",
-        "createdInSandbox": "in der Sandbox erstellt",
+        "createdOnDevice": "hier neu",
+        "changedOnDevice": "hier geändert",
+        "deletedOnDevice": "hier gelöscht",
+        "buildOutputOnDevice": "Build-Dateien hier",
+        "createdInSandbox": "neu in der Sandbox",
         "changedInSandbox": "in der Sandbox geändert",
         "deletedInSandbox": "in der Sandbox gelöscht",
-        "buildOutputInSandbox": "in der Sandbox verbliebene Build-Ausgabe",
+        "buildOutputInSandbox": "Build-Dateien in der Sandbox",
         "folderItself": "der Ordner selbst",
-        "derivedLead": "Ein Verzeichnis, das die Sandbox gelöscht hat, ist hier noch vorhanden, offen gehalten von Build-Ausgabe, die dieses Gerät nie synchronisiert (node_modules, dist, ein Build-Cache). Nichts von Ihnen liegt darin: Leeren Sie es, damit diese Löschung ankommt. | {count} Verzeichnisse, die die Sandbox gelöscht hat, sind hier noch vorhanden, offen gehalten von Build-Ausgabe, die dieses Gerät nie synchronisiert (node_modules, dist, ein Build-Cache). Nichts von Ihnen liegt darin: Leeren Sie sie, damit diese Löschungen ankommen.",
-        "disputedLead": "Ein Pfad wurde seit der letzten Übereinstimmung sowohl auf diesem Gerät als auch in der Sandbox geändert. Deshalb wurde keine der beiden Kopien überschrieben, und er wird nicht mehr synchronisiert. Bringen Sie beide Kopien in Einklang – gleicher Inhalt oder auf beiden Seiten gelöscht –, dann läuft die Synchronisierung von selbst weiter. | {count} Pfade wurden seit der letzten Übereinstimmung sowohl auf diesem Gerät als auch in der Sandbox geändert. Deshalb wurde keine der Kopien überschrieben, und sie werden nicht mehr synchronisiert. Bringen Sie die Kopien in Einklang – gleicher Inhalt oder auf beiden Seiten gelöscht –, dann läuft die Synchronisierung von selbst weiter.",
-        "derivedAndDisputedLead": "{lead} Der andere ist ein echter Konflikt: Beide Seiten haben ihre eigene Kopie. | {lead} Die anderen {count} sind echte Konflikte: Beide Seiten haben ihre eigene Kopie.",
+        "derivedLead": "Ein in der Sandbox gelöschter Ordner hängt hier fest | {count} in der Sandbox gelöschte Ordner hängen hier fest",
+        "disputedLead": "Eine Datei wurde auf beiden Seiten geändert | {count} Dateien wurden auf beiden Seiten geändert",
+        "derivedAndDisputedLead": "Synchronisierung hängt bei {count} Datei | Synchronisierung hängt bei {count} Dateien",
         "portCount": "{count} Port | {count} Ports",
         "portsBusyHere": "{count} Port hier belegt | {count} Ports hier belegt",
         "portsLeftAlone": "{count} Port bewusst ausgelassen | {count} Ports bewusst ausgelassen",
@@ -188,9 +188,9 @@
         "filesSyncHere": "Dateien werden hierher synchronisiert",
         "adoptedFrom": "von hier aus betreut: {side} ist verstummt",
         "keptBy": "auf diesem Computer von {side} gehalten",
-        "portLeftAlone": "nicht auf localhost: bewusst ausgelassen",
-        "portBusy": "nicht auf localhost: ein anderes Programm hier nutzt ihn bereits",
-        "portHeldBy": "nicht auf localhost: {holder} belegt ihn",
+        "portLeftAlone": "absichtlich ausgelassen",
+        "portBusy": "von einem anderen Programm hier belegt",
+        "portHeldBy": "von {holder} belegt",
         "diskFull": "pausiert: Laufwerk fast voll",
         "diskFullHint": "Auf dem Laufwerk sind {free} von {total} frei. Dateisync und Git-Verlauf sind pausiert, damit die Festplatte dieses Computers nicht vollläuft, und laufen von selbst weiter, sobald wieder Platz ist.",
         "historyBehind": "Git-Verlauf in {count} Repo im Rückstand | Git-Verlauf in {count} Repos im Rückstand",
@@ -216,7 +216,8 @@
             "swap": "Angehalten, während diese Sandbox auf diesem Computer aktualisiert oder neu gebaut wird. Der Sync läuft von selbst weiter, sobald die neue Version antwortet.",
             "unreachable": "Angehalten, weil diese Sandbox seit einer Stunde nicht antwortet. Der Sync läuft von selbst weiter, sobald sie antwortet.",
             "other": "Vom Agenten dieses Computers angehalten. Der Sync läuft von selbst weiter."
-        }
+        },
+        "changedBothSides": "auf beiden Seiten geändert"
     },
     "deviceMachine": {
         "capacity": "{memory} · {cpus} Kern | {memory} · {cpus} Kerne"
@@ -285,7 +286,7 @@
         "repository": "Repository"
     },
     "sandboxDeviceDetail": {
-        "devicesAgentDoesntReport": "Der Agent dieses Geräts meldet nicht, welche Pfade das sind. Nach einem Update stehen sie hier."
+        "devicesAgentDoesntReport": "Aktualisieren Sie den Agenten dieses Geräts, um die Dateien zu sehen."
     },
     "sandboxResourcesDialog": {
         "all": "alle",

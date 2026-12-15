@@ -141,7 +141,7 @@
         "syncPaused": "Synchronizacja wstrzymana",
         "working": "pracuje…",
         "interruptedUpdate": "przerwana aktualizacja — Start przywraca poprzednią wersję",
-        "interruptedUpdateHint": "Aktualizacja została przerwana, a poprzednia wersja odłożona na bok: Start ją przywraca.",
+        "interruptedUpdateHint": "Aktualizacja przerwana. Start przywraca poprzednią wersję.",
         "previousReadyUntil": "cofnięcie możliwe do {when}",
         "files": "Pliki",
         "notSyncedHere": "nie synchronizowany z tym komputerem",
@@ -158,24 +158,24 @@
         "portsAlone": "pominięte: {count}",
         "tunnelOff": "tunel wyłączony",
         "idle": "Nieaktywne na tym komputerze",
-        "idleHint": "Piaskownice działające na innych komputerach albo już nieistniejące, których pliki i porty teraz tu nie docierają: synchronizacja jest wstrzymana lub zatrzymana. Odłącz je lub usuń z ich menu ⋯.",
+        "idleHint": "Ich pliki i porty nie docierają już do tego komputera.",
         "notSyncing": "nie synchronizuje",
         "cpuCount": "{count} CPU | {count} CPU | {count} CPU",
         "privileged": "uprzywilejowany",
         "changesOnRestart": "zmiany po restarcie",
         "notBackedUp": "brak kopii zapasowej",
-        "createdOnDevice": "utworzone na tym urządzeniu",
-        "changedOnDevice": "zmienione na tym urządzeniu",
-        "deletedOnDevice": "usunięte na tym urządzeniu",
-        "buildOutputOnDevice": "pozostałości builda na tym urządzeniu",
-        "createdInSandbox": "utworzone w sandboxie",
+        "createdOnDevice": "nowe tutaj",
+        "changedOnDevice": "zmienione tutaj",
+        "deletedOnDevice": "usunięte tutaj",
+        "buildOutputOnDevice": "pliki builda tutaj",
+        "createdInSandbox": "nowe w sandboxie",
         "changedInSandbox": "zmienione w sandboxie",
         "deletedInSandbox": "usunięte w sandboxie",
-        "buildOutputInSandbox": "pozostałości builda w sandboxie",
+        "buildOutputInSandbox": "pliki builda w sandboxie",
         "folderItself": "sam folder",
-        "derivedLead": "Jeden katalog usunięty w sandboxie wciąż tu jest, bo trzymają go pozostałości builda, których to urządzenie nigdy nie synchronizuje (node_modules, dist, cache builda). Nie ma w nim niczego Twojego: wyczyszczenie go pozwoli dokończyć to usunięcie. | {count} katalogi usunięte w sandboxie wciąż tu są, bo trzymają je pozostałości builda, których to urządzenie nigdy nie synchronizuje (node_modules, dist, cache builda). Nie ma w nich niczego Twojego: wyczyszczenie ich pozwoli dokończyć te usunięcia. | {count} katalogów usuniętych w sandboxie wciąż tu jest, bo trzymają je pozostałości builda, których to urządzenie nigdy nie synchronizuje (node_modules, dist, cache builda). Nie ma w nich niczego Twojego: wyczyszczenie ich pozwoli dokończyć te usunięcia.",
-        "disputedLead": "Jedna ścieżka zmieniła się zarówno na tym urządzeniu, jak i w sandboxie, odkąd ostatnio się zgadzały, więc żadna kopia nie została nadpisana, a jej synchronizacja stanęła. Doprowadź obie kopie do zgodności — ta sama zawartość albo brak po obu stronach — a synchronizacja wznowi się sama. | {count} ścieżki zmieniły się zarówno na tym urządzeniu, jak i w sandboxie, odkąd ostatnio się zgadzały, więc żadna kopia nie została nadpisana, a ich synchronizacja stanęła. Doprowadź obie kopie do zgodności — ta sama zawartość albo brak po obu stronach — a synchronizacja wznowi się sama. | {count} ścieżek zmieniło się zarówno na tym urządzeniu, jak i w sandboxie, odkąd ostatnio się zgadzały, więc żadna kopia nie została nadpisana, a ich synchronizacja stanęła. Doprowadź obie kopie do zgodności — ta sama zawartość albo brak po obu stronach — a synchronizacja wznowi się sama.",
-        "derivedAndDisputedLead": "{lead} Pozostała to prawdziwa rozbieżność: obie strony mają własną kopię. | {lead} Pozostałe {count} to prawdziwe rozbieżności: obie strony mają własne kopie. | {lead} Pozostałych {count} to prawdziwe rozbieżności: obie strony mają własne kopie.",
+        "derivedLead": "Folder usunięty w sandboxie utknął tutaj | {count} foldery usunięte w sandboxie utknęły tutaj | {count} folderów usuniętych w sandboxie utknęło tutaj",
+        "disputedLead": "Plik zmieniono po obu stronach | {count} pliki zmieniono po obu stronach | {count} plików zmieniono po obu stronach",
+        "derivedAndDisputedLead": "Synchronizacja utknęła na {count} pliku | Synchronizacja utknęła na {count} plikach | Synchronizacja utknęła na {count} plikach",
         "portCount": "{count} port | {count} porty | {count} portów",
         "portsBusyHere": "{count} port zajęty tutaj | {count} porty zajęte tutaj | {count} portów zajętych tutaj",
         "portsLeftAlone": "{count} port pominięty | {count} porty pominięte | {count} portów pominiętych",
@@ -188,9 +188,9 @@
         "filesSyncHere": "pliki synchronizują się tutaj",
         "adoptedFrom": "zarządzany stąd: {side} przestał odpowiadać",
         "keptBy": "utrzymywany przez {side} na tym komputerze",
-        "portLeftAlone": "nie na localhost: celowo pominięty",
-        "portBusy": "nie na localhost: używa go już inny program na tym komputerze",
-        "portHeldBy": "nie na localhost: zajmuje go {holder}",
+        "portLeftAlone": "celowo pominięty",
+        "portBusy": "używa go inny program tutaj",
+        "portHeldBy": "zajmuje go {holder}",
         "diskFull": "wstrzymane: dysk prawie pełny",
         "diskFullHint": "Na dysku zostało {free} wolnego z {total}. Synchronizacja plików i historii git jest wstrzymana, żeby nie zapełnić dysku tego komputera, i wznowi się sama, gdy znów będzie miejsce.",
         "historyBehind": "historia git opóźniona w {count} repozytorium | historia git opóźniona w {count} repozytoriach | historia git opóźniona w {count} repozytoriach",
@@ -216,7 +216,8 @@
             "swap": "Wstrzymane na czas aktualizacji lub przebudowy tego sandboxa na tym komputerze. Synchronizacja wznowi się sama, gdy nowa wersja odpowie.",
             "unreachable": "Wstrzymane, bo ten sandbox nie odpowiada od godziny. Synchronizacja wznowi się sama, gdy odpowie.",
             "other": "Wstrzymane przez agenta tego komputera. Synchronizacja wznowi się sama."
-        }
+        },
+        "changedBothSides": "zmienione po obu stronach"
     },
     "deviceMachine": {
         "capacity": "{memory} · {cpus} rdzeń | {memory} · {cpus} rdzenie | {memory} · {cpus} rdzeni"
@@ -285,7 +286,7 @@
         "repository": "Repozytorium"
     },
     "sandboxDeviceDetail": {
-        "devicesAgentDoesntReport": "Agent tego urządzenia nie podaje, które to ścieżki. Po jego aktualizacji pojawią się tutaj."
+        "devicesAgentDoesntReport": "Zaktualizuj agenta tego urządzenia, żeby zobaczyć, które to pliki."
     },
     "sandboxResourcesDialog": {
         "all": "wszystkie",

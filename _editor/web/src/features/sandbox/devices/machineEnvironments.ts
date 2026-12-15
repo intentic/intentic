@@ -1,9 +1,8 @@
 import { deviceDistro } from "@intentic/sandbox-contract/schemas/devices";
 import { userDistrosOf } from "@intentic/sandbox-contract/schemas/hosts";
-import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { RouteLocationRaw } from "vue-router";
-import { deviceDoors, osLabel, osTitle } from "../../../models/sandbox/devices/deviceFacts";
+import { deviceDoors, osLabel } from "../../../models/sandbox/devices/deviceFacts";
 import { capabilityRoute } from "../../../models/sandbox/devices/deviceLinks";
 import type { DeviceRow, MachineRow } from "../../../models/sandbox/devices/deviceRows";
 
@@ -20,24 +19,6 @@ export const environmentIdentity = (row: DeviceRow): string | undefined =>
 
 /** Whether that identity is a door id, which is set in mono; the fallback clause is prose. */
 export const environmentAddressed = (row: DeviceRow): boolean => row.device.hostId !== undefined;
-
-// What the row used to print beside the name, kept for the reader who wants it: the OS in full where it says more
-// than the title does, what shell to type in, where home is, and how this sandbox reaches the environment at all.
-// A card of figures, not a joined line: each fact gets its own label, and one the device never stated drops out.
-export const environmentDetail = (row: DeviceRow): Tip | undefined => {
-    const rows = [
-        { label: t(`sandbox.words.os`), value: osTitle(row.device) ?? `` },
-        { label: t(`sandbox.words.shell`), value: row.device.facts?.shell ?? `` },
-        { label: t(`sandbox.words.home`), value: row.device.facts?.home ?? `` },
-        {
-            label: t(`sandbox.words.access`),
-            value: deviceDoors(row.device)
-                .map((door) => door.name)
-                .join(`, `),
-        },
-    ].filter((fact) => fact.value !== ``);
-    return rows.length === 0 ? undefined : { title: environmentTitle(row), rows };
-};
 
 // A distro the Windows side lists that this sandbox holds NO door into: the ones it does hold are the rows above,
 // and naming them twice is what made this block read as a second environment list. `connect` is the Linux card's

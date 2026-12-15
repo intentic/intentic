@@ -388,13 +388,14 @@ it(`says what a device is when it has no report to show`, () => {
     const text = el.textContent ?? ``;
     expect(text).toContain(`Windows 11 Pro`);
     expect(text).toContain(`x64`);
-    // The shell and the home directory are read once, by somebody about to type into this machine, so they ride
-    // the name's tooltip rather than a fact line every visit has to scan past.
-    expect(text).not.toContain(`PowerShell 7`);
-    // The build number the title strips off joins them there, rather than being lost with the line it rode.
-    expect(hovers(el)).toContain(`OS Windows 11 Pro (build 10.0.26100), Shell PowerShell 7, Home C:\\Users\\ada`);
+    // The shell and the home directory are facts of the side open beside the picture, one label and one value each,
+    // and the build number the title strips off is that side's OS fact rather than being lost.
+    const side = el.querySelector(`section[aria-label="Windows 11 Pro"]`)?.textContent ?? ``;
+    expect(side).toContain(`OSWindows 11 Pro (build 10.0.26100)`);
+    expect(side).toContain(`ShellPowerShell 7`);
+    expect(side).toContain(`HomeC:\\Users\\ada`);
     // The OS doesn't answer the gap: this machine's agent still describes nothing.
-    expect(text).toContain(`never described this machine`);
+    expect(text).toContain(`hasn't reported yet`);
 });
 
 // A machine is usually addressed by its own name, so the masthead would otherwise print `radarsu-rog` as the
@@ -418,8 +419,8 @@ it(`drops a lone machine's door id when its name already is it`, () => {
     // The masthead is the computer and what it is; the OS is its one side's, drawn on the picture and open beside it.
     expect(headline(el)).toBe(`rogx64`);
     expect(el.querySelector(`button[aria-label="Arch Linux"]`)).not.toBeNull();
-    // Dropping the line must not drop the hover it carried: the shell is still one reach away.
-    expect(hovers(el)).toContain(`Shell /bin/zsh, Home /home/ada`);
+    // Dropping the line must not drop what it carried: the shell and home are the open side's facts.
+    expect(el.querySelector(`section[aria-label="Arch Linux"]`)?.textContent ?? ``).toContain(`Shell/bin/zshHome/home/ada`);
     // A door id that is NOT the name is the one thing two environments never share, so its side's row keeps it.
     const other = mount([{ key: `rog`, label: `rog`, hostId: `rog::wsl:Arch`, online: true, platform: `linux` }]);
     expect(other.textContent ?? ``).toContain(`rog::wsl:Arch`);
@@ -435,7 +436,7 @@ it(`hands an offline machine a fresh pairing command without leaving its page`, 
     const text = el.textContent ?? ``;
     // The badge already reads `offline`, so the sentence beside it is the errand alone; the state it was cut
     // from is one hover away. Said four times over, one asleep laptop used to read as four separate problems.
-    expect(text).toContain(`A machine that wakes dials back in by itself.`);
+    expect(text).toContain(`It reconnects by itself when it wakes.`);
     expect(text).not.toContain(`Asleep or offline.`);
     expect(hovers(el)).toContain(`Not answering, Asleep, offline or stopped`);
     // The cheaper of the two ways back, for a machine that is awake with only its agent down.
@@ -461,7 +462,7 @@ it(`hands a maintainer the same fresh pairing command`, async () => {
 it(`offers a member below maintainer the sentence without the pairing`, () => {
     role.value = `writer`;
     const el = mount([asleep()]);
-    expect(el.textContent ?? ``).toContain(`A machine that wakes dials back in by itself.`);
+    expect(el.textContent ?? ``).toContain(`It reconnects by itself when it wakes.`);
     expect(labels(el)).not.toContain(`Reconnect`);
 });
 
@@ -588,11 +589,6 @@ const labels = (el: HTMLElement): string[] => [...el.querySelectorAll(`button, a
 const menuRows = (): string[] =>
     [...document.body.querySelectorAll(`.p-contextmenu a`)].map((row) => (row.textContent ?? ``).trim()).filter((label) => label !== ``);
 
-// Opens the ⋯ on the card named `name`.
-const openRowMenu = async (el: HTMLElement, name: string): Promise<void> => {
-    await cardVerbs(el, name);
-};
-
 // The list's own tick boxes: the one over the list first, then one per row.
 // The selection's tick boxes, not the page's switches (remote access's, drawn as checkbox inputs with the switch role).
 const boxes = (el: HTMLElement): HTMLInputElement[] => [...el.querySelectorAll<HTMLInputElement>(`input[type="checkbox"]:not([role="switch"])`)];
@@ -603,29 +599,29 @@ const granted = (): void => {
     capabilities.value = [{ id: `host-1`, kind: `device`, config: { platform: `linux`, shell: `on`, sandboxes: `on` } }];
 };
 
-// A row carries no verbs in words: the list is acted on by selecting it, and each row keeps one quiet ⋯ whose first
-// item is the power verb its state calls for.
-it(`keeps every verb behind the row's one menu, the power verb first`, async () => {
+// The open sandbox says one verb in words, the power verb its state calls for, on its head; every other verb is
+// behind its one quiet ⋯.
+it(`puts the power verb on the open sandbox and every other verb behind its one menu`, async () => {
     granted();
     const el = mount([managed(true)]);
     const found = labels(el);
-    for (const verb of [`Stop`, `Start`, `Restart`, `Update`, `Roll back`, `Resources…`, `Logs`, `Remove`]) {
+    expect(found).toContain(`Stop`);
+    for (const verb of [`Start`, `Restart`, `Update`, `Roll back`, `Resources…`, `Logs`, `Remove`]) {
         expect(found).not.toContain(verb);
     }
     // The overflow menu is a glyph, named for assistive tech rather than in words on the row.
-    el.querySelector<HTMLButtonElement>(`button[aria-label="More actions"]`)?.click();
+    el.querySelector<HTMLButtonElement>(`section[aria-label] button[aria-label="More actions"]`)?.click();
     await nextTick();
-    expect(menuRows().slice(0, 3)).toEqual([`Stop`, `Restart`, `Logs`]);
+    expect(menuRows().slice(0, 2)).toEqual([`Restart`, `Logs`]);
+    expect(menuRows()).not.toContain(`Stop`);
     expect(menuRows().at(-1)).toBe(`Remove`);
 });
 
-it(`offers Start, and no Stop, on a sandbox that is not running`, async () => {
+it(`offers Start, and no Stop, on a sandbox that is not running`, () => {
     granted();
     const el = mount([managed(false)]);
-    el.querySelector<HTMLButtonElement>(`button[aria-label="More actions"]`)?.click();
-    await nextTick();
-    expect(menuRows()).toContain(`Start`);
-    expect(menuRows()).not.toContain(`Stop`);
+    expect(labels(el)).toContain(`Start`);
+    expect(labels(el)).not.toContain(`Stop`);
 });
 
 // The versions this machine kept, when its agent can go back to any of them: Roll back becomes one row per version, and
@@ -821,7 +817,7 @@ it(`opens on a shape saved for the next restart and applies it as it is`, async 
 it(`says nothing about connecting a device that is already managing its sandboxes`, () => {
     granted();
     const text = mount([managed(true)]).textContent ?? ``;
-    expect(text).not.toContain(`Connect it as a device`);
+    expect(text).not.toContain(`Connect it to manage`);
     expect(text).not.toContain(`Manage sandboxes on this device`);
 });
 
@@ -847,7 +843,7 @@ it(`explains why a sync-only device has no sandbox buttons, and offers the fix`,
     const el = mount([syncOnly()]);
     const text = el.textContent ?? ``;
     // The errand on the page, the reason it exists on hover.
-    expect(text).toContain(`Connect it as a device to start, update and remove its sandboxes from here.`);
+    expect(text).toContain(`Connect it to manage its sandboxes from here.`);
     expect(hovers(el)).toContain(`Sync only, No containers via sync`);
     expect(labels(el)).toContain(`Connect this device`);
     expect(labels(el)).not.toContain(`Restart`);
@@ -910,8 +906,8 @@ it(`titles a sandbox by its folder rather than by a blob of hex`, async () => {
     // The name's hover holds what the card no longer prints: the image the container runs.
     await openTile(el, `radarsu-web-platform-bce57bb9fe3b`);
     expect(hovers(el)).toContain(`Container, Image img:a`);
-    // The exact id is the line under the name, on the card it names.
-    expect(el.querySelector(`section[aria-label="radarsu-web-platform-bce57bb9fe3b"]`)?.textContent ?? ``).toContain(`sandbox-bce57bb9fe3bFiles`);
+    // The exact id is the card's last fact, on the card it names, with its copy button.
+    expect(el.querySelector(`section[aria-label="radarsu-web-platform-bce57bb9fe3b"]`)?.textContent ?? ``).toContain(`IDsandbox-bce57bb9fe3b`);
 });
 
 // Where a sandbox stands on the machine is a word on its card, not a glyph to decode.
@@ -920,9 +916,9 @@ const cardOf = (el: HTMLElement, name: string): string => el.querySelector(`sect
 it(`states each sandbox's standing in a word on its card`, async () => {
     const el = mount([busyMachine()]);
     await openTile(el, `radarsu-web-platform-bce57bb9fe3b`);
-    expect(cardOf(el, `radarsu-web-platform-bce57bb9fe3b`)).toContain(`radarsu-web-platform-bce57bb9fe3b running`);
+    expect(cardOf(el, `radarsu-web-platform-bce57bb9fe3b`)).toContain(`radarsu-web-platform-bce57bb9fe3brunning`);
     await openTile(el, `Unnamed sandbox`);
-    expect(cardOf(el, `sandbox-4c64429cade7`)).toContain(`Unnamed sandbox stopped`);
+    expect(cardOf(el, `sandbox-4c64429cade7`)).toContain(`Unnamed sandboxstopped`);
 });
 
 // A folded card still answers the two questions it is read for, in words: where its files are, and what reached
@@ -932,13 +928,13 @@ it(`folds a sandbox to a card that still says where its files and ports are`, as
     const el = mount([busyMachine()]);
     await openTile(el, `radarsu-web-platform-bce57bb9fe3b`);
     const card = cardOf(el, `radarsu-web-platform-bce57bb9fe3b`);
-    expect(card).toContain(`Files/home/radarsu/intentic/radarsu-web-platform-bce57bb9fe3b`);
+    // Home is `~`, the way a person types it; the full path is the hover and the copy.
+    expect(card).toContain(`Files~/intentic/radarsu-web-platform-bce57bb9fe3b`);
     expect(card).toContain(`Portslocalhost:8788localhost:33177`);
     expect(card).not.toContain(`img:a`);
-    // Files this computer does not keep are said on the line under the name, not given a Files line to say it.
+    // Files this computer does not keep are said where its files would be.
     await openTile(el, `Unnamed sandbox`);
-    expect(cardOf(el, `sandbox-4c64429cade7`)).toContain(`sandbox-4c64429cade7·files not synced here`);
-    expect(cardOf(el, `sandbox-4c64429cade7`)).not.toContain(`Files`);
+    expect(cardOf(el, `sandbox-4c64429cade7`)).toContain(`Filesnot synced to this computer`);
 });
 
 // THE CASE THIS RULE EXISTS FOR. A port the machine itself already uses for something else — a database on 5440 —
@@ -946,7 +942,7 @@ it(`folds a sandbox to a card that still says where its files and ports are`, as
 it(`says a port this machine already uses on a line of its own, with its one fix`, () => {
     granted();
     const el = mount([busyMachine()]);
-    expect(cardOf(el, `radarsu-local-0738cd6b5027`)).toContain(`Ports5440not on localhost: another program here already uses it`);
+    expect(cardOf(el, `radarsu-local-0738cd6b5027`)).toContain(`Ports5440used by another program here`);
     expect(cardOf(el, `radarsu-local-0738cd6b5027`)).not.toContain(`busy here`);
 });
 
@@ -959,8 +955,8 @@ it(`opens the sandbox that wants something and leaves the rest folded`, () => {
         port.port === 5440 ? { ...port, state: `held-by-sandbox` as const, heldBy: `sandbox-bce57bb9fe3b` } : port,
     );
     const text = mount([{ ...machine, report: { ...machine.report!, ports } }]).textContent ?? ``;
-    expect(text).toContain(`/home/radarsu/intentic/radarsu-local-0738cd6b5027`);
-    expect(text).toContain(`not on localhost`);
+    expect(text).toContain(`~/intentic/radarsu-local-0738cd6b5027`);
+    expect(text).toContain(`taken by radarsu-web-platform-bce57bb9fe3b`);
     // Being stopped on purpose is not an errand, so that row stays folded.
     expect(text).not.toContain(`img:c`);
 });
@@ -995,11 +991,11 @@ it(`explains a conflict instead of counting it, and names the files it is about`
     const text = mount([conflicted()]).textContent ?? ``;
     // The badge still summarises on the closed line; the count is Mutagen's own total.
     expect(text).toContain(`10 conflicts`);
-    expect(text).toContain(`neither copy was overwritten`);
-    expect(text).toContain(`Make the two copies match`);
+    // One line says what happened; each path says its own half of it.
+    expect(text).toContain(`10 files were changed on both sides`);
     expect(text).toContain(`.claude/settings.json`);
-    expect(text).toContain(`changed on this device`);
-    expect(text).toContain(`deleted on this device`);
+    expect(text).toContain(`changed on both sides`);
+    expect(text).toContain(`deleted here · changed in sandbox`);
     // Two of ten shown; the rest is counted rather than implied away.
     expect(text).toContain(`and 8 more`);
 });
@@ -1018,8 +1014,8 @@ it(`says why a list is missing rather than counting rows it does not have`, () =
             },
         ]).textContent ?? ``;
     expect(text).toContain(`10 conflicts`);
-    expect(text).toContain(`neither copy was overwritten`);
-    expect(text).toContain(`doesn't report which paths`);
+    expect(text).toContain(`10 files were changed on both sides`);
+    expect(text).toContain(`to see which files`);
     expect(text).not.toContain(`and 10 more`);
 });
 
@@ -1573,11 +1569,11 @@ it(`says which half of desktop sync each device holds`, async () => {
     await select(`host-1`);
     expect(el.textContent ?? ``).not.toContain(`syncing files and ports`);
     await openPart(`side:laptop`);
-    expect(hovers(el)).toContain(`desktop sync`);
+    expect(el.textContent ?? ``).toContain(`Accessdesktop sync`);
     await select(`colleague`);
     expect(el.textContent ?? ``).not.toContain(`mirroring ports`);
     await openPart(`side:colleague`);
-    expect(hovers(el)).toContain(`ports only`);
+    expect(el.textContent ?? ``).toContain(`Accessports only`);
 });
 
 // Opening this tab paints the list restored from the last visit before the first read lands. Ageing that reading
@@ -1933,7 +1929,7 @@ it(`folds the sandboxes that do nothing on this computer under one press`, async
     fold?.click();
     await nextTick();
     await openTile(el, `b`);
-    expect(cardOf(el, `b`)).toContain(`Files/home/ada/bpaused`);
+    expect(cardOf(el, `b`)).toContain(`Files~/bpaused`);
     expect(await cardVerbs(el, `not running here`)).toEqual([`Resume syncing`, `Stop mirroring`, `Remove`]);
 });
 
@@ -2202,14 +2198,14 @@ it(`opens the PC as one picture: each side drawn once, the sandbox once, and the
     expect(labels(el).filter((label) => label === `Update agent`)).toHaveLength(1);
     // One Runners for the PC, not one per door.
     expect((text.match(/Runners/g) ?? []).length).toBe(1);
-    // Each side's own row: its door, which is what every command is addressed to, its shell and home one hover away,
+    // Each side's own panel: its door, which is what every command is addressed to, its shell and home as facts,
     // and one Restart, since a restart is one process.
     await openPart(`side:rog:wsl`);
     expect(el.textContent ?? ``).toContain(`rog::wsl:Arch`);
-    expect(hovers(el)).toContain(`/usr/bin/zsh`);
+    expect(el.textContent ?? ``).toContain(`Shell/usr/bin/zsh`);
     expect(labels(el).filter((label) => label === `Restart agent`)).toHaveLength(1);
     await openPart(`side:${windowsSide().key}`);
-    expect(hovers(el)).toContain(`PowerShell 7`);
+    expect(el.textContent ?? ``).toContain(`ShellPowerShell 7`);
     expect(labels(el).filter((label) => label === `Restart agent`)).toHaveLength(1);
 });
 
@@ -2217,11 +2213,13 @@ it(`sends a container verb through the Windows door and a folder verb through th
     bothDoors();
     const el = mount([distroSide(), windowsSide()]);
     await nextTick();
-    await openRowMenu(el, `work`);
-    menuRow(`Stop`)?.click();
+    await openTile(el, `work`);
+    rowButton(el, `Stop`)?.click();
     await nextTick();
     // Stopping the sandbox this page is not using needs no confirmation; the op leaves at once.
     expect(verbCalls.map((call) => call.hostId)).toEqual([`rog`]);
+    // The card's ⋯ waits out the stop, as every verb on the page does while one is under way.
+    await waitFor(() => expect(el.querySelector<HTMLButtonElement>(`section[aria-label="work"] button[aria-label="More actions"]`)?.disabled).toBe(false));
     await pressCardVerb(el, `Pause syncing`);
     await nextTick();
     expect(mirrorCalls).toEqual([{ hostId: `rog::wsl:Arch`, command: `sync-pause`, sandboxId: `work` }]);
@@ -2364,7 +2362,7 @@ it(`keeps the computer's one update while only one side can be asked`, async () 
 
 // one press of an agent verb, start to finish
 
-// A machine still dialling five sandboxes that no longer exist: the concern offering "Forget them".
+// A machine still dialling five sandboxes that no longer exist: the concern offering "Unlink them".
 const dialling = (): Device => ({
     ...managed(true),
     facts: {
@@ -2380,7 +2378,7 @@ const dialling = (): Device => ({
 // THE PRESS HAS TO END SOMEWHERE A READER CAN SEE. The concern's strip becomes the run: working, then done in the page's
 // own words, with the question it answered gone — its count is the reading from before the press — and the machine's
 // log one press away rather than the whole answer.
-it(`turns "Forget them" into the run it started, and says plainly when it is done`, async () => {
+it(`turns "Unlink them" into the run it started, and says plainly when it is done`, async () => {
     granted();
     agentAnswer = () =>
         Promise.resolve({
@@ -2389,19 +2387,19 @@ it(`turns "Forget them" into the run it started, and says plainly when it is don
         });
     const el = mount([dialling()]);
     // Said in the strip of what wants a hand, and pressed open on its side, where the button is.
-    expect(el.textContent ?? ``).toContain(`5 of its 7 sandbox links have stopped answering`);
-    [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((control) => (control.textContent ?? ``).includes(`stopped answering`))?.click();
+    expect(el.textContent ?? ``).toContain(`Still linked to 5 removed sandboxes`);
+    [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((control) => (control.textContent ?? ``).includes(`removed sandboxes`))?.click();
     await nextTick();
 
-    rowButton(el, `Forget them`)?.click();
+    rowButton(el, `Unlink them`)?.click();
     await settle();
     expect(agentCalls).toEqual([{ hostId: `host-1`, op: `forget-unreachable` }]);
     const text = el.textContent ?? ``;
-    expect(text).toContain(`Forgot 5 unreachable links`);
+    expect(text).toContain(`Unlinked 5 removed sandboxes`);
     expect(text).toContain(`Still connected to 2 sandboxes.`);
     // The question it answered is not asked again beside its own answer.
-    expect(text).not.toContain(`stopped answering`);
-    expect(labels(el)).not.toContain(`Forget them`);
+    expect(text).not.toContain(`Still linked to`);
+    expect(labels(el)).not.toContain(`Unlink them`);
     // The machine's sentence pointed at a log; the log is there on request, and the page's words stand without it.
     expect(text).not.toContain(`What it removed is in the lines above`);
     expect(text).not.toContain(`Downloading the current agent…`);
@@ -2412,8 +2410,8 @@ it(`turns "Forget them" into the run it started, and says plainly when it is don
     // Put away, the reading speaks again: the concern returns only because this fixture still reports the dead links.
     el.querySelector<HTMLButtonElement>(`button[aria-label="Dismiss"]`)?.click();
     await nextTick();
-    expect(el.textContent ?? ``).not.toContain(`Forgot 5 unreachable links`);
-    expect(el.textContent ?? ``).toContain(`5 of its 7 sandbox links have stopped answering`);
+    expect(el.textContent ?? ``).not.toContain(`Unlinked 5 removed sandboxes`);
+    expect(el.textContent ?? ``).toContain(`Still linked to 5 removed sandboxes`);
 });
 
 // A refusal is the one ending a reader must act on, so it says what did not happen and offers the line to type there.
@@ -2422,10 +2420,10 @@ it(`says what a refused drop did not do, and offers the command that does it on 
     agentAnswer = () => Promise.reject(new Error(`"Run commands" is off for this device.`));
     const el = mount([dialling()]);
     await openPart(`side:laptop`);
-    rowButton(el, `Forget them`)?.click();
+    rowButton(el, `Unlink them`)?.click();
     await settle();
     const text = el.textContent ?? ``;
-    expect(text).toContain(`Couldn't forget the unreachable links`);
+    expect(text).toContain(`Couldn't unlink the removed sandboxes`);
     expect(text).toContain(`"Run commands" is off for this device.`);
     expect(text).toContain(`intentic-machine device forget-unreachable`);
 });

@@ -652,7 +652,7 @@ test(`leads with whether the machine answers, then how old the reading is`, () =
     // Granted, like every case here that isn't about permissions: an ungranted switch is a third concern of its own.
     const concerns = concernsOf({ gap: `unreported` }, { capturedAt: NOW - 61_000 }, undefined, GRANTED);
     expect(concerns.map((concern) => concern.key)).toEqual([`gap`, `stale`]);
-    expect(concerns[0]?.text).toBe(`Its agent has never described this machine. Update it.`);
+    expect(concerns[0]?.text).toBe(`Its agent hasn't reported yet. Update it.`);
     // The errand is on the page; why it matters is one hover away, so the strip stays one line per want.
     expect(concerns[0]?.hint).toEqual({ title: `Agent too old`, note: `Sync-only: re-run install` });
     expect(concerns[1]?.text).toContain(`Last heard from`);
@@ -690,7 +690,7 @@ test(`offers a machine that stopped answering a fresh pairing, since nothing els
     const gap = concerns.find((concern) => concern.key === `gap`);
     // The errand alone: `offline` is the badge's word, and this strip repeating it is what made one silence
     // read as four separate problems.
-    expect(gap?.text).toBe(`A machine that wakes dials back in by itself.`);
+    expect(gap?.text).toBe(`It reconnects by itself when it wakes.`);
     expect(gap?.hint).toEqual({ title: `Not answering`, note: `Asleep, offline or stopped` });
     // The cheaper of the two, for a machine that is awake with only its loop down.
     expect(gap?.command).toBe(`intentic-machine run`);
@@ -704,7 +704,7 @@ test(`says nothing at all while a machine that dropped seconds ago is coming bac
     // Past the window the machine really is away, and every remedy is offered again.
     const away = concernsOf({ online: false, report: undefined, gap: `offline`, lastSeen: NOW - 60_000 });
     expect(away.map((concern) => concern.key)).toEqual([`gap`]);
-    expect(away[0]?.text).toBe(`A machine that wakes dials back in by itself.`);
+    expect(away[0]?.text).toBe(`It reconnects by itself when it wakes.`);
 });
 
 test(`keeps the sentence and drops the pairing for a reader the daemon would refuse`, () => {
@@ -745,19 +745,22 @@ test(`a disabled command scope links to that device's permission form`, () => {
 const withLinks = (links: NonNullable<Device[`facts`]>[`links`], overrides: Partial<Device> = {}) =>
     concernsOf({ facts: { os: `linux`, arch: `x64`, shell: `/bin/zsh`, home: `/home/ada`, roots: [], links }, ...overrides }, {}, undefined, GRANTED);
 
-test(`raises the links that stopped answering, with the drop as a button rather than a command to type`, () => {
+test(`raises the links to removed sandboxes, with the drop as a button rather than a command to type`, () => {
     const concerns = withLinks({ total: 5, unreachable: 2, unreachableSince: NOW - 3 * 24 * 60 * 60_000 });
     const links = concerns.find((concern) => concern.key === `links`);
-    // `3d ago`, not a date: the page's own short relative style, which is what `days` buys this sentence.
-    expect(links?.text).toBe(`2 of its 5 sandbox links have stopped answering, the oldest 3d ago.`);
-    expect(links?.fix).toMatchObject({ kind: `agent`, op: `forget-unreachable`, label: `Forget them` });
+    // Said as what the reader knows, sandboxes they removed, rather than as the agent's links; how long is the hover's,
+    // `3d ago`, not a date: the page's own short relative style, which is what `days` buys it.
+    expect(links?.text).toBe(`Still linked to 2 removed sandboxes`);
+    expect(links?.hint).toEqual({ title: `Removed or moved sandboxes`, note: `The oldest went silent 3d ago` });
+    expect(links?.fix).toMatchObject({ kind: `agent`, op: `forget-unreachable`, label: `Unlink them` });
     // The drop travels over the socket like every other verb here, so nothing is left for the reader to go and type.
     expect(links?.command).toBeUndefined();
 });
 
 test(`counts one dead link in the singular, and dates it only when the machine said since when`, () => {
     const [links] = withLinks({ total: 3, unreachable: 1 });
-    expect(links?.text).toBe(`One of its 3 sandbox links has stopped answering.`);
+    expect(links?.text).toBe(`Still linked to a removed sandbox`);
+    expect(links?.hint).toEqual({ title: `Removed or moved sandboxes` });
 });
 
 // An agent older than the field says nothing rather than zero, and a machine answering all of its links has nothing to
@@ -801,7 +804,7 @@ test(`names the setting that would sleep a machine through the night, with the a
     const power = concerns.find((concern) => concern.key === `power`);
     expect(power).toMatchObject({ tone: `warning`, icon: `moon` });
     // The idle timeout before the lid, which only counts once it is closed.
-    expect(power?.text).toBe(`Sleeps after 5h without input on mains power, so work booked for the night waits until it wakes.`);
+    expect(power?.text).toBe(`Sleeps after 5h without input on mains power: scheduled work waits until it wakes.`);
     expect(power?.fix).toMatchObject({ kind: `agent`, op: `power-stay-on`, label: `Keep it awake on mains power` });
     expect(power?.command).toBeUndefined();
     // The rest of what the button changes, a hover away; the battery is not among it, since the op leaves it alone.
@@ -816,7 +819,7 @@ test(`leads with the shorter of two idle timeouts, and keeps one finding to a se
 // A network cut in standby fails the work rather than holding it back, and that is what the sentence says.
 test(`says a network cut in standby stops booked work reaching the network`, () => {
     const [power] = withPower([STANDBY]);
-    expect(power?.text).toBe(`Cuts the network in standby, so work booked for the night can't reach the network.`);
+    expect(power?.text).toBe(`Cuts the network in standby: scheduled work runs offline.`);
 });
 
 // An agent that reads the settings but does not carry the op: the same change, typed on the machine.
@@ -826,7 +829,7 @@ test(`names the command where the machine's agent does not carry the op`, () => 
     expect(power?.command).toBe(`intentic-machine power stay-on`);
 });
 
-// The button travels over the machine's socket, like Forget them: a machine that cannot hear it has its gap to say.
+// The button travels over the machine's socket, like Unlink them: a machine that cannot hear it has its gap to say.
 test(`leaves the power settings unsaid on a machine that cannot hear the fix`, () => {
     expect(withPower([SLEEPS], { gap: `offline`, online: false }).map((concern) => concern.key)).toEqual([`gap`]);
 });
@@ -838,7 +841,7 @@ test(`keeps the strip clear of what no press closes, and names the command that 
     expect(withPower([])).toEqual([]);
     const [suspend] = withPower([SUSPEND], { features: [] });
     expect(suspend).toMatchObject({ key: `power`, tone: `info`, icon: `moon`, command: SUSPEND.command });
-    expect(suspend?.text).toBe(`It may suspend itself, so work booked for the night waits until it wakes.`);
+    expect(suspend?.text).toBe(`It may suspend itself: scheduled work waits until it wakes.`);
     expect(suspend?.fix).toBeUndefined();
 });
 
@@ -860,7 +863,7 @@ test(`orders the power settings after the reading's age and before the links`, (
 test(`explains the gap without a button when there is no card to connect the machine`, () => {
     const concerns = concernsOf({ hostId: undefined, platform: `macos` });
     const block = concerns.find((concern) => concern.key === `block`);
-    expect(block?.text).toContain(`Connect it as a device`);
+    expect(block?.text).toContain(`Connect it to manage its sandboxes`);
     expect(block?.fix).toBeUndefined();
 });
 

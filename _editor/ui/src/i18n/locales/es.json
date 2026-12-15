@@ -141,7 +141,7 @@
         "syncPaused": "Sincronía en pausa",
         "working": "trabajando…",
         "interruptedUpdate": "actualización interrumpida: Iniciar la restaura",
-        "interruptedUpdateHint": "Se interrumpió una actualización y la versión anterior quedó apartada: Iniciar la restaura.",
+        "interruptedUpdateHint": "Actualización interrumpida. Iniciar restaura la versión anterior.",
         "previousReadyUntil": "se puede revertir hasta {when}",
         "files": "Archivos",
         "notSyncedHere": "no se sincroniza con este ordenador",
@@ -158,24 +158,24 @@
         "portsAlone": "{count} sin tocar",
         "tunnelOff": "túnel desactivado",
         "idle": "Inactivos en este ordenador",
-        "idleHint": "Sandboxes que se ejecutan en otros ordenadores, o que ya no existen, cuyos archivos y puertos ya no llegan a este: su sincronización está en pausa o detenida. Desemparéjalos o quítalos desde su menú ⋯.",
+        "idleHint": "Sus archivos y puertos ya no llegan a este ordenador.",
         "notSyncing": "sin sincronizar",
         "cpuCount": "{count} CPU | {count} CPU",
         "privileged": "privilegiado",
         "changesOnRestart": "cambia al reiniciar",
         "notBackedUp": "sin copia de seguridad",
-        "createdOnDevice": "creado en este dispositivo",
-        "changedOnDevice": "cambiado en este dispositivo",
-        "deletedOnDevice": "eliminado en este dispositivo",
-        "buildOutputOnDevice": "resultado de compilación que queda en este dispositivo",
-        "createdInSandbox": "creado en el sandbox",
+        "createdOnDevice": "nuevo aquí",
+        "changedOnDevice": "cambiado aquí",
+        "deletedOnDevice": "borrado aquí",
+        "buildOutputOnDevice": "archivos de compilación aquí",
+        "createdInSandbox": "nuevo en el sandbox",
         "changedInSandbox": "cambiado en el sandbox",
-        "deletedInSandbox": "eliminado en el sandbox",
-        "buildOutputInSandbox": "resultado de compilación que queda en el sandbox",
+        "deletedInSandbox": "borrado en el sandbox",
+        "buildOutputInSandbox": "archivos de compilación en el sandbox",
         "folderItself": "la propia carpeta",
-        "derivedLead": "Un directorio que el sandbox eliminó sigue aquí, retenido por resultados de compilación que este dispositivo nunca sincroniza (node_modules, dist, una caché de compilación). No hay nada tuyo dentro: vaciarlo deja que esa eliminación se aplique. | {count} directorios que el sandbox eliminó siguen aquí, retenidos por resultados de compilación que este dispositivo nunca sincroniza (node_modules, dist, una caché de compilación). No hay nada tuyo dentro: vaciarlos deja que esas eliminaciones se apliquen.",
-        "disputedLead": "Una ruta cambió tanto en este dispositivo como en el sandbox desde la última vez que coincidieron, así que no se sobrescribió ninguna de las dos copias y dejó de sincronizarse. Haz que las dos copias coincidan (mismo contenido, o eliminada en ambos lados) y la sincronización se reanuda sola. | {count} rutas cambiaron tanto en este dispositivo como en el sandbox desde la última vez que coincidieron, así que no se sobrescribió ninguna copia y dejaron de sincronizarse. Haz que las dos copias coincidan (mismo contenido, o eliminadas en ambos lados) y la sincronización se reanuda sola.",
-        "derivedAndDisputedLead": "{lead} La otra es un desacuerdo real: cada extremo tiene su propia copia. | {lead} Las otras {count} son desacuerdos reales: cada extremo tiene su propia copia.",
+        "derivedLead": "Una carpeta borrada en el sandbox sigue atascada aquí | {count} carpetas borradas en el sandbox siguen atascadas aquí",
+        "disputedLead": "Un archivo cambió en ambos lados | {count} archivos cambiaron en ambos lados",
+        "derivedAndDisputedLead": "La sincronización está atascada en {count} archivo | La sincronización está atascada en {count} archivos",
         "portCount": "{count} puerto | {count} puertos",
         "portsBusyHere": "{count} puerto en uso aquí | {count} puertos en uso aquí",
         "portsLeftAlone": "{count} puerto sin tocar | {count} puertos sin tocar",
@@ -188,9 +188,9 @@
         "filesSyncHere": "los archivos se sincronizan aquí",
         "adoptedFrom": "gestionado desde aquí: {side} dejó de responder",
         "keptBy": "mantenido por {side} en este ordenador",
-        "portLeftAlone": "no está en localhost: se deja sin tocar a propósito",
-        "portBusy": "no está en localhost: otro programa de aquí ya lo usa",
-        "portHeldBy": "no está en localhost: lo tiene {holder}",
+        "portLeftAlone": "omitido a propósito",
+        "portBusy": "lo usa otro programa aquí",
+        "portHeldBy": "lo tiene {holder}",
         "diskFull": "en pausa: disco casi lleno",
         "diskFullHint": "Al disco le quedan {free} libres de {total}. La sincronización de archivos y del historial de git está en pausa para que el disco de este equipo no se llene, y sigue sola cuando vuelve a haber espacio.",
         "historyBehind": "historial de git atrasado en {count} repositorio | historial de git atrasado en {count} repositorios",
@@ -216,7 +216,8 @@
             "swap": "Retenida mientras este sandbox se actualiza o se reconstruye en este equipo. La sincronización sigue sola en cuanto la nueva versión responde.",
             "unreachable": "Retenida porque este sandbox no responde desde hace una hora. La sincronización sigue sola cuando responda.",
             "other": "Retenida por el agente de este equipo. La sincronización sigue sola."
-        }
+        },
+        "changedBothSides": "cambiado en ambos lados"
     },
     "deviceMachine": {
         "capacity": "{memory} · {cpus} núcleo | {memory} · {cpus} núcleos"
@@ -285,7 +286,7 @@
         "repository": "Repositorio"
     },
     "sandboxDeviceDetail": {
-        "devicesAgentDoesntReport": "El agente de este dispositivo no informa de qué rutas son. Al actualizarlo aparecerán aquí."
+        "devicesAgentDoesntReport": "Actualiza el agente de este dispositivo para ver qué archivos son."
     },
     "sandboxResourcesDialog": {
         "all": "todos",

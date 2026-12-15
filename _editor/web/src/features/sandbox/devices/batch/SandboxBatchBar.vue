@@ -50,56 +50,59 @@ const progress = computed(() => {
 </script>
 
 <template>
-    <div class="mb-1 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line-subtle pb-2">
-        <!-- The words are the box's own label, so pressing "Select all" ticks it as pressing the box does: they sat
-             beside it as plain text, and a click on them did nothing. -->
-        <label
-            class="group/all flex min-w-0 select-none items-center gap-2"
-            :class="ops.working.value ? `cursor-default` : `cursor-pointer`"
-        >
-            <span class="flex w-5 shrink-0 items-center justify-center">
-                <Checkbox
-                    :model-value="selection.allPicked.value"
-                    :indeterminate="selection.chosen.value.length > 0 && !selection.allPicked.value"
-                    :binary="true"
-                    size="small"
-                    :disabled="ops.working.value"
-                    :aria-label="t(`sandbox.devicePage.selectEverySandbox`)"
-                    @update:model-value="(on: boolean) => selection.pickAll(on)"
-                />
-            </span>
-            <span class="text-xs text-muted transition-colors group-hover/all:text-content">{{
-                selection.chosen.value.length > 0
-                    ? t(`sandbox.devicePage.selected`, { count: selection.chosen.value.length })
-                    : t(`sandbox.devicePage.selectAll`)
-            }}</span>
-        </label>
-        <div class="ml-auto flex flex-wrap items-center gap-0.5">
-            <span v-if="progress" class="flex items-center gap-1.5 px-2 text-2xs text-muted" role="status">
-                <Icon name="spinner" spin aria-hidden="true" />{{ progress }}
-            </span>
-            <template v-else>
-                <Button
-                    v-for="action in selection.actions.value"
-                    :key="action.verb"
-                    size="small"
-                    tier="quiet"
-                    :tone="action.verb === `remove` ? `danger` : undefined"
-                    :label="label(action)"
-                    :disabled="ops.working.value"
-                    v-tooltip.top="hint(action)"
-                    @click="selection.run(action)"
-                >
-                    <template #icon><Icon :name="ICON[action.verb]" /></template>
-                </Button>
-                <Button
-                    size="small"
-                    tier="quiet"
-                    :label="t(`ui.action.cancel`)"
-                    :disabled="ops.working.value"
-                    @click="emit(`cancel`)"
-                />
-            </template>
+    <!-- Two rows, since the inspector it heads is too narrow for one: what is picked and the way out of picking, then
+         what the batch can do. On one row the verbs wrapped and Cancel was left alone on a line of its own. -->
+    <div class="mb-1 flex flex-col gap-1.5 border-b border-line-subtle pb-2">
+        <div class="flex min-h-8 items-center gap-2">
+            <!-- The words are the box's own label, so pressing "Select all" ticks it as pressing the box does: they sat
+                 beside it as plain text, and a click on them did nothing. -->
+            <label
+                class="group/all flex min-w-0 select-none items-center gap-2"
+                :class="ops.working.value ? `cursor-default` : `cursor-pointer`"
+            >
+                <span class="flex w-5 shrink-0 items-center justify-center">
+                    <Checkbox
+                        :model-value="selection.allPicked.value"
+                        :indeterminate="selection.chosen.value.length > 0 && !selection.allPicked.value"
+                        :binary="true"
+                        size="small"
+                        :disabled="ops.working.value"
+                        :aria-label="t(`sandbox.devicePage.selectEverySandbox`)"
+                        @update:model-value="(on: boolean) => selection.pickAll(on)"
+                    />
+                </span>
+                <span class="text-xs text-muted transition-colors group-hover/all:text-content">{{
+                    selection.chosen.value.length > 0
+                        ? t(`sandbox.devicePage.selected`, { count: selection.chosen.value.length })
+                        : t(`sandbox.devicePage.selectAll`)
+                }}</span>
+            </label>
+            <Button
+                class="ml-auto"
+                size="small"
+                tier="quiet"
+                :label="t(`ui.action.cancel`)"
+                :disabled="ops.working.value"
+                @click="emit(`cancel`)"
+            />
+        </div>
+        <span v-if="progress" class="flex items-center gap-1.5 text-2xs text-muted" role="status">
+            <Icon name="spinner" spin aria-hidden="true" />{{ progress }}
+        </span>
+        <div v-else-if="selection.actions.value.length > 0" class="-ml-2 flex flex-wrap items-center gap-0.5">
+            <Button
+                v-for="action in selection.actions.value"
+                :key="action.verb"
+                size="small"
+                tier="quiet"
+                :tone="action.verb === `remove` ? `danger` : undefined"
+                :label="label(action)"
+                :disabled="ops.working.value"
+                v-tooltip.top="hint(action)"
+                @click="selection.run(action)"
+            >
+                <template #icon><Icon :name="ICON[action.verb]" /></template>
+            </Button>
         </div>
     </div>
 </template>

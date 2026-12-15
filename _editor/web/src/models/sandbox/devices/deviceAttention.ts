@@ -232,22 +232,22 @@ const linksConcern = (device: Device, readAt: number): DeviceConcern | undefined
         return undefined;
     }
     const since = links.unreachableSince;
-    const counts = { count: links.unreachable, total: links.total };
     return {
         key: `links`,
         tone: `info`,
         icon: `link-broken`,
+        // Said as what the reader knows (sandboxes they removed), not as the agent's plumbing: "9 of its 19 sandbox links
+        // have stopped answering" named a part nobody has seen, and counted the healthy ones too. How long is the hover's.
+        text: t(`sandbox.deviceAttention.linksStopped`, { count: links.unreachable }, links.unreachable),
         // `days`, unlike every other age on this page: these outages are measured in weeks, and the default's absolute
-        // date mid-sentence answers "when did it break" where the reader is asking "how long have I been dialling it".
-        text:
+        // date answers "when did it break" where the reader is asking "how long has it been dialling it".
+        hint:
             since === undefined
-                ? t(`sandbox.deviceAttention.linksStopped`, counts, links.unreachable)
-                : t(
-                      `sandbox.deviceAttention.linksStoppedSince`,
-                      { ...counts, since: timeAgo(since, { now: readAt, days: true }) },
-                      links.unreachable,
-                  ),
-        hint: { title: t(`sandbox.deviceAttention.staleLinks`), note: t(`sandbox.deviceAttention.deletedOrMoved`) },
+                ? { title: t(`sandbox.deviceAttention.staleLinks`) }
+                : {
+                      title: t(`sandbox.deviceAttention.staleLinks`),
+                      note: t(`sandbox.deviceAttention.linksSince`, { since: timeAgo(since, { now: readAt, days: true }) }),
+                  },
         fix: forgetUnreachable(),
     };
 };
@@ -329,17 +329,15 @@ const upkeepConcern = (device: Device, readAt: number): DeviceConcern | undefine
     }
     const [first] = upkeep.skipped;
     const more = upkeep.skipped.length - 1;
-    const words = { at: timeAgo(upkeep.at, { now: readAt }), what: first?.what ?? t(`sandbox.deviceAttention.something`) };
-    const left =
-        first === undefined
-            ? t(`sandbox.deviceAttention.upkeepLeft`, words)
-            : t(`sandbox.deviceAttention.upkeepLeftWhy`, { ...words, why: first.why });
+    const what = first?.what ?? t(`sandbox.deviceAttention.something`);
+    const left = first === undefined ? t(`sandbox.deviceAttention.upkeepLeft`, { what }) : t(`sandbox.deviceAttention.upkeepLeftWhy`, { what, why: first.why });
     return {
         key: `upkeep`,
         tone: `info`,
         icon: `maintenance`,
         text: more === 0 ? t(`sandbox.deviceAttention.upkeepOnly`, { left }) : t(`sandbox.deviceAttention.upkeepMore`, { left, count: more }, more),
-        hint: { title: t(`sandbox.deviceAttention.leftovers`), note: t(`sandbox.deviceAttention.leftoversNote`) },
+        // When it ran is the hover's: the sentence is what is left, which is the errand.
+        hint: { title: t(`sandbox.deviceAttention.leftovers`), note: t(`sandbox.deviceAttention.upkeepAt`, { at: timeAgo(upkeep.at, { now: readAt }) }) },
         command: UPKEEP_COMMAND,
     };
 };

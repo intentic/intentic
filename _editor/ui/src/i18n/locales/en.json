@@ -141,7 +141,7 @@
         "syncPaused": "Sync paused",
         "working": "working…",
         "interruptedUpdate": "interrupted update — Start puts it back",
-        "interruptedUpdateHint": "An update was interrupted and the previous version set aside: Start puts it back.",
+        "interruptedUpdateHint": "Update interrupted. Start puts the previous version back.",
         "previousReadyUntil": "can roll back until {when}",
         "files": "Files",
         "notSyncedHere": "not synced to this computer",
@@ -158,24 +158,24 @@
         "portsAlone": "{count} left alone",
         "tunnelOff": "tunnel off",
         "idle": "Inactive on this computer",
-        "idleHint": "Sandboxes that run on other computers, or no longer exist, whose files and ports don't reach this one now: their syncing is paused or stopped. Unpair or remove them from their ⋯ menu.",
+        "idleHint": "Their files and ports no longer reach this computer.",
         "notSyncing": "not syncing",
         "cpuCount": "{count} CPU | {count} CPUs",
         "privileged": "privileged",
         "changesOnRestart": "changes on restart",
         "notBackedUp": "not backed up",
-        "createdOnDevice": "created on this device",
-        "changedOnDevice": "changed on this device",
-        "deletedOnDevice": "deleted on this device",
-        "buildOutputOnDevice": "build output left on this device",
-        "createdInSandbox": "created in the sandbox",
-        "changedInSandbox": "changed in the sandbox",
-        "deletedInSandbox": "deleted in the sandbox",
-        "buildOutputInSandbox": "build output left in the sandbox",
+        "createdOnDevice": "new here",
+        "changedOnDevice": "changed here",
+        "deletedOnDevice": "deleted here",
+        "buildOutputOnDevice": "build files here",
+        "createdInSandbox": "new in sandbox",
+        "changedInSandbox": "changed in sandbox",
+        "deletedInSandbox": "deleted in sandbox",
+        "buildOutputInSandbox": "build files in sandbox",
         "folderItself": "the folder itself",
-        "derivedLead": "One directory the sandbox deleted is still here, held open by build output this device never syncs (node_modules, dist, a build cache). Nothing of yours is in it: clearing it lets that deletion land. | {count} directories the sandbox deleted are still here, held open by build output this device never syncs (node_modules, dist, a build cache). Nothing of yours is in them: clearing it lets those deletions land.",
-        "disputedLead": "One path changed both on this device and in the sandbox since they last agreed, so neither copy was overwritten and it has stopped syncing. Make the two copies match — same contents, or gone on both sides — and syncing resumes on its own. | {count} paths changed both on this device and in the sandbox since they last agreed, so neither copy was overwritten and they have stopped syncing. Make the two copies match — same contents, or gone on both sides — and syncing resumes on its own.",
-        "derivedAndDisputedLead": "{lead} The other one is a real disagreement: both ends hold their own copy. | {lead} The other {count} are real disagreements: both ends hold their own copy.",
+        "derivedLead": "A folder deleted in the sandbox is stuck here | {count} folders deleted in the sandbox are stuck here",
+        "disputedLead": "A file was changed on both sides | {count} files were changed on both sides",
+        "derivedAndDisputedLead": "Sync is stuck on {count} file | Sync is stuck on {count} files",
         "portCount": "{count} port | {count} ports",
         "portsBusyHere": "{count} port busy here | {count} ports busy here",
         "portsLeftAlone": "{count} port left alone | {count} ports left alone",
@@ -188,9 +188,9 @@
         "filesSyncHere": "files sync here",
         "adoptedFrom": "looked after from here: {side} went quiet",
         "keptBy": "kept by {side} on this computer",
-        "portLeftAlone": "not on localhost: left alone on purpose",
-        "portBusy": "not on localhost: another program here already uses it",
-        "portHeldBy": "not on localhost: {holder} has it",
+        "portLeftAlone": "left alone on purpose",
+        "portBusy": "used by another program here",
+        "portHeldBy": "taken by {holder}",
         "diskFull": "paused: drive nearly full",
         "diskFullHint": "Its drive has {free} free of {total}. File sync and git history are paused so this computer's disk does not fill up, and carry on by themselves once there is room again.",
         "historyBehind": "git history behind in {count} repo | git history behind in {count} repos",
@@ -216,7 +216,8 @@
             "swap": "Held while this sandbox is updated or rebuilt on this computer. Its sync carries on by itself once the new version answers.",
             "unreachable": "Held because this sandbox has not answered for an hour. Its sync carries on by itself when it does.",
             "other": "Held by this computer's agent. Its sync carries on by itself."
-        }
+        },
+        "changedBothSides": "changed on both sides"
     },
     "deviceMachine": {
         "capacity": "{memory} · {cpus} core | {memory} · {cpus} cores"
@@ -285,7 +286,7 @@
         "repository": "Repository"
     },
     "sandboxDeviceDetail": {
-        "devicesAgentDoesntReport": "This device's agent doesn't report which paths they are. Updating it lists them here."
+        "devicesAgentDoesntReport": "Update this device's agent to see which files."
     },
     "sandboxResourcesDialog": {
         "all": "all",

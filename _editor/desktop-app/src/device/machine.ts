@@ -152,7 +152,7 @@ export const groups = computed(() => sandboxGroups(status.value?.sync.pairings ?
 // The agent as the kit's panel (deviceAgent.ts), the same object the workspace's Devices tab hands its group.
 export const agentPanel = computed(() => desktopAgentPanel(status.value));
 
-/* THE MASTHEAD, as the workspace's Devices view heads one machine's page (the kit's DeviceEnvironmentRow): the
+/* THE MASTHEAD (the kit's DeviceEnvironmentRow), with the facts the workspace's Devices view gives a machine's side: the
    computer's name, its OS by the name people know it by and in its own mark, and the size of the engine its sandboxes
    share. Named once the machine agent has named it; before, the page says "This computer", which is all it knows. */
 export const machineName = computed(() => status.value?.sync.hostname ?? t(`desktop.device.unnamed`));

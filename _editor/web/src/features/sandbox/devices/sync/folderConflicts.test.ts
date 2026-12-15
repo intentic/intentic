@@ -30,37 +30,38 @@ describe(`folderConflicts`, () => {
         const read = folderConflicts(folder(DERIVED));
         expect(read?.clearable).toBe(6);
         expect(read?.disputed).toBe(0);
-        expect(read?.lead).toContain(`6 directories the sandbox deleted`);
-        expect(read?.lead).toContain(`Nothing of yours is in them`);
+        expect(read?.lead).toBe(`6 folders deleted in the sandbox are stuck here`);
         // The sentence for a real collision must not be reached by this one.
-        expect(read?.lead).not.toContain(`Make the two copies match`);
+        expect(read?.lead).not.toContain(`changed on both sides`);
     });
 
     it(`keeps the old sentence for a real disagreement, which is what it was always true of`, () => {
         const read = folderConflicts(folder([{ path: `src/app.ts`, local: `modified`, sandbox: `modified`, nature: `both-edited` }]));
         expect(read?.clearable).toBe(0);
         expect(read?.disputed).toBe(1);
-        expect(read?.lead).toContain(`Make the two copies match`);
+        expect(read?.lead).toBe(`A file was changed on both sides`);
     });
 
-    it(`says both when a folder holds both, so neither count goes unmentioned`, () => {
-        const read = folderConflicts(folder([...DERIVED, { path: `src/app.ts`, local: `modified`, sandbox: `modified`, nature: `both-edited` }]));
+    it(`counts a folder holding both kinds as one, its rows telling them apart`, () => {
+        const read = folderConflicts(folder([{ path: `src/app.ts`, local: `modified`, sandbox: `modified`, nature: `both-edited` }, ...DERIVED]));
+        // Six rows are shown; what clearing covers is counted off everything the machine listed, the seventh too.
         expect(read?.clearable).toBe(6);
         expect(read?.disputed).toBe(1);
-        expect(read?.lead).toContain(`6 directories the sandbox deleted`);
-        expect(read?.lead).toContain(`one is a real disagreement`);
+        expect(read?.lead).toBe(`Sync is stuck on 7 files`);
+        expect(read?.rows.map((row) => row.note)).toContain(`changed on both sides`);
+        expect(read?.rows.map((row) => row.note)).toContain(`build files here · deleted in sandbox`);
     });
 
     it(`falls to the sentence asking for a person when an older agent reported no nature`, () => {
         // Nothing may be called clearable on the strength of a field that agent never sent.
         const read = folderConflicts(folder([{ path: `src/app.ts`, local: `created`, sandbox: `created` }]));
         expect(read?.clearable).toBe(0);
-        expect(read?.lead).toContain(`Make the two copies match`);
+        expect(read?.lead).toBe(`A file was changed on both sides`);
     });
 
     it(`names each path in the words of what happened to it`, () => {
         const read = folderConflicts(folder(DERIVED.slice(0, 1)));
-        expect(read?.rows).toEqual([{ path: `intentic/_extensions/acceptance`, note: `build output left on this device · deleted in the sandbox` }]);
+        expect(read?.rows).toEqual([{ path: `intentic/_extensions/acceptance`, note: `build files here · deleted in sandbox` }]);
     });
 
     it(`counts what it could not show against Mutagen's own total, not against the rows`, () => {

@@ -10,7 +10,6 @@ import {
     Icon,
     type ResourcesForm,
     Row,
-    RowGroup,
     SandboxResourcesDialog,
     StatusBadge,
     toneFill,
@@ -27,7 +26,6 @@ import DeviceOpFailure from "./runners/DeviceOpFailure.vue";
 import DeviceOpOutcome from "./runners/DeviceOpOutcome.vue";
 import DeviceRunners from "./runners/DeviceRunners.vue";
 import DeviceRemote from "./remote/DeviceRemote.vue";
-import RemoteSideRow from "./remote/RemoteSideRow.vue";
 import DeviceBackups from "./backups/DeviceBackups.vue";
 import SyncSwitchMenu from "./sync/SyncSwitchMenu.vue";
 import MachineMap from "./map/MachineMap.vue";
@@ -459,27 +457,23 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                     :read-at="readAt"
                     :can-ship="canShip"
                     :move-to="moveTo"
+                    :logo-of="logoOf"
                     @stop-picking="stopSelecting"
                     @refetch="refetch()"
+                    @open="open"
                 />
-                <RowGroup v-else-if="openSide">
-                    <DeviceEnvironment
-                        :environment="openSide"
-                        :panel="agentOf(openSide)"
-                        :concerns="concernsOf(openSide)"
-                        :read-at="readAt"
-                        :ops="ops"
-                        :titled="machine.label"
-                        @connect="reconnecting = openSide.device.key"
-                    />
-                    <RemoteSideRow
-                        v-if="openSide.device.hostId !== undefined"
-                        :row="openSide"
-                        :machine-key="machine.key"
-                        :machine-name="machine.label"
-                        :under-side="true"
-                    />
-                </RowGroup>
+                <DeviceEnvironment
+                    v-else-if="openSide"
+                    :key="openSide.device.key"
+                    :environment="openSide"
+                    :panel="agentOf(openSide)"
+                    :concerns="concernsOf(openSide)"
+                    :read-at="readAt"
+                    :ops="ops"
+                    :titled="machine.label"
+                    :machine-key="machine.key"
+                    @connect="reconnecting = openSide.device.key"
+                />
                 <DeviceRemote v-else-if="part?.kind === `remote`" :machine="machine" :ops="ops" :refetch="refetch" />
                 <DeviceSound v-else-if="part?.kind === `sound`" :machine="machine" />
                 <DeviceCamera v-else-if="part?.kind === `camera`" :machine="machine" />

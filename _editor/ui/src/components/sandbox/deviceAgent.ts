@@ -1,7 +1,8 @@
 // One device's agent as the panel that both states it and changes it: the build its process serves, what that
 // process wants, and the verbs that move it. DOM-free, so both callers (the web Devices tab, which reads a
 // daemon's device registry, and the desktop app, which asks the machine it runs on) build the same object
-// from their own facts and hand it to <DeviceEnvironmentRow>, the machine's masthead on both Devices pages.
+// from their own facts: the web tab draws it in its machine map's side panel, the desktop app hands it to
+// <DeviceEnvironmentRow>, its window's masthead.
 
 import type { IconName } from "../../icons/iconSets.js";
 import type { StatusVariant } from "../feedback/statusBadge.js";

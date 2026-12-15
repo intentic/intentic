@@ -196,6 +196,22 @@ export {
     idleHere,
     // Where a sandbox stands on its machine as a word and a tone: the card's status, and the plate's on a computer's picture.
     cardStatus,
+    // A card's lines as parts, for a caller drawing one sandbox in its own frame (a computer's inspector): its files,
+    // the ports that reached localhost, its version, which side keeps it, and why a port did not reach.
+    type CardPart,
+    type CardTone,
+    filesLine,
+    portsLine,
+    versionLine,
+    keeperLine,
+    portHolder,
+    portNote,
+    // What a folder's conflicts say, and which of them a button can clear.
+    type FolderConflicts,
+    folderConflicts,
+    // A backup's word and its tint: said only when it is not running.
+    backupState,
+    backupTone,
 } from "./components/sandbox/deviceDetail.js";
 // Runners among a machine's sandboxes: whether a row is one, and its "runner of <sandbox>" word.
 export { isRunnerRow, runnerLine, type RunnerOfRow } from "./components/sandbox/deviceRunner.js";

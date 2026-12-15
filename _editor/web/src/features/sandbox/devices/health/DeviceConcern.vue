@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { Button, Icon, toneTint } from "@intentic/ui";
+import { Button, Icon } from "@intentic/ui";
 import type { DeviceAgentOp } from "@intentic/sandbox-contract/schemas/devices";
 import { inject } from "vue";
 import { type RouteLocationRaw, RouterLink } from "vue-router";
 import { MAP_JUMP } from "../map/machineMap";
+import { strip, STRIP_GLYPH } from "../map/panel";
 import type { DeviceConcern } from "../../../../models/sandbox/devices/deviceAttention";
 import { useT } from "@intentic/ui/i18n";
 
-// One thing a machine wants from the reader, drawn as a line rather than a slab: the glyph says which kind of want
-// it is, the sentence carries it, and the one control that closes it sits at the end, where this page keeps its
-// actions. The tone tints the edge and the glyph, never the sentence — a paragraph printed entirely in a signal
-// colour is harder to read than the fact it is signalling, and these sentences are long enough to need reading.
+// One thing a machine wants from the reader, drawn as a strip rather than a slab: the glyph says which kind of want
+// it is, one short sentence carries it, and the one control that closes it sits at the end, where this page keeps its
+// actions. The tone is the strip's soft fill and the glyph, never a rim: these sit inside a panel, and a bordered box
+// there is a card in a card. The sentence stays in the content ink; a line printed in a signal colour reads worse.
 
 const t = useT();
 
@@ -37,29 +38,15 @@ const jump = (): void => {
     }
 };
 
-// The two that signal keep <Notice>'s own tint (the strong one, tone.ts), so they are recognisable as the same rank
-// of thing; `info` is a machine state rather than a fault and takes the page's own surface, which is what stops a
-// sleeping laptop shouting.
-const SURFACE: Record<DeviceConcern[`tone`], string> = {
-    info: `border-line-subtle bg-content/5`,
-    warning: toneTint(`warning`),
-    danger: toneTint(`danger`),
-};
-
-const GLYPH: Record<DeviceConcern[`tone`], string> = { info: `text-muted`, warning: `text-warning`, danger: `text-danger` };
 </script>
 
 <template>
     <!-- `alert` for the tones the reader must act on, `status` for the one they don't, as <Notice> ranks them. -->
-    <div
-        class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2.5"
-        :class="SURFACE[concern.tone]"
-        :role="concern.tone === `info` ? `status` : `alert`"
-    >
-        <Icon :name="concern.icon" class="shrink-0 text-sm" :class="GLYPH[concern.tone]" aria-hidden="true" />
-        <!-- `basis-64`: the control drops to a line of its own below that width instead of squeezing the sentence. -->
+    <div :class="strip(concern.tone, `flex flex-wrap items-center gap-x-3 gap-y-1.5`)" :role="concern.tone === `info` ? `status` : `alert`">
+        <Icon :name="concern.icon" class="shrink-0 text-sm" :class="STRIP_GLYPH[concern.tone]" aria-hidden="true" />
+        <!-- `basis-48`: the control drops to a line of its own below that width instead of squeezing the sentence. -->
         <!-- The sentence states the errand; `hint` carries the why, on hover, so the strip stays one line per want. -->
-        <p v-tooltip.top="concern.hint" class="min-w-0 grow basis-64 text-xs text-muted">
+        <p v-tooltip.top="concern.hint" class="min-w-0 grow basis-48 text-xs text-content">
             {{ concern.text }}
             <!-- Kept on one line and in the content ink: a command broken across a wrap can't be copied by eye. -->
             <template v-if="concern.command">

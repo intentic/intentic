@@ -53,12 +53,16 @@ const conflictLine = (conflict: DeviceConflictRow): ConflictLine => ({
     // Why there's no list at all: an agent older than the field reports only the count. Absent whenever
     // there is a list, however short.
     path: conflict.path === `` ? t(`ui.deviceDetail.folderItself`) : conflict.path,
-    note: [
-        conflict.local === undefined ? undefined : onDevice(conflict.local),
-        conflict.sandbox === undefined ? undefined : inSandbox(conflict.sandbox),
-    ]
-        .filter((side) => side !== undefined)
-        .join(` · `),
+    // The commonest disagreement in three words rather than two halves that say the same thing twice.
+    note:
+        conflict.local === `modified` && conflict.sandbox === `modified`
+            ? t(`ui.deviceDetail.changedBothSides`)
+            : [
+                  conflict.local === undefined ? undefined : onDevice(conflict.local),
+                  conflict.sandbox === undefined ? undefined : inSandbox(conflict.sandbox),
+              ]
+                  .filter((side) => side !== undefined)
+                  .join(` · `),
 });
 
 // Whether this one is the device's own build output blocking a deletion, rather than two copies of something real.
@@ -72,8 +76,9 @@ const isDerived = (conflict: DeviceConflictRow): boolean =>
 // shows most: a directory the sandbox deleted that this device cannot follow, because build output nothing syncs is
 // still sitting in it. Nothing there disagrees, nothing is at stake, and telling somebody to reconcile two copies
 // sends them looking for a difference in content that does not exist.
-// Kept to two clauses on purpose: at the width this card is read on, the sentence it replaced ran to eight lines
-// before the first path, and half of those explained how the sync decides rather than what is stuck.
+// One short line each, since the rows under it already say what happened to every path: the paragraphs this replaced
+// (2026-12) ran to six lines before the first path, explaining how the sync decides rather than what is stuck. What
+// clearing does is the button's hover; a mix of the two kinds is counted as one, its rows telling them apart.
 const derivedLead = (count: number): string => t(`ui.deviceDetail.derivedLead`, { count }, count);
 
 const disputedLead = (count: number): string => t(`ui.deviceDetail.disputedLead`, { count }, count);
@@ -94,7 +99,7 @@ export const folderConflicts = (folder: DeviceFolderRow | undefined): FolderConf
             ? disputedLead(count)
             : disputed === 0
               ? derivedLead(clearable)
-              : t(`ui.deviceDetail.derivedAndDisputedLead`, { lead: derivedLead(clearable), count: disputed }, disputed);
+              : t(`ui.deviceDetail.derivedAndDisputedLead`, { count }, count);
     const said: FolderConflicts = { lead, rows, more: count - rows.length, clearable, disputed };
     return rows.length === 0 ? { ...said, note: t(`ui.sandboxDeviceDetail.devicesAgentDoesntReport`) } : said;
 };
