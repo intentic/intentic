@@ -3,4 +3,5 @@ export * from "./commands.js";
 export * from "./durability.js";
 export * from "./locks.js";
 export * from "./remote-http.js";
+export * from "./pathspecs.js";
 export * from "./runner.js";

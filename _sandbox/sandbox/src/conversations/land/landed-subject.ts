@@ -4,7 +4,7 @@ import type { LandedMessageDraft, LandedMessageStep } from "@intentic/sandbox-co
 import { type RoleAnswer, sentenceReason } from "../../engines/role-answer.js";
 import type { RoleModelAttempt } from "../../agent/models/role-model.js";
 import type { Services } from "../../composition.js";
-import { withAgentExecution } from "../../workload/agent-execution.js";
+import { AgentDomainRefusedError, withAgentExecution } from "../../workload/agent-execution.js";
 import type { PersistedAgent } from "../registry/agents-store.js";
 import {
     cleanBreakingNote,
@@ -183,6 +183,12 @@ export const describeLanding = async (services: Services, id: string): Promise<v
     } catch (error) {
         // Chain ran dry, or nothing was connected; steps carry each model's words, this is for a one-line surface.
         ended(`failed`, errorMessage(error));
+        // Failed before any model was asked: reading the change (2026-12: git crashing in its own index preload,
+        // @intentic/base/git pathspecs.ts, failed drafts this way for weeks, seen only at its caller's debug level) or the
+        // job's own setup. A walk that asked is logged by the walk; a refused execution domain, by this one's caller.
+        if (draft.steps.length === 0 && !(error instanceof AgentDomainRefusedError)) {
+            services.logger.warn({ err: error, agent: id }, "landed subject: the draft failed before any model was asked");
+        }
         throw error;
     }
 };

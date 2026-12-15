@@ -9,6 +9,7 @@ import { untranslatedEnv } from "../node/untranslated-env.js";
 import { GIT_DURABILITY_ARGS, reportGitFailure } from "./durability.js";
 import type { ForkKill, ForkRequest, ForkResponse } from "./forker.js";
 import { clearStaleLock } from "./locks.js";
+import { pathspecArgs, subcommandOf } from "./pathspecs.js";
 
 // Import this rather than re-wrapping execFile elsewhere.
 // allow(primitive-tiers): this is the git door itself, the one promisified execFile every short git call goes through.
@@ -19,21 +20,6 @@ export const exec = promisify(execFile);
 const GIT_CONFIG_ARGS = ["-c", "core.fileMode=false", ...GIT_DURABILITY_ARGS] as const;
 // --no-optional-locks keeps status off index.lock.
 export const GIT_GLOBAL_ARGS = ["--no-optional-locks", ...GIT_CONFIG_ARGS] as const;
-
-// Filenames after the last `--` get a `:(literal)` prefix so glob characters in real names (`[slug]`) cannot match
-// siblings; PLUMBING_PATHS verbs take literal filenames already and are excluded. Two pathspecs are the caller's own
-// words, not a name, and pass as written: the tree's top (`:/`) and a selection by attribute (`:(attr:…)`, or
-// `:(exclude,attr:…)`), which is how a land leaves out what the repository marks derived.
-const PLUMBING_PATHS = new Set(["update-index", "hash-object", "check-ignore", "check-attr"]);
-const MAGIC = /^(?::\/|:\((?:exclude,)?attr:[^)]+\))$/;
-
-export const literalPathspecs = (args: readonly string[]): readonly string[] => {
-    const separator = args.lastIndexOf("--");
-    if (separator === -1 || separator === args.length - 1 || PLUMBING_PATHS.has(subcommandOf(args) ?? "")) {
-        return args;
-    }
-    return [...args.slice(0, separator + 1), ...args.slice(separator + 1).map((path) => (MAGIC.test(path) ? path : `:(literal)${path}`))];
-};
 
 // execFile rejects stdout past 1 MiB by default; 16 MiB covers a large untracked tree without going unbounded.
 const MAX_GIT_OUTPUT = 16 * 1024 * 1024;
@@ -63,7 +49,7 @@ export type GitRunner = (
 // it. No lock retry (a read takes no lock) and no forker (one-off interactive read, not the per-poll case it
 // optimizes).
 export const gitBytes = async (dir: string, args: readonly string[], maxBytes: number): Promise<Buffer> => {
-    const { stdout } = await exec("git", [...GIT_GLOBAL_ARGS, "-C", dir, ...literalPathspecs(args)], {
+    const { stdout } = await exec("git", [...GIT_GLOBAL_ARGS, "-C", dir, ...pathspecArgs(args)], {
         maxBuffer: maxBytes,
         encoding: "buffer",
         env: untranslatedEnv(process.env),
@@ -182,23 +168,6 @@ const BULK_SLOTS = Math.max(2, Math.floor(availableParallelism() / 4));
 
 // Network verbs skip the bulk slot (latency, not memory); `remote`/`remote -v` read local config, so excluded.
 const UNBOUNDED = new Set(["push", "fetch", "pull", "clone", "ls-remote", "submodule"]);
-
-// First bare, non-flag word in args; not args[0], which is always a flag from GIT_GLOBAL_ARGS (e.g.
-// --no-optional-locks).
-const subcommandOf = (args: readonly string[]): string | undefined => {
-    for (let index = 0; index < args.length; index += 1) {
-        const arg = args[index]!;
-        // -c and -C each take a separate value token; skip that token too.
-        if (arg === "-c" || arg === "-C") {
-            index += 1;
-            continue;
-        }
-        if (!arg.startsWith("-")) {
-            return arg;
-        }
-    }
-    return undefined;
-};
 
 let activeBulk = 0;
 // Resolvers woken in arrival order; a plain array, since this queue is empty or a few deep, never large.
@@ -517,7 +486,7 @@ const runGit = async (
         try {
             // Checked per attempt, so a stop that lands while backing off index.lock starts nothing more.
             signal?.throwIfAborted();
-            const output = await runGitSlotted(command!, [...rest, ...globals, "-C", dir, ...literalPathspecs(args)], env, bulk, unbounded, signal);
+            const output = await runGitSlotted(command!, [...rest, ...globals, "-C", dir, ...pathspecArgs(args)], env, bulk, unbounded, signal);
             execMs += output.execMs;
             observe(attempt, false);
             return { stdout: output.stdout, stderr: output.stderr };

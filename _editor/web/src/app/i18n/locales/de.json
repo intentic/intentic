@@ -16792,7 +16792,6 @@
             "anAgent": "einen Agenten",
             "commitMessageReady": "Commit-Nachricht für {title} ist fertig",
             "couldntWriteCommitMessage": "Die Commit-Nachricht für {title} konnte nicht geschrieben werden. Benennen Sie den Commit selbst.",
-            "couldntWriteCommitMessageBecause": "Die Commit-Nachricht für {title} konnte nicht geschrieben werden, {reason}. Benennen Sie den Commit selbst.",
             "modelsRefused": "abgelehnt von {models}",
             "writingCommitMessage": "Commit-Nachricht für {title} wird geschrieben…"
         },

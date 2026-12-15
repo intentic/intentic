@@ -148,8 +148,9 @@ flowchart LR
   `GitRunner` behind almost every git call the daemon makes: it forks git from a small resident child (`forker.ts`,
   kept beside `runner.ts` so `new URL("./forker.js", import.meta.url)` finds it in `dist/`) rather than from the
   large daemon process, retries only on `index.lock` contention, and marks pathspecs literal so a file named `[slug]`
-  matches only itself. Every git it starts runs untranslated, since the daemon classifies git's refusals by their
-  English words; tmux through `forkedExec` keeps the caller's locale, as its server hands its environment to every
+  matches only itself. A command that selects by attribute (`:(attr:…)`) runs with git's index preload off: its
+  threads race reading `.gitattributes` in a sparse checkout and crash git itself (`pathspecs.ts`). Every git it
+  starts runs untranslated, since the daemon classifies git's refusals by their English words; tmux through `forkedExec` keeps the caller's locale, as its server hands its environment to every
   shell it opens. `forkedExec` runs the daemon's other polled commands (tmux, status probes) from the same child:
   a spawn from a large process first copies its page tables, 52 ms at 778 MB, where a request to the child costs
   0.04 ms. `setRunnerEnv` adds what every command it starts carries and the process's own environment must not: the

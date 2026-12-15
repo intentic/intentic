@@ -40,6 +40,15 @@ export const draftReceipts = (before: ReadonlyMap<string, DraftPhase>, after: Re
         return was === `running` && phase !== `none` ? [{ id, kind: phase }] : [];
     });
 
+/**
+ * Why a failed draft wrote nothing, for the line under the receipt: which models refused, or the daemon's own reason
+ * when none was asked that far. The full list of steps is in the panel.
+ */
+export const draftBlame = (draft: LandedMessageDraft | undefined): string | undefined => {
+    const refused = draft?.steps.filter((step) => step.status === `refused`) ?? [];
+    return refused.length > 0 ? t(`workspace.draftingReceipts.modelsRefused`, { models: refused.map((step) => step.model).join(`, `) }) : draft?.reason;
+};
+
 // Each agent's draft phase, as a fresh map per roster frame, so the watcher's old value is the frame before.
 const phases = computed<ReadonlyMap<string, DraftPhase>>(
     () => new Map(useAgents().fleet.value.map((agent) => [agent.id, draftPhase(agent.landedMessageDraft)])),
@@ -54,7 +63,7 @@ const titleOf = (id: string): string => useAgents().fleet.value.find((agent) => 
 
 // Started once and never stopped; a workspace report belongs to the session, not to whichever component is mounted.
 export const startDraftingReceipts = (): void => {
-    const { say, warn } = useNotifications();
+    const { say, report } = useNotifications();
     startDraftPace();
 
     watch(phases, (now, was) => {
@@ -69,17 +78,11 @@ export const startDraftingReceipts = (): void => {
                 say(t(`workspace.draftingReceipts.commitMessageReady`, { title }));
                 continue;
             }
-            // Names which model refused, or the walk's own reason when it never got that far; the full list is in the
-            // panel.
-            const report = useAgents().fleet.value.find((agent) => agent.id === receipt.id)?.landedMessageDraft;
-            const refused = report?.steps.filter((step) => step.status === `refused`) ?? [];
-            const blame =
-                refused.length > 0 ? t(`workspace.draftingReceipts.modelsRefused`, { models: refused.map((step) => step.model).join(`, `) }) : report?.reason;
-            warn(
-                blame === undefined
-                    ? t(`workspace.draftingReceipts.couldntWriteCommitMessage`, { title })
-                    : t(`workspace.draftingReceipts.couldntWriteCommitMessageBecause`, { title, reason: blame }),
-            );
+            // The card's title is the app's own sentence; why rides under it, since the daemon's reason can be a caught
+            // error whole (a git command line and its stderr, 2026-12), which made the title unreadable.
+            const failed: Parameters<typeof report>[0] = { tone: `problem`, title: t(`workspace.draftingReceipts.couldntWriteCommitMessage`, { title }) };
+            const blame = draftBlame(useAgents().fleet.value.find((agent) => agent.id === receipt.id)?.landedMessageDraft);
+            report(blame === undefined ? failed : { ...failed, detail: blame });
         }
     });
 

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,6 +50,33 @@ test("defaultGit reads git output past execFile's 1 MiB default instead of rejec
     await defaultGit(dir, ["add", "big.txt"]);
     const { stdout } = await defaultGit(dir, ["cat-file", "-p", ":big.txt"]);
     expect(stdout.length).toBeGreaterThan(1024 * 1024);
+});
+
+// The workspace's root repository is a sparse checkout, and there 3% of these diffs died in git itself (pathspecs.ts says
+// why). Measured on this shape before the fix: 54 of 200 runs crashed, so 60 clean runs cannot pass by luck.
+test("a worktree diff selecting by attribute never crashes git in a sparse checkout with nested .gitattributes", async () => {
+    const dir = await tempRepo();
+    await writeFile(join(dir, ".gitattributes"), "/gen.json merge=derived\n");
+    await writeFile(join(dir, "gen.json"), "{}\n");
+    for (let top = 0; top < 40; top += 1) {
+        for (const side of ["a", "b", "c"]) {
+            const deep = join(dir, `p${top}`, side, "deep", "er");
+            await mkdir(deep, { recursive: true });
+            for (let file = 0; file < 10; file += 1) {
+                await writeFile(join(deep, `f${file}.txt`), `${top} ${file}\n`);
+                await writeFile(join(dir, `p${top}`, side, `g${file}.txt`), `${file}\n`);
+            }
+        }
+        await writeFile(join(dir, `p${top}`, ".gitattributes"), "*.txt text\n");
+    }
+    await exec("git", ["-C", dir, "add", "-A"]);
+    await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
+    await exec("git", ["-C", dir, "config", "core.sparseCheckout", "true"]);
+    await writeFile(join(dir, "gen.json"), `{ "written": true }\n`);
+    for (let run = 0; run < 60; run += 1) {
+        const { stdout } = await defaultGit(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ":(attr:merge=derived)"]);
+        expect(stdout).toBe("gen.json\0");
+    }
 });
 
 test("defaultGit retries a write blocked by index.lock, and gives up on anything else", async () => {

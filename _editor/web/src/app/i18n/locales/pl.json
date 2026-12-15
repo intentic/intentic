@@ -15430,7 +15430,6 @@
             "anAgent": "agenta",
             "commitMessageReady": "Wiadomość commita dla {title} jest gotowa",
             "couldntWriteCommitMessage": "Nie udało się napisać wiadomości commita dla {title}. Nazwij commit sam.",
-            "couldntWriteCommitMessageBecause": "Nie udało się napisać wiadomości commita dla {title}, {reason}. Nazwij commit sam.",
             "modelsRefused": "odmowa: {models}",
             "writingCommitMessage": "Pisanie wiadomości commita dla {title}…"
         },

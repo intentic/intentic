@@ -16792,7 +16792,6 @@
             "anAgent": "un agente",
             "commitMessageReady": "Mensaje de commit listo para {title}",
             "couldntWriteCommitMessage": "No se pudo escribir el mensaje de commit de {title}. Ponle nombre al commit tú mismo.",
-            "couldntWriteCommitMessageBecause": "No se pudo escribir el mensaje de commit de {title}, {reason}. Ponle nombre al commit tú mismo.",
             "modelsRefused": "rechazado por {models}",
             "writingCommitMessage": "Escribiendo el mensaje de commit de {title}…"
         },

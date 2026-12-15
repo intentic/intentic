@@ -16792,7 +16792,6 @@
             "anAgent": "an agent",
             "commitMessageReady": "Commit message ready for {title}",
             "couldntWriteCommitMessage": "Couldn't write a commit message for {title}. Name the commit yourself.",
-            "couldntWriteCommitMessageBecause": "Couldn't write a commit message for {title}, {reason}. Name the commit yourself.",
             "modelsRefused": "{models} refused",
             "writingCommitMessage": "Writing a commit message for {title}…"
         },

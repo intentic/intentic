@@ -18,6 +18,8 @@ const { describeLanding, messageAnswer } = await import("../landed-subject.js");
 
 // Events announced, in order.
 const steps: string[] = [];
+// What the daemon's log was warned of.
+const warned: string[] = [];
 
 // Reduces the report's edges to words: opened (no outcome yet), and each outcome as it lands.
 const noteDraft = (draft: LandedMessageDraft | undefined): void => {
@@ -63,7 +65,7 @@ const servicesWith = (said?: string, execution: AgentExecutionService = rootExec
         }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ changelogRepos: [] }) as never }),
         perf: unstubbed<Services["perf"]>("perf", { track: async (_op, _fields, run) => run() }),
-        logger: unstubbed<Services["logger"]>("logger", { debug: () => undefined }),
+        logger: unstubbed<Services["logger"]>("logger", { debug: () => undefined, warn: ((_fields: unknown, message: string) => void warned.push(message)) as never }),
     });
 
 beforeEach(() => {
@@ -71,6 +73,7 @@ beforeEach(() => {
     executions.length = 0;
     modelSet.mockReturnValue(true);
     steps.length = 0;
+    warned.length = 0;
 });
 
 // Checked before the report opens: an owner-disabled job must stay silent, not open a chip that then ends failed.
@@ -119,6 +122,22 @@ test("the failed report names its reason", async () => {
     expect(reports.at(-1)?.finishedAt).toEqual(expect.any(Number));
 });
 
+// The draft's failure the owner was shown for weeks while the log held it only at debug: git dying while the change
+// was read (@intentic/base/git runner.ts). Now it is a warning, and the report still ends.
+test("a change that cannot be read ends the report as failed, asks no model, and is warned of", async () => {
+    const services = servicesWith();
+    const crash = Object.assign(new Error("Command failed: git diff --name-only HEAD -- :(attr:merge=derived)"), { stderr: "double free or corruption (!prev)\n" });
+    (services.agentOrigins.forRepo as unknown) = async (): Promise<never> => {
+        throw crash;
+    };
+
+    await expect(describeLanding(services, "c1")).rejects.toBe(crash);
+
+    expect(steps).toEqual([`opened`, `ended failed`]);
+    expect(ask).not.toHaveBeenCalled();
+    expect(warned).toEqual([`landed subject: the draft failed before any model was asked`]);
+});
+
 test.each([false, true])("owns and releases independent landing execution when the model fails=%s", async (fails) => {
     const service = rootExecutionService();
     const admit = jest.spyOn(service, "admit");
@@ -149,6 +168,8 @@ test("an unplaced unprivileged landing refuses and never asks a root model", asy
     await expect(describeLanding(servicesWith(undefined, service), "c1")).rejects.toBeInstanceOf(AgentDomainRefusedError);
     expect(steps).toEqual(["opened", "ended failed"]);
     expect(ask).not.toHaveBeenCalled();
+    // Its caller logs a refusal (version-landed.ts), so this does not say it twice.
+    expect(warned).toEqual([]);
     expect(close).toHaveBeenCalledTimes(1);
 });
 

@@ -1,4 +1,5 @@
-import { GIT_GLOBAL_ARGS, gitCommandLabel, literalPathspecs } from "./runner.js";
+import { literalPathspecs, pathspecArgs } from "./pathspecs.js";
+import { GIT_GLOBAL_ARGS, gitCommandLabel } from "./runner.js";
 
 // Pins that literalPathspecs marks every arg after `--` literal, since git wildmatches raw paths (`report[1].txt`
 // matches `report1.txt`); the real git behavior is pinned in changes.integration.test.ts.
@@ -27,6 +28,31 @@ test("the tree's top and a selection by attribute pass as written, and nothing e
         ":(attr:merge=derived)",
     ]);
     expect(literalPathspecs(["diff", "--", ":(glob)*.ts", ":/x", "(attr:x)"])).toEqual(["diff", "--", ":(literal):(glob)*.ts", ":(literal):/x", ":(literal)(attr:x)"]);
+});
+
+// Git's preload threads race on attribute lookups (pathspecs.ts): a command selecting by attribute runs without them, and
+// nothing else changes, not even a path that merely reads like an attribute selection.
+test("a pathspec that selects by attribute turns git's index preload off, and only such a pathspec does", () => {
+    expect(pathspecArgs(["diff", "--name-only", "HEAD", "--", ":(attr:merge=derived)"])).toEqual([
+        "-c",
+        "core.preloadIndex=false",
+        "diff",
+        "--name-only",
+        "HEAD",
+        "--",
+        ":(attr:merge=derived)",
+    ]);
+    expect(pathspecArgs(["diff", "HEAD", "--", ":/", ":(exclude,attr:merge=derived)"])).toEqual([
+        "-c",
+        "core.preloadIndex=false",
+        "diff",
+        "HEAD",
+        "--",
+        ":/",
+        ":(exclude,attr:merge=derived)",
+    ]);
+    expect(pathspecArgs(["diff", "HEAD", "--", "(attr:x)", "a.txt"])).toEqual(["diff", "HEAD", "--", ":(literal)(attr:x)", ":(literal)a.txt"]);
+    expect(pathspecArgs(["log", "--grep", ":(attr:x)"])).toEqual(["log", "--grep", ":(attr:x)"]);
 });
 
 // An option merely starting with `--` (not equal to it) is not the separator, e.g. `--cached`, `--ignore-unmatch`.
