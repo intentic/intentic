@@ -20,6 +20,11 @@ test("wide and repeated runs share the shell cleaner semantics", () => {
     expect(cleanToolText("x".repeat(90_000)).length).toBeLessThanOrEqual(12_050);
 });
 
+test("a zero tail keeps no tail instead of duplicating the whole output", () => {
+    const options = { lines: 2, head: 1, tail: 0, enabled: new Set(["cap"]) };
+    expect(cleanToolText("a\nb\nc", options)).toBe("a\n… 2 lines elided …");
+});
+
 test("the generic stages honor the cleaner selection", () => {
     const raw = Array.from({ length: 300 }, () => "repeated text").join("\n");
     expect(cleanToolText(raw, { enabled: new Set() })).toBe(raw);

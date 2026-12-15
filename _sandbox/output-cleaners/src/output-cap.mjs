@@ -65,7 +65,7 @@ const plainCapOutput = (lines, command, limits) => {
     if (lines.length > maxLines) {
         return isRead
             ? [...lines.slice(0, maxLines), `… ${lines.length - maxLines} more lines elided: narrow the range or use the Read tool …`]
-            : [...lines.slice(0, headLines), `… ${lines.length - headLines - tailLines} lines elided …`, ...lines.slice(-tailLines)];
+            : [...lines.slice(0, headLines), `… ${lines.length - headLines - tailLines} lines elided …`, ...lines.slice(Math.max(0, lines.length - tailLines))];
     }
     if (bodyBytes(lines) <= maxBytes) {
         return lines;
