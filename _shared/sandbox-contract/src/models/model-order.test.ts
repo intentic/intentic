@@ -92,8 +92,26 @@ test("the rightmost tier word wins, because tier words compose", () => {
     expect(tierRankOf(familyOf("gpt-5.1-codex-max"))).toBe(tierRankOf("max"));
 });
 
-test("leads with a family carrying no tier word at all, so a brand-new flagship is never buried by its novelty", () => {
-    expect(["claude-sonnet-5", "claude-mythos-1", "claude-opus-5"].toSorted(compareModelIds)[0]).toBe("claude-mythos-1");
+test("files a family carrying no tier word on the frontier rung, so a brand-new flagship is never buried by its novelty", () => {
+    expect(["claude-sonnet-5", "claude-haiku-5", "claude-mythos-5"].toSorted(compareModelIds)[0]).toBe("claude-mythos-5");
+    // On that rung release decides, as between any two frontier lines.
+    expect(["claude-mythos-5", "claude-opus-6"].toSorted(compareModelIds)[0]).toBe("claude-opus-6");
+});
+
+test("ranks Kimi's newest flagship first though only it says Pro", () => {
+    const catalog = ["kimi-k3", "kimi-k3-256k", "kimi-k2.8-code-preview", "kimi-k2.7-code-highspeed", "kimi-k2-thinking", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"];
+
+    for (const arrival of [catalog, catalog.toReversed()]) {
+        expect(arrival.toSorted(compareUnrankedModelIds)).toEqual([
+            "kimi-k3.1-pro",
+            "kimi-k3.1-pro-highspeed",
+            "kimi-k3",
+            "kimi-k3-256k",
+            "kimi-k2.8-code-preview",
+            "kimi-k2.7-code-highspeed",
+            "kimi-k2-thinking",
+        ]);
+    }
 });
 
 test("files a re-served open-weights model on the cheap rung, not at the head of the catalog it visits", () => {

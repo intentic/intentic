@@ -106,10 +106,24 @@ test("orders families frontier-first, which the catalog's own order cannot expre
 });
 
 test("leads with a family no tier rank names, so a brand-new flagship is never buried by its own novelty", () => {
-    // An unrecognized family id ranks above every recognized tier, never below.
-    const groups = familyGroups([entry(`claude`, `claude-mythos-1`, `Claude Mythos 1`), ...CLAUDE]);
+    // An unrecognized family sits on the frontier rung, where its newer release leads the recognized lines.
+    const groups = familyGroups([entry(`claude`, `claude-mythos-6`, `Claude Mythos 6`), ...CLAUDE]);
 
     expect(groups[0]?.key).toBe(`claude-mythos`);
+});
+
+test("leads Kimi's catalog with K3.1 Pro, not the older ids that carry no tier word", () => {
+    const groups = familyGroups([
+        entry(`kimi`, `kimi-k3`, `Kimi K3`),
+        entry(`kimi`, `kimi-k3-256k`, `Kimi K3 256K`),
+        entry(`kimi`, `kimi-k2.8-code-preview`, `Kimi K2.8 Code Preview`),
+        entry(`kimi`, `kimi-k2.7-code-highspeed`, `Kimi K2.7 Code HighSpeed`),
+        entry(`kimi`, `kimi-k2-thinking`, `Kimi K2 Thinking`),
+        entry(`kimi`, `kimi-k3.1-pro`, `Kimi K3.1 Pro`),
+        entry(`kimi`, `kimi-k3.1-pro-highspeed`, `Kimi K3.1 Pro Highspeed`),
+    ]);
+
+    expect(groups.slice(0, 3).map((group) => group.latest.value)).toEqual([`kimi-k3.1-pro`, `kimi-k3.1-pro-highspeed`, `kimi-k3`]);
 });
 
 test("breaks a tier tie by release, so the family that shipped last leads the ones that share its rank", () => {

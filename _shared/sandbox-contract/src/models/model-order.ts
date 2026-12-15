@@ -52,7 +52,7 @@ const compareRelease = (left: ModelRelease, right: ModelRelease): number => {
     return right.date - left.date;
 };
 
-// Unranked families lead, not sink: an id with no tier word is likelier a new flagship than a budget model.
+// An id with no tier word sits on the frontier rung, not under it: it is likelier a new flagship than a budget model.
 const TIER_RANK: Readonly<Record<string, number>> = {
     // Frontier: the tier a vendor ships last and charges most for.
     opus: 0,
@@ -127,13 +127,17 @@ export const tierRankOf = (family: string): number => lastRankOf(family, TIER_RA
 // the catalog default.
 const quietRankOf = (family: string): number => (thinkingRankOf(family) < UNSTATED_THINKING ? 1 : 0);
 
+// The rung the order reads: an id with no tier word shares the frontier's, so release decides between them. Ranking it
+// above the frontier instead seated kimi-k3 and even kimi-k2-thinking over kimi-k3.1-pro, whose `pro` is Kimi's flagship.
+const orderRankOf = (family: string): number => Math.max(0, tierRankOf(family));
+
 // The canonical order of two ids: tier first, then the quiet rung, then release, then a release-local tier. Stable
 // under Array#toSorted, so ids this rule cannot separate keep their arrival order.
 export const compareModelIds = (left: string, right: string): number => {
     const leftFamily = familyOf(left);
     const rightFamily = familyOf(right);
     return (
-        tierRankOf(leftFamily) - tierRankOf(rightFamily) ||
+        orderRankOf(leftFamily) - orderRankOf(rightFamily) ||
         quietRankOf(leftFamily) - quietRankOf(rightFamily) ||
         compareRelease(releaseOf(left), releaseOf(right)) ||
         releaseTierRankOf(leftFamily) - releaseTierRankOf(rightFamily)
@@ -150,7 +154,7 @@ export const namesThinking = (id: string): boolean => thinkingRankOf(familyOf(id
 
 // Which of three rungs an id stands on: 0 the frontier, 1 the everyday workhorse, 2 the cheap end. A tier word decides
 // where there is one, a release-local ladder (sol, terra, luna) where there is not, and an id with neither is read as
-// the frontier, as the catalog order already leads with it. What the preset setups are worked out from.
+// the frontier, the rung the catalog order already files it on. What the preset setups are worked out from.
 export const modelRungOf = (id: string): number => {
     const family = familyOf(id);
     const tier = tierRankOf(family);
