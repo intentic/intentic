@@ -51,7 +51,9 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
    stage-everything in the main tree (Commit all, the automatic version commits), it leaves out scratch and any new
    folder of more than 2,000 files or 256 MB, which Changes lists as one "Left out of saves" row with a Delete. A folder
    that is a git repository of its own is left out too unless the repository's `.gitmodules` declares it; one an older
-   save already recorded (a gitlink) shows as a "repository" row whose **Stop tracking** takes it out, folder kept. A
+   save already recorded (a gitlink) shows as a "repository" row: Commit all, the next automatic save or the row's
+   **Stop tracking** takes it out of the repository, its folder and the edits inside kept, and it offers no Discard,
+   which cannot reach edits made inside another repository. A
    discard that is waiting on its restore point shows as "Discarding…" in every tab, and a second press joins it. With **Save a
    version of accepted work** on, this happens by itself after each land, and the owner's own edits are committed
    before the next agent starts. In a hands-off sandbox the owner's own edits (typed in the editor, uploaded, synced

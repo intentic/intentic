@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { changedFiles } from "../changes/changes.js";
-import { stageAll } from "../changes/changes-index.js";
+import { stageAll, stagePaths } from "../changes/changes-index.js";
 import { NotEmbeddedRepository, stopTracking } from "./gitlinks.js";
 import { scratchOf } from "../changes/scratch.js";
 
@@ -66,11 +66,30 @@ test("a gitlink row says which kind of repository it is, and an ordinary row say
     ]);
 });
 
-test("Commit all cannot clear an embedded repository's row; stopping tracking it does, and its folder stays", async () => {
+test("Commit all stops tracking an embedded repository's gitlink, its folder and edits kept, and a declared submodule stays recorded", async () => {
     const dir = await affectedRepo();
-    // What the panel's Commit all stages: the row survives it, as the issue says.
+    // What the panel's Commit all stages: before, the row survived it, as the issue says; now the pointer leaves.
     await stageAll(dir, await scratchOf(dir, { root: false, container: false }));
-    expect((await changedFiles(dir)).unstaged.map(({ path }) => path)).toContain("vendor/lib");
+
+    const after = await changedFiles(dir);
+    expect(after.staged.map(({ path, status, repository }) => ({ path, status, repository }))).toEqual([{ path: "vendor/lib", status: "deleted", repository: "embedded" }]);
+    expect(after.unstaged.map(({ path }) => path)).toEqual(["lib", "vendor/lib/"]);
+    expect(await sh(join(dir, "vendor/lib"), "status", "--porcelain")).toBe("M readme.md");
+    await commit(dir, "commit all");
+    expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toBe("");
+    expect(await sh(dir, "ls-files", "--stage", "--", "lib")).toMatch(/^160000 /);
+
+    // From here the folder is a checkout of its own, which every stage-everything leaves out.
+    await put(dir, "vendor/lib/readme.md", "edited again\n");
+    const scratch = await scratchOf(dir, { root: false, container: false });
+    expect(scratch).toEqual([{ path: "vendor/lib/", reason: "checkout" }]);
+    await stageAll(dir, scratch);
+    expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toBe("");
+    expect(await sh(dir, "status", "--porcelain", "--", "vendor")).toBe("?? vendor/");
+});
+
+test("stopping tracking an embedded repository's gitlink leaves its folder as it is, and Commit all then keeps it out", async () => {
+    const dir = await affectedRepo();
 
     await stopTracking(dir, ["vendor/lib"]);
 
@@ -85,6 +104,32 @@ test("Commit all cannot clear an embedded repository's row; stopping tracking it
     await commit(dir, "stop tracking vendor/lib");
     expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toBe("");
     expect(await sh(dir, "status", "--porcelain", "--", "vendor")).toBe("?? vendor/");
+});
+
+test("staging an embedded repository's row by its path stops tracking it, in a private index as in the repo's own", async () => {
+    const dir = await affectedRepo();
+
+    await stagePaths(dir, ["vendor/lib", "src/app.ts"]);
+    expect((await changedFiles(dir)).staged.map(({ path, status }) => [path, status])).toEqual([["vendor/lib", "deleted"]]);
+
+    await sh(dir, "reset", "-q", "--", "vendor/lib");
+    const index = join(await mkdtemp(join(tmpdir(), "intentic-gitlinks-index-")), "index");
+    tempDirs.push(dirname(index));
+    await exec("git", ["-C", dir, "read-tree", "HEAD"], { env: { ...process.env, GIT_INDEX_FILE: index } });
+    await stagePaths(dir, ["vendor/lib"], undefined, { GIT_INDEX_FILE: index });
+    expect((await exec("git", ["-C", dir, "ls-files", "--stage", "--", "vendor"], { env: { ...process.env, GIT_INDEX_FILE: index } })).stdout).toBe("");
+    expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toMatch(/^160000 /);
+});
+
+test("a gitlink whose folder holds no checkout, as in a conversation's copy of the repository, stays recorded", async () => {
+    const dir = await affectedRepo();
+    await rm(join(dir, "vendor/lib"), { recursive: true });
+    await mkdir(join(dir, "vendor/lib"));
+
+    await stageAll(dir, await scratchOf(dir, { root: false, container: false }));
+
+    expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toMatch(/^160000 /);
+    expect((await changedFiles(dir)).staged).toEqual([]);
 });
 
 test("stopping tracking refuses a declared submodule or an ordinary file, and leaves the index as it was", async () => {

@@ -724,7 +724,7 @@ const sideVerbTip = (repo: RepoChanges, side: GitDiffSide): TooltipValue =>
 
 // Row action: moves the acting rows across the index, in the direction their side implies.
 const stageRow = (row: Row): Promise<void> => changes.stageGroups(byRepo(actingRows(row, true)), movesIntoIndex(row.side));
-// The row's own glyph: Stop tracking on an embedded repository's gitlink, which no stage clears (GitHub issue #69).
+// The row's own glyph: Stop tracking on an embedded repository's gitlink, no commit of whose pointer clears it (issue #69).
 const rowVerb = (repo: string, side: GitDiffSide, change: GitChange): { label: string; icon: "plus" | "minus" | "check" | "link-broken"; run: () => Promise<void> } =>
     stopsTracking(side, change)
         ? { label: t(`workspace.reviewPanel.stopTracking`), icon: `link-broken`, run: () => changes.stopTracking(repo, [change.path]) }
@@ -1624,8 +1624,10 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     >
                                         <Icon :name="rowVerb(group.repo, section.side, change).icon" class="text-2xs" />
                                     </button>
-                                    <!-- Touch spacing keeps Discard separate from the unconfirmed Stage action. -->
+                                    <!-- Touch spacing keeps Discard separate from the unconfirmed Stage action. None on an
+                                         embedded repository's row, which no discard reaches: its own glyph is the way out. -->
                                     <button
+                                        v-if="!stopsTracking(section.side, change)"
                                         type="button"
                                         :class="
                                             rowGlyph(

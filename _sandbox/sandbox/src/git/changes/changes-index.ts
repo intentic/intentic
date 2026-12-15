@@ -7,6 +7,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { changedFiles, headSha } from "./changes.js";
 import { withScratchExcluded } from "./scratch.js";
+import { committedGitlinks, untrackEmbedded } from "../gitlinks/gitlinks.js";
 import { identity } from "../git.js";
 import type { CommitSigner } from "../../git-identity.js";
 
@@ -69,8 +70,16 @@ const beyondSymlink = async (dir: string, path: string, seen: Map<string, Promis
     return false;
 };
 
+// The paths whose folder is a checkout of its own: the only ones an embedded repository's gitlink can sit at. A file's
+// `<file>/.git` fails at once, so a stage of thousands of files spawns no extra git for this.
+const checkoutsAmong = async (dir: string, paths: readonly string[]): Promise<string[]> => {
+    const found = await Promise.all(paths.map((path) => pathExists(join(dir, path, ".git"))));
+    return paths.filter((_, index) => found[index] === true);
+};
+
 // Stages exactly `paths`: adds, edits, and deletions (`-A` covers a removal, which a bare `add` skips). A path beyond a
-// symbolic link can only be a removal, which leaves the index through `rm --cached`, the one verb that takes it.
+// symbolic link can only be a removal, which leaves the index through `rm --cached`, the one verb that takes it. An
+// embedded repository's gitlink among them stops being tracked instead (gitlinks.ts untrackEmbedded).
 export const stagePaths = async (dir: string, paths: readonly string[], git: GitRunner = defaultGit, env?: IndexEnv): Promise<void> => {
     const seen = new Map<string, Promise<boolean>>();
     const beyond = new Set<string>();
@@ -82,20 +91,31 @@ export const stagePaths = async (dir: string, paths: readonly string[], git: Git
     const reachable = beyond.size === 0 ? paths : paths.filter((path) => !beyond.has(path));
     await overPaths(dir, reachable, (chunk) => ["add", "-A", "--", ...chunk], git, env);
     await overPaths(dir, [...beyond], (chunk) => ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...chunk], git, env);
+    for (const chunk of chunkPaths(await checkoutsAmong(dir, reachable))) {
+        await untrackEmbedded(dir, chunk, git, env);
+    }
     for (const chunk of chunkPaths(reachable)) {
         await recordGainedExecutableBits(dir, ["--", ...chunk], git, env);
     }
 };
 
-// Stages the whole repo but `scratch` in one spawn, with no ceiling to chunk under; what a whole-repo commit resolves to.
+// Stages the whole repo but `scratch` in one spawn, with no ceiling to chunk under; what a whole-repo commit resolves to,
+// and every automatic save (root-repo.ts commitWorktreeRemainder).
 // - --ignore-errors: one unreadable file doesn't abandon the rest (an agent may be writing while you stage).
 // - advice.addEmbeddedRepo=false: a nested repo is scanned here, not warned about as a gitlink.
+// - An embedded repository's gitlink an older save recorded (so HEAD holds it) stops being tracked (gitlinks.ts
+//   untrackEmbedded): Commit and the next save clear the row no commit of the pointer could (GitHub issue #69). After the
+//   add, which would otherwise record it again, since the scratch read before it still saw the folder as tracked.
 export const stageAll = async (dir: string, scratch: readonly ScratchPath[] = [], git: GitRunner = defaultGit): Promise<void> => {
     try {
         // A sparse checkout's omitted paths still belong to its commit if a tool wrote one explicitly. Without
         // --sparse, git add -A warns and skips them, making a child scope silently lose such work at retire/land.
         await withScratchExcluded(scratch, (pathspecArgs) => git(dir, ["-c", "advice.addEmbeddedRepo=false", "add", "--sparse", "-A", "--ignore-errors", ...pathspecArgs]));
     } finally {
+        const head = await headSha(dir, git);
+        if (head !== undefined) {
+            await untrackEmbedded(dir, await committedGitlinks(dir, head, git), git);
+        }
         // Unscoped: the diff reads only the index, which scratch, being untracked and unstaged, is never in. Run even
         // where `add` reported a file it could not read: everything else it staged still owes its bits.
         await recordGainedExecutableBits(dir, [], git);

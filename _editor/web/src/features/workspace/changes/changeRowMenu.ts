@@ -13,7 +13,8 @@ export interface ChangeRowVerbs {
     readonly discard: () => void;
     readonly copyPath: () => void;
     readonly copyRepoPath: () => void;
-    // Offered only for a lone row that is an embedded repository's gitlink, which no stage or commit can clear.
+    // Offered only for a lone row that is an embedded repository's gitlink, in place of Discard: a discard cannot reach the
+    // edits inside another repository, so it left the row as it was (GitHub issue #69).
     readonly stopTracking?: (() => void) | undefined;
 }
 
@@ -53,13 +54,13 @@ export const changeRowMenuItems = (input: ChangeRowMenuInput): MenuItem[] => {
                     ]),
               { separator: true },
           ];
+    const embedded = verbs.stopTracking !== undefined && !multi;
     return [
         ...looks,
         { label: counted(indexVerb, sameSide, multi), icon: indexIcon, disabled: busy, command: verbs.stage },
-        ...(verbs.stopTracking === undefined || multi
-            ? []
-            : [{ label: t(`workspace.changeRowMenu.stopTracking`), icon: `link-broken`, disabled: busy, command: verbs.stopTracking }]),
-        { label: counted(t(`workspace.changeRowMenu.discardChanges`), paths, multi), icon: `trash`, disabled: busy, danger: true, command: verbs.discard },
+        embedded
+            ? { label: t(`workspace.changeRowMenu.stopTracking`), icon: `link-broken`, disabled: busy, command: verbs.stopTracking }
+            : { label: counted(t(`workspace.changeRowMenu.discardChanges`), paths, multi), icon: `trash`, disabled: busy, danger: true, command: verbs.discard },
         { separator: true },
         { label: multi ? t(`workspace.changeRowMenu.copyPaths`, { count: paths }) : t(`workspace.changeRowMenu.copyPath`), icon: `copy`, command: verbs.copyPath },
         ...(nested
