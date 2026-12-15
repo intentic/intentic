@@ -70,6 +70,9 @@ export interface DiagnosisNotice {
     readonly otherActions: readonly DiagnosisAction[];
     // The machine's own findings, worth listing: everything it did not find fine.
     readonly findings: readonly HostCheck[];
+    // What the same report found fine, named in one line beside the findings: whether Docker, the disk, WSL answered is
+    // the first thing a reader asks, and a report that checked them already knows.
+    readonly passed: readonly HostCheck[];
     // Said the moment it is known rather than after the silence every outage is first given (availability.ts): a wait
     // with an ESTABLISHED cause, which a reader opening the app has no way to guess. A sandbox asleep, or a machine
     // reporting that it is starting it, explains a workspace that shows nothing yet; holding that back for half a
@@ -129,6 +132,18 @@ export const findingsOf = (report: HostReport): HostCheck[] => {
         .toSorted((a, b) => order[a.state] - order[b.state]);
 };
 
+// Everything the machine checked and found fine, in the order it checked them.
+export const passedOf = (report: HostReport): HostCheck[] => report.checks.filter((check) => check.state === `ok`);
+
+// The report's two lists, as a notice carries them.
+const checksOf = (report: HostReport): Pick<DiagnosisNotice, `findings` | `passed`> => ({ findings: findingsOf(report), passed: passedOf(report) });
+
+/* WHAT A MACHINE THAT NEEDS A HAND IS WAITING FOR (2026-12-15). "It found something it can't fix by itself" was said of
+a stuck engine ic restarts the moment someone says yes, so a reader who would have pressed once read that nothing could
+be done (one waited 8 hours). The first failure's `fix` decides it: a yes, or a step only a person can take. */
+const needsYouBody = (findings: readonly HostCheck[]): string =>
+    findings[0]?.fix === `consent` ? t(`sandbox.diagnosis.machineNeedsYesBody`) : t(`sandbox.diagnosis.machineNeedsYouBody`);
+
 // Why it is slow, when its netd says: the pressure that is highest, if it is high enough to be the reason.
 const busyReason = (vitals: SandboxVitals | undefined): string | undefined => {
     const pressure = vitals?.pressure;
@@ -153,6 +168,7 @@ const notice = (
     action: undefined,
     otherActions: [],
     findings: [],
+    passed: [],
     sayAtOnce: false,
     wait: undefined,
     ...fields,
@@ -196,7 +212,7 @@ const wakeNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, { ki
                 title: t(`sandbox.diagnosis.wakeFailedTitle`, { machine, name: input.name }),
                 body: t(`sandbox.diagnosis.wakeFailedBody`),
                 waiting: false,
-                findings: findingsOf(report),
+                ...checksOf(report),
                 action: input.owner ? `fix` : undefined,
             },
             chainOf([`ok`, `ok`, `down`, `unknown`], machine),
@@ -224,14 +240,14 @@ const machineNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, {
         return wakeNotice(input, diagnosis);
     }
     const machine = machineName(input, report);
-    const findings = findingsOf(report);
+    const checks = checksOf(report);
     if (diagnosis.standing === `working`) {
         return notice(
             {
                 title: t(`sandbox.diagnosis.machineWorkingTitle`, { machine, name: input.name }),
                 body: report.doing ?? t(`sandbox.diagnosis.machineChecking`),
                 waiting: true,
-                findings,
+                ...checks,
                 // The machine's own word, current: it is mending it.
                 sayAtOnce: true,
                 wait: { elapsedMs: input.outageMs, expectedMs: USUAL_MS.mending },
@@ -255,9 +271,9 @@ const machineNotice = (input: PresentationInput, diagnosis: Extract<Diagnosis, {
     return notice(
         {
             title: asking ? t(`sandbox.diagnosis.machineAskingTitle`, { machine }) : t(`sandbox.diagnosis.machineNeedsYouTitle`, { machine, name: input.name }),
-            body: asking ? (report.doing ?? t(`sandbox.diagnosis.machineAskingBody`)) : t(`sandbox.diagnosis.machineNeedsYouBody`),
+            body: asking ? (report.doing ?? t(`sandbox.diagnosis.machineAskingBody`)) : needsYouBody(checks.findings),
             waiting: asking,
-            findings,
+            ...checks,
             action: asking || !input.owner ? undefined : `fix`,
         },
         chainOf([`ok`, `ok`, `down`, `unknown`], machine),

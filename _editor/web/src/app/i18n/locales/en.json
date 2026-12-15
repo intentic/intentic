@@ -11132,7 +11132,6 @@
             "couldntRollBack": "Couldn't roll this sandbox back."
         },
         "sandboxRecovery": {
-            "gateHeading": "Get it running again",
             "rollBackCommand": "Go back to the version before the last update",
             "restartCommand": "Restart it",
             "openItsDevices": "manage this sandbox from its Devices page",
@@ -11422,6 +11421,7 @@
             "machineAskingBody": "The command running there is asking a question in its terminal.",
             "machineNeedsYouTitle": "{name} needs a hand on {machine}",
             "machineNeedsYouBody": "It found something it can't fix by itself.",
+            "machineNeedsYesBody": "It can fix this once you say yes.",
             "asleepTitle": "Waking {name}",
             "asleepBody": "{machine} put it to sleep while nobody was using it. It's waking up now, which usually takes a few seconds and at most half a minute. Your files and conversations are just as you left them.",
             "asleepStuckTitle": "{name} is still asleep",
@@ -11447,15 +11447,41 @@
             "restartQuietTitle": "Restarting the sandbox",
             "restartQuietDetail": "It's back in about half a minute, with its files and conversations as they were.",
             "otherOptions": "Other options",
-            "fixWhere": "Run this on {machine}, the computer it runs on.",
-            "fixWhereUnknown": "Run this on the computer it runs on.",
-            "fixWhat": "It finds what's wrong and fixes it, and asks before changing anything big. Its progress shows up here.",
             "fixInApp": "Fix it on this computer",
-            "fixInAppNote": "or run the command on another computer:",
             "showCommand": "Show the command for that computer",
-            "fixCommandLabel": "Find and fix what's wrong",
             "askHere": "Ask an agent on this computer",
-            "askHereNote": "Opens a chat with a coding agent that runs on this computer itself, outside the sandbox."
+            "fixIt": "Fix it",
+            "fixAsks": "Asks before it restarts anything.",
+            "runOn": "Run this on {machine}:",
+            "runUnknown": "Run this on the computer it runs on:",
+            "terminalOn": "Or type it in a terminal on {machine}:",
+            "terminalUnknown": "Or type it in a terminal on its computer:",
+            "passedLabel": "Checked and fine:",
+            "check": {
+                "prerequisites": "Windows features",
+                "dockerApp": "Docker Desktop",
+                "docker": "Container engine",
+                "wsl": "WSL",
+                "disk": "Disk space",
+                "container": "Sandbox container",
+                "daemon": "Sandbox service",
+                "registration": "Sign-in to Intentic",
+                "network": "Network",
+                "tunnel": "Connection to Intentic",
+                "agent": "Machine agent"
+            },
+            "who": {
+                "fixing": "fixing now",
+                "auto": "fixes itself",
+                "consent": "needs your OK",
+                "you": "your step"
+            },
+            "door": {
+                "parked": "An update was interrupted. A restart puts it back.",
+                "asleep": "Asleep. It wakes when you open it.",
+                "stopped": "Stopped.",
+                "tunnelDown": "Running, but not connected to Intentic."
+            }
         },
         "recover": {
             "title": "Your sandboxes are still running",

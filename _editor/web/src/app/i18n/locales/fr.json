@@ -11132,7 +11132,6 @@
             "couldntRollBack": "Impossible de faire revenir ce sandbox en arrière."
         },
         "sandboxRecovery": {
-            "gateHeading": "Le remettre en marche",
             "rollBackCommand": "Revenir à la version d'avant la dernière mise à jour",
             "restartCommand": "Le redémarrer",
             "openItsDevices": "gérer ce sandbox depuis sa page Appareils",
@@ -11422,6 +11421,7 @@
             "machineAskingBody": "La commande qui tourne là-bas pose une question dans son terminal.",
             "machineNeedsYouTitle": "{name} a besoin d'un coup de main sur {machine}",
             "machineNeedsYouBody": "Il a trouvé quelque chose qu'il ne peut pas réparer seul.",
+            "machineNeedsYesBody": "Il peut le réparer dès que vous dites oui.",
             "asleepTitle": "Réveil de {name}",
             "asleepBody": "{machine} l'a mis en veille pendant que personne ne l'utilisait. Il se réveille maintenant, ce qui prend généralement quelques secondes et au plus une demi-minute. Vos fichiers et conversations sont exactement comme vous les avez laissés.",
             "asleepStuckTitle": "{name} est toujours en veille",
@@ -11447,15 +11447,41 @@
             "restartQuietTitle": "Redémarrage du sandbox",
             "restartQuietDetail": "Il revient dans une demi-minute environ, avec ses fichiers et conversations tels quels.",
             "otherOptions": "Autres options",
-            "fixWhere": "Exécutez ceci sur {machine}, l'ordinateur où il tourne.",
-            "fixWhereUnknown": "Exécutez ceci sur l'ordinateur où il tourne.",
-            "fixWhat": "Elle trouve ce qui ne va pas et le répare, et demande avant de changer quoi que ce soit d'important. Sa progression s'affiche ici.",
             "fixInApp": "Le réparer sur cet ordinateur",
-            "fixInAppNote": "ou exécutez la commande sur un autre ordinateur :",
             "showCommand": "Afficher la commande pour cet ordinateur",
-            "fixCommandLabel": "Trouver et réparer ce qui ne va pas",
             "askHere": "Demander à un agent sur cet ordinateur",
-            "askHereNote": "Ouvre une discussion avec un agent de code qui s'exécute sur cet ordinateur même, hors de la sandbox."
+            "fixIt": "Réparer",
+            "fixAsks": "Demande avant de redémarrer quoi que ce soit.",
+            "runOn": "Exécutez ceci sur {machine} :",
+            "runUnknown": "Exécutez ceci sur l'ordinateur où il tourne :",
+            "terminalOn": "Ou tapez-le dans un terminal sur {machine} :",
+            "terminalUnknown": "Ou tapez-le dans un terminal sur son ordinateur :",
+            "passedLabel": "Vérifié et en ordre :",
+            "check": {
+                "prerequisites": "Fonctionnalités Windows",
+                "dockerApp": "Docker Desktop",
+                "docker": "Moteur de conteneurs",
+                "wsl": "WSL",
+                "disk": "Espace disque",
+                "container": "Conteneur du sandbox",
+                "daemon": "Service du sandbox",
+                "registration": "Inscription à Intentic",
+                "network": "Réseau",
+                "tunnel": "Connexion à Intentic",
+                "agent": "Agent de la machine"
+            },
+            "who": {
+                "fixing": "réparation en cours",
+                "auto": "se répare seul",
+                "consent": "attend votre accord",
+                "you": "à vous de jouer"
+            },
+            "door": {
+                "parked": "Une mise à jour a été interrompue. Un redémarrage le rétablit.",
+                "asleep": "En veille. Il se réveille quand vous l'ouvrez.",
+                "stopped": "Arrêté.",
+                "tunnelDown": "Il tourne, mais sans connexion à Intentic."
+            }
         },
         "recover": {
             "title": "Vos sandboxes tournent toujours",

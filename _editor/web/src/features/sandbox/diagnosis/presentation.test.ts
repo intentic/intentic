@@ -1,7 +1,7 @@
 import type { HostReport } from "@intentic/api-contract";
 import type { Diagnosis } from "./diagnose";
 import { ASLEEP_WAKE_PATIENCE_MS, FIXED_PATIENCE_MS, HOSTED_COLD_PATIENCE_MS, HOSTED_WARM_PATIENCE_MS } from "./diagnose";
-import { BUSY_RESTART_AFTER_MS, findingsOf, presentDiagnosis, type PresentationInput, USUAL_MS } from "./presentation";
+import { BUSY_RESTART_AFTER_MS, findingsOf, passedOf, presentDiagnosis, type PresentationInput, USUAL_MS } from "./presentation";
 
 // What each diagnosis says and offers. The rule under test throughout: at most one thing to press, and nothing to press
 // while waiting is still the answer.
@@ -114,6 +114,25 @@ describe(`the machine's own report`, () => {
 
     it(`keeps only what is not fine`, () => {
         expect(findingsOf(report({ checks: [{ id: `docker`, label: `Docker`, state: `ok` }, { id: `wsl`, label: `WSL`, state: `skip` }] }))).toEqual([]);
+    });
+
+    // Whether Docker, the disk or WSL answered is the reader's first question; a report that checked them already knows.
+    it(`names what the machine found fine beside what it did not, and nothing it skipped`, () => {
+        const checks = [
+            { id: `docker-app`, label: `Docker Desktop`, state: `ok` as const },
+            { id: `wsl`, label: `WSL`, state: `skip` as const },
+            { id: `docker`, label: `Docker engine`, state: `fail` as const, fix: `consent` as const },
+        ];
+        expect(passedOf(report({ checks })).map((check) => check.id)).toEqual([`docker-app`]);
+        expect(present({ kind: `machine`, report: report({ checks }), standing: `needs-you` }).passed.map((check) => check.id)).toEqual([`docker-app`]);
+        expect(present({ kind: `busy`, vitals: undefined, longMs: 60_000 }).passed).toEqual([]);
+    });
+
+    // A stuck engine ic restarts on a yes once read "it found something it can't fix by itself", and its reader waited.
+    it(`says a yes is all it takes when the first failure is one the fix closes on a yes`, () => {
+        expect(present({ kind: `machine`, report: report(), standing: `needs-you` }).body).toBe(`It can fix this once you say yes.`);
+        const yours = report({ checks: [{ id: `disk`, label: `Disk space`, state: `fail`, problem: `0 GB free on C:`, fix: `you` }] });
+        expect(present({ kind: `machine`, report: yours, standing: `needs-you` }).body).toBe(`It found something it can't fix by itself.`);
     });
 });
 

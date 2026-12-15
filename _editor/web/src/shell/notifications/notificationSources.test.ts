@@ -94,6 +94,7 @@ describe(`the card for a sandbox that isn't answering`, () => {
         action: undefined,
         otherActions: [],
         findings: [],
+        passed: [],
         sayAtOnce: false,
         ...over,
     });

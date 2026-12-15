@@ -1,7 +1,7 @@
 import type { FixCode } from "@intentic/api-contract";
 import { oneLinerFits } from "@intentic/constants";
 import type { CommandOs } from "@intentic/ui";
-import { onScopeDispose, shallowRef, watch, type Ref } from "vue";
+import { inject, type InjectionKey, onScopeDispose, shallowRef, watch, type Ref } from "vue";
 import { bashCommand, oneLiner, psCommand } from "../../../app/environments/scriptCommand";
 import { apiClient } from "../../../lib/useApi";
 
@@ -36,9 +36,11 @@ const lapsesAt = (code: FixCode): number | undefined => {
 
 const live = (code: FixCode | undefined, now: number): code is FixCode => code !== undefined && (lapsesAt(code) ?? Number.NEGATIVE_INFINITY) - SPARE_MS > now;
 
-// How a code is minted: the platform's own call, unless a caller hands another (a suite's fake).
+// How a code is minted: the platform's own call, unless a caller hands another (a suite's fake), as an argument or, for a
+// panel that mints one in its setup, provided under FIX_CODE_MINT.
 export type MintFixCode = (input: { readonly sandboxId: string }) => Promise<FixCode>;
 const platformMint: MintFixCode = (input) => apiClient.sandbox.fixCode(input);
+export const FIX_CODE_MINT: InjectionKey<MintFixCode> = Symbol(`fix-code-mint`);
 
 const mint = async (sandboxId: string, fetchCode: MintFixCode): Promise<FixCode | undefined> => {
     const held = minted.get(sandboxId);
@@ -61,7 +63,11 @@ const mint = async (sandboxId: string, fetchCode: MintFixCode): Promise<FixCode 
 };
 
 // The code for this sandbox while `wanted` holds, minted once and renewed before it lapses.
-export const useFixCode = (sandboxId: Ref<string | undefined>, wanted: Ref<boolean>, fetchCode: MintFixCode = platformMint): Ref<string | undefined> => {
+export const useFixCode = (
+    sandboxId: Ref<string | undefined>,
+    wanted: Ref<boolean>,
+    fetchCode: MintFixCode = inject(FIX_CODE_MINT, platformMint),
+): Ref<string | undefined> => {
     const code = shallowRef<string | undefined>(undefined);
     let renew: ReturnType<typeof setTimeout> | undefined;
     const refresh = async (): Promise<void> => {

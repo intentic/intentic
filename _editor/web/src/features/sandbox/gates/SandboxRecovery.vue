@@ -1,32 +1,41 @@
 <script setup lang="ts">
-import { Button, ConfirmDialog, DeviceRunLog, Notice, ui, useOsPreference } from "@intentic/ui";
+import { Button, type CommandOs, ConfirmDialog, DeviceRunLog, Notice, osOptions, SegmentedControl, ui, useOsPreference } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { apiClient } from "../../../lib/useApi";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { desktopRepairLink, desktopVersion, openDesktopLink } from "../../../app/environments/desktop";
+import { seenOnThisComputer } from "../../../client/endpoint/onThisComputer";
+import { desktopAgentHereLink, desktopFixLink, desktopRepairLink, desktopVersion, openDesktopLink } from "../../../app/environments/desktop";
 import { deviceRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { useServingSlug } from "../../../models/sandbox/environment/servingSlug";
 import { manageDeviceSandbox } from "../../../models/sandbox/devices/useDevices";
-import { sandboxDoor } from "../live/sandboxDoors";
+import { rowThroughDoor, sandboxDoor } from "../live/sandboxDoors";
 import { useDeviceRelays } from "../live/useDeviceRelays";
 import { expectRestart } from "../../../models/sandbox/live/sandboxRestart";
 import { useOperation } from "../../../workbench/operations/operations";
 import HostedRollbackDialog from "../overview/version/HostedRollbackDialog.vue";
 import DiagnosisChain from "../diagnosis/DiagnosisChain.vue";
 import FixCommand from "../diagnosis/FixCommand.vue";
+import MachineChecks from "../diagnosis/MachineChecks.vue";
+import { type CheckLists, doorChecks } from "../diagnosis/checkWords";
+import { useFixCode } from "../diagnosis/fixCommand";
 import type { DiagnosisAction } from "../diagnosis/presentation";
 import { recoveryCommands } from "./recovery";
 import RunCommand from "../../../components/RunCommand.vue";
 import { useDiagnosisNotice, useVisibleOutage } from "./useVisibleOutage";
 
 // THE WAY BACK WHEN A SANDBOX DOESN'T COME BACK, drawn by the connecting gate and by the notification lane beneath the
-// diagnosis's own sentence. It shows which link of the chain broke, what the machine the sandbox runs on found (in its
-// own words), and ONE thing to do: the platform's restart or rollback for a machine we run, the one command (or the
-// desktop app's button) for a machine of the owner's. Anything else waits behind "other options": there, a restart or a
-// rollback is a press when another of the owner's sandboxes reaches that machine, and a command only when none does.
+// diagnosis's own sentence. Three things, in this order: which link of the chain broke, what the machine checked (what
+// is wrong, who closes it, and what is fine), and ONE thing to press. Everything else waits behind "Other options".
 // Nothing here asks this sandbox's daemon, which is the one thing not answering.
+
+/* ONE WAY BACK, NOT FOUR (2026-12-15). The panel offered "Fix it on this computer", "Ask an agent on this computer",
+the command, and "Repair", three of them bright, with a sentence under each and a shell toggle twice; readers could not
+tell which to take. The one press is now picked by where the reader is: the app's own fix where this window runs on the
+sandbox's computer, a restart pressed through another of the owner's sandboxes where one reaches that computer, and the
+command for that computer only where neither can. The rest (the command typed instead, a restart or a rollback alone,
+an agent on this computer, Repair) is one fold away, under one shell choice. */
 
 const t = useT();
 const router = useRouter();
@@ -54,6 +63,17 @@ const manageFrom = (): void => {
         void router.push(deviceRoute(through.machineKey));
     }
 };
+
+// What the machine checked: its own report where it sent one, else what a sibling that reaches it sees of it.
+const checks = computed<CheckLists>(() => {
+    const found = notice.value;
+    if (found !== undefined && (found.findings.length > 0 || found.passed.length > 0)) {
+        return { findings: found.findings, passed: found.passed };
+    }
+    const through = door.value;
+    const box = through === undefined ? undefined : rowThroughDoor(relays.value, through, slug.value);
+    return box === undefined ? { findings: [], passed: [] } : doorChecks(box);
+});
 
 // A RESTART OR A ROLLBACK PRESSED ON THAT MACHINE through the sibling that reaches it: the same ops its Devices page
 // runs, so the reader no longer has to go there, or type them. One at a time, kept in the ledger like the platform's.
@@ -88,8 +108,22 @@ const pressOnMachine = async (op: MachineOp): Promise<void> => {
     });
 };
 
+// ONE SHELL FOR EVERY COMMAND ON THE PANEL: the machine's own when it reported one, until the reader picks, and a pick
+// is the shared preference every other screen's commands follow.
 const { cmdOs } = useOsPreference();
-const commands = computed(() => recoveryCommands(slug.value, cmdOs.value));
+const reportedOs = computed<CommandOs | undefined>(() => {
+    const os = active.value?.hostReport?.os;
+    return os === undefined ? undefined : os === `windows` ? `windows` : `unix`;
+});
+const pickedOs = ref<CommandOs>();
+const shell = computed<CommandOs>({
+    get: () => pickedOs.value ?? reportedOs.value ?? cmdOs.value,
+    set: (value) => {
+        pickedOs.value = value;
+        cmdOs.value = value;
+    },
+});
+const commands = computed(() => recoveryCommands(slug.value, shell.value));
 
 const rollingBack = ref(false);
 // The ask is the sandbox's, in the operations ledger: the gate and the notification lane both draw this, and either
@@ -126,44 +160,65 @@ const restartHosted = async (): Promise<void> => {
     });
 };
 
-const primary = computed(() => notice.value?.action);
+// THE APP'S OWN FIX, for a window on the sandbox's own computer: `ic sandbox fix` there, with nothing to paste. Where this
+// window last reached the sandbox over loopback, the computer it runs on is this one.
+const desktop = desktopVersion() !== undefined;
+const ownMachine = computed(() => !hosted.value && owner.value);
+const here = computed(() => desktop && slug.value !== undefined && active.value !== undefined && seenOnThisComputer(active.value.id));
+const fixCode = useFixCode(
+    computed(() => active.value?.id),
+    ownMachine,
+);
+const fixHere = (): void => {
+    if (slug.value !== undefined) {
+        openDesktopLink(desktopFixLink(slug.value, fixCode.value));
+    }
+};
+const askRepair = (): void => {
+    const reason = checks.value.findings.map((check) => check.problem ?? check.label).join(`; `) || undefined;
+    openDesktopLink(desktopRepairLink({ slug: slug.value, from: `recovery`, reason }));
+};
+
+// THE ONE PRESS, by what the diagnosis offers and where the reader is.
+type Primary = `restart-hosted` | `rollback-hosted` | `fix-here` | `restart-through` | `fix-command`;
+const primary = computed<Primary | undefined>(() => {
+    const action = notice.value?.action;
+    if (action !== `fix`) {
+        return action;
+    }
+    if (here.value) {
+        return `fix-here`;
+    }
+    return door.value === undefined ? `fix-command` : `restart-through`;
+});
 const others = computed<readonly DiagnosisAction[]>(() => notice.value?.otherActions ?? []);
 // A WAIT IS NOT A FAULT. While the diagnosis still expects the sandbox back by itself (asleep and waking, its machine
-// mending it, a redial) and offers nothing to press, the panel shows only the chain and the machine's own findings:
-// a Repair button or a restart offered beside "it's waking up, a few seconds" read as "something broke", which it
-// has not. The way back appears once the diagnosis's patience runs out and it names something to do.
+// mending it, a redial) and offers nothing to press, the panel shows only the chain and what the machine checked: a
+// Repair button or a restart offered beside "it's waking up, a few seconds" read as "something broke", which it has
+// not. The way back appears once the diagnosis's patience runs out and it names something to do.
 const calm = computed(() => notice.value?.waiting === true && primary.value === undefined);
-// Behind "other options": the other presses the diagnosis offers, and for a machine of the owner's the restart and the
-// rollback, as presses where a sibling reaches that machine and as commands where none does — the latter only once
-// this is no longer a wait.
-const hasOthers = computed(() => owner.value && (others.value.length > 0 || (!hosted.value && !calm.value)));
-const desktop = desktopVersion() !== undefined;
-const repairReason = computed(() => notice.value?.findings.map((check) => check.problem ?? check.label).join(`; `) || undefined);
-const askRepair = (): void => {
-    openDesktopLink(
-        desktopRepairLink({
-            slug: slug.value,
-            from: `recovery`,
-            reason: repairReason.value,
-        }),
-    );
-};
+// Behind "other options", for the owner of a machine of their own once this is no longer a wait.
+const ownWays = computed(() => ownMachine.value && !calm.value);
+// The fix typed instead: in a terminal where the app's press leads, at that computer where a sibling's restart does,
+// and wherever the diagnosis offers it only as another way (busy for long).
+const fixTyped = computed(() => ownMachine.value && (primary.value === `fix-here` || primary.value === `restart-through` || (others.value.includes(`fix`) && !here.value)));
+// The app's press where this window may not be on that computer: offered, never led with.
+const fixHereOther = computed(() => desktop && ownMachine.value && slug.value !== undefined && primary.value !== `fix-here` && (primary.value === `fix-command` || others.value.includes(`fix`)));
+// The restart and rollback alone: pressed through a sibling, or typed where none reaches the machine.
+const machineCommands = computed(() => ownWays.value && door.value === undefined && !looking.value);
+const hasOthers = computed(
+    () => owner.value && (others.value.some((action) => action !== `fix`) || fixTyped.value || fixHereOther.value || (ownWays.value && (door.value !== undefined || looking.value || machineCommands.value || desktop))),
+);
+// The panel's shell choice rides the first command shown: the leading one, else the first behind the fold.
+const toggleInFold = computed(() => primary.value !== `fix-command`);
 </script>
 
 <template>
     <div v-if="notice !== undefined" class="flex min-w-0 flex-col gap-3 text-left">
         <DiagnosisChain v-if="notice.chain.length > 0" :links="notice.chain" />
-        <ul v-if="notice.findings.length > 0" class="flex min-w-0 flex-col gap-2">
-            <li v-for="check in notice.findings" :key="check.id" class="flex min-w-0 flex-col gap-0.5 text-xs">
-                <span class="flex items-center gap-1.5 font-medium text-content">
-                    <Icon v-if="check.state === `fixing`" name="spinner" spin class="size-3 shrink-0 text-info" />
-                    <span v-else class="size-2 shrink-0 rounded-full" :class="check.state === `fail` ? `bg-danger` : `bg-warning`" />
-                    {{ check.label }}
-                </span>
-                <span v-if="check.problem" class="text-muted">{{ check.problem }}</span>
-                <span v-if="check.remedy" class="text-muted">{{ check.remedy }}</span>
-            </li>
-        </ul>
+        <MachineChecks :findings="checks.findings" :passed="checks.passed" />
+
+        <!-- The one press. -->
         <div v-if="primary === `restart-hosted`" class="flex flex-col gap-1">
             <div>
                 <Button tier="accent" size="small" :label="t(`sandbox.diagnosis.restartIt`)" :loading="restart.busy.value" @click="restartHosted">
@@ -177,17 +232,46 @@ const askRepair = (): void => {
                 <template #icon><Icon name="undo" /></template>
             </Button>
         </div>
-        <FixCommand v-else-if="primary === `fix`" :machine="machine" />
-        <div v-if="desktop && !hosted && owner && !calm" class="flex flex-wrap items-center gap-2">
-            <Button tier="accent" size="small" :label="t(`local.repair.title`)" @click="askRepair">
+        <div v-else-if="primary === `fix-here`" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button tier="accent" size="small" :label="t(`sandbox.diagnosis.fixIt`)" data-recovery-fix-here @click="fixHere">
                 <template #icon><Icon name="wrench" /></template>
             </Button>
-            <span class="text-xs text-subtle">{{ t(`local.repair.subtitle`) }}</span>
+            <span class="text-xs text-subtle">{{ t(`sandbox.diagnosis.fixAsks`) }}</span>
         </div>
+        <div v-else-if="primary === `restart-through` && door" class="flex min-w-0 flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Button
+                    tier="accent"
+                    size="small"
+                    :label="t(`sandbox.sandboxRecovery.restartOn`, { machine: door.machineLabel })"
+                    :loading="onMachine.busy.value && pressing === `restart`"
+                    :disabled="onMachine.busy.value"
+                    @click="pressOnMachine(`restart`)"
+                >
+                    <template #icon><Icon name="refresh" /></template>
+                </Button>
+                <span class="text-xs text-subtle">{{ t(`sandbox.sandboxRecovery.throughSibling`, { name: relayName, machine: door.machineLabel }) }}</span>
+            </div>
+        </div>
+        <FixCommand v-else-if="primary === `fix-command`" v-model:os="shell" :machine="machine" lead="run" toggle />
+
+        <!-- What a press through a sibling is doing, under whichever press started it. -->
+        <template v-if="door && (onMachine.busy.value || onMachine.lines.value.length > 0 || onMachine.failure.value)">
+            <DeviceRunLog
+                v-if="onMachine.busy.value || onMachine.lines.value.length > 0"
+                :lines="onMachine.lines.value"
+                :running="onMachine.busy.value"
+                :empty="t(`sandbox.sandboxRecovery.startingOn`, { machine: door.machineLabel })"
+            />
+            <Notice v-if="onMachine.failure.value" :of="onMachine.failure.value" />
+            <p v-else-if="onMachine.value.value" class="text-xs text-muted">{{ onMachine.value.value }}</p>
+        </template>
+
         <details v-if="hasOthers" class="min-w-0 text-xs">
             <summary class="cursor-pointer text-link">{{ t(`sandbox.diagnosis.otherOptions`) }}</summary>
             <div class="mt-2 flex min-w-0 flex-col gap-3">
-                <div v-if="others.includes(`restart-hosted`) || others.includes(`rollback-hosted`)" class="flex flex-wrap gap-2">
+                <!-- Every other press, in one row. -->
+                <div class="flex flex-wrap gap-2 empty:hidden">
                     <Button v-if="others.includes(`restart-hosted`)" size="small" tier="boring" :label="t(`sandbox.diagnosis.restartIt`)" @click="restartHosted" />
                     <Button
                         v-if="others.includes(`rollback-hosted`)"
@@ -196,12 +280,12 @@ const askRepair = (): void => {
                         :label="t(`capabilities.hostRecreate.rollBackVerb`)"
                         @click="rollingBack = true"
                     />
-                </div>
-                <FixCommand v-if="others.includes(`fix`)" :machine="machine" />
-                <!-- A sandbox of the owner's that still answers reaches the machine: the two presses, made there now. -->
-                <div v-if="door" class="flex min-w-0 flex-col gap-2">
-                    <div class="flex flex-wrap gap-2">
+                    <Button v-if="fixHereOther" size="small" tier="boring" :label="t(`sandbox.diagnosis.fixInApp`)" @click="fixHere">
+                        <template #icon><Icon name="wrench" /></template>
+                    </Button>
+                    <template v-if="ownWays && door">
                         <Button
+                            v-if="primary !== `restart-through`"
                             size="small"
                             tier="boring"
                             :label="t(`sandbox.sandboxRecovery.restartOn`, { machine: door.machineLabel })"
@@ -221,28 +305,33 @@ const askRepair = (): void => {
                         >
                             <template #icon><Icon name="undo" /></template>
                         </Button>
-                    </div>
-                    <p class="flex flex-wrap items-center gap-x-1.5 text-muted">
-                        <span>{{ t(`sandbox.sandboxRecovery.throughSibling`, { name: relayName, machine: door.machineLabel }) }}</span>
-                        <button type="button" :class="ui.textButton()" @click="manageFrom">{{ t(`sandbox.sandboxRecovery.openItsDevices`) }}</button>
-                    </p>
-                    <DeviceRunLog
-                        v-if="onMachine.busy.value || onMachine.lines.value.length > 0"
-                        :lines="onMachine.lines.value"
-                        :running="onMachine.busy.value"
-                        :empty="t(`sandbox.sandboxRecovery.startingOn`, { machine: door.machineLabel })"
-                    />
-                    <Notice v-if="onMachine.failure.value" :of="onMachine.failure.value" />
-                    <p v-else-if="onMachine.value.value" class="text-muted">{{ onMachine.value.value }}</p>
+                    </template>
+                    <!-- An agent on this computer, for what no check names: Repair, which holds ic's checks, or any agent. -->
+                    <template v-if="ownWays && desktop">
+                        <Button size="small" tier="boring" :label="t(`local.repair.title`)" @click="askRepair">
+                            <template #icon><Icon name="wrench" /></template>
+                        </Button>
+                        <Button size="small" tier="boring" :label="t(`sandbox.diagnosis.askHere`)" @click="openDesktopLink(desktopAgentHereLink(slug))">
+                            <template #icon><Icon name="robot" /></template>
+                        </Button>
+                    </template>
                 </div>
+                <p v-if="ownWays && door" class="flex flex-wrap items-center gap-x-1.5 text-muted">
+                    <span v-if="primary !== `restart-through`">{{
+                        t(`sandbox.sandboxRecovery.throughSibling`, { name: relayName, machine: door.machineLabel })
+                    }}</span>
+                    <button type="button" :class="ui.textButton()" @click="manageFrom">{{ t(`sandbox.sandboxRecovery.openItsDevices`) }}</button>
+                </p>
                 <!-- Not found YET: the siblings are being asked, and a command drawn now is often replaced a second later. -->
-                <p v-else-if="!hosted && looking" class="flex items-center gap-2 text-muted">
+                <p v-else-if="ownWays && looking" class="flex items-center gap-2 text-muted">
                     <Icon name="spinner" spin class="shrink-0" />{{ t(`sandbox.sandboxRecovery.lookingForMachine`) }}
                 </p>
-                <template v-else-if="!hosted">
-                    <!-- One shell choice for both: the first carries the toggle, the second follows it. -->
-                    <RunCommand :command="(os) => recoveryCommands(slug, os).restart" :label="t(`sandbox.sandboxRecovery.restartCommand`)" />
-                    <RunCommand :command="commands.rollback" :os="cmdOs" :label="t(`sandbox.sandboxRecovery.rollBackCommand`)" />
+                <!-- The commands, under one shell choice. -->
+                <FixCommand v-if="fixTyped" v-model:os="shell" :machine="machine" :lead="primary === `fix-here` ? `terminal` : `run`" :toggle="toggleInFold" />
+                <template v-if="machineCommands">
+                    <SegmentedControl v-if="toggleInFold && !fixTyped" v-model="shell" size="xs" class="self-start" :options="osOptions()" />
+                    <RunCommand :command="commands.restart" :os="shell" :label="t(`sandbox.sandboxRecovery.restartCommand`)" />
+                    <RunCommand :command="commands.rollback" :os="shell" :label="t(`sandbox.sandboxRecovery.rollBackCommand`)" />
                 </template>
             </div>
         </details>

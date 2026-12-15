@@ -178,16 +178,8 @@
         "count": 2,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
-    "_editor/web/src/models/sandbox/devices/deviceWork.ts": {
-        "count": 5,
-        "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
-    },
     "_editor/web/src/features/sandbox/devices/sync/syncSetup.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/features/sandbox/devices/useDeviceReturns.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
-    "_editor/web/src/features/sandbox/diagnosis/FixCommand.vue": {
-        "count": 2,
-        "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
-    },
     "_editor/web/src/features/sandbox/diagnosis/useDiagnosis.ts": {
         "count": 4,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
@@ -253,8 +245,8 @@
         "count": 2,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
-    "_editor/web/src/features/sandbox/overview/version/VersionDrift.vue": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/features/sandbox/overview/version/useAutoUpdate.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
+    "_editor/web/src/features/sandbox/overview/version/VersionDrift.vue": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/features/sandbox/roles/useRoleKit.ts": {
         "count": 5,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
@@ -438,6 +430,10 @@
     },
     "_editor/web/src/models/sandbox/access/useAreas.ts": {
         "count": 3,
+        "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
+    },
+    "_editor/web/src/models/sandbox/devices/deviceWork.ts": {
+        "count": 5,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
     "_editor/web/src/models/sandbox/devices/remote/remoteApi.ts": {

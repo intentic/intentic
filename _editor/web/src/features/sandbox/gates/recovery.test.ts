@@ -15,6 +15,7 @@ const wayBack: DiagnosisNotice = {
     action: `fix`,
     otherActions: [],
     findings: [],
+    passed: [],
     sayAtOnce: false,
 };
 

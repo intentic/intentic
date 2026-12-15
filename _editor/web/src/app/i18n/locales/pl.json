@@ -9498,7 +9498,6 @@
             "gpuResume": "Wznów pracę na GPU"
         },
         "sandboxRecovery": {
-            "gateHeading": "Uruchom go ponownie",
             "rollBackCommand": "Wróć do wersji sprzed ostatniej aktualizacji",
             "restartCommand": "Zrestartuj go",
             "openItsDevices": "zarządzaj tym sandboxem z jego strony Urządzenia",
@@ -10699,6 +10698,7 @@
             "machineAskingBody": "Uruchomione tam polecenie zadaje pytanie w swoim terminalu.",
             "machineNeedsYouTitle": "{name} potrzebuje twojej pomocy na {machine}",
             "machineNeedsYouBody": "Znalazł coś, czego nie naprawi sam.",
+            "machineNeedsYesBody": "Naprawi to, gdy się zgodzisz.",
             "asleepTitle": "Wybudzamy {name}",
             "asleepBody": "{machine} uśpił go, gdy nikt z niego nie korzystał. Właśnie się budzi, co zwykle trwa kilka sekund, najwyżej pół minuty. Twoje pliki i rozmowy są na swoim miejscu.",
             "asleepStuckTitle": "{name} wciąż śpi",
@@ -10724,15 +10724,41 @@
             "restartQuietTitle": "Ponowne uruchamianie sandboxa",
             "restartQuietDetail": "Wróci za około pół minuty, z plikami i rozmowami tak, jak były.",
             "otherOptions": "Inne opcje",
-            "fixWhere": "Uruchom to na {machine}, komputerze, na którym działa.",
-            "fixWhereUnknown": "Uruchom to na komputerze, na którym działa.",
-            "fixWhat": "Znajdzie, co jest nie tak, i to naprawi, a przed każdą większą zmianą zapyta. Postęp zobaczysz tutaj.",
             "fixInApp": "Napraw na tym komputerze",
-            "fixInAppNote": "albo uruchom polecenie na innym komputerze:",
             "showCommand": "Pokaż polecenie dla tamtego komputera",
-            "fixCommandLabel": "Znajdź i napraw problem",
             "askHere": "Zapytaj agenta na tym komputerze",
-            "askHereNote": "Otwiera czat z agentem programistycznym działającym na tym komputerze, poza sandboxem."
+            "fixIt": "Napraw",
+            "fixAsks": "Zapyta, zanim cokolwiek zrestartuje.",
+            "runOn": "Uruchom to na {machine}:",
+            "runUnknown": "Uruchom to na komputerze, na którym działa:",
+            "terminalOn": "Albo wpisz to w terminalu na {machine}:",
+            "terminalUnknown": "Albo wpisz to w terminalu na jego komputerze:",
+            "passedLabel": "Sprawdzone, działa:",
+            "check": {
+                "prerequisites": "Funkcje Windows",
+                "dockerApp": "Docker Desktop",
+                "docker": "Silnik kontenerów",
+                "wsl": "WSL",
+                "disk": "Miejsce na dysku",
+                "container": "Kontener sandboxa",
+                "daemon": "Usługa sandboxa",
+                "registration": "Rejestracja w Intentic",
+                "network": "Sieć",
+                "tunnel": "Połączenie z Intentic",
+                "agent": "Agent komputera"
+            },
+            "who": {
+                "fixing": "naprawia teraz",
+                "auto": "naprawi sam",
+                "consent": "czeka na twoją zgodę",
+                "you": "twój krok"
+            },
+            "door": {
+                "parked": "Aktualizacja została przerwana. Restart go przywróci.",
+                "asleep": "Uśpiony. Obudzi się, gdy go otworzysz.",
+                "stopped": "Zatrzymany.",
+                "tunnelDown": "Działa, ale nie ma połączenia z Intentic."
+            }
         },
         "recover": {
             "title": "Twoje sandboxy nadal działają",

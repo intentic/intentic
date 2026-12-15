@@ -1,4 +1,4 @@
-import { type Device, hostRunningSandbox, type Machine, machinesOf } from "@intentic/sandbox-contract/schemas/devices";
+import { type Device, type DeviceSandbox, hostRunningSandbox, type Machine, machinesOf } from "@intentic/sandbox-contract/schemas/devices";
 
 // A MACHINE OF THE OWNER'S THAT A PRESS CAN REACH, through any of the owner's sandboxes rather than only the one open:
 // a machine connected to a sibling, or to the sandbox the press is about (setup connects every sandbox to the machine
@@ -65,6 +65,13 @@ export const sandboxDoor = (relays: readonly DeviceRelay[], slug: string | undef
     }
     return undefined;
 };
+
+/** What the machine behind a door listed of `slug`: its container as that machine's docker sees it, while one is listed. */
+export const rowThroughDoor = (relays: readonly DeviceRelay[], door: MachineDoor, slug: string | undefined): DeviceSandbox | undefined =>
+    relays
+        .find((relay) => relay.sandboxId === door.relay)
+        ?.devices.find((device) => device.hostId === door.hostId)
+        ?.sandboxes?.find((box) => box.slug === slug);
 
 /**
  * Every machine whose docker lists `slug`, once each: two copies of one sandbox on two computers is a fault only a

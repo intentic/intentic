@@ -11132,7 +11132,6 @@
             "couldntRollBack": "No se ha podido restaurar la versión anterior de este sandbox."
         },
         "sandboxRecovery": {
-            "gateHeading": "Volver a ponerlo en marcha",
             "rollBackCommand": "Volver a la versión anterior a la última actualización",
             "restartCommand": "Reiniciarlo",
             "openItsDevices": "gestionar este sandbox desde su página Dispositivos",
@@ -11422,6 +11421,7 @@
             "machineAskingBody": "El comando que se ejecuta allí está haciendo una pregunta en su terminal.",
             "machineNeedsYouTitle": "{name} necesita ayuda en {machine}",
             "machineNeedsYouBody": "Ha encontrado algo que no puede resolver por sí solo.",
+            "machineNeedsYesBody": "Puede arreglarlo en cuanto digas que sí.",
             "asleepTitle": "Activando {name}",
             "asleepBody": "{machine} lo suspendió mientras nadie lo usaba. Ahora se está activando, lo que suele tardar unos segundos y como máximo medio minuto. Tus archivos y conversaciones están tal como los dejaste.",
             "asleepStuckTitle": "{name} sigue suspendido",
@@ -11447,15 +11447,41 @@
             "restartQuietTitle": "Reiniciando el sandbox",
             "restartQuietDetail": "Volverá en aproximadamente medio minuto, con sus archivos y conversaciones como estaban.",
             "otherOptions": "Otras opciones",
-            "fixWhere": "Ejecuta esto en {machine}, el ordenador donde se ejecuta.",
-            "fixWhereUnknown": "Ejecuta esto en el ordenador donde se ejecuta.",
-            "fixWhat": "Detecta y repara el problema y pide permiso antes de hacer cambios importantes. Su progreso aparece aquí.",
             "fixInApp": "Repararlo en este ordenador",
-            "fixInAppNote": "o ejecuta el comando en otro ordenador:",
             "showCommand": "Mostrar el comando para ese ordenador",
-            "fixCommandLabel": "Detectar y reparar el problema",
             "askHere": "Preguntar a un agente en este equipo",
-            "askHereNote": "Abre un chat con un agente de programación que se ejecuta en este mismo equipo, fuera del sandbox."
+            "fixIt": "Arreglarlo",
+            "fixAsks": "Pregunta antes de reiniciar nada.",
+            "runOn": "Ejecuta esto en {machine}:",
+            "runUnknown": "Ejecuta esto en el ordenador donde se ejecuta:",
+            "terminalOn": "O escríbelo en una terminal de {machine}:",
+            "terminalUnknown": "O escríbelo en una terminal de su ordenador:",
+            "passedLabel": "Comprobado y correcto:",
+            "check": {
+                "prerequisites": "Funciones de Windows",
+                "dockerApp": "Docker Desktop",
+                "docker": "Motor de contenedores",
+                "wsl": "WSL",
+                "disk": "Espacio en disco",
+                "container": "Contenedor del sandbox",
+                "daemon": "Servicio del sandbox",
+                "registration": "Registro en Intentic",
+                "network": "Red",
+                "tunnel": "Conexión con Intentic",
+                "agent": "Agente del equipo"
+            },
+            "who": {
+                "fixing": "arreglándose ahora",
+                "auto": "se arregla solo",
+                "consent": "necesita tu OK",
+                "you": "te toca a ti"
+            },
+            "door": {
+                "parked": "Se interrumpió una actualización. Reiniciarlo lo recupera.",
+                "asleep": "Dormido. Se despierta cuando lo abres.",
+                "stopped": "Detenido.",
+                "tunnelDown": "Funciona, pero sin conexión con Intentic."
+            }
         },
         "recover": {
             "title": "Tus sandboxes siguen funcionando",

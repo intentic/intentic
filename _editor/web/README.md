@@ -377,6 +377,13 @@ flowchart LR
   (or `intentic://fix` in the desktop app). The recovery panel (`gates/SandboxRecovery.vue`) shows when the diagnosis
   found a way back, never on a timer: inside the connecting gate on a screen with nothing to paint yet, and as a card
   in the notification lane everywhere else. Both read one answer to which screen that is (`gates/established.ts`).
+  (2026-12-15) The panel is three things: the chain, what the machine checked (`diagnosis/MachineChecks.vue`: each
+  finding named in the reader's language with who closes it, the remedy only for a step that is the reader's, and one
+  line of what it found fine; where the machine sent nothing, what a sibling sandbox on it sees, `checkWords.ts`
+  `doorChecks`), and ONE press picked by where the reader is: the app's own fix where the window has reached the
+  sandbox over loopback, a restart pressed through a sibling that reaches its machine, else the command for it. The
+  rest (the command typed instead, restart and rollback alone, Repair, an agent on this computer) is under "Other
+  options", every command there following one shell choice.
   Every wait that ends by itself carries its own clock (`components/progress/ProgressMeter.vue`): an estimated
   bar drawn from how long that kind of wait usually takes (`USUAL_MS` in `presentation.ts`), how long it has run, and
   when the screen stops waiting, which is the diagnosis's own patience constant, so the time the words promise is the

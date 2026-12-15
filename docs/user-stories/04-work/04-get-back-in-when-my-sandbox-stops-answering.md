@@ -6,7 +6,9 @@ The page finds out before it says anything. It checks this device's own connecti
 
 Whatever can be fixed without me is fixed without me. On my own computer the Intentic agent notices first. It starts Docker Desktop when it isn't running, including after a reboot, restarts a sandbox that gave up, and clears leftover images when the disk is full. The page shows what it is doing while it does it ("rog is starting Docker Desktop"), even when I am looking from my phone. It does nothing disruptive by itself: restarting a stuck Docker, rolling back an update, or switching Docker's mode is always asked first.
 
-When I have to act, I am handed one command for the computer the sandbox runs on, in that computer's shell. It checks every layer, fixes what is safe, asks in its terminal before anything else, and the page follows it as it runs. In the desktop app the command is a button. For a sandbox Intentic runs, the button is Restart, and Roll back when the last update is what broke it.
+When I have to act, I am handed one thing to press. In the desktop app on the computer the sandbox runs on, it is a button that fixes it there. Where another of my sandboxes reaches that computer, it is a restart pressed through it. Otherwise it is one command for that computer, in its shell, which checks every layer, fixes what is safe, asks before anything else, and the page follows it as it runs. For a sandbox Intentic runs, the button is Restart, and Roll back when the last update is what broke it. Everything else waits behind "Other options".
+
+What the machine checked is a short list, not a wall of text: what is wrong, whether it fixes itself, needs my OK, or is my step, and one line naming what it found fine, so I can see at a glance whether Docker or the disk is the problem.
 
 ## Acceptance criteria
 
@@ -22,7 +24,12 @@ When I have to act, I am handed one command for the computer the sandbox runs on
 - [ ] A report from before the current outage is never shown as the machine's word about it
 - [ ] The command carries a short-lived code rather than a credential, and the page follows its run through that code
 - [ ] The command is offered for the machine's own OS when the machine reported it, and for either shell on request
-- [ ] In the desktop app, the command is a button that runs it on this computer
+- [ ] In the desktop app on the sandbox's own computer, the one press is a button that runs the fix there; the command is behind "Other options"
+- [ ] Where another of my sandboxes reaches the machine, the one press is a restart through it rather than a command to paste
+- [ ] Each finding says whether it fixes itself, needs my OK, or is my step, and prints a remedy only for my step
+- [ ] What the machine found fine is named in one line beside what it did not
+- [ ] When the machine sent nothing, what another of my sandboxes sees of it (its engine answers, the container is stopped) is shown in the same list
+- [ ] Every command on the panel follows one shell choice
 - [ ] A hosted sandbox whose machine failed or never connected offers Restart, and Roll back where the platform kept the previous version
 - [ ] A hosted sandbox that is waking gets more patience when its machine was built to order than when it came from the warm pool
 - [ ] The machine agent starts Docker Desktop by itself when a sandbox on that computer is unreachable because Docker isn't running, including right after sign-in

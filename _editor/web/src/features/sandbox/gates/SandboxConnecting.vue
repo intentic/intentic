@@ -162,7 +162,6 @@ const signIn = async (): Promise<void> => {
         <PlanDialog v-if="nextPlan && active" v-model:open="planOpen" :sandbox-id="active.id" :initial="nextPlan.id" />
         <template v-if="recovering || explained" #below>
             <div class="flex flex-col gap-3 border-t border-line pt-4">
-                <p v-if="recovering" class="text-left text-sm font-medium text-content">{{ t(`sandbox.sandboxRecovery.gateHeading`) }}</p>
                 <SandboxRecovery />
             </div>
         </template>
