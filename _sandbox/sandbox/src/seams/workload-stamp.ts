@@ -75,6 +75,31 @@ export const unprovenTurnWords = (named: string): string =>
 // below. The proof rides with it, so whatever carries the stamp carries the proof.
 export const workloadStamp = (owner: string): Record<string, string> => ({ [WORKLOAD_ENV]: owner, [TURN_PROOF_ENV]: turnProof(owner) });
 
+// WHOSE WORK A DAEMON-RUN CHECK IS, WITHOUT ITS PROOF (2026-12-15). Three post-edit compilers the daemon started for
+// one conversation's edits held 10 GB and 950% CPU while the /agents cards said 2 GB: nothing stamped them, so the
+// sampler filed them as `unstamped`. What the daemon runs on a conversation's behalf (a type check, a repository's edit
+// or turn check, a watch's recheck, an install it asked for) carries the owner's name for the count alone, in a
+// variable of its own that the process scan reads (ownerOf below) and no CLI does: in WORKLOAD_ENV without
+// the proof, a check that runs `agents`, `devices` or `sandboxes` would name the conversation unproven and be refused,
+// where unstamped it named none and worked. Never the proof: such a run makes no call back as the turn, and the proof
+// would leave a jailed turn for a process every unjailed turn can read.
+export const ATTRIBUTION_ENV = "INTENTIC_WORK_OF";
+export const ownerStamp = (owner: string) => ({ [ATTRIBUTION_ENV]: owner });
+
+/** One variable out of procfs's NUL-separated environ. */
+export const envValue = (environ: string, name: string): string | undefined => {
+    for (const entry of environ.split("\0")) {
+        if (entry.startsWith(`${name}=`)) {
+            return entry.slice(name.length + 1);
+        }
+    }
+    return undefined;
+};
+
+// Reads procfs's environ, fixed at exec, so a process cannot rewrite the stamp it was born with: a turn's own stamp,
+// else the name a daemon-run check carries for the count alone (ownerStamp above).
+export const ownerOf = (environ: string): string | undefined => envValue(environ, WORKLOAD_ENV) ?? envValue(environ, ATTRIBUTION_ENV);
+
 // The two owners that are not conversations: `daemon` for pooled ACP processes kept alive across turns, and `one-shot`
 // for toolless maxTurns-1 helper calls nothing will ever report live.
 export const DAEMON_OWNER = "daemon";
@@ -116,6 +141,11 @@ export const DETACHED_KINDS = [
     "extension-exec",
 ] as const;
 export type DetachedKind = (typeof DETACHED_KINDS)[number];
+
+// The detached kinds that only ever run for one conversation, and so carry its owner stamp (run-check.ts `owner`): one
+// found without it is a spawner that forgot, counted as unstamped. Every other kind is the sandbox's own work, shared by
+// whoever it serves (the extension host, isolation anchors, probes).
+export const CONVERSATION_DETACHED_KINDS: ReadonlySet<DetachedKind> = new Set(["edit-rule", "python-check", "watch-check", "js-run", "loop-check", "checkout-hook"]);
 
 const generation = `${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
 

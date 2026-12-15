@@ -4,14 +4,19 @@ import { formatBinaryBytes, formatFixed, formatPercent } from "@intentic/ui/form
 import { type TypedT, useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import {
+    allProcessesOf,
     type CardMetrics,
     type CardUsage,
     cardMetricsOf,
+    type Held,
     heaviestRoles,
     heaviestSessions,
+    heldBytes,
     NEAR_LIMIT,
     PRESSURE_STALLING,
     PRESSURE_WORTH_SHOWING,
+    type Rest,
+    restOf,
     sessionHeavy,
 } from "../../../models/sandbox/liveMetrics";
 
@@ -95,7 +100,16 @@ export interface SessionRow {
     // Share of the heaviest conversation, so the longest bar is always full and the rest read against it.
     readonly share: number;
     readonly heavy: boolean;
-    // The whole reading, for a hover: CPU, memory and how many processes, one row each.
+    // Whether its figure counts subagents besides the card's own work, marked where it is drawn.
+    readonly subagents: boolean;
+    // The whole reading, for a hover: CPU, memory and how many processes, one row each, and its own share apart.
+    readonly tip: Tip;
+}
+
+// A line under the list that is no card's: what no conversation accounts for, or every process.
+export interface SumRow {
+    readonly value: string;
+    readonly cpu: string | undefined;
     readonly tip: Tip;
 }
 
@@ -119,6 +133,10 @@ export interface SandboxReadout {
     readonly sessions: readonly SessionRow[];
     readonly smallSessions: readonly SessionRow[];
     readonly smallSessionsBytes: number;
+    // What no card counts (the daemon, shared services, unstamped processes, conversations this reader is not shown), and
+    // every process, which the rows and it add up to; undefined from a daemon that does not split its reading so.
+    readonly rest: SumRow | undefined;
+    readonly total: SumRow | undefined;
     // Figures past a limit, besides the gauges: what the bar names on its own so nobody has to open the panel to see it.
     readonly alerts: readonly Figure[];
     // What is running short, one entry a resource, worst first; empty while all is well.
@@ -135,7 +153,7 @@ export const usedOf = (used: number, total: number): string => {
 const clamp = (value: number): number => Math.min(1, Math.max(0, value));
 
 // A kind under this much memory folds away: a long list of 40 MiB kinds buries the two that matter.
-export const SMALL_ROLE_BYTES = 100 * 2 ** 20;
+const SMALL_ROLE_BYTES = 100 * 2 ** 20;
 // The heaviest few always show, whatever they hold, so the list never folds down to nothing.
 const ROLES_ALWAYS_SHOWN = 3;
 
@@ -143,14 +161,14 @@ export type LoadTrend = `rising` | `falling` | `steady`;
 
 // Which way the machine's load is heading: the last minute against the last quarter hour, past a margin a single build
 // starting or ending would not cross.
-export const loadTrend = ([one, , fifteen]: readonly [number, number, number]): LoadTrend => {
+const loadTrend = ([one, , fifteen]: readonly [number, number, number]): LoadTrend => {
     const margin = Math.max(0.5, 0.2 * fifteen);
     return one - fifteen > margin ? `rising` : fifteen - one > margin ? `falling` : `steady`;
 };
 
 // Where the kinds split into shown and folded: under SMALL_ROLE_BYTES past the first few, and only when that folds
 // more than one, since a fold that hides a single row saves nothing.
-export const splitRoles = <Row extends { readonly bytes: number }>(rows: readonly Row[]): [Row[], Row[]] => {
+const splitRoles = <Row extends { readonly bytes: number }>(rows: readonly Row[]): [Row[], Row[]] => {
     const firstSmall = rows.findIndex((row) => row.bytes < SMALL_ROLE_BYTES);
     const at = firstSmall === -1 ? rows.length : Math.max(ROLES_ALWAYS_SHOWN, firstSmall);
     return rows.length - at < 2 ? [[...rows], []] : [rows.slice(0, at), rows.slice(at)];
@@ -160,29 +178,67 @@ export const splitRoles = <Row extends { readonly bytes: number }>(rows: readonl
 // tail answers least. Folded only when that hides more than one, as with the kinds.
 const SESSIONS_SHOWN = 5;
 
-export const splitSessions = <Row>(rows: readonly Row[]): [Row[], Row[]] =>
+const splitSessions = <Row>(rows: readonly Row[]): [Row[], Row[]] =>
     rows.length - SESSIONS_SHOWN < 2 ? [[...rows], []] : [rows.slice(0, SESSIONS_SHOWN), rows.slice(SESSIONS_SHOWN)];
 
 // One card's reading as a tip, as its card's hover and the panel's row show it: CPU where there is a reading of it (a
-// first reading has none, and its row is dropped), then memory, then how many processes, and, for a card with sessions
-// grouped under it, how much of that they hold, since the figure is the whole family's. In the words of the caller's own
-// `t`.
+// first reading has none, and its row is dropped), then memory, then how many processes, and, for a card counting
+// subagents, its own memory apart from theirs, since the figure is the whole tree's. In the words of the caller's own `t`.
 export const sessionTip = (t: TypedT, card: CardUsage): Tip => ({
     title: t(`agents.liveMetrics.sessionUsage`),
     rows: [
         { label: t(`agents.liveMetrics.cpuLabel`), value: card.cpuPercent === undefined ? `` : formatPercent(card.cpuPercent) },
-        { label: t(`agents.liveMetrics.rssLabel`), value: formatBinaryBytes(card.rssBytes) },
+        { label: t(`agents.liveMetrics.heldLabel`), value: formatBinaryBytes(card.memoryBytes) },
         { label: t(`agents.liveMetrics.processesLabel`), value: card.processes },
-        ...(card.grouped === 0
+        ...(card.subagents === 0
             ? []
             : [
+                  { label: t(`agents.liveMetrics.ownLabel`), value: formatBinaryBytes(card.own.memoryBytes) },
                   {
-                      label: t(`agents.liveMetrics.groupedLabel`),
-                      value: t(`agents.liveMetrics.groupedValue`, { count: card.grouped, size: formatBinaryBytes(card.groupedRssBytes) }),
+                      label: t(`agents.liveMetrics.subagentsLabel`),
+                      value: t(`agents.liveMetrics.subagentsValue`, { count: card.subagents, size: formatBinaryBytes(card.memoryBytes - card.own.memoryBytes) }),
                   },
               ]),
     ],
     note: t(`agents.liveMetrics.cpuPerCore`),
+});
+
+const sumValue = (held: Held): Pick<SumRow, `value` | `cpu`> => ({
+    value: formatBinaryBytes(held.memoryBytes),
+    cpu: held.cpuPercent === undefined ? undefined : formatPercent(held.cpuPercent),
+});
+
+// What no card counts, each part a row of its hover, and the programs no stamp names by name: the gap a spawner left,
+// said where it shows rather than hidden in the daemon's log.
+const restRow = (t: TypedT, rest: Rest): SumRow => {
+    const programs = rest.unstamped.programs.map((each) => each.program).join(`, `);
+    return {
+        ...sumValue(rest),
+        tip: {
+            title: t(`agents.liveMetrics.restLabel`),
+            rows: [
+                { label: t(`agents.liveMetrics.daemonLabel`), value: formatBinaryBytes(rest.daemon.memoryBytes) },
+                { label: t(`agents.liveMetrics.sharedLabel`), value: formatBinaryBytes(rest.shared.memoryBytes) },
+                {
+                    label: t(`agents.liveMetrics.unstampedLabel`),
+                    value: programs === `` ? formatBinaryBytes(rest.unstamped.memoryBytes) : `${formatBinaryBytes(rest.unstamped.memoryBytes)} · ${programs}`,
+                },
+                ...(rest.hidden === undefined ? [] : [{ label: t(`agents.liveMetrics.hiddenLabel`), value: formatBinaryBytes(rest.hidden.memoryBytes) }]),
+            ],
+        },
+    };
+};
+
+const totalRow = (t: TypedT, total: Held): SumRow => ({
+    ...sumValue(total),
+    tip: {
+        title: t(`agents.liveMetrics.totalLabel`),
+        rows: [
+            { label: t(`agents.liveMetrics.heldLabel`), value: formatBinaryBytes(total.memoryBytes) },
+            { label: t(`agents.liveMetrics.processesLabel`), value: total.processes },
+        ],
+        note: t(`agents.liveMetrics.totalNote`),
+    },
 });
 
 // Warned exactly when the daemon would hold a person's turn: the same figures and the same thresholds, read off one
@@ -252,14 +308,14 @@ const daemonOf = (t: TypedT, daemon: SandboxMetrics[`daemon`]): Figure => ({
     key: `daemon`,
     label: t(`agents.liveMetrics.daemonLabel`),
     value: [
-        formatBinaryBytes(daemon.rssBytes),
+        formatBinaryBytes(heldBytes(daemon)),
         ...(daemon.cpuPercent === undefined ? [] : [t(`agents.liveMetrics.cpu`, { percent: formatPercent(daemon.cpuPercent) })]),
         ...(daemon.eventLoopPercent === undefined ? [] : [t(`agents.liveMetrics.loop`, { percent: formatPercent(daemon.eventLoopPercent) })]),
     ].join(` · `),
     hint: {
         title: t(`agents.liveMetrics.daemonLabel`),
         rows: [
-            { label: t(`agents.liveMetrics.rssLabel`), value: formatBinaryBytes(daemon.rssBytes) },
+            { label: t(`agents.liveMetrics.heldLabel`), value: formatBinaryBytes(heldBytes(daemon)) },
             { label: t(`agents.liveMetrics.cpuLabel`), value: daemon.cpuPercent === undefined ? `` : formatPercent(daemon.cpuPercent) },
             { label: t(`agents.liveMetrics.eventLoop`), value: daemon.eventLoopPercent === undefined ? `` : formatPercent(daemon.eventLoopPercent) },
         ],
@@ -411,26 +467,26 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
 
     const rolesOf = ({ roles }: SandboxMetrics): RoleRow[] => {
         const held = heaviestRoles(roles, PROCESS_ROLES.length);
-        const heaviest = held[0]?.rssBytes ?? 0;
-        return held.map(({ role, rssBytes }) => ({
+        const heaviest = held[0]?.memoryBytes ?? 0;
+        return held.map(({ role, memoryBytes }) => ({
             key: role,
             label: t(`agents.liveMetrics.role.${role}`),
-            value: formatBinaryBytes(rssBytes),
-            bytes: rssBytes,
-            share: heaviest === 0 ? 0 : rssBytes / heaviest,
+            value: formatBinaryBytes(memoryBytes),
+            bytes: memoryBytes,
+            share: heaviest === 0 ? 0 : memoryBytes / heaviest,
         }));
     };
 
     const sessionsOf = (reading: SandboxMetrics): SessionRow[] => {
         const held = heaviestSessions(cardMetricsOf(reading, cards?.()).usage);
-        const heaviest = held[0]?.rssBytes ?? 0;
+        const heaviest = held[0]?.memoryBytes ?? 0;
         return held.map((session) => ({
             key: session.id,
-            value: formatBinaryBytes(session.rssBytes),
-            cpu: session.cpuPercent === undefined ? undefined : formatPercent(session.cpuPercent),
-            bytes: session.rssBytes,
-            share: heaviest === 0 ? 0 : session.rssBytes / heaviest,
-            heavy: sessionHeavy(session.rssBytes, reading.sandbox),
+            ...sumValue(session),
+            bytes: session.memoryBytes,
+            share: heaviest === 0 ? 0 : session.memoryBytes / heaviest,
+            heavy: sessionHeavy(session.memoryBytes, reading.sandbox),
+            subagents: session.subagents > 0,
             tip: sessionTip(t, session),
         }));
     };
@@ -441,6 +497,8 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
         const [roles, smallRoles] = splitRoles(rolesOf(reading));
         const [sessions, smallSessions] = splitSessions(sessionsOf(reading));
         const gauges = gaugesOf(reading);
+        const rest = restOf(reading);
+        const total = allProcessesOf(reading);
         return {
             gauges,
             memoryRows: memoryRowsOf(t, reading.sandbox),
@@ -451,6 +509,8 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
             sessions,
             smallSessions,
             smallSessionsBytes: smallSessions.reduce((sum, session) => sum + session.bytes, 0),
+            rest: rest === undefined ? undefined : restRow(t, rest),
+            total: total === undefined ? undefined : totalRow(t, total),
             alerts: figures.filter((figure) => figure.warn),
             strains: strainsOf(reading, gauges),
         };

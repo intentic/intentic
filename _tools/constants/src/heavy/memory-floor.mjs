@@ -128,7 +128,9 @@ export const biggestProcesses = (count = 3, proc = "/proc") => {
             if (!Number.isFinite(kib)) {
                 return [];
             }
-            const owner = /(?:^|\0)INTENTIC_TURN_OWNER=([^\0]*)/u.exec(read(`${proc}/${pid}/environ`) ?? "")?.[1];
+            // A turn's own stamp, else the name a daemon-run check carries for the count alone (workload-stamp.ts ownerStamp).
+            const environ = read(`${proc}/${pid}/environ`) ?? "";
+            const owner = /(?:^|\0)INTENTIC_TURN_OWNER=([^\0]*)/u.exec(environ)?.[1] ?? /(?:^|\0)INTENTIC_WORK_OF=([^\0]*)/u.exec(environ)?.[1];
             return [{ pid: Number(pid), name: /^Name:\s+(.*)$/mu.exec(status)?.[1] ?? "?", bytes: kib * 1024, owner: owner === "" ? undefined : owner }];
         })
         .toSorted((left, right) => right.bytes - left.bytes)

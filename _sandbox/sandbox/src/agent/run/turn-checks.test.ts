@@ -184,6 +184,40 @@ describe("turnCheckHooks", () => {
         expect(warn).toHaveBeenCalledWith({ err: new Error("EACCES") }, "turn checks: could not run the repositories' turn checks, so the turn ends without them");
     });
 
+    it("says the turn-end type check beside the repositories' checks, in one note, once", async () => {
+        const said: AgentEvent[] = [];
+        const checks: TurnChecks = {
+            rules: [TURN_CHECK!],
+            change: async () => CHANGED,
+            run: async () => ({ status: "failed", output: FOUND }),
+            onFired: () => {},
+            logger: { warn: jest.fn() },
+        };
+        let typed = 0;
+        const hooks = turnCheckHooks(checks, true, (event) => said.push(event), undefined, async () => {
+            typed += 1;
+            return "TypeScript diagnostics for this turn's changes (1 file checked as the turn ended):\nsrc/a.ts:1:1: error TS2304: Cannot find name 'x'.";
+        });
+        const note = await stop(hooks);
+        expect(note).toContain(`"${LABEL}" in intentic:`);
+        expect(note).toContain("error TS2304");
+        expect(said.map((event) => (event.kind === "agent_notice" ? event.text : event.kind))).toEqual([
+            "Checks found problems in this change (CI push checks). Sent to the agent.",
+            "The type check of this turn's changes found errors. Sent to the agent.",
+        ]);
+        expect(await stop(hooks)).toBeUndefined();
+        expect(typed).toBe(1);
+    });
+
+    it("runs the type check for a turn in the shared tree too, where no repository check runs, and a failing one is silent", async () => {
+        const typed = turnCheckHooks(undefined, false, undefined, undefined, async () => "TypeScript diagnostics: error TS2304");
+        expect(await stop(typed)).toContain("TS2304");
+        const broken = turnCheckHooks(undefined, false, undefined, undefined, async () => {
+            throw new Error("the compiler would not start");
+        });
+        expect(await stop(broken)).toBeUndefined();
+    });
+
     it("wires nothing for a turn in the shared tree, for no rules, or for no checks at all", () => {
         expect(armed({}, false).hooks).toEqual({});
         expect(armed({ rules: [] }).hooks).toEqual({});

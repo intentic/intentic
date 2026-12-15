@@ -25,7 +25,7 @@ export interface ShellEditTracker {
 }
 
 // The dirty files whose inode changed at or after `since`: what a command that started then wrote. Shared by the edit
-// diagnostics (a Claude hook around each Bash call) and the verification ledger (frames, every runtime).
+// diagnostics (once, as a Claude Code turn ends) and the verification ledger (frames, every runtime).
 const changedSince = async (dirty: DirtyFiles, since: number): Promise<readonly ShellEdit[]> => {
     const files = await dirty().catch((): readonly ShellEdit[] => []);
     const touched = await Promise.all(

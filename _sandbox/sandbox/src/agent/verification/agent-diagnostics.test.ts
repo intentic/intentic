@@ -3,7 +3,7 @@ import type { HookInput, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import type { IsolationPlan, TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { forgetNamespaceEntry, registerMountEntry, type NamespaceEntryReference } from "../../workload/namespace-entry.js";
 import { syncHookOutput } from "../run/harness/harness-hooks.testing.js";
-import { type DiagRequest, type DiagRunner, editDiagnosticsHooks, type ModulesProbe } from "./agent-diagnostics.js";
+import { type DiagRequest, type DiagRunner, editDiagnostics, type ModulesProbe, type TypeCheckRequest, type TypeCheckRunner } from "./agent-diagnostics.js";
 import { EDIT_TOOLS } from "../../rules/edit-tools.js";
 import type { ShellEdit, ShellEditTracker } from "../tools/agent-shell-edits.js";
 
@@ -21,200 +21,211 @@ const UNANCHORED: TurnPlacement = { plan: PLAN };
 
 const RESOLVABLE: ModulesProbe = async () => ({ kind: "installed", missing: [] });
 const MISSING: ModulesProbe = async () => ({ kind: "absent" });
-// A tree that exists and is behind: the state left when a dependency is added but not installed.
 const stale =
     (...missing: string[]): ModulesProbe =>
     async () => ({ kind: "installed", missing });
 
-// Fires one edit at a hook set, separately from runHook, so a test can drive the same set twice and observe per-turn
-// state.
-const fire = async (hooks: ReturnType<typeof editDiagnosticsHooks>, toolInput: unknown) => {
-    const [matcher] = hooks.PostToolUse!;
+type Diagnostics = ReturnType<typeof editDiagnostics>;
+
+// Fires one edit call at a hook set.
+const fire = async ({ hooks }: Diagnostics, toolInput: unknown) => {
+    const matcher = hooks.PostToolUse?.find((entry) => entry.matcher === EDIT_TOOLS);
     const input = { hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: toolInput, tool_use_id: "t1" } as unknown as HookInput;
     return matcher!.hooks[0]!(input, "t1", { signal: new AbortController().signal });
 };
 
-// Drives the PostToolUse hook directly with a fake lsp runner; dependencies are present unless a test says otherwise.
-const runHook = async (diag: DiagRunner, toolInput: unknown, modules: ModulesProbe = RESOLVABLE) =>
-    fire(editDiagnosticsHooks(undefined, diag, modules), toolInput);
-
-const checked =
-    (...lines: string[]): DiagRunner =>
-    async () => ({ kind: "checked", lines });
-
-const withErrors: DiagRunner = checked(
-    "src/app.ts:12:5: error TS2304: Cannot find name 'foo'.",
-    "src/app.ts:14:1: warning TS6133: 'bar' is declared but never used.",
-);
-
-test("compile errors ride back as additionalContext; warnings are dropped", async () => {
-    const result = await runHook(withErrors, { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    const context = (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string }).additionalContext;
-    expect(context).toContain("error TS2304");
-    expect(context).not.toContain("TS6133");
-});
-
-test("a clean file adds nothing", async () => {
-    const result = await runHook(checked(), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    expect(result).toEqual({});
-});
-
-test("non-TypeScript files are never checked", async () => {
-    let ran = false;
-    const result = await runHook(
-        async () => {
-            ran = true;
-            return { kind: "checked", lines: [] };
-        },
-        { file_path: `${WORKSPACE_ROOT}/README.md` },
-    );
-    expect(result).toEqual({});
-    expect(ran).toBe(false);
-});
-
-// undefined means there is no answer to be had (no tsconfig above the file); it must read the same as clean.
-test("an unanswerable check stays silent", async () => {
-    const result = await runHook(async () => undefined, { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    expect(result).toEqual({});
-});
-
-test("a tool input without a file path stays silent", async () => {
-    const result = await runHook(withErrors, { command: "echo hi" });
-    expect(result).toEqual({});
-});
-
-// Without node_modules the compiler can't resolve any import, even node: builtins, so it would report errors the edit
-// never touched; the check must not run at all.
-test("with no resolvable node_modules the type-check never runs", async () => {
-    let ran = false;
-    const result = await runHook(
-        async () => {
-            ran = true;
-            return { kind: "checked", lines: ["src/app.ts:1:1: error TS2307: Cannot find module 'node:path'."] };
-        },
-        { file_path: `${WORKSPACE_ROOT}/src/app.ts` },
-        MISSING,
-    );
-    expect(ran).toBe(false);
-    expect((syncHookOutput(result).hookSpecificOutput as { additionalContext?: string }).additionalContext).toContain(
-        "Type diagnostics are unavailable for this edit",
-    );
-});
-
-// A checker refusal surfaces as the once-per-turn unavailability sentence, never as diagnostics.
-test("a checker refusal is told once as unavailability, not injected as errors", async () => {
-    const hooks = editDiagnosticsHooks(undefined, async () => ({ kind: "unavailable" }), RESOLVABLE);
-    const first = await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/a.ts` });
-    expect((syncHookOutput(first).hookSpecificOutput as { additionalContext?: string }).additionalContext).toContain(
-        "Type diagnostics are unavailable for this edit",
-    );
-    const second = await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/b.ts` });
-    expect(second).toEqual({});
-});
-
-test("the missing-dependency reason is told ONCE per turn, not stapled to every edit", async () => {
-    const hooks = editDiagnosticsHooks(undefined, withErrors, MISSING);
-    const first = await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/a.ts` });
-    const second = await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/b.ts` });
-    expect((syncHookOutput(first).hookSpecificOutput as { additionalContext?: string }).additionalContext).toContain(
-        "Type diagnostics are unavailable for this edit",
-    );
-    expect(second).toEqual({});
-});
+// Fires one settled Bash call: its command and what it printed, with the tmux wrapper's exit footer.
+const ran = async ({ hooks }: Diagnostics, command: string, stdout: string, exit = 0) => {
+    const matcher = hooks.PostToolUse?.find((entry) => entry.matcher === "Bash");
+    const input = {
+        hook_event_name: "PostToolUse",
+        tool_name: "Bash",
+        tool_input: { command },
+        tool_response: { stdout: `${stdout}\n--- [exit ${exit}, 1.2s]`, stderr: "" },
+        tool_use_id: "t2",
+    } as unknown as HookInput;
+    return matcher!.hooks[0]!(input, "t2", { signal: new AbortController().signal });
+};
 
 const contextOf = (result: HookJSONOutput): string =>
-    (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string }).additionalContext ?? "";
+    (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? "";
 
-// A partially installed tree (node_modules exists, one added package missing) still type-checks; only the
-// unresolved-import diagnostics need the extra sentence.
-test("a tree missing one package still type-checks, with the cause named alongside the errors", async () => {
-    let ran = false;
-    const result = await runHook(
-        async () => {
-            ran = true;
-            return { kind: "checked", lines: ["src/app.ts:1:1: error TS2307: Cannot find module 'left-pad'."] };
-        },
-        { file_path: `${WORKSPACE_ROOT}/src/app.ts` },
-        stale("left-pad"),
-    );
-    expect(ran).toBe(true);
-    const context = contextOf(result);
-    expect(context).toContain("error TS2307");
-    expect(context).toContain("left-pad");
-    expect(context).not.toContain("vue");
-});
-
-test("a drifted tree is worth saying even when the edit itself type-checks clean: the next test will fail too", async () => {
-    const result = await runHook(checked(), { file_path: `${WORKSPACE_ROOT}/src/app.ts` }, stale("vue", "zod"));
-    expect(contextOf(result)).toContain("vue");
-    expect(contextOf(result)).toContain("zod");
-});
-
-test("the drift sentence is told once per package, and again when the set of missing names changes", async () => {
-    const missing = ["vue"];
-    const hooks = editDiagnosticsHooks(undefined, withErrors, async () => ({ kind: "installed", missing: [...missing] }));
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/a.ts" }))).toContain("(vue)");
-    // Same names, same package: the model has the reason already.
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/b.ts" }))).not.toContain("not installed");
-    // A half-finished install changed the answer, so it is worth saying again.
-    missing.push("zod");
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/c.ts" }))).toContain("(vue, zod)");
-});
-
-test("a fully installed tree says nothing extra: the diagnostics stand on their own", async () => {
-    expect(contextOf(await runHook(withErrors, { file_path: "/work/src/app.ts" }))).not.toContain("not installed");
-});
-
-// Captures what the runner was asked: the same edit is a different question depending on which view of the tree it's
-// put to.
-const asked = (): { requests: DiagRequest[]; diag: DiagRunner } => {
-    const requests: DiagRequest[] = [];
-    return {
-        requests,
-        diag: async (request) => {
+// A type checker that answers the same lines whatever it is asked, and records what it was asked.
+const checker = (...lines: string[]): TypeCheckRunner & { readonly requests: TypeCheckRequest[] } => {
+    const requests: TypeCheckRequest[] = [];
+    return Object.assign(
+        async (request: TypeCheckRequest) => {
             requests.push(request);
-            return { kind: "checked", lines: [] };
+            return { kind: "checked" as const, lines };
+        },
+        { requests },
+    );
+};
+
+const ERRORS = ["src/app.ts:12:5: error TS2304: Cannot find name 'foo'.", "src/app.ts:14:1: warning TS6133: 'bar' is declared but never used."];
+
+const APP = `${WORKSPACE_ROOT}/src/app.ts`;
+
+test("an edit is never type-checked as it lands: the compiler waits for the turn's end", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    expect(await fire(diagnostics, { file_path: APP })).toEqual({});
+    expect(types.requests).toEqual([]);
+    const said = await diagnostics.turnEnd();
+    expect(said).toContain("error TS2304");
+    expect(said).not.toContain("TS6133");
+    expect(types.requests.map((request) => request.files)).toEqual([[APP]]);
+});
+
+test("every TypeScript file the turn edited is checked in ONE run, and other files not at all", async () => {
+    const types = checker();
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    for (const file of [APP, `${WORKSPACE_ROOT}/src/b.ts`, `${WORKSPACE_ROOT}/README.md`, APP]) {
+        await fire(diagnostics, { file_path: file });
+    }
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests.map((request) => request.files)).toEqual([[APP, `${WORKSPACE_ROOT}/src/b.ts`]]);
+});
+
+test("a turn that edited no TypeScript starts no compiler", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: `${WORKSPACE_ROOT}/README.md` });
+    await fire(diagnostics, { command: "echo hi" });
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toEqual([]);
+});
+
+// The agent ran its own typecheck after its last change and it passed: it has its answer, and a second compile of the
+// same program would only cost the machine.
+test("a typecheck the agent ran and passed after its edits settles them", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    await ran(diagnostics, "cd intentic/_sandbox/sandbox && pnpm typecheck", "");
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toEqual([]);
+    // An edit after the proof is unproven again.
+    await fire(diagnostics, { file_path: `${WORKSPACE_ROOT}/src/b.ts` });
+    expect(await diagnostics.turnEnd()).toContain("TS2304");
+    expect(types.requests.map((request) => request.files)).toEqual([[`${WORKSPACE_ROOT}/src/b.ts`]]);
+});
+
+test("a typecheck that failed, or a command that is no typecheck, settles nothing", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    await ran(diagnostics, "npx tsc --noEmit -p tsconfig.json", "src/app.ts(12,5): error TS2304", 2);
+    await ran(diagnostics, "pnpm test", "");
+    expect(await diagnostics.turnEnd()).toContain("TS2304");
+});
+
+test("`lsp diag` settles the edits only when its answer names no error", async () => {
+    const failing = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(failing, { file_path: APP });
+    await ran(failing, "lsp diag src/app.ts", "src/app.ts:12:5: error TS2304: Cannot find name 'foo'.");
+    expect(await failing.turnEnd()).toContain("TS2304");
+    const clean = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(clean, { file_path: APP });
+    await ran(clean, "lsp diag src/app.ts", "lsp: no errors in 1 file");
+    expect(await clean.turnEnd()).toBeUndefined();
+});
+
+// A tracker says which files changed since a moment: read once at the turn's end, never once per command.
+const tracked = (changed: readonly ShellEdit[]): ShellEditTracker & { readonly calls: string[] } => {
+    const calls: string[] = [];
+    return {
+        calls,
+        before: () => {
+            calls.push("before");
+        },
+        changed: async () => {
+            calls.push("changed");
+            return changed;
         },
     };
 };
 
+test("files a command wrote are checked at the turn's end from one scan, build output left out", async () => {
+    const types = checker(...ERRORS);
+    const tracker = tracked([
+        { path: APP, onDisk: APP },
+        { path: `${WORKSPACE_ROOT}/README.md`, onDisk: `${WORKSPACE_ROOT}/README.md` },
+        { path: `${WORKSPACE_ROOT}/pkg/dist/index.js`, onDisk: `${WORKSPACE_ROOT}/pkg/dist/index.js` },
+    ]);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE, tracker);
+    expect(await ran(diagnostics, "sed -i s/a/b/ src/app.ts", "")).toEqual({});
+    expect(await ran(diagnostics, "python3 gen.py", "")).toEqual({});
+    // Marked as the turn began, nothing scanned per command.
+    expect(tracker.calls).toEqual(["before"]);
+    expect(await diagnostics.turnEnd()).toContain("TS2304");
+    expect(tracker.calls).toEqual(["before", "changed", "before"]);
+    expect(types.requests.map((request) => request.files)).toEqual([[APP]]);
+});
+
+test("no Bash hook checks anything, and none waits before a command", () => {
+    const { hooks } = editDiagnostics(undefined, checker(), RESOLVABLE, tracked([]));
+    expect(hooks.PreToolUse).toBeUndefined();
+    expect(hooks.PostToolUse?.map((entry) => entry.matcher)).toEqual([EDIT_TOOLS, "Bash"]);
+});
+
+// Without node_modules the compiler can't resolve any import, so it would report errors the turn never caused.
+test("with no installed tree the type check never runs, and the turn is not kept going to hear so", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, MISSING);
+    await fire(diagnostics, { file_path: APP });
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toEqual([]);
+});
+
+test("a checker that could not run (short of memory, a project that will not load) says nothing", async () => {
+    const diagnostics = editDiagnostics(undefined, async () => ({ kind: "unavailable" }), RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+});
+
+test("a tree missing one package still type-checks, with the cause named alongside the errors", async () => {
+    const diagnostics = editDiagnostics(undefined, checker("src/app.ts:1:1: error TS2307: Cannot find module 'left-pad'."), stale("left-pad"));
+    await fire(diagnostics, { file_path: APP });
+    const said = await diagnostics.turnEnd();
+    expect(said).toContain("error TS2307");
+    expect(said).toContain("not installed (left-pad)");
+});
+
+test("a fully installed tree says nothing extra: the diagnostics stand on their own", async () => {
+    const diagnostics = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    expect(await diagnostics.turnEnd()).not.toContain("not installed");
+});
+
 // An anchored turn's dependencies exist only inside its namespace: the worktree's node_modules are empty mounts bound
 // in over it. Checked in the agent's own names, with the compiler entered where those names are true.
 test("an anchored turn is checked in its own names, by a compiler entered into its namespace", async () => {
-    const { requests, diag } = asked();
-    await fire(editDiagnosticsHooks(ANCHORED, diag, RESOLVABLE), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    const [request] = requests;
-    expect(request?.file).toBe("/work/src/app.ts");
+    const types = checker();
+    const diagnostics = editDiagnostics(ANCHORED, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    await diagnostics.turnEnd();
+    const [request] = types.requests;
+    expect(request?.files).toEqual(["/work/src/app.ts"]);
+    expect(request?.named("/work/src/app.ts")).toBe("/work/src/app.ts");
     // The wrapper is what runs the compiler on the far side; without it the check reads a tree with nothing in it.
     expect(request?.placement?.enter("/usr/bin/env", ["-C", "/work", "tsgo", "--noEmit"])).toEqual({
         command: "nsenter",
         // `env -u PWD -u OLDPWD` rides between the hop and the compiler: the daemon's inherited logical cwd
         // names the worktree by its /history path, where no dependency mirror is mounted (conversations/isolation.ts).
-        args: [
-            "--mount=/proc/4321/ns/mnt",
-            "--wdns=/work",
-            "--",
-            "env",
-            "-u",
-            "PWD",
-            "-u",
-            "OLDPWD",
-            "/usr/bin/env",
-            "-C",
-            WORKSPACE_ROOT,
-            "tsgo",
-            "--noEmit",
-        ],
+        args: ["--mount=/proc/4321/ns/mnt", "--wdns=/work", "--", "env", "-u", "PWD", "-u", "OLDPWD", "/usr/bin/env", "-C", WORKSPACE_ROOT, "tsgo", "--noEmit"],
     });
 });
 
 test("diagnostic entrants keep the issued reference, refusing stale or reconstructed generations even at a reused PID", async () => {
     const reference = registerMountEntry(62001);
     const enterFor = async (namespace: NamespaceEntryReference) => {
-        const { requests, diag } = asked();
+        const types = checker();
         const anchor = { pid: namespace.pid, cwd: WORKSPACE_ROOT, plan: PLAN, namespace, dispose: () => {} };
-        await fire(editDiagnosticsHooks({ plan: PLAN, anchor }, diag, RESOLVABLE), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-        return requests[0]?.placement?.enter;
+        const diagnostics = editDiagnostics({ plan: PLAN, anchor }, types, RESOLVABLE);
+        await fire(diagnostics, { file_path: APP });
+        await diagnostics.turnEnd();
+        return types.requests[0]?.placement?.enter;
     };
     try {
         const enter = await enterFor(reference);
@@ -238,160 +249,73 @@ test("diagnostic entrants keep the issued reference, refusing stale or reconstru
     }
 });
 
-// No namespace was built, so the worktree is reachable directly and path translation is the whole of the check.
-test("an uncheckpointed turn is checked on the worktree path, with no compiler to enter", async () => {
-    const { requests, diag } = asked();
-    await fire(editDiagnosticsHooks(UNANCHORED, diag, RESOLVABLE), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    expect(requests[0]?.file).toBe("/history/worktrees/c1/src/app.ts");
-    expect(requests[0]?.placement).toBeUndefined();
+// No namespace was built, so the worktree is reachable directly; the report comes back in the names the agent uses.
+test("an uncheckpointed turn is checked on the worktree path and answered in the agent's names", async () => {
+    const types = checker();
+    const diagnostics = editDiagnostics(UNANCHORED, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    await diagnostics.turnEnd();
+    expect(types.requests[0]?.files).toEqual(["/history/worktrees/c1/src/app.ts"]);
+    expect(types.requests[0]?.placement).toBeUndefined();
+    expect(types.requests[0]?.named("/history/worktrees/c1/src/app.ts")).toBe("/work/src/app.ts");
 });
 
-// A worktree path is real but the wrong one to hand back to the agent. Whatever the check was asked in, the report
-// comes back renamed to the names the agent uses.
-test("an uncheckpointed report is renamed back to the paths the agent knows", async () => {
-    const { requests, diag } = asked();
-    await fire(editDiagnosticsHooks(UNANCHORED, diag, RESOLVABLE), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    expect(requests[0]?.named("/history/worktrees/c1/src/app.ts")).toBe("/work/src/app.ts");
-});
-
-test("an anchored report is already in the agent's names and is left alone", async () => {
-    const { requests, diag } = asked();
-    await fire(editDiagnosticsHooks(ANCHORED, diag, RESOLVABLE), { file_path: `${WORKSPACE_ROOT}/src/app.ts` });
-    expect(requests[0]?.named("/work/src/app.ts")).toBe("/work/src/app.ts");
-});
-
-// Agents edit in bursts; re-checking the same program produces the same report, and repeating it teaches nothing.
-test("a report identical to this file's last one is not sent twice", async () => {
-    const hooks = editDiagnosticsHooks(undefined, withErrors, RESOLVABLE);
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/app.ts" }))).toContain("error TS2304");
-    expect(await fire(hooks, { file_path: "/work/src/app.ts" })).toEqual({});
-    // Another file failing the same way is a different fact, and still told.
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/other.ts" }))).toContain("error TS2304");
-});
-
-test("a changed report is always news, even to the same file", async () => {
-    const lines = ["src/app.ts:12:5: error TS2304: Cannot find name 'foo'."];
-    const hooks = editDiagnosticsHooks(undefined, async () => ({ kind: "checked", lines: [...lines] }), RESOLVABLE);
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/app.ts" }))).toContain("TS2304");
-    lines[0] = "src/app.ts:12:5: error TS2322: Type 'number' is not assignable to type 'string'.";
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/app.ts" }))).toContain("TS2322");
-});
-
-// Suppression must not outlive what it suppressed: a clean file that breaks the same way again is news.
-test("a file that goes clean and breaks again is reported again", async () => {
-    let lines: string[] = ["src/app.ts:12:5: error TS2304: Cannot find name 'foo'."];
-    const hooks = editDiagnosticsHooks(undefined, async () => ({ kind: "checked", lines }), RESOLVABLE);
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/app.ts" }))).toContain("TS2304");
-    lines = [];
-    expect(await fire(hooks, { file_path: "/work/src/app.ts" })).toEqual({});
-    lines = ["src/app.ts:12:5: error TS2304: Cannot find name 'foo'."];
-    expect(contextOf(await fire(hooks, { file_path: "/work/src/app.ts" }))).toContain("TS2304");
-});
-
-// A tracker says which files a Bash command changed; hooks mark the command's start and review after through the
-// same per-file reviewer an Edit uses, so once-per-turn notices and repeat suppression hold across both doors.
-const tracked = (changed: readonly ShellEdit[]): ShellEditTracker & { readonly calls: string[] } => {
-    const calls: string[] = [];
-    return {
-        calls,
-        before: () => {
-            calls.push("before");
-        },
-        changed: async () => {
-            calls.push("changed");
-            return changed;
-        },
-    };
-};
-
-const bash = async (hooks: ReturnType<typeof editDiagnosticsHooks>, event: "PreToolUse" | "PostToolUse") => {
-    const matcher = hooks[event]?.find((entry) => entry.matcher === "Bash");
-    if (matcher === undefined) {
-        throw new Error(`no ${event} matcher for Bash`);
-    }
-    const input = {
-        hook_event_name: event,
-        tool_name: "Bash",
-        tool_input: { command: "sed -i s/a/b/ src/app.ts" },
-        tool_use_id: "t2",
-    } as unknown as HookInput;
-    return matcher.hooks[0]!(input, "t2", { signal: new AbortController().signal });
-};
-
-test("without a tracker no Bash hook is wired at all", () => {
-    const hooks = editDiagnosticsHooks(undefined, checked(), RESOLVABLE);
-    expect(hooks.PreToolUse).toBeUndefined();
-    expect(hooks.PostToolUse?.map((entry) => entry.matcher)).toEqual([EDIT_TOOLS]);
-});
-
-test("a TypeScript file a command changed is reviewed like an edit, in the agent's name, and the sentence names the command", async () => {
-    const reviewed: string[] = [];
-    const diag: DiagRunner = async ({ file }) => {
-        reviewed.push(file);
-        return { kind: "checked", lines: [`${file}:3:1: error TS2322: Type 'string' is not assignable to type 'number'.`] };
-    };
-    const tracker = tracked([
-        { path: `${WORKSPACE_ROOT}/src/app.ts`, onDisk: `${WORKSPACE_ROOT}/src/app.ts` },
-        { path: `${WORKSPACE_ROOT}/README.md`, onDisk: `${WORKSPACE_ROOT}/README.md` },
-    ]);
-    const hooks = editDiagnosticsHooks(undefined, diag, RESOLVABLE, tracker);
-    expect(await bash(hooks, "PreToolUse")).toEqual({});
-    const result = await bash(hooks, "PostToolUse");
-    const context = (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string }).additionalContext;
-    expect(tracker.calls).toEqual(["before", "changed"]);
-    expect(reviewed).toEqual([`${WORKSPACE_ROOT}/src/app.ts`]);
-    expect(context).toContain(`TypeScript diagnostics for ${WORKSPACE_ROOT}/src/app.ts after this command:`);
-    expect(context).toContain("error TS2322");
-    expect(context).toContain("Fix the errors this command introduced before finishing.");
-});
-
-test("a command that changed nothing checkable, or nothing at all, is silent", async () => {
-    const hooks = editDiagnosticsHooks(
-        undefined,
-        withErrors,
-        RESOLVABLE,
-        tracked([{ path: `${WORKSPACE_ROOT}/notes.md`, onDisk: `${WORKSPACE_ROOT}/notes.md` }]),
-    );
-    expect(await bash(hooks, "PostToolUse")).toEqual({});
-    expect(await bash(editDiagnosticsHooks(undefined, withErrors, RESOLVABLE, tracked([])), "PostToolUse")).toEqual({});
-});
-
-test("an uncheckpointed turn reviews the worktree copy of a file the command changed", async () => {
-    const reviewed: string[] = [];
-    const diag: DiagRunner = async ({ file }) => {
-        reviewed.push(file);
+// A check is the conversation's work, counted on its card on /agents: the hooks name it to both checkers, which stamp
+// the processes they start with it.
+test("every check the hooks ask for names the conversation whose work it is", async () => {
+    const types = checker();
+    const python: DiagRequest[] = [];
+    const diagnostics = editDiagnostics(UNANCHORED, types, RESOLVABLE, undefined, [], async (request) => {
+        python.push(request);
         return { kind: "checked", lines: [] };
-    };
-    const tracker = tracked([{ path: `${WORKSPACE_ROOT}/src/app.ts`, onDisk: `${PLAN.worktree}/src/app.ts` }]);
-    await bash(editDiagnosticsHooks(UNANCHORED, diag, RESOLVABLE, tracker), "PostToolUse");
-    expect(reviewed).toEqual([`${PLAN.worktree}/src/app.ts`]);
+    }, "conv-a");
+    await fire(diagnostics, { file_path: APP });
+    await fire(diagnostics, { file_path: `${WORKSPACE_ROOT}/src/tool.py` });
+    await diagnostics.turnEnd();
+    expect(types.requests.map((request) => request.owner)).toEqual(["conv-a"]);
+    expect(python.map((request) => request.owner)).toEqual(["conv-a"]);
+    const unowned = checker();
+    const nobody = editDiagnostics(UNANCHORED, unowned, RESOLVABLE);
+    await fire(nobody, { file_path: APP });
+    await nobody.turnEnd();
+    expect(unowned.requests.map((request) => request.owner)).toEqual([undefined]);
 });
 
-test("the same report from an edit and then a command is said once", async () => {
-    const tracker = tracked([{ path: `${WORKSPACE_ROOT}/src/app.ts`, onDisk: `${WORKSPACE_ROOT}/src/app.ts` }]);
-    const hooks = editDiagnosticsHooks(undefined, withErrors, RESOLVABLE, tracker);
-    expect(
-        (syncHookOutput(await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/app.ts` })).hookSpecificOutput as { additionalContext?: string })
-            .additionalContext,
-    ).toContain("TS2304");
-    expect(await bash(hooks, "PostToolUse")).toEqual({});
+test("the turn's end asks once for what it has: a second Stop with nothing new edited starts nothing", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
+    await fire(diagnostics, { file_path: APP });
+    expect(await diagnostics.turnEnd()).toContain("TS2304");
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toHaveLength(1);
 });
 
-// Drives the python half through a fake runner for the same reason the TypeScript ones above do: what's tested is the
-// hook's contract, not what ruff or pyright think. Real tools are exercised in python-diagnostics.integration.test.ts.
+test("the edit reviewers still read every edit as it lands", async () => {
+    const reviewed: string[] = [];
+    const diagnostics = editDiagnostics(undefined, checker(), RESOLVABLE, undefined, [
+        async (file, how) => {
+            reviewed.push(`${file} ${how}`);
+            return "lint: 1 new problem";
+        },
+    ]);
+    expect(contextOf(await fire(diagnostics, { file_path: APP }))).toBe("lint: 1 new problem");
+    expect(reviewed).toEqual([`${APP} this edit`]);
+});
+
+// Drives the python half through a fake runner: what's tested is the hook's contract, not what ruff or pyright think.
+// Real tools are exercised in python-diagnostics.integration.test.ts.
 
 const PY = `${WORKSPACE_ROOT}/app/main.py`;
 
-// The TypeScript runner is handed a clean answer throughout, so nothing it says can be mistaken for the python half's.
-const pythonHooks = (pythonDiag: DiagRunner) => editDiagnosticsHooks(undefined, checked(), RESOLVABLE, undefined, [], pythonDiag);
+const pythonHooks = (pythonDiag: DiagRunner) => editDiagnostics(undefined, checker(), RESOLVABLE, undefined, [], pythonDiag);
 
-test("a python edit is checked by the python runner, and reported as python", async () => {
+test("a python edit is checked by the python runner as it lands, and reported as python", async () => {
     const seen: string[] = [];
-    const hooks = pythonHooks(async ({ file }) => {
+    const diagnostics = pythonHooks(async ({ file }) => {
         seen.push(file);
         return { kind: "checked", lines: [`${file}:2:12: error F821: Undefined name \`x\``] };
     });
-    const context = contextOf(await fire(hooks, { file_path: PY }));
+    const context = contextOf(await fire(diagnostics, { file_path: PY }));
     expect(seen).toEqual([PY]);
     expect(context).toContain(`Python diagnostics for ${PY} after this edit:`);
     expect(context).toContain("error F821");
@@ -400,29 +324,29 @@ test("a python edit is checked by the python runner, and reported as python", as
 
 test("the qualification a half-run check carries rides with its findings, and is said once", async () => {
     const note = "Note: this sandbox has no `pyright`, so the type half of this check did not run.";
-    const hooks = pythonHooks(async ({ file }) => ({ kind: "checked", lines: [`${file}:1:1: error F821: Undefined name \`x\``], note }));
-    expect(contextOf(await fire(hooks, { file_path: PY }))).toContain(note);
+    const diagnostics = pythonHooks(async ({ file }) => ({ kind: "checked", lines: [`${file}:1:1: error F821: Undefined name \`x\``], note }));
+    expect(contextOf(await fire(diagnostics, { file_path: PY }))).toContain(note);
     // Same file, same errors, and the note already told: there is nothing new to say.
-    expect(await fire(hooks, { file_path: PY })).toEqual({});
+    expect(await fire(diagnostics, { file_path: PY })).toEqual({});
 });
 
 test("a clean python file still says what did not run, because silence would claim more than was checked", async () => {
     const note = "Note: no `.venv` was found above this file, so imports were not resolved.";
-    const hooks = pythonHooks(async () => ({ kind: "checked", lines: [], note }));
-    expect(contextOf(await fire(hooks, { file_path: PY }))).toBe(note);
-    expect(await fire(hooks, { file_path: PY })).toEqual({});
+    const diagnostics = pythonHooks(async () => ({ kind: "checked", lines: [], note }));
+    expect(contextOf(await fire(diagnostics, { file_path: PY }))).toBe(note);
+    expect(await fire(diagnostics, { file_path: PY })).toEqual({});
 });
 
 test("a python check that could not run says so, once, and never reads as a clean file", async () => {
-    const hooks = pythonHooks(async () => ({ kind: "unavailable" }));
-    expect(contextOf(await fire(hooks, { file_path: PY }))).toContain("Python diagnostics are unavailable for this edit");
-    expect(await fire(hooks, { file_path: PY })).toEqual({});
+    const diagnostics = pythonHooks(async () => ({ kind: "unavailable" }));
+    expect(contextOf(await fire(diagnostics, { file_path: PY }))).toContain("Python diagnostics are unavailable for this edit");
+    expect(await fire(diagnostics, { file_path: PY })).toEqual({});
 });
 
-test("each language goes to its own checker, and a file neither reads goes to no checker", async () => {
-    const hooks = editDiagnosticsHooks(undefined, withErrors, RESOLVABLE, undefined, [], async () => {
-        throw new Error("the python checker was asked about a file that is not python");
-    });
-    expect(contextOf(await fire(hooks, { file_path: `${WORKSPACE_ROOT}/src/app.ts` }))).toContain("TypeScript diagnostics");
-    expect(await fire(hooks, { file_path: `${WORKSPACE_ROOT}/README.md` })).toEqual({});
+test("a python file is never handed to the TypeScript check", async () => {
+    const types = checker(...ERRORS);
+    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE, undefined, [], async () => ({ kind: "checked", lines: [] }));
+    await fire(diagnostics, { file_path: PY });
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toEqual([]);
 });

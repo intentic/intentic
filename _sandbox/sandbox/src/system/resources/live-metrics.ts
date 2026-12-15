@@ -1,6 +1,7 @@
 import { statfs } from "node:fs/promises";
 import { availableParallelism, freemem, loadavg, totalmem } from "node:os";
 import { performance } from "node:perf_hooks";
+import { mapPool } from "@intentic/base/async";
 import { cachedAsync } from "@intentic/base/held";
 import { countedBytesOf, swapFullOf } from "@intentic/constants/memory-room";
 import type {
@@ -10,10 +11,15 @@ import type {
     SandboxMetrics,
     SandboxUsage,
     SessionMetrics,
+    UnattributedMetrics,
+    UnstampedProgram,
 } from "@intentic/sandbox-contract/schemas/metrics";
-import { DAEMON_OWNER, ONE_SHOT_OWNER } from "../../seams/workload-stamp.js";
+import type { DetachedKind } from "../../seams/workload-stamp.js";
+import { opt } from "../../opt.js";
 import { type CgroupReading, readCgroup, readText } from "./cgroup.js";
-import { createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses } from "./process-scan.js";
+import { parseProcStatus } from "./proc-stat.js";
+import { createProcessScanner, listPids, type ProcSource, type ProcUnits, procUnits, scanProcesses, type ScannedProcess } from "./process-scan.js";
+import { attributionOf } from "./process-summaries.js";
 import type { BudgetSnapshot, ResourceBudget } from "../../workload/resource-budget.js";
 
 // GET /system/metrics: CPU and memory per conversation, per kind of process, and for the sandbox. Runs only inside a
@@ -25,15 +31,28 @@ const REUSE_MS = 1_000;
 // A baseline older than this would average a spell nobody watched, so the reading after it carries no CPU figures.
 const BASELINE_MAX_AGE_MS = 10_000;
 
-// Owners that are pools rather than conversations (seams/workload-stamp.ts): counted by kind of process only.
-const RESERVED_OWNERS: ReadonlySet<string> = new Set([DAEMON_OWNER, ONE_SHOT_OWNER]);
+// Where the baseline keeps the shared and unstamped processes' ticks beside each conversation's: no conversation id
+// starts with a NUL.
+const SHARED_KEY = "\0shared";
+const UNSTAMPED_KEY = "\0unstamped";
+
+// How many unstamped programs a reading names.
+const UNSTAMPED_PROGRAMS = 8;
+// procfs reads in flight at once, as the scan's own.
+const STATUS_CONCURRENCY = 8;
 
 export interface ProcessSample {
     readonly owner: string | undefined;
     readonly role: ProcessRole;
     readonly rssBytes: number;
+    // Swapped out (VmSwap): resident plus swapped is what it holds, the one memory figure (process-summaries.ts ranks by it).
+    readonly swapBytes: number;
     // Its own CPU plus what it collected from children it reaped, in clock ticks, so a finished command stays counted.
     readonly ticks: number;
+    // What it is by name alone, for the unstamped list: the scan's program word, else the kernel's comm. Never argv.
+    readonly program: string;
+    // The daemon's detached kind it was started as, which makes an unowned one the sandbox's own (attributionOf).
+    readonly detached?: DetachedKind | undefined;
 }
 
 export interface DaemonReading {
@@ -101,61 +120,143 @@ const procSource = (): LiveMetricsSource => ({
 interface OwnerTotal {
     processes: number;
     rssBytes: number;
+    swapBytes: number;
     ticks: number;
 }
 
 export interface ProcessTotals {
-    // Per conversation; pools and unstamped processes are counted by kind only.
+    // Per conversation.
     readonly owners: ReadonlyMap<string, Readonly<OwnerTotal>>;
-    readonly roles: Partial<Record<ProcessRole, ProcessGroupMetrics>>;
+    // The sandbox's own and nobody's (process-summaries.ts attributionOf); with the owners, every scanned process once.
+    readonly shared: Readonly<OwnerTotal>;
+    readonly unstamped: Readonly<OwnerTotal>;
+    // The unstamped, by what they are, heaviest first.
+    readonly unstampedPrograms: readonly UnstampedProgram[];
+    readonly roles: Partial<Record<ProcessRole, Required<ProcessGroupMetrics>>>;
     // Every scanned process's ticks, the fallback for a sandbox whose cgroup keeps no CPU counter.
     readonly ticks: number;
 }
 
+const emptyTotal = (): OwnerTotal => ({ processes: 0, rssBytes: 0, swapBytes: 0, ticks: 0 });
+
+const add = (total: OwnerTotal, sample: ProcessSample): void => {
+    total.processes += 1;
+    total.rssBytes += sample.rssBytes;
+    total.swapBytes += sample.swapBytes;
+    total.ticks += sample.ticks;
+};
+
+const heldBytes = (group: { readonly rssBytes: number; readonly swapBytes: number }): number => group.rssBytes + group.swapBytes;
+
 export const totalsOf = (samples: readonly ProcessSample[]): ProcessTotals => {
     const owners = new Map<string, OwnerTotal>();
-    const roles: Partial<Record<ProcessRole, { processes: number; rssBytes: number }>> = {};
+    const shared = emptyTotal();
+    const unstamped = emptyTotal();
+    const programs = new Map<string, UnstampedProgram>();
+    const roles: Partial<Record<ProcessRole, { processes: number; rssBytes: number; swapBytes: number }>> = {};
     let ticks = 0;
     for (const sample of samples) {
         ticks += sample.ticks;
-        const role = (roles[sample.role] ??= { processes: 0, rssBytes: 0 });
+        const role = (roles[sample.role] ??= { processes: 0, rssBytes: 0, swapBytes: 0 });
         role.processes += 1;
         role.rssBytes += sample.rssBytes;
-        if (sample.owner === undefined || RESERVED_OWNERS.has(sample.owner)) {
+        role.swapBytes += sample.swapBytes;
+        const whose = attributionOf(sample.owner, sample.detached);
+        if (whose.kind === "unstamped") {
+            add(unstamped, sample);
+            const program = programs.get(sample.program) ?? { program: sample.program, processes: 0, rssBytes: 0, swapBytes: 0 };
+            programs.set(sample.program, {
+                program: sample.program,
+                processes: program.processes + 1,
+                rssBytes: program.rssBytes + sample.rssBytes,
+                swapBytes: program.swapBytes + sample.swapBytes,
+            });
             continue;
         }
-        const owner = owners.get(sample.owner) ?? { processes: 0, rssBytes: 0, ticks: 0 };
-        owner.processes += 1;
-        owner.rssBytes += sample.rssBytes;
-        owner.ticks += sample.ticks;
-        owners.set(sample.owner, owner);
+        if (whose.kind === "shared") {
+            add(shared, sample);
+            continue;
+        }
+        const owner = owners.get(whose.id) ?? emptyTotal();
+        add(owner, sample);
+        owners.set(whose.id, owner);
     }
-    return { owners, roles, ticks };
+    const unstampedPrograms = [...programs.values()].toSorted((left, right) => heldBytes(right) - heldBytes(left)).slice(0, UNSTAMPED_PROGRAMS);
+    return { owners, shared, unstamped, unstampedPrograms, roles, ticks };
 };
 
 // One decimal, never negative: a counter that went backwards lost a member mid-window, which is not negative work.
 const roundTenth = (value: number): number => Math.round(Math.max(0, value) * 10) / 10;
 
-// Each conversation's CPU is the growth of its processes' ticks, children they reaped included; a group that did not
-// exist at the baseline started inside the window, so all of its ticks are.
+// A group's figures, its CPU the growth of its processes' ticks since the baseline's entry under `key`, children they
+// reaped included; a group that did not exist at the baseline started inside the window, so all of its ticks are.
+const groupOf = (
+    key: string,
+    total: Readonly<OwnerTotal>,
+    baseline: ReadonlyMap<string, number> | undefined,
+    windowMs: number | undefined,
+    ticksPerSecond: number,
+): SessionMetrics => ({
+    processes: total.processes,
+    rssBytes: total.rssBytes,
+    swapBytes: total.swapBytes,
+    ...(baseline === undefined || windowMs === undefined
+        ? {}
+        : { cpuPercent: roundTenth(((total.ticks - (baseline.get(key) ?? 0)) / ticksPerSecond / (windowMs / 1000)) * 100) }),
+});
+
+// Each conversation's processes and CPU.
 export const sessionsOf = (
     totals: ProcessTotals,
     baseline: ReadonlyMap<string, number> | undefined,
     windowMs: number | undefined,
     ticksPerSecond: number,
 ): Record<string, SessionMetrics> =>
-    Object.fromEntries(
-        [...totals.owners].map(([owner, total]) => [
-            owner,
-            {
-                processes: total.processes,
-                rssBytes: total.rssBytes,
-                ...(baseline === undefined || windowMs === undefined
-                    ? {}
-                    : { cpuPercent: roundTenth(((total.ticks - (baseline.get(owner) ?? 0)) / ticksPerSecond / (windowMs / 1000)) * 100) }),
-            },
-        ]),
-    );
+    Object.fromEntries([...totals.owners].map(([owner, total]) => [owner, groupOf(owner, total, baseline, windowMs, ticksPerSecond)]));
+
+// The daemon as one more group: its own process, which the scan leaves out.
+export interface DaemonHeld {
+    readonly rssBytes: number;
+    readonly swapBytes: number;
+    readonly cpuPercent: number | undefined;
+}
+
+// What no conversation accounts for: the daemon, the shared pools, the unstamped (by program).
+const unattributedOf = (
+    totals: ProcessTotals,
+    daemon: DaemonHeld,
+    baseline: ReadonlyMap<string, number> | undefined,
+    windowMs: number | undefined,
+    ticksPerSecond: number,
+): UnattributedMetrics => ({
+    daemon: { processes: 1, rssBytes: daemon.rssBytes, swapBytes: daemon.swapBytes, ...opt("cpuPercent", daemon.cpuPercent) },
+    shared: groupOf(SHARED_KEY, totals.shared, baseline, windowMs, ticksPerSecond),
+    unstamped: { ...groupOf(UNSTAMPED_KEY, totals.unstamped, baseline, windowMs, ticksPerSecond), programs: [...totals.unstampedPrograms] },
+});
+
+// Every process once, the daemon included, summed from the samples themselves rather than from the groups, so that the
+// groups adding up to it is a fact the tests can hold them to. Its CPU is the groups' own, added: a member that left
+// mid-window takes its ticks along, which a group reads as no work rather than negative work, and the whole must agree.
+const processTotalOf = (samples: readonly ProcessSample[], daemon: DaemonHeld, groups: readonly SessionMetrics[]): SessionMetrics => {
+    const cpu = groups.map((group) => group.cpuPercent).filter((each) => each !== undefined);
+    return {
+        processes: samples.length + 1,
+        rssBytes: samples.reduce((sum, sample) => sum + sample.rssBytes, daemon.rssBytes),
+        swapBytes: samples.reduce((sum, sample) => sum + sample.swapBytes, daemon.swapBytes),
+        ...opt("cpuPercent", cpu.length === 0 ? undefined : roundTenth(cpu.reduce((sum, each) => sum + each, 0))),
+    };
+};
+
+// What one process holds, from its status (resident and swapped, read together); one gone since the scan keeps what its
+// stat said and no swap. Read for every process on every reading: swap is in status alone.
+const heldOf = async (source: ProcSource, entry: ScannedProcess, pageBytes: number): Promise<{ readonly rssBytes: number; readonly swapBytes: number }> => {
+    const text = await source.readText(`/proc/${entry.pid}/status`);
+    if (text === undefined) {
+        return { rssBytes: (entry.rssPages ?? 0) * pageBytes, swapBytes: 0 };
+    }
+    const { rssBytes, swapBytes } = parseProcStatus(text);
+    return { rssBytes, swapBytes };
+};
 
 export interface SandboxUsageInput {
     readonly cgroup: CgroupReading;
@@ -269,16 +370,31 @@ export const createLiveMetrics = ({
             budget.snapshot(),
             sourceOf.disk(workspaceRoot),
         ]);
-        const samples = scanned.map((entry) => ({
+        // The daemon's own status beside every scanned process's: swap is read there alone, for each of them.
+        const held = new Map<number, Awaited<ReturnType<typeof heldOf>>>();
+        const [, daemonStatus] = await Promise.all([
+            mapPool(scanned, STATUS_CONCURRENCY, async (entry) => {
+                held.set(entry.pid, await heldOf(sourceOf, entry, units.pageBytes));
+            }),
+            sourceOf.readText(`/proc/${daemon.pid}/status`),
+        ]);
+        const samples: ProcessSample[] = scanned.map((entry) => ({
             owner: entry.owner,
             role: entry.role,
-            rssBytes: (entry.rssPages ?? 0) * units.pageBytes,
+            rssBytes: held.get(entry.pid)?.rssBytes ?? 0,
+            swapBytes: held.get(entry.pid)?.swapBytes ?? 0,
             ticks: (entry.cpuTicks ?? 0) + (entry.childCpuTicks ?? 0),
+            program: entry.program ?? entry.comm,
+            detached: entry.stamps?.detached,
         }));
         const totals = totalsOf(samples);
         const now: Baseline = {
             at,
-            ownerTicks: new Map([...totals.owners].map(([owner, total]) => [owner, total.ticks])),
+            ownerTicks: new Map([
+                ...[...totals.owners].map(([owner, total]) => [owner, total.ticks] as const),
+                [SHARED_KEY, totals.shared.ticks],
+                [UNSTAMPED_KEY, totals.unstamped.ticks],
+            ]),
             processTicks: totals.ticks,
             cgroupCpuMicros: cgroup.cpuUsageMicros,
             daemon,
@@ -286,6 +402,11 @@ export const createLiveMetrics = ({
         const since = measurableFrom(baseline, at);
         baseline = now;
         const windowMs = since === undefined ? undefined : at - since.at;
+        const daemonUsage = daemonUsageOf(daemon, since?.daemon, windowMs);
+        const daemonSwap = daemonStatus === undefined ? undefined : parseProcStatus(daemonStatus).swapBytes;
+        const daemonHeld: DaemonHeld = { rssBytes: daemon.rssBytes, swapBytes: daemonSwap ?? 0, cpuPercent: daemonUsage.cpuPercent };
+        const sessions = sessionsOf(totals, since?.ownerTicks, windowMs, units.ticksPerSecond);
+        const unattributed = unattributedOf(totals, daemonHeld, since?.ownerTicks, windowMs, units.ticksPerSecond);
         return {
             at,
             ...(windowMs === undefined ? {} : { windowMs }),
@@ -298,9 +419,11 @@ export const createLiveMetrics = ({
                 processes: samples.length + 1,
                 coresUsed: since === undefined ? undefined : sandboxCpuMs(now, since, units.ticksPerSecond) / (at - since.at),
             }),
-            daemon: daemonUsageOf(daemon, since?.daemon, windowMs),
-            sessions: sessionsOf(totals, since?.ownerTicks, windowMs, units.ticksPerSecond),
+            daemon: { ...daemonUsage, ...opt("swapBytes", daemonSwap) },
+            sessions,
             roles: totals.roles,
+            unattributed,
+            processTotal: processTotalOf(samples, daemonHeld, [...Object.values(sessions), unattributed.daemon, unattributed.shared, unattributed.unstamped]),
         };
     };
 

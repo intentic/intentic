@@ -34,7 +34,7 @@ jest.mock("../../client/sandbox/useSandboxQuery", () => ({
 }));
 jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { metrics: measure } }) }));
 
-const { heaviestRoles, LIVE_METRICS_POLL_MS, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
+const { allProcessesOf, cardUsages, heaviestRoles, heaviestSessions, LIVE_METRICS_POLL_MS, restOf, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 const { activeSandboxId } = await import("../../app/storage/activeSandbox");
 const { UNPERSISTED } = await import("../../lib/queryPersistence");
@@ -108,14 +108,121 @@ describe("heaviestRoles", () => {
                     toolchain: { processes: 4, rssBytes: 900 },
                     other: { processes: 2, rssBytes: 0 },
                     git: { processes: 1, rssBytes: 10 },
-                    searchEngine: { processes: 1, rssBytes: 400 },
+                    // Swapped out is held all the same: it counts with what is resident.
+                    searchEngine: { processes: 1, rssBytes: 100, swapBytes: 300 },
                 },
                 3,
             ),
         ).toEqual([
-            { role: `toolchain`, rssBytes: 900 },
-            { role: `searchEngine`, rssBytes: 400 },
-            { role: `browser`, rssBytes: 300 },
+            { role: `toolchain`, memoryBytes: 900 },
+            { role: `searchEngine`, memoryBytes: 400 },
+            { role: `browser`, memoryBytes: 300 },
         ]);
+    });
+});
+
+// A card says what its conversation and every subagent under it hold, whichever card each is drawn on; the panel lists
+// only the cards no other counts, so each process is in one row, and those rows and the rest are every process.
+describe("subagents roll up into the card that spawned them", () => {
+    // p spawned c (riding p's card) and r (standing as its own card: it owes a land); r spawned g (riding r's card) and
+    // w, a run's step on the run's card. q stands apart. All figures are resident + swapped.
+    const sessions: SandboxMetrics[`sessions`] = {
+        p: { processes: 2, rssBytes: 100, cpuPercent: 1 },
+        c: { processes: 3, rssBytes: 200, swapBytes: 50, cpuPercent: 10 },
+        r: { processes: 1, rssBytes: 400, cpuPercent: 20 },
+        g: { processes: 4, rssBytes: 800 },
+        w: { processes: 1, rssBytes: 1_000, cpuPercent: 5 },
+        q: { processes: 1, rssBytes: 7 },
+    };
+    const cards = new Map([
+        [`c`, `p`],
+        [`g`, `r`],
+        [`w`, `run:1`],
+    ]);
+    const spawners = new Map([
+        [`c`, `p`],
+        [`r`, `p`],
+        [`g`, `r`],
+        [`w`, `r`],
+        [`run:1`, `r`],
+    ]);
+    const cardOf = (id: string): string => cards.get(id) ?? id;
+    const spawnParentOf = (key: string): string | undefined => spawners.get(key);
+
+    it("counts each card's own work apart from its subagents', and every subagent in the card that spawned it", () => {
+        const usage = cardUsages(sessions, cardOf, spawnParentOf);
+        expect(usage.get(`run:1`)).toEqual({ memoryBytes: 1_000, cpuPercent: 5, processes: 1, own: { memoryBytes: 1_000, cpuPercent: 5, processes: 1 }, subagents: 0, parent: `r` });
+        expect(usage.get(`r`)).toEqual({
+            memoryBytes: 2_200,
+            cpuPercent: 25,
+            processes: 6,
+            own: { memoryBytes: 400, cpuPercent: 20, processes: 1 },
+            // g rides r's card; the run's step w counts through the run's card.
+            subagents: 2,
+            parent: `p`,
+        });
+        expect(usage.get(`p`)).toEqual({
+            memoryBytes: 2_550,
+            cpuPercent: 36,
+            processes: 11,
+            own: { memoryBytes: 100, cpuPercent: 1, processes: 2 },
+            subagents: 4,
+            parent: undefined,
+        });
+        expect(usage.get(`q`)?.subagents).toBe(0);
+    });
+
+    it("lists only the cards no other counts, so each process is in one row", () => {
+        const rows = heaviestSessions(cardUsages(sessions, cardOf, spawnParentOf));
+        expect(rows.map((row) => [row.id, row.memoryBytes])).toEqual([
+            [`p`, 2_550],
+            [`q`, 7],
+        ]);
+        const every = Object.values(sessions).reduce((sum, session) => sum + session.rssBytes + (session.swapBytes ?? 0), 0);
+        expect(rows.reduce((sum, row) => sum + row.memoryBytes, 0)).toBe(every);
+    });
+
+    it("gives a spawner holding nothing of its own a card that says what its subagents hold", () => {
+        const usage = cardUsages({ c: { processes: 1, rssBytes: 30 } }, (id) => id, (key) => (key === `c` ? `p` : undefined));
+        expect(usage.get(`p`)).toEqual({ memoryBytes: 30, cpuPercent: undefined, processes: 1, own: { memoryBytes: 0, cpuPercent: undefined, processes: 0 }, subagents: 1, parent: undefined });
+        expect(heaviestSessions(usage).map((row) => row.id)).toEqual([`p`]);
+    });
+
+    it("ends a spawn loop at the card that closes it rather than counting forever", () => {
+        const usage = cardUsages(
+            { a: { processes: 1, rssBytes: 1 }, b: { processes: 1, rssBytes: 2 } },
+            (id) => id,
+            (key) => (key === `a` ? `b` : key === `b` ? `a` : undefined),
+        );
+        expect(heaviestSessions(usage).map((row) => [row.id, row.memoryBytes])).toEqual([[`b`, 3]]);
+    });
+
+    // The promise the panel makes: its rows, what no card counts and the line under them agree to the byte.
+    it("the listed cards and the rest add up to every process", () => {
+        const metrics: SandboxMetrics = {
+            ...reading,
+            sessions,
+            unattributed: {
+                daemon: { processes: 1, rssBytes: 300, swapBytes: 20, cpuPercent: 2 },
+                shared: { processes: 3, rssBytes: 900, swapBytes: 0, cpuPercent: 1 },
+                unstamped: { processes: 2, rssBytes: 600, swapBytes: 100, programs: [{ program: `tsgo`, processes: 2, rssBytes: 600, swapBytes: 100 }] },
+                hidden: { processes: 1, rssBytes: 10, swapBytes: 0 },
+            },
+            processTotal: { processes: 19, rssBytes: 4_317, swapBytes: 170, cpuPercent: 39 },
+        };
+        const rest = restOf(metrics);
+        const total = allProcessesOf(metrics);
+        if (rest === undefined || total === undefined) {
+            throw new Error(`a reading that splits itself has a rest and a total`);
+        }
+        const rows = heaviestSessions(cardUsages(metrics.sessions, cardOf, spawnParentOf));
+        expect(rest).toMatchObject({ memoryBytes: 1_930, processes: 7, cpuPercent: 3, unstamped: { programs: [{ program: `tsgo`, memoryBytes: 700 }] } });
+        expect(rows.reduce((sum, row) => sum + row.memoryBytes, rest.memoryBytes)).toBe(total.memoryBytes);
+        expect(rows.reduce((sum, row) => sum + row.processes, rest.processes)).toBe(total.processes);
+        expect(rows.reduce((sum, row) => sum + (row.cpuPercent ?? 0), rest.cpuPercent ?? 0)).toBe(total.cpuPercent ?? Number.NaN);
+    });
+
+    it("says nothing of a rest or a total a daemon that does not split its reading never sent", () => {
+        expect([restOf(reading), allProcessesOf(reading)]).toEqual([undefined, undefined]);
     });
 });

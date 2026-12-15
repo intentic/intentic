@@ -1,4 +1,5 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { type Ref, ref } from "vue";
 import {
     acquireStreamSlot,
     measuredProtocol,
@@ -261,8 +262,15 @@ describe(`acquireStreamSlot`, () => {
 
     describe(`a full pool serving the stream somebody is watching`, () => {
         // The incident: two chats nobody was looking at held both attach permits on plain-HTTP loopback, and the chat on
-        // screen waited behind them for the whole turn, its question shown only by a reload (2026-11-22).
+        // screen waited behind them for the whole turn, its question shown only by a reload (2026-11-22). A chat nobody
+        // looks at no longer asks for a permit at all (below), so the one there is to take over is a chat that was shown
+        // and was just looked away from, inside UNWATCHED_HOLD_MS.
         const claimed = (wanted: boolean) => ({ wanted: () => wanted, giveUp: jest.fn() });
+        // A claim that reads a ref, as a chat's pane count is: shown at first, and looked away from by `away()`.
+        const lookedAway = () => {
+            const shown = ref(true);
+            return { wanted: () => shown.value, giveUp: jest.fn(), away: () => (shown.value = false) };
+        };
         // What a permit request has come to so far, read without awaiting it.
         const settledWith = <T>(promise: Promise<T>) => {
             let value: T | undefined;
@@ -285,8 +293,9 @@ describe(`acquireStreamSlot`, () => {
         });
 
         it(`takes the permit of a stream nobody is watching, which is told to give it up`, async () => {
-            const idle = claimed(false);
+            const idle = lookedAway();
             const idleRelease = await acquireStreamSlot(`attach`, undefined, idle);
+            idle.away();
             const watched = settledWith(acquireStreamSlot(`attach`, undefined, claimed(true)));
 
             await advanceTimersByTimeAsync(499);
@@ -304,6 +313,9 @@ describe(`acquireStreamSlot`, () => {
             watched.value()?.();
             await advanceTimersByTimeAsync(0);
             expect(third.value()).toEqual(expect.any(Function));
+            // Taken over once, never given back a second time when its hold would have run out.
+            await advanceTimersByTimeAsync(10_000);
+            expect(idle.giveUp).toHaveBeenCalledTimes(1);
         });
 
         it(`never takes a permit from a stream somebody is watching, or from one that made no claim`, async () => {
@@ -324,46 +336,180 @@ describe(`acquireStreamSlot`, () => {
             expect(behindUnclaimed.settled()).toBe(false);
         });
 
-        it(`takes nothing for a stream nobody is watching either: it waits its turn as before`, async () => {
-            const idle = claimed(false);
-            await acquireStreamSlot(`attach`, undefined, idle);
-            const alsoIdle = settledWith(acquireStreamSlot(`attach`, undefined, claimed(false)));
-            await advanceTimersByTimeAsync(10_000);
-            expect(alsoIdle.settled()).toBe(false);
-            expect(idle.giveUp).not.toHaveBeenCalled();
-        });
-
-        it(`takes over once the chat waiting is shown, not only when it first asked`, async () => {
-            const idle = claimed(false);
-            await acquireStreamSlot(`attach`, undefined, idle);
-            let shown = false;
-            const waiting = settledWith(acquireStreamSlot(`attach`, undefined, { wanted: () => shown, giveUp: jest.fn() }));
+        it(`asks once the chat waiting is shown, not only when it first asked`, async () => {
+            const holder = await take();
+            const shown = ref(false);
+            const waiting = settledWith(acquireStreamSlot(`attach`, undefined, { wanted: () => shown.value, giveUp: jest.fn() }));
+            await advanceTimersByTimeAsync(7_000);
+            // A permit freeing is no reason for a chat nobody shows to take it.
+            holder?.();
             await advanceTimersByTimeAsync(7_000);
             expect(waiting.settled()).toBe(false);
-            shown = true;
-            await advanceTimersByTimeAsync(500);
+            shown.value = true;
+            await advanceTimersByTimeAsync(0);
             expect(waiting.value()).toEqual(expect.any(Function));
-            expect(idle.giveUp).toHaveBeenCalledTimes(1);
         });
 
         it(`kicks nobody when a free permit serves the watched stream`, async () => {
-            const idle = claimed(false);
+            const idle = lookedAway();
             setStreamCapacity(() => 2);
             await acquireStreamSlot(`attach`, undefined, idle);
+            idle.away();
             expect(await acquireStreamSlot(`attach`, undefined, claimed(true))).toEqual(expect.any(Function));
-            await advanceTimersByTimeAsync(10_000);
+            await advanceTimersByTimeAsync(4_999);
             expect(idle.giveUp).not.toHaveBeenCalled();
         });
 
         it(`stands down a watched waiter that is stopped, taking nothing`, async () => {
-            const idle = claimed(false);
+            const idle = lookedAway();
             await acquireStreamSlot(`attach`, undefined, idle);
+            idle.away();
             const controller = new AbortController();
             const waiting = acquireStreamSlot(`attach`, controller.signal, claimed(true));
             controller.abort();
             expect(await waiting).toBeUndefined();
-            await advanceTimersByTimeAsync(10_000);
+            await advanceTimersByTimeAsync(4_999);
             expect(idle.giveUp).not.toHaveBeenCalled();
+        });
+    });
+
+    describe(`a stream nobody is watching, where permits are rationed`, () => {
+        // 2026-12-15: five running agents open in tabs and one chat on screen held both attach permits on plain HTTP and
+        // kept three more asking, and each of those asking for five seconds read as a starved pool, which put up the
+        // "Limited connection" card while the one chat anybody saw streamed fine.
+        const settledWith = <T>(promise: Promise<T>) => {
+            let value: T | undefined;
+            let settled = false;
+            void promise.then((resolved) => {
+                value = resolved;
+                settled = true;
+            });
+            return { settled: () => settled, value: () => value };
+        };
+        const watchedWhile = (shown: Ref<boolean>) => ({ wanted: () => shown.value, giveUp: jest.fn() });
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+            setStreamCapacity(() => 1);
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        it(`holds no permit, takes no place in the queue, and starves nothing`, async () => {
+            const overflowed = jest.fn(() => false);
+            setStreamOverflow(overflowed);
+            const unwatched = settledWith(acquireStreamSlot(`attach`, undefined, watchedWhile(ref(false))));
+            // The one permit is still free: a stream that asks for it now gets it at once.
+            expect(await take()).toEqual(expect.any(Function));
+            await advanceTimersByTimeAsync(60_000);
+            expect(unwatched.settled()).toBe(false);
+            // Nothing waited on a full pool, so nothing told the route it was starved.
+            expect(overflowed).not.toHaveBeenCalled();
+        });
+
+        it(`asks the moment it is shown`, async () => {
+            setStreamOverflow(() => false);
+            const shown = ref(false);
+            const waiting = settledWith(acquireStreamSlot(`attach`, undefined, watchedWhile(shown)));
+            await advanceTimersByTimeAsync(30_000);
+            expect(waiting.settled()).toBe(false);
+            shown.value = true;
+            await advanceTimersByTimeAsync(0);
+            expect(waiting.value()).toEqual(expect.any(Function));
+            // And it holds the permit now: the next stream waits.
+            const next = settledWith(take());
+            await advanceTimersByTimeAsync(0);
+            expect(next.settled()).toBe(false);
+        });
+
+        it(`opens free once the transport stops rationing, as every stream does on h2`, async () => {
+            setStreamOverflow(() => false);
+            const permits = ref(1);
+            setStreamCapacity(() => permits.value);
+            const waiting = settledWith(acquireStreamSlot(`attach`, undefined, watchedWhile(ref(false))));
+            await advanceTimersByTimeAsync(5_000);
+            expect(waiting.settled()).toBe(false);
+            // The route was promoted to the tunnel, which multiplexes.
+            permits.value = Number.POSITIVE_INFINITY;
+            await advanceTimersByTimeAsync(0);
+            expect(waiting.value()).toEqual(expect.any(Function));
+        });
+
+        it(`opens at once where nothing is rationed, watched or not`, async () => {
+            setStreamCapacity(() => Number.POSITIVE_INFINITY);
+            expect(await acquireStreamSlot(`attach`, undefined, watchedWhile(ref(false)))).toEqual(expect.any(Function));
+        });
+
+        it(`stands down when stopped while it waits unwatched`, async () => {
+            setStreamOverflow(() => false);
+            const controller = new AbortController();
+            const waiting = acquireStreamSlot(`attach`, controller.signal, watchedWhile(ref(false)));
+            controller.abort();
+            expect(await waiting).toBeUndefined();
+        });
+
+        it(`gives a held permit back once nobody has watched it for five seconds, and keeps it through a glance away`, async () => {
+            setStreamOverflow(() => false);
+            const shown = ref(true);
+            const claim = watchedWhile(shown);
+            const release = await acquireStreamSlot(`attach`, undefined, claim);
+
+            // Looked away and back inside the hold: nothing closes, nothing re-attaches.
+            shown.value = false;
+            await advanceTimersByTimeAsync(4_999);
+            shown.value = true;
+            await advanceTimersByTimeAsync(30_000);
+            expect(claim.giveUp).not.toHaveBeenCalled();
+
+            shown.value = false;
+            await advanceTimersByTimeAsync(4_999);
+            expect(claim.giveUp).not.toHaveBeenCalled();
+            await advanceTimersByTimeAsync(1);
+            expect(claim.giveUp).toHaveBeenCalledTimes(1);
+            // The permit went back to the pool, so another stream has it now.
+            const next = await take();
+            expect(next).toEqual(expect.any(Function));
+            // The caller's own release afterwards frees nothing more: the pool still holds that one stream.
+            release?.();
+            const third = settledWith(take());
+            await advanceTimersByTimeAsync(0);
+            expect(third.settled()).toBe(false);
+            next?.();
+            await advanceTimersByTimeAsync(0);
+            expect(third.value()).toEqual(expect.any(Function));
+        });
+
+        it(`leaves the queue when it stops being watched while it waits, without reading as starved`, async () => {
+            const overflowed = jest.fn(() => false);
+            setStreamOverflow(overflowed);
+            const holder = await take();
+            const shown = ref(true);
+            const waiting = settledWith(acquireStreamSlot(`attach`, undefined, watchedWhile(shown)));
+            await advanceTimersByTimeAsync(1_000);
+            shown.value = false;
+            await advanceTimersByTimeAsync(10_000);
+            expect(overflowed).not.toHaveBeenCalled();
+            // The freed permit goes to whoever asks next, not to the stream nobody watches.
+            holder?.();
+            expect(await take()).toEqual(expect.any(Function));
+            expect(waiting.settled()).toBe(false);
+        });
+
+        it(`leaves one chat on screen alone to stream when five agents run in tabs nobody shows`, async () => {
+            // The attach pool on plain HTTP: two permits.
+            setStreamCapacity(() => 2);
+            const overflowed = jest.fn(() => false);
+            setStreamOverflow(overflowed);
+            const tabs = Array.from({ length: 4 }, () => settledWith(acquireStreamSlot(`attach`, undefined, watchedWhile(ref(false)))));
+            const onScreen = await acquireStreamSlot(`attach`, undefined, watchedWhile(ref(true)));
+            expect(onScreen).toEqual(expect.any(Function));
+            await advanceTimersByTimeAsync(60_000);
+            // One stream held, by the chat on screen: the other permit is free for anything else that asks.
+            expect(tabs.some((tab) => tab.settled())).toBe(false);
+            expect(await take()).toEqual(expect.any(Function));
+            expect(overflowed).not.toHaveBeenCalled();
         });
     });
 

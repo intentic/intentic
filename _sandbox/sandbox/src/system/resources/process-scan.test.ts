@@ -1,10 +1,17 @@
-import { WORKLOAD_ENV } from "../../seams/workload-stamp.js";
-import { classifyProcess, createProcessScanner, ownerOf, parseAuxv, programOf, recentJobProcess, recentJobRunner, runnerDirOf } from "./process-scan.js";
+import { ATTRIBUTION_ENV, ownerOf, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
+import { classifyProcess, createProcessScanner, parseAuxv, programOf, recentJobProcess, recentJobRunner, runnerDirOf } from "./process-scan.js";
 
 describe("what a process is", () => {
     test("the owner is read out of a NUL-separated environ and ignores every other variable", () => {
         expect(ownerOf(["PATH=/usr/bin", `${WORKLOAD_ENV}=conv-1`, "HOME=/root", ""].join("\0"))).toBe("conv-1");
         expect(ownerOf("PATH=/usr/bin\0")).toBeUndefined();
+    });
+
+    // A check the daemon ran for a conversation carries its name for the count alone, in a variable no CLI reads as the
+    // turn; a turn's own stamp wins where both are set (a check a turn's shell started).
+    test("a daemon-run check is counted as the conversation it names, and a turn's own stamp wins", () => {
+        expect(ownerOf(["PATH=/usr/bin", `${ATTRIBUTION_ENV}=conv-2`, ""].join("\0"))).toBe("conv-2");
+        expect(ownerOf([`${ATTRIBUTION_ENV}=conv-2`, `${WORKLOAD_ENV}=conv-1`, ""].join("\0"))).toBe("conv-1");
     });
 
     test.each([

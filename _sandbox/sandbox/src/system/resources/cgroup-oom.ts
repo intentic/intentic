@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import type { ProcessRole } from "@intentic/sandbox-contract/schemas/metrics";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
+import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { flatKeyed, parsePressure, type ReadText, readText } from "./cgroup.js";
 import { workloadLeafOf } from "./daemon-cgroup.js";
 import { type KernelLine, type KernelOomKill, kernelLinesOf, oomKillsOf, residentBytesOf } from "./kernel-oom-lines.js";
@@ -101,6 +102,9 @@ export const openKernelLog = (path = "/dev/kmsg"): KernelLogReader => {
 export interface KnownProcess {
     readonly pid: number;
     readonly name: string;
+    // Its program word and the daemon's detached kind it was started as, for whose it is (process-summaries.ts).
+    readonly program?: string | undefined;
+    readonly detached?: DetachedKind | undefined;
     // What kind of process it is and whether the queue covers it, for what learns an agent's footprint (agent-envelope.ts).
     readonly role?: ProcessRole | undefined;
     readonly queued?: boolean | undefined;
@@ -118,6 +122,8 @@ export interface KnownProcess {
 export const knownOf = (row: {
     readonly pid: number;
     readonly name: string;
+    readonly program?: string | undefined;
+    readonly detached?: DetachedKind | undefined;
     readonly role?: ProcessRole | undefined;
     readonly queued?: boolean | undefined;
     readonly owner?: string | undefined;

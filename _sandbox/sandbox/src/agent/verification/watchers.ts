@@ -313,9 +313,11 @@ const fire = (live: WatcherRuntime, record: WatcherRecord, outcome: WatchOutcome
         .catch((error: unknown) => live.logger.error({ err: error, watch: record.id }, "watch: delivery crashed"));
 };
 
+// Every check, a CI delivery's recheck included, is its conversation's work (CheckOptions.owner).
 const checkOptions = (spec: WatcherSpec): CheckOptions => ({
     cwd: spec.cwd,
     env: spec.env,
+    owner: spec.conversationId,
     ...(spec.placement === undefined ? {} : { placement: spec.placement }),
 });
 

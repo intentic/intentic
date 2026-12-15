@@ -304,6 +304,28 @@ describe("framedMetrics", () => {
         expect(Object.keys(framedMetrics(viewer, metrics, agentOf).sessions)).toEqual(["mine", "theirs", "support"]);
         expect(Object.keys(framedMetrics(undefined, metrics, agentOf).sessions)).toEqual(["mine", "theirs", "support"]);
     });
+
+    // A card left out of the caller's frame still holds its memory: it moves to the rest, so the cards a caller sees and
+    // the rest still add up to the whole, without saying whose the hidden work is.
+    test("what a caller is not told of is summed into the rest, so the frame still adds up", () => {
+        const withRest: SandboxMetrics = {
+            ...metrics,
+            sessions: { ...metrics.sessions, theirs: { processes: 1, rssBytes: 20, swapBytes: 5, cpuPercent: 12.5 } },
+            unattributed: {
+                daemon: { processes: 1, rssBytes: 1, swapBytes: 0 },
+                shared: { processes: 0, rssBytes: 0, swapBytes: 0 },
+                unstamped: { processes: 0, rssBytes: 0, swapBytes: 0, programs: [] },
+            },
+            processTotal: { processes: 5, rssBytes: 101, swapBytes: 5 },
+        };
+        const framed = framedMetrics(guest, withRest, agentOf);
+        expect(framed.unattributed?.hidden).toEqual({ processes: 3, rssBytes: 90, swapBytes: 5, cpuPercent: 12.5 });
+        expect(framed.processTotal).toEqual(withRest.processTotal);
+        const shown = [...Object.values(framed.sessions), framed.unattributed?.daemon, framed.unattributed?.hidden].filter((each) => each !== undefined);
+        expect(shown.reduce((sum, each) => sum + each.rssBytes + (each.swapBytes ?? 0), 0)).toBe(106);
+        // Nothing hidden from a caller who sees every conversation the registry knows, but the stray one.
+        expect(framedMetrics(viewer, withRest, agentOf).unattributed?.hidden).toEqual({ processes: 1, rssBytes: 40, swapBytes: 0 });
+    });
 });
 
 describe("framedSubagents", () => {

@@ -227,7 +227,9 @@ const holdTransportNotice = (activeSandboxId: Readonly<Ref<string | undefined>>)
                   icon: `wifi`,
                   title: t(`shell.notificationSources.limitedConnectionToSandbox`),
                   detail: t(`shell.notificationSources.liveAgentOutputMay`),
-                  // Plain HTTP on 127.0.0.1 is HTTP/1.1, which a browser caps at six connections across every window, one per streaming agent.
+                  // Plain HTTP on 127.0.0.1 is HTTP/1.1, which a browser caps at six connections across every window,
+                  // one per streaming agent somebody watches (streamBudget.ts); the route is asked again on a ladder
+                  // from 5 s to a minute (endpoint.ts plainHttpStandsMs).
                   hint: t(`shell.notificationSources.transportHint`),
                   dismiss: () => {
                       dismissedOn.value = activeSandboxId.value;

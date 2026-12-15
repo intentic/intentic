@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { getPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { requires } from "@intentic/testing/requires";
+import { ATTRIBUTION_ENV, TURN_PROOF_ENV, WORKLOAD_ENV } from "../seams/workload-stamp.js";
 import { OOM_SCORE } from "../workload/workload-class.js";
 import { spawnEditCommand } from "./file-edited.js";
 
@@ -52,6 +53,43 @@ describe.skipIf(!linux.runs)(linux.title("the ceiling ends the whole line"), () 
         const run = await spawnEditCommand(scratch(), { TURN_CARD_PROBE: "from the card" })('printf "%s|%s" "$TURN_CARD_PROBE" "${PATH:+path}"', 10_000);
         expect(run).toEqual({ status: "passed", output: "from the card|path" });
         expect(await spawnEditCommand(scratch())('printf "%s" "${TURN_CARD_PROBE:-unset}"', 10_000)).toEqual({ status: "passed", output: "unset" });
+    });
+
+    // A .intentic/checks.json edit or turn command is the conversation's work on /agents: it carries the conversation's
+    // name for the count alone (ownerStamp), never the turn's own stamp a CLI would send as the turn, nor its proof.
+    describe("whose work it is", () => {
+        const inherited = { owner: process.env[WORKLOAD_ENV], proof: process.env[TURN_PROOF_ENV], work: process.env[ATTRIBUTION_ENV] };
+        // This test may itself run inside a turn, whose stamp the daemon never has.
+        beforeEach(() => {
+            delete process.env[WORKLOAD_ENV];
+            delete process.env[TURN_PROOF_ENV];
+            delete process.env[ATTRIBUTION_ENV];
+        });
+        afterEach(() => {
+            if (inherited.owner !== undefined) {
+                process.env[WORKLOAD_ENV] = inherited.owner;
+            }
+            if (inherited.proof !== undefined) {
+                process.env[TURN_PROOF_ENV] = inherited.proof;
+            }
+            if (inherited.work !== undefined) {
+                process.env[ATTRIBUTION_ENV] = inherited.work;
+            }
+        });
+        const stamp = `printf "%s|%s|%s|%s" "\${${WORKLOAD_ENV}:-no-turn}" "\${${ATTRIBUTION_ENV}:-unstamped}" "\${${TURN_PROOF_ENV}:-unproven}" "$INTENTIC_DETACHED"`;
+
+        test("a conversation's check carries its name alone", async () => {
+            expect(await spawnEditCommand(scratch(), undefined, "conv-a")(stamp, 10_000)).toEqual({ status: "passed", output: "no-turn|conv-a|unproven|edit-rule" });
+            // A turn check, handed the turn's shell variables, is stamped the same way.
+            expect(await spawnEditCommand(scratch(), { TURN_CARD_PROBE: "x" }, "conv-b")(stamp, 10_000)).toEqual({
+                status: "passed",
+                output: "no-turn|conv-b|unproven|edit-rule",
+            });
+        });
+
+        test("one started for nobody is left unstamped, which /agents shows as such", async () => {
+            expect(await spawnEditCommand(scratch())(stamp, 10_000)).toEqual({ status: "passed", output: "no-turn|unstamped|unproven|edit-rule" });
+        });
     });
 });
 

@@ -120,6 +120,8 @@ const execute = async (place: HookPlace, kind: CheckoutHookKind, hook: CheckoutH
         timeoutMs: hook.timeoutSeconds * 1000,
         workload: { class: "command" },
         kind: "checkout-hook",
+        // Its conversation's work, counted on its card (run-check.ts `owner`).
+        owner: place.id,
         captureBytes: OUTPUT_TAIL,
         keep: "tail",
         interleave: true,

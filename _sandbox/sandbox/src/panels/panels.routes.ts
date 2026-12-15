@@ -7,6 +7,7 @@ import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
+import { startedForEnv } from "../auth/scope/proven-turn.js";
 import { resolvePanelUpstream } from "./panel-upstream.js";
 import { discoverPanels, listenerDir, listenersByRepo, oneServerPerDir, panelKey, windowsByRepo } from "./panels.js";
 import { type ProgramWindow, programWindows } from "../desktop/program-windows.js";
@@ -180,7 +181,7 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
             );
             return { panels };
         }),
-        start: i.start.handler(async ({ input }) => {
+        start: i.start.handler(async ({ input, context }) => {
             const found = (await discoverPanels(services.workspace)).find((entry) => entry.repo === input.repo);
             if (found === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "no repository with that name" });
@@ -201,9 +202,11 @@ export const createPanelsRoutes = (services: PanelsRoutesDeps, { windows: readWi
                 // Whatever it turns out to be: a window it opens lands on the sandbox desktop, where the Browsers view shows it.
                 desktop: true,
                 // Server-side only, inside the sandbox; the panel token never reaches the browser iframe.
+                // Started by a turn, it is that conversation's work, and counts on its card (ownerStamp); a person's stays nobody's.
                 env: {
                     INTENTIC_DAEMON: `http://127.0.0.1:${services.config.sandbox.port}`,
                     INTENTIC_PANEL_TOKEN: services.panelToken,
+                    ...startedForEnv(context.headers),
                 },
             });
             return { ok: true } as const;

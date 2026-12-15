@@ -114,8 +114,10 @@ export const fileEditedReviewer = (
 // running, holding the output pipe and with it the edit's answer.
 // `env` is laid over the daemon's own environment: a `turn` check gets the turn's shell variables through it
 // (harness-hooks.ts), so a check reaches what the turn's connector cards connect, as the turn's own commands do.
+// `owner` is the conversation whose edit or turn it checks: the shell and all it starts (a tsc, a turbo run, vitest
+// workers) carry its name (run-check.ts `owner`), so they count on that conversation's card.
 export const spawnEditCommand =
-    (cwd: string, env?: Readonly<Record<string, string>>): EditCommandRunner =>
+    (cwd: string, env?: Readonly<Record<string, string>>, owner?: string): EditCommandRunner =>
     async (command, timeoutMs) => {
         const ran = await runCheck({
             argv: shellArgv(command, "bash"),
@@ -124,6 +126,7 @@ export const spawnEditCommand =
             timeoutMs,
             workload: { class: "command" },
             kind: "edit-rule",
+            owner,
             // The tail is what names a failure; a rolling window past it keeps memory flat for a chatty linter.
             captureBytes: OUTPUT_BYTES * 4,
             keep: "tail",

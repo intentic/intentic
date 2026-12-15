@@ -30,6 +30,7 @@ import { appRawRoutes } from "./app-raw-routes.js";
 import { DEVTOOLS_PATH } from "./browser/devtools/devtools-proxy.js";
 import { PREVIEW_PATH } from "./workspace/files/workspace-preview.js";
 import { serveRawRoutes } from "./http/raw-route-server.js";
+import { dispatchStreamMux } from "./http/stream-mux/stream-mux.routes.js";
 
 // Only genuine server faults (5xx) are logged; expected ORPCErrors are the routes' normal control flow.
 const logUnexpectedError = (services: Services, error: unknown): void => {
@@ -271,6 +272,8 @@ export const createApp = (services: Services): Hono<AppEnv> => {
     // Every raw route, each under its declaration and in RAW_ROUTES order, so none exists without a policy and the
     // contract alone decides which of two overlapping routes answers (raw-routes.ts); app-raw-routes.ts is every table.
     serveRawRoutes(app, appRawRoutes(services));
+    // A window's socket of channels (http/stream-mux/) makes each call to this app, every middleware above included.
+    dispatchStreamMux(services, async (request) => app.fetch(request));
 
     // Everything else flows through the oRPC handler at the root; registered last so /health matches first.
     app.all("/*", async (c) => {

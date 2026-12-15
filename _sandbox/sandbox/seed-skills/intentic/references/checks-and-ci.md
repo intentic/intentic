@@ -38,6 +38,14 @@ digest says which command makes one. Read the digest instead of piping the run t
 the full output stays retrievable with `retrieve-output`. `agents ci` lists what those baselines saw fail beside CI's
 failures. cargo's compiler output comes with its errors first and each repeated warning folded to one line.
 
+## The sandbox's own type check
+
+TypeScript files a Claude Code turn changed (by an edit call or a command) are type-checked once, as the turn is about
+to stop: one compiler run per project, behind the heavy-command queue and its memory gate, counted on the
+conversation's card. Its errors are said back with the repository's `turn` checks. Nothing is type-checked as each edit
+lands (until 2026-12-15 every edit compiled its whole project, which froze the machine), and the turn-end check is
+skipped when you already ran a typecheck that passed after your last change. A `.py` edit is still checked as it lands.
+
 ## A repository's own checks: `<repo>/.intentic/checks.json`
 
 What THAT repository asks to have run on its own code: a list of `{when: "edit" | "turn", run: "<command>"}`, run in the

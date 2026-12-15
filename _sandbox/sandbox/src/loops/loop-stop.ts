@@ -109,7 +109,8 @@ const askJudge = async (services: Services, execution: AgentExecutionContext, lo
 
 // Runs in the conversation's own tree (an isolated loop's worktree), not the workspace root. Automations guard's runner
 // with the sign flipped: zero means done here, not skip. Takes the abort signal so a stop doesn't leave it executing.
-const runCommand = async (command: string, cwd: string, signal: AbortSignal): Promise<StopVerdict> => {
+// `owner` is the loop's conversation, whose card the check counts on (run-check.ts `owner`).
+const runCommand = async (command: string, cwd: string, signal: AbortSignal, owner: string): Promise<StopVerdict> => {
     // The platform's own shell (exec's), not a hardcoded sh, since the command is the user's own line for whatever
     // machine runs it.
     const ran = await runCheckCommand({
@@ -119,6 +120,7 @@ const runCommand = async (command: string, cwd: string, signal: AbortSignal): Pr
         signal,
         workload: { class: "command" },
         kind: "loop-check",
+        owner,
         captureBytes: CHECK_CAPTURE_BYTES,
         killOnOverflow: true,
     });
@@ -133,7 +135,7 @@ const runCheck = async (
     params: { readonly cwd: string; readonly report: string; readonly signal: AbortSignal },
 ): Promise<StopVerdict> => {
     if (check.kind === "command") {
-        return runCommand(check.command, params.cwd, params.signal);
+        return runCommand(check.command, params.cwd, params.signal, loop.conversationId);
     }
     try {
         if (!(await roleModelIsSet(services, "loop-verdict"))) {

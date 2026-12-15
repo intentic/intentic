@@ -18,8 +18,45 @@ const tenth = (value: number): number => Math.round(value * 10) / 10;
 // full and work stalled on it, so the board's metrics show what they say when it matters (SandboxMetricsSummary's one line).
 const short = demoMode.id === `full`;
 
+// Every process once: the running agents', and what no conversation accounts for (the daemon, the shared language
+// servers and translators, and one unstamped program), which the panel lists under the cards and adds up with them.
+const restOf = (now: number, daemonCpu: number): NonNullable<SandboxMetrics[`unattributed`]> => ({
+    daemon: { processes: 1, rssBytes: 320 * MIB, swapBytes: 0, cpuPercent: daemonCpu },
+    shared: { processes: 46, rssBytes: Math.round(1.6 * GIB), swapBytes: Math.round(0.2 * GIB), cpuPercent: tenth(4 + swing(now, 7)) },
+    unstamped: {
+        processes: 2,
+        rssBytes: 96 * MIB,
+        swapBytes: 0,
+        cpuPercent: 0.4,
+        programs: [{ program: `pane-log-clean`, processes: 2, rssBytes: 96 * MIB, swapBytes: 0 }],
+    },
+});
+
+type Group = { readonly processes: number; readonly rssBytes: number; readonly swapBytes?: number; readonly cpuPercent?: number };
+
+const totalOf = (groups: readonly Group[]): NonNullable<SandboxMetrics[`processTotal`]> => ({
+    processes: groups.reduce((sum, group) => sum + group.processes, 0),
+    rssBytes: groups.reduce((sum, group) => sum + group.rssBytes, 0),
+    swapBytes: groups.reduce((sum, group) => sum + (group.swapBytes ?? 0), 0),
+    cpuPercent: tenth(groups.reduce((sum, group) => sum + (group.cpuPercent ?? 0), 0)),
+});
+
 export const demoMetrics = (now: number, roster: readonly AgentSummary[]): SandboxMetrics => {
     const running = roster.filter((agent) => agent.status === `running`);
+    const daemonCpu = tenth(3.5 + swing(now, 4));
+    const sessions = Object.fromEntries(
+        running.map((agent, index) => [
+            agent.id,
+            {
+                processes: 6 + index * 3,
+                rssBytes: Math.round((380 + index * 140 + swing(now, index) * 40) * MIB),
+                swapBytes: index === 1 ? 120 * MIB : 0,
+                cpuPercent: tenth(45 + index * 20 + swing(now, index + 1) * 25),
+            },
+        ]),
+    );
+    const unattributed = restOf(now, daemonCpu);
+    const processTotal = totalOf([...Object.values(sessions), unattributed.daemon, unattributed.shared, unattributed.unstamped]);
     return {
         at: now,
         windowMs: 3_000,
@@ -42,20 +79,13 @@ export const demoMetrics = (now: number, roster: readonly AgentSummary[]): Sandb
             diskTotalBytes: 100 * GIB,
             loadAverage: [tenth(2.4 + swing(now, 2)), 2.1, 1.8],
             machineCores: 16,
-            processes: 140 + running.length * 9,
+            processes: processTotal.processes,
             pressure: { cpu: tenth(3.2 + swing(now, 3) * 2), memory: short ? tenth(31 + swing(now, 6) * 4) : 0.4, io: 0.8 },
         },
-        daemon: { rssBytes: 320 * MIB, heapUsedBytes: 140 * MIB, cpuPercent: tenth(3.5 + swing(now, 4)), eventLoopPercent: tenth(6 + swing(now, 5) * 2) },
-        sessions: Object.fromEntries(
-            running.map((agent, index) => [
-                agent.id,
-                {
-                    processes: 6 + index * 3,
-                    rssBytes: Math.round((380 + index * 140 + swing(now, index) * 40) * MIB),
-                    cpuPercent: tenth(45 + index * 20 + swing(now, index + 1) * 25),
-                },
-            ]),
-        ),
+        daemon: { rssBytes: 320 * MIB, swapBytes: 0, heapUsedBytes: 140 * MIB, cpuPercent: daemonCpu, eventLoopPercent: tenth(6 + swing(now, 5) * 2) },
+        sessions,
+        unattributed,
+        processTotal,
         roles: {
             toolchain: { processes: 38, rssBytes: Math.round(2.8 * GIB) },
             agentRuntime: { processes: running.length + 2, rssBytes: Math.round(1.9 * GIB) },

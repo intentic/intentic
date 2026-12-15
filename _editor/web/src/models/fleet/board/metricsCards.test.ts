@@ -4,11 +4,11 @@ import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { runCardKey } from "../../sandbox/liveMetrics";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
-import { cardMetricsOf, metricsCardOf } from "./metricsCards";
+import { cardMetricsOf, metricsCardOf, metricsParentOf } from "./metricsCards";
 
 // Pins that the geek metrics fold each conversation into the card the board draws it under: a spawned child and its
 // own child into their parent's card, a run's steps into the run's, and a child standing as a card of its own (owing a
-// land) keeps its own figures, since only what stands alone on the board is counted alone.
+// land) keeps its own figure and counts on its spawner's card too, so an orchestrator's card says what it started holds.
 
 const MIB = 2 ** 20;
 
@@ -63,23 +63,58 @@ describe(`which card a conversation's processes count on`, () => {
     });
 });
 
+describe(`which conversation spawned one`, () => {
+    it(`names a spawner the board holds, for a conversation and for a run whose steps it spawned`, () => {
+        const parentOf = metricsParentOf(
+            laneGroups([card(`p`), child(`c`, `p`, { status: `ready` }), child(`s1`, `c`), child(`orphan`, `gone`), card(`far`, { startedBy: `agent:p`, sandboxId: `box-2` })]),
+            [run(`r1`, [`s1`])],
+        );
+        expect([`c`, `s1`, runCardKey(`r1`), `p`, `orphan`, `far`].map(parentOf)).toEqual([`p`, `c`, `c`, undefined, undefined, undefined]);
+    });
+});
+
 describe(`a card's usage`, () => {
-    it(`sums its family's memory, CPU and processes, and says what the grouped sessions hold`, () => {
+    it(`sums its family's memory (resident + swap), CPU and processes, its own share apart from its subagents'`, () => {
         const { usage, runs } = cardMetricsOf(
             reading({
                 p: { processes: 2, rssBytes: 300 * MIB, cpuPercent: 1.2 },
-                c: { processes: 5, rssBytes: 900 * MIB, cpuPercent: 80 },
+                c: { processes: 5, rssBytes: 800 * MIB, swapBytes: 100 * MIB, cpuPercent: 80 },
                 g: { processes: 1, rssBytes: 100 * MIB },
                 s2: { processes: 3, rssBytes: 200 * MIB, cpuPercent: 10 },
             }),
             laneGroups([card(`p`), child(`c`, `p`), child(`g`, `c`)]),
             [run(`r1`, [`s1`, `s2`])],
         );
-        expect(usage.get(`p`)).toEqual({ rssBytes: 1300 * MIB, cpuPercent: 81.2, processes: 8, grouped: 2, groupedRssBytes: 1000 * MIB });
-        expect(usage.get(runCardKey(`r1`))).toEqual({ rssBytes: 200 * MIB, cpuPercent: 10, processes: 3, grouped: 1, groupedRssBytes: 200 * MIB });
+        expect(usage.get(`p`)).toEqual({
+            memoryBytes: 1300 * MIB,
+            cpuPercent: 81.2,
+            processes: 8,
+            own: { memoryBytes: 300 * MIB, cpuPercent: 1.2, processes: 2 },
+            subagents: 2,
+            parent: undefined,
+        });
+        // A run's steps are the run's own work.
+        expect(usage.get(runCardKey(`r1`))).toEqual({
+            memoryBytes: 200 * MIB,
+            cpuPercent: 10,
+            processes: 3,
+            own: { memoryBytes: 200 * MIB, cpuPercent: 10, processes: 3 },
+            subagents: 0,
+            parent: undefined,
+        });
         expect([...usage.keys()].toSorted()).toEqual([`p`, runCardKey(`r1`)]);
         // A press on the run's row opens its running step.
         expect(runs.get(runCardKey(`r1`))).toEqual({ title: `Nightly review`, opens: `s2` });
+    });
+
+    it(`counts a child standing as its own card there and on its spawner's card, and lists it once`, () => {
+        const { usage } = cardMetricsOf(
+            reading({ p: { processes: 1, rssBytes: 100 * MIB }, ready: { processes: 4, rssBytes: 2048 * MIB, cpuPercent: 50 } }),
+            laneGroups([card(`p`), child(`ready`, `p`, { status: `ready` })]),
+            [],
+        );
+        expect(usage.get(`ready`)).toMatchObject({ memoryBytes: 2048 * MIB, subagents: 0, parent: `p` });
+        expect(usage.get(`p`)).toMatchObject({ memoryBytes: 2148 * MIB, cpuPercent: 50, processes: 5, own: { memoryBytes: 100 * MIB }, subagents: 1 });
     });
 
     it(`has no CPU figure while none of the family has one yet`, () => {

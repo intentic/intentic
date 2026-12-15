@@ -13,7 +13,9 @@ import { flatKeyed, readCgroup, readText } from "./cgroup.js";
 import { type KnownProcess, knownOf, type OomDetector, startDaemonOomDetector } from "./cgroup-oom.js";
 import { MEMORY_KILLS_FILE } from "./memory-records.js";
 import { scanProcesses, type ScannedProcess } from "./process-scan.js";
-import { type OwnerSummary, ownerSums, type TopProcess, topProcesses } from "./process-summaries.js";
+import { parseProcStatus } from "./proc-stat.js";
+import { type OwnerSummary, ownerSums, type TopProcess, topProcesses, unstampedNews } from "./process-summaries.js";
+import type { DetachedKind } from "../../seams/workload-stamp.js";
 import { queueSnapshot } from "./queue/queue-slots.js";
 import { holdWarnSeconds, SHIPPED_HEAVY_COMMANDS } from "@intentic/constants/heavy-rules";
 
@@ -43,6 +45,8 @@ export interface ProcessRow {
     // part of (process-scan.ts), so a peak is attributable after the fact; both absent for work nobody stamped.
     readonly owner?: string | undefined;
     readonly jobId?: string | undefined;
+    // The daemon's detached kind it was started as: an unowned one of the sandbox's own kinds is shared work, not a gap.
+    readonly detached?: DetachedKind | undefined;
     // What the OOM detector names a victim by once it is gone (cgroup-oom.ts): never written to the minute log.
     readonly pgrp?: number;
     readonly argv?: string | undefined;
@@ -52,38 +56,33 @@ export interface ProcessRow {
     readonly queued?: boolean | undefined;
 }
 
-export interface ParsedProcStatus {
-    readonly rssBytes: number;
-    readonly rssHighWaterBytes: number;
-    readonly rssAnonymousBytes: number;
-    readonly rssFileBytes: number;
-    readonly rssSharedBytes: number;
-    readonly swapBytes: number;
-    readonly threads: number;
-}
-
-const statusText = (text: string, key: string): string | undefined => new RegExp(`^${key}:\\s+(.+)$`, "mu").exec(text)?.[1]?.trim();
-const statusNumber = (text: string, key: string): number => Number(statusText(text, key)?.split(/\s+/u)[0] ?? 0);
-const statusBytes = (text: string, key: string): number => statusNumber(text, key) * 1024;
-
-export const parseProcStatus = (text: string): ParsedProcStatus => ({
-    rssBytes: statusBytes(text, "VmRSS"),
-    rssHighWaterBytes: statusBytes(text, "VmHWM"),
-    rssAnonymousBytes: statusBytes(text, "RssAnon"),
-    rssFileBytes: statusBytes(text, "RssFile"),
-    rssSharedBytes: statusBytes(text, "RssShmem"),
-    swapBytes: statusBytes(text, "VmSwap"),
-    threads: statusNumber(text, "Threads"),
-});
 
 // Swap is only in status, so each scanned process is read once more; one gone since the scan is not a row.
-const rowOf = async ({ pid, ppid, pgrp, comm, program, role, cpuTicks, owner, jobId, argv, startTimeTicks, queued }: ScannedProcess): Promise<ProcessRow | undefined> => {
+const rowOf = async ({ pid, ppid, pgrp, comm, program, role, cpuTicks, owner, stamps, jobId, argv, startTimeTicks, queued }: ScannedProcess): Promise<ProcessRow | undefined> => {
     const status = await readText(`/proc/${pid}/status`);
     if (status === undefined || cpuTicks === undefined) {
         return undefined;
     }
     const { rssBytes, swapBytes, threads, rssHighWaterBytes } = parseProcStatus(status);
-    return { pid, ppid, name: comm, program, role, rssBytes, swapBytes, threads, cpuTicks, owner, jobId, pgrp, argv, rssHighWaterBytes, startTimeTicks, queued };
+    return {
+        pid,
+        ppid,
+        name: comm,
+        program,
+        role,
+        rssBytes,
+        swapBytes,
+        threads,
+        cpuTicks,
+        owner,
+        jobId,
+        detached: stamps?.detached,
+        pgrp,
+        argv,
+        rssHighWaterBytes,
+        startTimeTicks,
+        queued,
+    };
 };
 
 interface ProcessSummary {
@@ -487,6 +486,8 @@ export const startResourceMetrics = ({
     let previous: ResourceSnapshot | undefined;
     // Pools already reported as stuck, so the warning fires on the edge and not every minute the slot stays held.
     let warnedPools = new Set<string>();
+    // Programs already named as unstamped this run: each is said once (process-summaries.ts unstampedNews).
+    const unstampedSaid = new Set<string>();
     const path = resourceMetricsPath(historyRoot);
     const series = lineLog(path, { cap: SERIES_CAP });
     const sample = (): Promise<void> => {
@@ -511,6 +512,12 @@ export const startResourceMetrics = ({
             await onProcesses?.(sampler.processes?.() ?? []).catch((error: Error) => {
                 logger.warn({ err: error }, "resource metrics: the agents' footprints could not be learned from this sample");
             });
+            // What no stamp names counts on /agents as nobody's; the programs are named here once, so a spawner that does
+            // not stamp its work is found in the log rather than as a figure nobody can trace (2026-12-15: three compilers).
+            const unstamped = unstampedNews(sampler.processes?.() ?? [], unstampedSaid);
+            if (unstamped.length > 0) {
+                logger.warn({ programs: unstamped, at: snapshot.at }, "processes no conversation's stamp names: /agents counts them as unstamped");
+            }
             if (killed !== undefined) {
                 logger.error(
                     { ...killed.kills, lostByRole: killed.lostByRole, at: snapshot.at },

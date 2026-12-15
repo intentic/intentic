@@ -1,6 +1,6 @@
 import { type Fence, fenceAllows, fenceReaches } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { PresenceUser, RefsChanged, SystemEvent, TreeChanged } from "@intentic/sandbox-contract/events/system-events";
-import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
+import type { SandboxMetrics, SessionMetrics } from "@intentic/sandbox-contract/schemas/metrics";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { ORPCError } from "@orpc/server";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
@@ -9,6 +9,7 @@ import type { Caller } from "./auth.js";
 import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./seal-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { supervisorOf } from "./principal.js";
+import { opt } from "../opt.js";
 import { type MarkedSummary, ownSeen } from "./scope/read-markers.js";
 
 // What a caller may see of the fleet, on two independent narrowings. A GUEST sees the conversations they own or
@@ -141,16 +142,33 @@ export const refuseUnlessListed = (caller: Caller | undefined, agent: Provenance
 };
 
 // The sandbox-wide figures whole, a conversation's only when the registry knows it and the caller may see it: which
-// agents behind a fence are busy is itself a reading of the work the fence hides.
-export const framedMetrics = (caller: Caller | undefined, metrics: SandboxMetrics, agentOf: (id: string) => Provenance | undefined): SandboxMetrics => ({
-    ...metrics,
-    sessions: Object.fromEntries(
-        Object.entries(metrics.sessions).filter(([id]) => {
-            const agent = agentOf(id);
-            return agent !== undefined && listedTo(caller, agent);
-        }),
-    ),
-});
+// agents behind a fence are busy is itself a reading of the work the fence hides. What the hidden ones hold is summed,
+// unnamed, into `unattributed.hidden`, so the sessions shown and the rest still add up to the total.
+export const framedMetrics = (caller: Caller | undefined, metrics: SandboxMetrics, agentOf: (id: string) => Provenance | undefined): SandboxMetrics => {
+    const entries = Object.entries(metrics.sessions);
+    const shown = entries.filter(([id]) => {
+        const agent = agentOf(id);
+        return agent !== undefined && listedTo(caller, agent);
+    });
+    const framed = { ...metrics, sessions: Object.fromEntries(shown) };
+    const hidden = entries.filter((entry) => !shown.includes(entry)).map(([, session]) => session);
+    if (metrics.unattributed === undefined || hidden.length === 0) {
+        return framed;
+    }
+    const before = metrics.unattributed.hidden === undefined ? [] : [metrics.unattributed.hidden];
+    return { ...framed, unattributed: { ...metrics.unattributed, hidden: sumSessions([...before, ...hidden]) } };
+};
+
+// Several groups as one: CPU only where one of them has a figure, as a card's own sum (the editor's liveMetrics.ts).
+const sumSessions = (sessions: readonly SessionMetrics[]): SessionMetrics => {
+    const cpu = sessions.map((session) => session.cpuPercent).filter((each) => each !== undefined);
+    return {
+        processes: sessions.reduce((sum, session) => sum + session.processes, 0),
+        rssBytes: sessions.reduce((sum, session) => sum + session.rssBytes, 0),
+        swapBytes: sessions.reduce((sum, session) => sum + (session.swapBytes ?? 0), 0),
+        ...opt("cpuPercent", cpu.length === 0 ? undefined : Math.round(cpu.reduce((sum, each) => sum + each, 0) * 10) / 10),
+    };
+};
 
 // The subagents conversations the caller may see started, as agents.list tells it only of those conversations: a
 // subagent's ask and report are its parent's work in prose. One whose parent the registry does not know is nobody's.

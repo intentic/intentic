@@ -231,6 +231,14 @@ flowchart LR
   conversation's own checkout is watched one folder at a time, for as long as a reader with a file of it open renews a
   60-second lease (`workspace.followCheckout`, `workspace/watch/checkout-follow.ts`, at most 64 folders), and its
   changes go out as `checkoutChanged` to readers who may see that conversation.
+- `GET /system/mux` (`http/stream-mux/`, 2026-12-15) is one WebSocket per editor window that reaches the daemon over
+  HTTP/1.1, where the browser's six connections per host ran out. Each channel on it is one call: the daemon builds it
+  as a `Request` and runs it through `app.fetch`, so auth, scope checks and replay are the HTTP route's own, and frames
+  the answer back. It carries `/events`, `/agent/attach` and the ordinary JSON routes. A door, a `bulk` transfer,
+  netd's own routes, any other stream and a route it does not know are answered 421 with `x-intentic-mux: refused`, and
+  the editor sends those over HTTP. The upgrade itself is a door that checks only the Origin; each call carries its
+  own bearer. A socket buffering more than 1 MiB stops reading its channels' bodies until it drains, and one full for
+  30 seconds is closed. netd relays the upgrade to Node as it does any other.
 - It registers with the platform at boot (`system/boot/announce.ts`), then announces again about once an hour
   (jittered by a tenth) as its heartbeat, naming which copy it is: `instance` (netd's `INTENTIC_INSTANCE`, else an
   id minted once per process), `host` (`HOST_LABEL`) and `os` (`HOST_ENV`, else `HOST_PLATFORM`). (2026-10-05) It

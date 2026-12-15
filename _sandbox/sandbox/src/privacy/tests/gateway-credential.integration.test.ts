@@ -20,7 +20,7 @@ const silent = pino({ level: "silent" });
 const MESSAGES = { model: "claude-opus-5", messages: [{ role: "user", content: "keep going" }], stream: true };
 
 // The provider: answers a stream to the live token, refuses a revoked one the way Anthropic does, and records each ask.
-const provider = (live: Set<string>) => {
+const provider = (live: Set<string>, forbidden: ReadonlySet<string> = new Set()) => {
     const seen: string[] = [];
     let release = (): void => {};
     const held = new Promise<void>((resolve) => {
@@ -31,6 +31,15 @@ const provider = (live: Set<string>) => {
     const send = (async (_input: string | URL | Request, init?: RequestInit) => {
         const token = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /u, "") ?? "";
         seen.push(token);
+        if (forbidden.has(token)) {
+            return Response.json(
+                {
+                    type: "error",
+                    error: { type: "permission_error", message: "OAuth authentication is currently not allowed for this organization." },
+                },
+                { status: 403 },
+            );
+        }
         if (!live.has(token)) {
             return Response.json({ type: "error", error: { type: "authentication_error", message: "OAuth token revoked" } }, { status: 401 });
         }
@@ -68,6 +77,8 @@ afterEach(async () => {
 
 const world = async (options: {
     readonly live: Set<string>;
+    // Tokens the provider answers 403 permission_error, as Anthropic answers an organization that does not allow OAuth.
+    readonly forbidden?: ReadonlySet<string>;
     readonly runnerParent?: { current?: { claude?: BorrowedClaude } };
     // The token endpoint a re-mint reaches; one that is never asked unless a test says otherwise.
     readonly refresh?: RefreshFn;
@@ -75,7 +86,7 @@ const world = async (options: {
     const store: ClaudeStore = fileClaudeStore(dir, silent);
     await store.write({ id: "acct", connectedAt: 0, accessToken: "T1", refreshToken: "R1", expiresAt: Date.now() + 10 * 60_000 });
     const fake = privacySliceFake({ policy: { mode: "off" } });
-    const upstream = provider(options.live);
+    const upstream = provider(options.live, options.forbidden);
     const app = new Hono<AppEnv>();
     app.all(
         "/privacy/gateway/:session/*",
@@ -174,6 +185,23 @@ test("a refusal nothing can replace reaches the runtime as the provider sent it,
         expect((await request()).status).toBe(401);
         expect(upstream.seen).toEqual(["T1", "T1"]);
         expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+        release();
+    }
+});
+
+test("a 403 that is no revocation reaches the runtime readable, as the provider sent it, and asks for no successor", async () => {
+    // 2026-12-15: the refusal's body was read to tell it from a revocation and the read answer handed on, so the runtime
+    // got a locked stream, the gateway said "could not be reached" with a 502, and the turn ended as a provider outage.
+    const refresh = jest.fn(async () => ({ accessToken: "T2", refreshToken: "R2", expiresAt: Date.now() + 8 * 60 * 60_000 }));
+    const { upstream, request } = await world({ live: new Set(), forbidden: new Set(["T1"]), refresh });
+    const release = holdToken("T1");
+    try {
+        const answer = await request();
+        expect(answer.status).toBe(403);
+        expect(await answer.text()).toContain("OAuth authentication is currently not allowed for this organization.");
+        expect(upstream.seen).toEqual(["T1"]);
+        expect(refresh).not.toHaveBeenCalled();
     } finally {
         release();
     }

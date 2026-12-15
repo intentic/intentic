@@ -1,6 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { ownerSums, topProcesses } from "./process-summaries.js";
-import { longHeldPools, parseProcStatus, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
+import { attributionOf, ownerSums, topProcesses, unstampedNews } from "./process-summaries.js";
+import { parseProcStatus } from "./proc-stat.js";
+import { longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
 
 describe("resource metric process attribution", () => {
     test("parses the memory fields from proc status", () => {
@@ -81,6 +82,37 @@ Threads:\t7
             daemon: { count: 1, rssBytes: 7, swapBytes: 0 },
             unstamped: { count: 1, rssBytes: 3, swapBytes: 1 },
         });
+    });
+
+    test("a process is a conversation's by its stamp, the sandbox's own by a reserved name or kind, else nobody's", () => {
+        expect(attributionOf("conv-a", undefined)).toEqual({ kind: "conversation", id: "conv-a" });
+        // A daemon-run check of a conversation's carries its name and is its own, whatever kind it was started as.
+        expect(attributionOf("conv-a", "edit-rule")).toEqual({ kind: "conversation", id: "conv-a" });
+        expect(attributionOf("daemon", undefined)).toEqual({ kind: "shared" });
+        expect(attributionOf("one-shot", undefined)).toEqual({ kind: "shared" });
+        expect(attributionOf(undefined, "probe")).toEqual({ kind: "shared" });
+        expect(attributionOf(undefined, "backend-host")).toEqual({ kind: "shared" });
+        // Kinds that only ever run for one conversation: found without its name, the spawner forgot.
+        expect(attributionOf(undefined, "edit-rule")).toEqual({ kind: "unstamped" });
+        expect(attributionOf(undefined, "checkout-hook")).toEqual({ kind: "unstamped" });
+        expect(attributionOf(undefined, undefined)).toEqual({ kind: "unstamped" });
+    });
+
+    test("each unstamped program is named once a daemon run, heaviest first, by its program word and never its argv", () => {
+        const said = new Set<string>();
+        const rows = [
+            { name: "tsgo", program: "tsgo", rssBytes: 3_000, swapBytes: 1_000 },
+            { name: "tsgo", program: "tsgo", rssBytes: 2_000, swapBytes: 0 },
+            { name: "pane-log-clean", rssBytes: 50, swapBytes: 0 },
+            { name: "node", program: "node", owner: "conv-a", rssBytes: 9_000, swapBytes: 0 },
+            { name: "git", program: "git", detached: "probe" as const, rssBytes: 9_000, swapBytes: 0 },
+        ];
+        expect(unstampedNews(rows, said)).toEqual([
+            { program: "tsgo", processes: 2, heldBytes: 6_000 },
+            { program: "pane-log-clean", processes: 1, heldBytes: 50 },
+        ]);
+        // The next minute's sighting of the same programs is not news; a new one is.
+        expect(unstampedNews([...rows, { name: "rg", rssBytes: 10, swapBytes: 0 }], said)).toEqual([{ program: "rg", processes: 1, heldBytes: 10 }]);
     });
 });
 

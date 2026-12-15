@@ -3,7 +3,7 @@ import { endianness } from "node:os";
 import { mapPool } from "@intentic/base/async";
 import { z } from "zod";
 import type { ProcessRole } from "@intentic/sandbox-contract/schemas/metrics";
-import { DAEMON_GEN_ENV, DEADLINE_ENV, DETACHED_ENV, DETACHED_KINDS, type DetachedKind, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
+import { DAEMON_GEN_ENV, DEADLINE_ENV, DETACHED_ENV, DETACHED_KINDS, type DetachedKind, envValue, ownerOf } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
 import { type ReadText, readText } from "./cgroup.js";
 import { type ParsedProcStat, parseProcStat } from "./proc-stat.js";
@@ -50,18 +50,6 @@ export const procUnits = (): Promise<ProcUnits> =>
     (units ??= readFile("/proc/self/auxv")
         .then((auxv) => parseAuxv(auxv, endianness() === "LE"))
         .catch(() => DEFAULT_UNITS));
-
-// Reads procfs's NUL-separated environ, fixed at exec, so a process cannot rewrite the stamp it was born with.
-export const ownerOf = (environ: string): string | undefined => envValue(environ, WORKLOAD_ENV);
-
-const envValue = (environ: string, name: string): string | undefined => {
-    for (const entry of environ.split("\0")) {
-        if (entry.startsWith(`${name}=`)) {
-            return entry.slice(name.length + 1);
-        }
-    }
-    return undefined;
-};
 
 // The stamps besides the owner (seams/workload-stamp.ts): which daemon run started it, and for a detached child of the
 // daemon's own, what it is and when it is overdue. Absent fields were not stamped.

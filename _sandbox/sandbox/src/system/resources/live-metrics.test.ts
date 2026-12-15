@@ -1,6 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { countedBytesOf } from "@intentic/constants/memory-room";
-import { DAEMON_OWNER, ONE_SHOT_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
+import { DAEMON_OWNER, DETACHED_ENV, type DetachedKind, ONE_SHOT_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 import { createResourceBudget, readMemoryReading, type ResourceBudget } from "../../workload/resource-budget.js";
 import { readCgroup } from "./cgroup.js";
 import {
@@ -30,6 +30,10 @@ interface FakeProcess {
     ticks: number;
     reaped?: number;
     rssPages: number;
+    // Swapped out, in kB as /proc/<pid>/status says it.
+    swapKb?: number;
+    // The daemon's detached kind it was started as (INTENTIC_DETACHED).
+    detached?: DetachedKind;
     start?: number;
 }
 
@@ -70,21 +74,29 @@ const fakeHost = (processes: Record<number, FakeProcess>, files: Record<string, 
             },
             readText: async (path) => {
                 host.reads.push(path);
-                const match = /^\/proc\/(\d+)\/(stat|environ|cmdline|cgroup)$/u.exec(path);
+                const match = /^\/proc\/(\d+)\/(stat|status|environ|cmdline|cgroup)$/u.exec(path);
                 if (match === null) {
                     return host.files.get(path);
                 }
                 const pid = Number(match[1]);
                 const process = host.processes.get(pid);
                 if (process === undefined) {
-                    return undefined;
+                    // The daemon's own status is a file a test sets; any other unlisted pid has exited.
+                    return host.files.get(path);
                 }
                 switch (match[2]) {
                     case "stat": {
                         return statLine(pid, process);
                     }
+                    case "status": {
+                        return `Name:\t${process.comm}\nVmRSS:\t${(process.rssPages * PAGE) / 1024} kB\nVmSwap:\t${process.swapKb ?? 0} kB\n`;
+                    }
                     case "environ": {
-                        return ["PATH=/usr/bin", ...(process.owner === undefined ? [] : [`${WORKLOAD_ENV}=${process.owner}`])].join("\0");
+                        return [
+                            "PATH=/usr/bin",
+                            ...(process.owner === undefined ? [] : [`${WORKLOAD_ENV}=${process.owner}`]),
+                            ...(process.detached === undefined ? [] : [`${DETACHED_ENV}=${process.detached}`]),
+                        ].join("\0");
                     }
                     case "cmdline": {
                         return (process.cmdline ?? process.comm).replaceAll(" ", "\0");
@@ -116,33 +128,49 @@ const change = (host: FakeHost, pid: number, counters: Partial<Pick<FakeProcess,
 };
 
 describe("attributing processes", () => {
-    const sample = (owner: string | undefined, role: ProcessSample["role"], rssBytes: number, ticks: number): ProcessSample => ({
+    const sample = (
+        owner: string | undefined,
+        role: ProcessSample["role"],
+        rssBytes: number,
+        ticks: number,
+        more: Partial<Pick<ProcessSample, "swapBytes" | "program" | "detached">> = {},
+    ): ProcessSample => ({
         owner,
         role,
         rssBytes,
+        swapBytes: more.swapBytes ?? 0,
         ticks,
+        program: more.program ?? "node",
+        detached: more.detached,
     });
 
-    test("a conversation's figures are its stamped processes; pools and unstamped work count only by kind", () => {
+    test("a conversation's figures are its stamped processes; the sandbox's own and the unstamped are apart, by kind", () => {
         const totals = totalsOf([
-            sample("conv-a", "agentRuntime", 300, 50),
+            sample("conv-a", "agentRuntime", 300, 50, { swapBytes: 40 }),
             sample("conv-a", "toolchain", 700, 25),
             sample("conv-b", "browser", 900, 10),
             sample(DAEMON_OWNER, "agentRuntime", 400, 5),
             sample(ONE_SHOT_OWNER, "agentRuntime", 100, 1),
-            sample(undefined, "languageServer", 800, 2),
+            // A detached child of the daemon's own kind is shared work; one of a conversation's kind without its stamp
+            // is a spawner that forgot, and is unstamped.
+            sample(undefined, "toolchain", 50, 1, { detached: "probe", program: "git" }),
+            sample(undefined, "toolchain", 60, 1, { detached: "edit-rule", program: "tsgo" }),
+            sample(undefined, "languageServer", 800, 2, { program: "tsgo", swapBytes: 200 }),
         ]);
         expect(Object.fromEntries(totals.owners)).toEqual({
-            "conv-a": { processes: 2, rssBytes: 1000, ticks: 75 },
-            "conv-b": { processes: 1, rssBytes: 900, ticks: 10 },
+            "conv-a": { processes: 2, rssBytes: 1000, swapBytes: 40, ticks: 75 },
+            "conv-b": { processes: 1, rssBytes: 900, swapBytes: 0, ticks: 10 },
         });
+        expect(totals.shared).toEqual({ processes: 3, rssBytes: 550, swapBytes: 0, ticks: 7 });
+        expect(totals.unstamped).toEqual({ processes: 2, rssBytes: 860, swapBytes: 200, ticks: 3 });
+        expect(totals.unstampedPrograms).toEqual([{ program: "tsgo", processes: 2, rssBytes: 860, swapBytes: 200 }]);
         expect(totals.roles).toEqual({
-            agentRuntime: { processes: 3, rssBytes: 800 },
-            toolchain: { processes: 1, rssBytes: 700 },
-            browser: { processes: 1, rssBytes: 900 },
-            languageServer: { processes: 1, rssBytes: 800 },
+            agentRuntime: { processes: 3, rssBytes: 800, swapBytes: 40 },
+            toolchain: { processes: 3, rssBytes: 810, swapBytes: 0 },
+            browser: { processes: 1, rssBytes: 900, swapBytes: 0 },
+            languageServer: { processes: 1, rssBytes: 800, swapBytes: 200 },
         });
-        expect(totals.ticks).toBe(93);
+        expect(totals.ticks).toBe(95);
     });
 
     test("CPU is the growth of a conversation's ticks over the window, as a percentage of one core", () => {
@@ -157,16 +185,16 @@ describe("attributing processes", () => {
         ]);
         expect(sessionsOf(totals, baseline, 3_000, TICKS)).toEqual({
             // 300 ticks at 100/s is 3 s of CPU in a 3 s window: one full core.
-            steady: { processes: 1, rssBytes: 1, cpuPercent: 100 },
+            steady: { processes: 1, rssBytes: 1, swapBytes: 0, cpuPercent: 100 },
             // A member left mid-window taking its ticks along; that is not negative work.
-            shrunk: { processes: 1, rssBytes: 1, cpuPercent: 0 },
+            shrunk: { processes: 1, rssBytes: 1, swapBytes: 0, cpuPercent: 0 },
             // Absent from the baseline means started inside the window, so every tick it has is the window's.
-            new: { processes: 1, rssBytes: 1, cpuPercent: 20 },
+            new: { processes: 1, rssBytes: 1, swapBytes: 0, cpuPercent: 20 },
         });
         expect(sessionsOf(totals, undefined, undefined, TICKS)).toEqual({
-            steady: { processes: 1, rssBytes: 1 },
-            shrunk: { processes: 1, rssBytes: 1 },
-            new: { processes: 1, rssBytes: 1 },
+            steady: { processes: 1, rssBytes: 1, swapBytes: 0 },
+            shrunk: { processes: 1, rssBytes: 1, swapBytes: 0 },
+            new: { processes: 1, rssBytes: 1, swapBytes: 0 },
         });
     });
 });
@@ -426,11 +454,11 @@ describe("a reading", () => {
         expect(metrics.windowMs).toBeUndefined();
         expect(metrics.sandbox.cpuPercent).toBeUndefined();
         expect(metrics.daemon).toEqual({ rssBytes: 300 * 2 ** 20, heapUsedBytes: 120 * 2 ** 20 });
-        expect(metrics.sessions).toEqual({ "conv-a": { processes: 2, rssBytes: 26_624 * PAGE } });
+        expect(metrics.sessions).toEqual({ "conv-a": { processes: 2, rssBytes: 26_624 * PAGE, swapBytes: 0 } });
         expect(metrics.roles).toEqual({
-            agentRuntime: { processes: 2, rssBytes: (25_600 + 51_200) * PAGE },
-            terminal: { processes: 1, rssBytes: 1_024 * PAGE },
-            languageServer: { processes: 1, rssBytes: 2_048 * PAGE },
+            agentRuntime: { processes: 2, rssBytes: (25_600 + 51_200) * PAGE, swapBytes: 0 },
+            terminal: { processes: 1, rssBytes: 1_024 * PAGE, swapBytes: 0 },
+            languageServer: { processes: 1, rssBytes: 2_048 * PAGE, swapBytes: 0 },
         });
         // The daemon counts as running, and is never scanned: its figures are its own.
         expect(metrics.sandbox.processes).toBe(5);
@@ -454,8 +482,8 @@ describe("a reading", () => {
             kernelBytes: 2 ** 30,
             inactiveFileCacheBytes: 7 * 2 ** 30,
         });
-        expect(metrics.sessions).toEqual({ "conv-a": { processes: 1, rssBytes: 16_384 * PAGE } });
-        expect(metrics.roles).toEqual({ agentRuntime: { processes: 1, rssBytes: 16_384 * PAGE } });
+        expect(metrics.sessions).toEqual({ "conv-a": { processes: 1, rssBytes: 16_384 * PAGE, swapBytes: 0 } });
+        expect(metrics.roles).toEqual({ agentRuntime: { processes: 1, rssBytes: 16_384 * PAGE, swapBytes: 0 } });
         expect(host.reads.filter((path) => path === "/sys/fs/cgroup/memory.stat")).toEqual(["/sys/fs/cgroup/memory.stat"]);
     });
 
@@ -473,7 +501,7 @@ describe("a reading", () => {
 
         const metrics = await live.read();
         expect(metrics.windowMs).toBe(2_000);
-        expect(metrics.sessions["conv-a"]).toEqual({ processes: 2, rssBytes: 26_624 * PAGE, cpuPercent: 75 });
+        expect(metrics.sessions["conv-a"]).toEqual({ processes: 2, rssBytes: 26_624 * PAGE, swapBytes: 0, cpuPercent: 75 });
         // 4 s of cgroup CPU in 2 s on 8 cores.
         expect(metrics.sandbox.cpuPercent).toBe(25);
         expect(metrics.daemon).toEqual({ rssBytes: 300 * 2 ** 20, heapUsedBytes: 120 * 2 ** 20, cpuPercent: 10, eventLoopPercent: 2.5 });
@@ -516,7 +544,7 @@ describe("a reading", () => {
         host.clock += 60_000;
         const late = await live.read();
         expect(late.windowMs).toBeUndefined();
-        expect(late.sessions["conv-a"]).toEqual({ processes: 2, rssBytes: 26_624 * PAGE });
+        expect(late.sessions["conv-a"]).toEqual({ processes: 2, rssBytes: 26_624 * PAGE, swapBytes: 0 });
 
         // It becomes the baseline, so the one after it measures again.
         host.clock += 3_000;
@@ -532,5 +560,84 @@ describe("a reading", () => {
             source: { ...host.source, listPids: async () => [...(await listed()), 4_242] },
         });
         expect((await live.read()).sandbox.processes).toBe(5);
+    });
+});
+
+// The promise /agents makes: every process the sandbox holds is on exactly one card or on the line for what is no
+// conversation's, so the cards and that line add up to the whole, memory (resident + swapped), processes and CPU alike.
+describe("cards and the rest add up to the whole", () => {
+    const held = (group: { readonly rssBytes: number; readonly swapBytes?: number | undefined }): number => group.rssBytes + (group.swapBytes ?? 0);
+
+    const crowded = (): FakeHost =>
+        fakeHost(
+            {
+                10: { comm: "claude", owner: "conv-a", ticks: 1_000, rssPages: 25_600, swapKb: 2_048 },
+                11: { comm: "tsgo", owner: "conv-a", cmdline: "tsgo -p tsconfig.json", ticks: 400, rssPages: 100_000, swapKb: 50_000 },
+                12: { comm: "node", owner: "conv-b", ticks: 70, rssPages: 4_096 },
+                20: { comm: "node", owner: DAEMON_OWNER, cmdline: "node /opt/gemini --acp", ticks: 50, rssPages: 51_200 },
+                21: { comm: "git", detached: "probe", cmdline: "git status", ticks: 3, rssPages: 512 },
+                30: { comm: "tsgo", cmdline: "tsgo --lsp --stdio", ticks: 9, rssPages: 2_048, swapKb: 1_000 },
+                31: { comm: "tsgo", detached: "edit-rule", cmdline: "tsgo -p .", ticks: 900, rssPages: 300_000 },
+            },
+            { [`/proc/${DAEMON_PID}/status`]: "VmRSS:\t307200 kB\nVmSwap:\t4096 kB\n", "/sys/fs/cgroup/cpu.stat": "usage_usec 5000000\n" },
+        );
+
+    test("each process is counted once: on its conversation, or as the daemon, shared or unstamped", async () => {
+        const host = crowded();
+        const metrics = await createLiveMetrics({ workspaceRoot: WORKSPACE_ROOT, budget: budgetOf(host), source: host.source }).read();
+        expect(metrics.sessions).toEqual({
+            "conv-a": { processes: 2, rssBytes: 125_600 * PAGE, swapBytes: 52_048 * 1024 },
+            "conv-b": { processes: 1, rssBytes: 4_096 * PAGE, swapBytes: 0 },
+        });
+        expect(metrics.unattributed).toEqual({
+            daemon: { processes: 1, rssBytes: 300 * 2 ** 20, swapBytes: 4 * 2 ** 20 },
+            shared: { processes: 2, rssBytes: 51_712 * PAGE, swapBytes: 0 },
+            // A conversation's kind of check without the conversation's stamp is a spawner that forgot: said by name.
+            unstamped: {
+                processes: 2,
+                rssBytes: 302_048 * PAGE,
+                swapBytes: 1_000 * 1024,
+                programs: [{ program: "tsgo", processes: 2, rssBytes: 302_048 * PAGE, swapBytes: 1_000 * 1024 }],
+            },
+        });
+        expect(metrics.daemon.swapBytes).toBe(4 * 2 ** 20);
+    });
+
+    test("the cards plus the rest are the total, in memory, processes and CPU, on every reading", async () => {
+        const host = crowded();
+        const live = createLiveMetrics({ workspaceRoot: WORKSPACE_ROOT, budget: budgetOf(host), source: host.source });
+        const readings = [await live.read()];
+        host.clock += 2_000;
+        host.daemon = { ...host.daemon, cpuMicros: 300_000 };
+        change(host, 10, { ticks: 1_150 });
+        change(host, 11, { ticks: 750 });
+        change(host, 21, { ticks: 13 });
+        change(host, 31, { ticks: 1_100 });
+        // conv-b's process exits mid-window; a new unstamped one starts in it.
+        host.processes.delete(12);
+        host.processes.set(40, { comm: "rg", cmdline: "rg needle", ticks: 30, rssPages: 300, swapKb: 8 });
+        readings.push(await live.read());
+
+        for (const metrics of readings) {
+            const { unattributed, processTotal } = metrics;
+            if (unattributed === undefined || processTotal === undefined) {
+                throw new Error("a reading without the rest or the total");
+            }
+            const parts = [...Object.values(metrics.sessions), unattributed.daemon, unattributed.shared, unattributed.unstamped];
+            expect(parts.reduce((sum, part) => sum + held(part), 0)).toBe(held(processTotal));
+            expect(parts.reduce((sum, part) => sum + part.processes, 0)).toBe(processTotal.processes);
+            expect(processTotal.processes).toBe(metrics.sandbox.processes);
+            if (metrics.windowMs !== undefined) {
+                expect(parts.reduce((sum, part) => sum + (part.cpuPercent ?? 0), 0)).toBeCloseTo(processTotal.cpuPercent ?? Number.NaN, 5);
+            }
+        }
+        const [, second] = readings;
+        // 150 + 350 ticks in 2 s at 100/s; conv-b is gone with its process; 15% of a core is the daemon's own.
+        expect(second?.sessions["conv-a"]?.cpuPercent).toBe(250);
+        expect(second?.unattributed?.daemon.cpuPercent).toBe(15);
+        // 10 of the probe's ticks; the edit check's 200 and the new rg's 30 are nobody's.
+        expect(second?.unattributed?.shared.cpuPercent).toBe(5);
+        expect(second?.unattributed?.unstamped.cpuPercent).toBe(115);
+        expect(second?.processTotal?.cpuPercent).toBe(385);
     });
 });

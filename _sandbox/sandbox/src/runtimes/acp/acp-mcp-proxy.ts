@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
+import { WORKLOAD_ENV } from "../../seams/workload-stamp.js";
 
 // The daemon's stdio MCP proxy, for an ACP agent that does not advertise http MCP. Stdio is the one MCP transport every
 // ACP agent must take, so the turn's door mounts (its remote servers and the daemon's own) are offered as stdio servers
@@ -168,10 +169,21 @@ export const acpMcpProxyFile = async (): Promise<string> => {
     return file;
 };
 
-/** A door mount as the stdio server an agent without http MCP spawns: the proxy on the daemon's own node. */
-export const stdioProxyServer = (tool: Pick<AgentTool, "name" | "url" | "token">, script: string, node: string = process.execPath): McpServer => ({
+/** A door mount as the stdio server an agent without http MCP spawns: the proxy on the daemon's own node. The agent
+ *  process is pooled across conversations and stamped `daemon`; the proxy serves one session, so it carries that
+ *  session's conversation (`owner`, by name alone) and counts on its card. */
+export const stdioProxyServer = (
+    tool: Pick<AgentTool, "name" | "url" | "token">,
+    script: string,
+    node: string = process.execPath,
+    owner?: string,
+): McpServer => ({
     name: tool.name,
     command: node,
     args: [script],
-    env: [{ name: PROXY_URL_ENV, value: tool.url }, ...(tool.token === undefined ? [] : [{ name: PROXY_BEARER_ENV, value: tool.token }])],
+    env: [
+        { name: PROXY_URL_ENV, value: tool.url },
+        ...(tool.token === undefined ? [] : [{ name: PROXY_BEARER_ENV, value: tool.token }]),
+        ...(owner === undefined ? [] : [{ name: WORKLOAD_ENV, value: owner }]),
+    ],
 });

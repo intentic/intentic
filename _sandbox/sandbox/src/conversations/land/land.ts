@@ -14,7 +14,7 @@ import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
 import { branchSha, mainBranchOf } from "../../git/agent-refs.js";
 import { withConversationTrailer } from "../../git-identity.js";
 import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
-import { reconcileLockfile } from "./lockfile-reconcile.js";
+import { lockfileInstall, reconcileLockfile } from "./lockfile-reconcile.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
 import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
@@ -239,7 +239,12 @@ const reconcileLockfiles = async ({ worktrees, entry, git }: LandRun): Promise<L
         if (!(await worktrees.attached(entry.id, composed.repo))) {
             continue;
         }
-        const reconciled = await reconcileLockfile(worktrees.worktreeDir(entry.id, composed.repo), composed.landedTip ?? composed.base, git);
+        const reconciled = await reconcileLockfile(
+            worktrees.worktreeDir(entry.id, composed.repo),
+            composed.landedTip ?? composed.base,
+            git,
+            lockfileInstall(entry.id),
+        );
         if (reconciled.outcome === "failed") {
             failures.push({ repo: composed.repo, reason: reconciled.reason });
         }

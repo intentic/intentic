@@ -24,7 +24,7 @@ What remains is the risk the design accepts: a sandbox could claim a typecheck p
 
 ## How a turn's results get there
 
-[warm.mjs](warm.mjs) is a `turn` check in `.intentic/checks.json`, so it runs as an isolated Claude Code turn ends. It needs the `turbo-cache` connector card, and does nothing without it. It never reports a finding to the agent, and it gives up after 90 seconds.
+[warm.mjs](warm.mjs) was a `turn` check in `.intentic/checks.json` until 2026-12-15, when it was taken out: it did nothing in two weeks of turns (no card), and with one it would hold every Stop up to 90 s to warm CI's cache. Put it back there to run it as an isolated Claude Code turn ends. It needs the `turbo-cache` connector card, and does nothing without it. It never reports a finding to the agent, and it gives up after 90 seconds.
 
 1. It skips everything if `node_modules` was not installed from this checkout's `pnpm-lock.yaml`.
 2. It sends the typecheck passes turbo already holds in its local cache for the changed packages. Turbo never uploads a local hit by itself.

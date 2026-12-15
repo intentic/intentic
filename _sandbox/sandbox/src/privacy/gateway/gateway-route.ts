@@ -1,5 +1,6 @@
 import type { PrivacyLedgerAction } from "@intentic/sandbox-contract/schemas/privacy";
 import type { ShieldVerdict } from "@intentic/sandbox-contract/schemas/privacy-egress";
+import { errorMessage, isFetchNetworkFailure, networkCodeOf } from "@intentic/base/errors";
 import { BoundedMap } from "@intentic/base/held";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
@@ -25,6 +26,26 @@ import type { RestoreText, ShieldTally } from "./shield-types.js";
 // `decide`) says: masked, watched (read and recorded, sent as it came), or relayed as it is. A request that cannot be
 // masked is refused, never sent as it came. Every mode drops one thing from an Anthropic request, the dialect line of
 // each tool's schema (protocols/anthropic-tools.ts), which no model reads.
+
+// Whether a failed send never reached the provider: fetch's own network failure, a deadline, or a socket's error passed
+// on as it is (read by structure, @intentic/base/errors). Anything else thrown on the way is the gateway's own fault.
+// An errno (ECONNRESET, EAI_AGAIN) or undici's socket code; never Node's own ERR_*, which is a fault on this side.
+const SOCKET_CODE = /^(E(?!RR_)[A-Z_]+|UND_ERR_\w+)$/u;
+export const unreachable = (error: Error): boolean =>
+    isFetchNetworkFailure(error) || error.name === "TimeoutError" || error.name === "AbortError" || SOCKET_CODE.test(networkCodeOf(error) ?? "");
+
+// The answer a send that threw gets. Only a provider never reached is a 502 "could not be reached", which the runtimes
+// read as an outage and retry; a fault of the gateway's own (2026-12-15: a 403 handed on with its body already read
+// threw here, and ~50 turns ended as "provider outage" while the provider answered every one) is said as what it is.
+const failedSend = (c: Context<AppEnv>, error: unknown, upstreamUrl: string, warn: GatewayRouteDeps["warn"]): Response => {
+    const reason = errorMessage(error);
+    if (!(error instanceof Error && unreachable(error))) {
+        warn("privacy shield: the gateway failed on an answer the provider gave", error);
+        return c.json({ type: "error", error: { type: "api_error", message: `The sandbox's model gateway failed (${reason}).` } }, 500);
+    }
+    warn(`privacy shield: the upstream ${new URL(upstreamUrl).host} could not be reached`, error);
+    return c.json({ type: "error", error: { type: "api_error", message: `The model provider could not be reached (${reason}).` } }, 502);
+};
 
 export interface GatewayRouteDeps {
     readonly shield: PrivacyShield;
@@ -280,17 +301,7 @@ export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, credenti
             if (c.req.raw.signal.aborted) {
                 return new Response(null, { status: 499 });
             }
-            warn(`privacy shield: the upstream ${new URL(upstreamUrl).host} could not be reached`, error);
-            return c.json(
-                {
-                    type: "error",
-                    error: {
-                        type: "api_error",
-                        message: `The model provider could not be reached (${error instanceof Error ? error.message : "network error"}).`,
-                    },
-                },
-                502,
-            );
+            return failedSend(c, error, upstreamUrl, warn);
         }
         // Tokens can come back even from a request that carried none: the model repeats what earlier ones carried.
         const restoring = masking && protocol !== undefined ? { protocol, masker: await shield.masker(policy), given, session } : undefined;

@@ -40,6 +40,8 @@ export interface CheckResult {
 export interface CheckOptions {
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
+    // The conversation that armed the watch: the check and all it starts carry its name (run-check.ts `owner`).
+    readonly owner?: string | undefined;
     readonly placement?: WatchPlacement;
 }
 
@@ -62,7 +64,7 @@ interface Spawned {
 }
 
 // Its own process group, so the deadline kills the check's whole tree, not just its shell; an agent's command in class.
-const run = async (argv: readonly string[], options: { readonly cwd: string; readonly env: Readonly<Record<string, string>> }): Promise<Spawned> => {
+const run = async (argv: readonly string[], options: Pick<CheckOptions, "cwd" | "env" | "owner">): Promise<Spawned> => {
     const ran = await runCheck({
         argv,
         cwd: options.cwd,
@@ -70,6 +72,7 @@ const run = async (argv: readonly string[], options: { readonly cwd: string; rea
         timeoutMs: CHECK_TIMEOUT_MS,
         workload: { class: "command" },
         kind: "watch-check",
+        owner: options.owner,
         captureBytes: MAX_CAPTURE,
     });
     return { code: ran.exitCode, stdout: ran.stdout, stderr: ran.stderr, failed: ran.spawnError };
@@ -94,7 +97,7 @@ const plainCheck = async (command: string, options: CheckOptions): Promise<Check
 // The anchor's own script with the check as its trailer; the inherited PWD names the daemon's tree, so it is unset.
 const namespacedCheck = async (command: string, options: CheckOptions, script: (trailer: string) => string, root: string): Promise<CheckResult> => {
     const trailer = [`echo ${CHECK_READY}`, `cd ${shellQuote(root)}`, `exec env -u PWD -u OLDPWD bash ${checkArgs(command).map(shellQuote).join(" ")}`].join("\n");
-    const done = await run(["unshare", "--mount", "--propagation", "private", "sh", "-c", script(trailer)], { cwd: "/", env: options.env });
+    const done = await run(["unshare", "--mount", "--propagation", "private", "sh", "-c", script(trailer)], { cwd: "/", env: options.env, owner: options.owner });
     const marker = done.stdout.indexOf(`${CHECK_READY}\n`);
     if (done.failed !== undefined || marker === -1) {
         return {
@@ -136,7 +139,7 @@ const sandboxedCheck = async (command: string, options: CheckOptions, plan: Isol
         if (anchor.sandbox !== undefined) {
             Object.assign(env, sandboxEnv(anchor.sandbox));
         }
-        const done = await run([entry.command, ...entry.args], { cwd: "/", env });
+        const done = await run([entry.command, ...entry.args], { cwd: "/", env, owner: options.owner });
         return done.failed === undefined
             ? { exitCode: done.code, output: tailOf(done.stdout, done.stderr) }
             : { exitCode: undefined, output: tailOf(done.stdout, done.stderr), broken: `the check could not start: ${done.failed}` };

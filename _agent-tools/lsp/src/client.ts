@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { checkProject, type CheckPlacement, findTsconfig, type RunLimits } from "./checker.js";
+import { checkProject, type CheckPlacement, findTsconfig, type RunEnv, type RunLimits } from "./checker.js";
 import type { DiagReport } from "./report.js";
 
 // Asking side the sandbox's post-edit hook imports; no resident service, every ask runs the compiler to completion.
@@ -7,7 +7,7 @@ import type { DiagReport } from "./report.js";
 // queued.
 // Pulls in only node builtins; the compiler runs in the spawned process, not this one's heap.
 
-export type { CheckPlacement, RunLimits } from "./checker.js";
+export type { CheckPlacement, RunEnv, RunLimits } from "./checker.js";
 export type { Diagnostic, DiagReport, Unavailable } from "./report.js";
 
 export interface DiagnoseOptions {
@@ -17,10 +17,16 @@ export interface DiagnoseOptions {
     // How long each compiler run may take and what queue it starts behind; left out, the post-edit hook's 30 s, unqueued. A
     // burst pooled into one run takes the limits of the ask that started it.
     readonly limits?: RunLimits;
+    // Laid over this process's environment for the compiler (checker.ts RunEnv): the sandbox's post-edit hook stamps the
+    // conversation whose edit is checked. ONE RUN, ONE OWNER: a burst pooled into one run is charged to the ask that
+    // started it, and the trailing rerun to the first ask that queued for it, never split, since a process has one
+    // environment. Pooling is kept, rather than a run per asker, because one compiler run is the memory peak.
+    readonly env?: RunEnv;
 }
 
 interface PooledAsk {
     files: Set<string>;
+    env: RunEnv | undefined;
     settle: Promise<DiagReport>;
     resolve: (report: DiagReport) => void;
 }
@@ -54,15 +60,16 @@ const runPooled = async (
     placement: CheckPlacement | undefined,
     files: readonly string[],
     limits: RunLimits | undefined,
+    env: RunEnv | undefined,
 ): Promise<DiagReport> => {
-    const report = await checkProject(tsconfig, files, placement, limits);
+    const report = await checkProject(tsconfig, files, placement, limits, env);
     const flight = flights.get(key);
     const queued = flight?.queued;
     if (queued === undefined) {
         flights.delete(key);
     } else {
         flight!.queued = undefined;
-        flight!.running = runPooled(tsconfig, key, placement, [...queued.files], limits).then(queued.resolve);
+        flight!.running = runPooled(tsconfig, key, placement, [...queued.files], limits, queued.env).then(queued.resolve);
     }
     return report;
 };
@@ -72,11 +79,12 @@ const checkCoalesced = (
     files: readonly string[],
     placement: CheckPlacement | undefined,
     limits: RunLimits | undefined,
+    env: RunEnv | undefined,
 ): Promise<DiagReport> => {
     const key = flightKey(tsconfig, placement);
     const flight = flights.get(key);
     if (flight === undefined) {
-        const running = runPooled(tsconfig, key, placement, files, limits);
+        const running = runPooled(tsconfig, key, placement, files, limits, env);
         flights.set(key, { running, queued: undefined });
         return running;
     }
@@ -85,7 +93,7 @@ const checkCoalesced = (
         const settle = new Promise<DiagReport>((accept) => {
             deliver = accept;
         });
-        flight.queued = { files: new Set(files), settle, resolve: deliver };
+        flight.queued = { files: new Set(files), env, settle, resolve: deliver };
     } else {
         for (const file of files) {
             flight.queued.files.add(file);
@@ -120,7 +128,7 @@ export const diagnose = async (options: DiagnoseOptions): Promise<DiagReport | u
         return undefined;
     }
     const reports = await Promise.all(
-        [...byProject.entries()].map(([tsconfig, files]) => checkCoalesced(tsconfig, files, options.placement, options.limits).then((r) => sliceFor(r, files))),
+        [...byProject.entries()].map(([tsconfig, files]) => checkCoalesced(tsconfig, files, options.placement, options.limits, options.env).then((r) => sliceFor(r, files))),
     );
     return {
         diagnostics: reports.flatMap((r) => r.diagnostics),

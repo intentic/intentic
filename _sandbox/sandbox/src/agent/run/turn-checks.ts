@@ -133,31 +133,62 @@ export const turnChecksNotice = (reports: readonly TurnCheckReport[], sent = tur
 // What the SDK allows a Stop's first step (main-catch-up.ts): a rebase onto the main line, the land's own pre-sync.
 const FIRST_STEP_SECONDS = 120;
 
+// What the SDK allows the daemon's own turn-end type check (agent-diagnostics.ts turnEnd), which runs beside the
+// repositories' checks: its queued compiler run's own 150 s bound, and room to read what the turn changed.
+const TYPE_CHECK_SECONDS = 170;
+
+/** The notice row for what the turn-end type check said back to the agent. */
+const typeCheckNotice = (sent: string): AgentEvent => ({
+    kind: "agent_notice",
+    level: "info",
+    source: TURN_CHECKS_SOURCE,
+    text: "The type check of this turn's changes found errors. Sent to the agent.",
+    sent,
+});
+
 /** The repositories' `turn` checks as a Stop matcher (agent.ts mergeHooks), beside the checklist note
  *  (stop-notes/checklist-close.ts).
- *  Wires no checks for a turn in the shared tree, whose working tree carries everyone's uncommitted work, or for one no
- *  adopted repository declares a `turn` check for. `say` puts the notice row in the turn's transcript. `first` runs
- *  before the checks in the same callback, since the SDK runs a Stop's hooks side by side and it may rebase the tree the
- *  checks read: a reason it answers keeps the turn going, and the checks wait for the Stop that follows. */
+ *  Wires no repository checks for a turn in the shared tree, whose working tree carries everyone's uncommitted work, or
+ *  for one no adopted repository declares a `turn` check for. `say` puts the notice row in the turn's transcript. `first`
+ *  runs before the checks in the same callback, since the SDK runs a Stop's hooks side by side and it may rebase the tree
+ *  the checks read: a reason it answers keeps the turn going, and the checks wait for the Stop that follows. `atTurnEnd`
+ *  is the daemon's own type check of the turn's changes (agent-diagnostics.ts turnEnd), for every turn, run beside the
+ *  repositories' checks and said with them. */
 export const turnCheckHooks = (
     checks: TurnChecks | undefined,
     isolated: boolean,
     say?: (event: AgentEvent) => void,
     first?: () => Promise<string | undefined>,
+    atTurnEnd?: () => Promise<string | undefined>,
 ): TurnCheckHooks => {
     const checking = checks !== undefined && isolated && checks.rules.length > 0;
-    if (!checking && first === undefined) {
+    if (!checking && first === undefined && atTurnEnd === undefined) {
         return {};
     }
     // Once per turn, whatever was found: a second Stop is the model's answer to the first, and asking again would turn
     // a report into a gate. A closure per turn, like every other memory in this hook set.
     let ran = false;
+    const repoReports = async (): Promise<TurnCheckReport[]> => {
+        if (!checking) {
+            return [];
+        }
+        try {
+            return await turnCheckReports(checks);
+        } catch (error) {
+            // Never a failed Stop: a check that cannot be run is no reason to keep the turn from ending.
+            checks.logger.warn({ err: error }, "turn checks: could not run the repositories' turn checks, so the turn ends without them");
+            return [];
+        }
+    };
+    // allow(silent-catch): a type check that cannot run is no finding about the change, and no reason to hold the Stop
+    const typeNote = async (): Promise<string | undefined> => atTurnEnd?.().catch(() => undefined);
+    const repoSeconds = checking ? Math.ceil((checks.rules.length * TURN_CHECK_CEILING_MS) / 1000) : 0;
     return {
         Stop: [
             {
-                // Sized to the checks' own ceilings, so a slow check is reported as one that could not run before the SDK
-                // abandons the hook that waits on it.
-                timeout: (checking ? Math.ceil((checks.rules.length * TURN_CHECK_CEILING_MS) / 1000) : 0) + HOOK_SLACK_SECONDS + (first === undefined ? 0 : FIRST_STEP_SECONDS),
+                // Sized to the checks' own ceilings (the two kinds run side by side), so a slow check is reported as one
+                // that could not run before the SDK abandons the hook that waits on it.
+                timeout: Math.max(repoSeconds, atTurnEnd === undefined ? 0 : TYPE_CHECK_SECONDS) + HOOK_SLACK_SECONDS + (first === undefined ? 0 : FIRST_STEP_SECONDS),
                 hooks: [
                     async (input) => {
                         if (input.hook_event_name !== "Stop") {
@@ -167,22 +198,19 @@ export const turnCheckHooks = (
                         if (reason !== undefined) {
                             return { decision: "block", reason };
                         }
-                        if (!checking || ran) {
+                        if (ran) {
                             return {};
                         }
                         ran = true;
-                        try {
-                            const reports = await turnCheckReports(checks);
-                            if (reports.length === 0) {
-                                return {};
-                            }
+                        const [reports, types] = await Promise.all([repoReports(), typeNote()]);
+                        if (reports.length > 0) {
                             say?.(turnChecksNotice(reports));
-                            return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: turnChecksNote(reports) } };
-                        } catch (error) {
-                            // Never a failed Stop: a check that cannot be run is no reason to keep the turn from ending.
-                            checks.logger.warn({ err: error }, "turn checks: could not run the repositories' turn checks, so the turn ends without them");
-                            return {};
                         }
+                        if (types !== undefined) {
+                            say?.(typeCheckNotice(types));
+                        }
+                        const notes = [reports.length === 0 ? undefined : turnChecksNote(reports), types].filter((note) => note !== undefined);
+                        return notes.length === 0 ? {} : { hookSpecificOutput: { hookEventName: "Stop", additionalContext: notes.join("\n\n") } };
                     },
                 ],
             },

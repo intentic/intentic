@@ -38,59 +38,158 @@ export function useLiveMetrics(): ComputedRef<SandboxMetrics | undefined> {
     return computed(() => (showLiveMetrics.value ? query.data.value : undefined));
 }
 
+// THE ONE MEMORY FIGURE (2026-12-15): what a process holds is its resident memory plus what it has swapped out, as the
+// daemon's top list and its minute log count it. RSS alone under-read a sandbox that had pushed gigabytes to swap. A
+// daemon older than per-process swap sends none, and its figures read as resident alone.
+// compat(daemon<1.453.0): the groups' per-process swapBytes
+export const heldBytes = (group: { readonly rssBytes: number; readonly swapBytes?: number | undefined }): number => group.rssBytes + (group.swapBytes ?? 0);
+
 export interface RoleShare {
     readonly role: ProcessRole;
-    readonly rssBytes: number;
+    readonly memoryBytes: number;
 }
 
 // The kinds holding the most memory, heaviest first; what "memory by kind" names before it runs out of room.
 export const heaviestRoles = (roles: SandboxMetrics[`roles`], limit: number): RoleShare[] =>
     PROCESS_ROLES.flatMap((role) => {
         const group = roles[role];
-        return group === undefined || group.rssBytes === 0 ? [] : [{ role, rssBytes: group.rssBytes }];
+        const memoryBytes = group === undefined ? 0 : heldBytes(group);
+        return memoryBytes === 0 ? [] : [{ role, memoryBytes }];
     })
-        .toSorted((left, right) => right.rssBytes - left.rssBytes)
+        .toSorted((left, right) => right.memoryBytes - left.memoryBytes)
         .slice(0, limit);
 
 // WHAT A CARD HOLDS, NOT WHAT ONE CONVERSATION DOES. The daemon measures per conversation (each process is stamped with the
 // conversation it works for), but the board draws a family as one card: the children a conversation spawned and their
-// children, the fresh sessions opened on its work, a workflow run's steps. Each of those has processes of its own, so a
-// card that read only its own conversation's entry said an orchestrator with four working children held what its one
-// runtime process did. Here every conversation's figures fold into the card it is drawn under (`cardOf`, which the board's
-// own fold answers: models/fleet/board/metricsCards.ts), so the card and the panel's list say what the family holds, and
-// only what stands as a card of its own on the board is counted on its own. A subagent the runtime ran in-process needs no
-// folding: it is the parent's own process.
+// children, the fresh sessions opened on its work, a workflow run's steps. Every conversation's figures fold into the card
+// it is drawn under (`cardOf`, which the board's own fold answers: models/fleet/board/metricsCards.ts).
+//
+// SUBAGENTS ROLL UP (2026-12-15). A subagent that stands as a card of its own (it owes a land, say) keeps its own figure,
+// and its whole tree counts on the card of the conversation that spawned it too (`spawnParentOf`), transitively: an
+// orchestrator's card says what everything it started holds, whichever cards those are drawn on. So a card has two
+// figures: its own (its conversation, and what rides it without being its subagent: a run's steps, an automation's earlier
+// runs) and its total with every subagent. Only cards no other card counts (`parent` undefined) are summed anywhere, so
+// the panel's list and what no conversation accounts for add up to every process (`processTotal`). A subagent the runtime
+// ran in-process needs no folding: it is the parent's own process.
 
-// One card's share of a reading: its conversation's processes and those of everything grouped under it.
-export interface CardUsage {
-    readonly rssBytes: number;
-    // Undefined while none of its conversations has a CPU figure yet (a first reading).
+// What a group of processes holds and uses.
+export interface Held {
+    readonly memoryBytes: number;
+    // Undefined while none of it has a CPU figure yet (a first reading).
     readonly cpuPercent: number | undefined;
     readonly processes: number;
-    // The grouped conversations besides the card's own that hold processes now, and what they hold between them.
-    readonly grouped: number;
-    readonly groupedRssBytes: number;
 }
+
+// One card's share of a reading: with its subagents, and its own alone.
+export interface CardUsage extends Held {
+    readonly own: Held;
+    // The subagent conversations counted besides its own that hold processes now.
+    readonly subagents: number;
+    // The card whose subagent this card's conversation is, which counts it too; undefined for a card no other counts.
+    readonly parent: string | undefined;
+}
+
+const NOTHING: Held = { memoryBytes: 0, cpuPercent: undefined, processes: 0 };
+
+const plus = (left: Held, right: Held): Held => ({
+    memoryBytes: left.memoryBytes + right.memoryBytes,
+    cpuPercent: right.cpuPercent === undefined ? left.cpuPercent : (left.cpuPercent ?? 0) + right.cpuPercent,
+    processes: left.processes + right.processes,
+});
 
 // A workflow run's card, keyed apart from any conversation's id, since a run is a card with no conversation of its own.
 export const runCardKey = (runId: string): string => `run:${runId}`;
 
-// Every card's usage, by the card each conversation is drawn under; a conversation no card groups is its own card.
-export const cardUsages = (sessions: SandboxMetrics[`sessions`], cardOf: (conversationId: string) => string = (id) => id): Map<string, CardUsage> => {
-    const cards = new Map<string, CardUsage>();
+// What one card holds of its own drawing: its own work, its subagents drawn on it (a spawned child riding its parent's
+// card), and how many of each hold processes now.
+interface Fold {
+    own: Held;
+    riders: Held;
+    conversations: number;
+    subagents: number;
+}
+
+type CardOf = (conversationId: string) => string;
+type SpawnParentOf = (key: string) => string | undefined;
+
+const foldSessions = (sessions: SandboxMetrics[`sessions`], cardOf: CardOf, spawnParentOf: SpawnParentOf): Map<string, Fold> => {
+    const folds = new Map<string, Fold>();
     for (const [id, session] of Object.entries(sessions)) {
         const card = cardOf(id);
-        const held = cards.get(card) ?? { rssBytes: 0, cpuPercent: undefined, processes: 0, grouped: 0, groupedRssBytes: 0 };
-        const own = card === id;
-        cards.set(card, {
-            rssBytes: held.rssBytes + session.rssBytes,
-            cpuPercent: session.cpuPercent === undefined ? held.cpuPercent : (held.cpuPercent ?? 0) + session.cpuPercent,
-            processes: held.processes + session.processes,
-            grouped: held.grouped + (own ? 0 : 1),
-            groupedRssBytes: held.groupedRssBytes + (own ? 0 : session.rssBytes),
-        });
+        const fold = folds.get(card) ?? { own: NOTHING, riders: NOTHING, conversations: 0, subagents: 0 };
+        folds.set(card, fold);
+        const held: Held = { memoryBytes: heldBytes(session), cpuPercent: session.cpuPercent, processes: session.processes };
+        const spawner = spawnParentOf(id);
+        if (spawner !== undefined && id !== card && cardOf(spawner) === card) {
+            fold.riders = plus(fold.riders, held);
+            fold.subagents += 1;
+        } else {
+            fold.own = plus(fold.own, held);
+            fold.conversations += 1;
+        }
     }
-    return cards;
+    return folds;
+};
+
+// The card each card's conversation was spawned from, where that is another card, up to cards nothing spawned; an
+// ancestor holding nothing of its own is named too, since what its subagents hold is its to show. A record naming its
+// own descendant as its spawner would close a loop: the card that closes it counts on no other.
+const cardParents = (cards: readonly string[], cardOf: CardOf, spawnParentOf: SpawnParentOf): Map<string, string> => {
+    const parents = new Map<string, string>();
+    const pending = [...cards];
+    for (let card = pending.pop(); card !== undefined; card = pending.pop()) {
+        const spawner = spawnParentOf(card);
+        const parent = spawner === undefined ? undefined : cardOf(spawner);
+        if (parent !== undefined && parent !== card && !parents.has(card)) {
+            parents.set(card, parent);
+            pending.push(parent);
+        }
+    }
+    for (const card of parents.keys()) {
+        const seen = new Set([card]);
+        for (let up = parents.get(card); up !== undefined && !seen.has(up); up = parents.get(up)) {
+            seen.add(up);
+            if (parents.get(up) === card) {
+                parents.delete(card);
+            }
+        }
+    }
+    return parents;
+};
+
+// Every card's usage, by the card each conversation is drawn under; a conversation no card groups is its own card.
+// `spawnParentOf` names the conversation that spawned one (by conversation id, or a run's runCardKey), where the board
+// knows it.
+export const cardUsages = (sessions: SandboxMetrics[`sessions`], cardOf: CardOf = (id) => id, spawnParentOf: SpawnParentOf = () => undefined): Map<string, CardUsage> => {
+    const folds = foldSessions(sessions, cardOf, spawnParentOf);
+    const parents = cardParents([...folds.keys()], cardOf, spawnParentOf);
+    const childrenOf = new Map<string, string[]>();
+    for (const [card, parent] of parents) {
+        childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), card]);
+    }
+    const usages = new Map<string, CardUsage>();
+    const usageOf = (card: string): CardUsage => {
+        const done = usages.get(card);
+        if (done !== undefined) {
+            return done;
+        }
+        const fold = folds.get(card) ?? { own: NOTHING, riders: NOTHING, conversations: 0, subagents: 0 };
+        let total = plus(fold.own, fold.riders);
+        let subagents = fold.subagents;
+        for (const child of childrenOf.get(card) ?? []) {
+            const below = usageOf(child);
+            total = plus(total, below);
+            // The child card's own conversations are this card's subagents, and so is everything that card counts.
+            subagents += below.subagents + (folds.get(child)?.conversations ?? 0);
+        }
+        const usage: CardUsage = { ...total, own: fold.own, subagents, parent: parents.get(card) };
+        usages.set(card, usage);
+        return usage;
+    };
+    for (const card of new Set([...folds.keys(), ...parents.values()])) {
+        usageOf(card);
+    }
+    return usages;
 };
 
 // The board's cards as the reading folds into them, with what the panel needs to name and open a run's card. Provided
@@ -115,20 +214,57 @@ export interface SessionShare extends CardUsage {
     readonly id: string;
 }
 
-// The cards holding the most memory, heaviest first, the busier on CPU first where two hold the same: what "By session"
-// lists, which answers where the memory went in one look instead of a scan across three lanes of cards.
+// The cards no other card counts, with everything under them, heaviest first, the busier on CPU first where two hold
+// the same: what "By session" lists, which answers where the memory went in one look instead of a scan across three
+// lanes of cards, and counts each process once.
 export const heaviestSessions = (usage: ReadonlyMap<string, CardUsage>): SessionShare[] =>
     [...usage]
+        .filter(([, card]) => card.parent === undefined)
         .map(([id, card]) => ({ id, ...card }))
-        .toSorted((left, right) => right.rssBytes - left.rssBytes || (right.cpuPercent ?? 0) - (left.cpuPercent ?? 0));
+        .toSorted((left, right) => right.memoryBytes - left.memoryBytes || (right.cpuPercent ?? 0) - (left.cpuPercent ?? 0));
+
+// What no card accounts for, and every process: the reading's own split, from a daemon that sends it.
+// compat(daemon<1.400.0): `unattributed` and `processTotal` on the metrics reading
+export interface Rest extends Held {
+    readonly daemon: Held;
+    readonly shared: Held;
+    readonly unstamped: Held & { readonly programs: readonly { readonly program: string; readonly memoryBytes: number }[] };
+    // Conversations this reader is not shown, summed by the daemon.
+    readonly hidden: Held | undefined;
+}
+
+const heldOf = (group: { readonly rssBytes: number; readonly swapBytes?: number | undefined; readonly cpuPercent?: number | undefined; readonly processes: number }): Held => ({
+    memoryBytes: heldBytes(group),
+    cpuPercent: group.cpuPercent,
+    processes: group.processes,
+});
+
+export const restOf = (reading: SandboxMetrics): Rest | undefined => {
+    const rest = reading.unattributed;
+    if (rest === undefined) {
+        return undefined;
+    }
+    const parts = { daemon: heldOf(rest.daemon), shared: heldOf(rest.shared), unstamped: heldOf(rest.unstamped) };
+    const hidden = rest.hidden === undefined ? undefined : heldOf(rest.hidden);
+    return {
+        ...[parts.daemon, parts.shared, parts.unstamped, hidden ?? NOTHING].reduce(plus, NOTHING),
+        ...parts,
+        unstamped: { ...parts.unstamped, programs: rest.unstamped.programs.map((each) => ({ program: each.program, memoryBytes: heldBytes(each) })) },
+        hidden,
+    };
+};
+
+// Every process in the sandbox, the daemon included: what the cards and the rest add up to.
+export const allProcessesOf = (reading: SandboxMetrics): Held | undefined =>
+    reading.processTotal === undefined ? undefined : heldOf(reading.processTotal);
 
 // A conversation holding this share of the sandbox's memory limit is heavy: its figure is tinted on its card and in the
 // panel. Memory, not CPU, since memory is what runs out (the gate that holds a turn and the kernel's OOM killer both
 // read it), while a busy CPU only makes work queue.
 export const HEAVY_SESSION_SHARE = 0.25;
 
-export const sessionHeavy = (rssBytes: number, sandbox: SandboxMetrics[`sandbox`]): boolean =>
-    sandbox.memoryLimitBytes > 0 && rssBytes >= HEAVY_SESSION_SHARE * sandbox.memoryLimitBytes;
+export const sessionHeavy = (memoryBytes: number, sandbox: SandboxMetrics[`sandbox`]): boolean =>
+    sandbox.memoryLimitBytes > 0 && memoryBytes >= HEAVY_SESSION_SHARE * sandbox.memoryLimitBytes;
 
 // Past this share of a limit, a figure is worth the reader's attention before the kernel decides for them.
 export const NEAR_LIMIT = 0.9;

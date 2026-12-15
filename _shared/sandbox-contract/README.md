@@ -204,6 +204,8 @@ flowchart LR
   `globMatcher` in `src/policy/search-globs.ts` matches a "files to include" glob as Bun.Glob does, so the daemon and
   the desktop folder server admit the same files; `compareVersions` in `src/state/versions.ts` orders versions as
   semver does, a release above its own prereleases.
+- `src/protocol/stream-mux.ts` is the wire of the editor's socket of channels (`GET /system/mux`, 2026-12-15): what
+  each side sends, the binary body frame, and the limits both ends hold.
 - The wire no oRPC route carries is defined by the Rust crates that speak it (`_sandbox/netd/crates`): `tunnel` (the
   `/tunnel/v2` door, its headers and lanes, the stream multiplexer, close codes, liveness, ALPN and the transports an
   edge declares; what the daemon announces as its transfers is `protocol/tunnel-bulk.ts`, held to the edge's reading by

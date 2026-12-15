@@ -16,7 +16,7 @@ import {
 } from "@intentic/constants/memory-room";
 import type { Logger } from "pino";
 import type { PerfTracker } from "../system/resources/perf.js";
-import { WORKLOAD_ENV } from "../seams/workload-stamp.js";
+import { ownerOf } from "../seams/workload-stamp.js";
 import { noteTurnWait } from "../seams/turn-time/turn-waits.js";
 import { LOCAL_SOCKET_SERVER } from "../http/local-socket-server.js";
 import type { Admission, BudgetSnapshot, ResourceBudget, ShortEnding } from "./resource-budget.js";
@@ -157,8 +157,7 @@ const askedOf = async (budget: ResourceBudget, workload: RoomWorkload, params: U
 const turnOwnerOf = async (pid: number): Promise<string | undefined> => {
     // allow(silent-catch): a process that cannot be read is no turn's; its wait is only logged
     const environ = await readFile(`/proc/${pid}/environ`, "latin1").catch(() => "");
-    const stamp = `${WORKLOAD_ENV}=`;
-    const owner = environ.split("\0").find((entry) => entry.startsWith(stamp))?.slice(stamp.length);
+    const owner = ownerOf(environ);
     return owner === "" ? undefined : owner;
 };
 

@@ -137,16 +137,18 @@ export interface RgRun {
     readonly stderr: string;
 }
 
-// One rg child, its stdout read a line at a time until `onLine` answers false, when the child is killed.
+// One rg child, its stdout read a line at a time until `onLine` answers false, when the child is killed. `env` is laid
+// over this process's environment for it.
 export const runRg = (
     rgPath: string,
     root: string,
     args: readonly string[],
     signal: AbortSignal | undefined,
     onLine: (line: string) => boolean,
+    env?: Readonly<Record<string, string>>,
 ): Promise<RgRun> =>
     new Promise<RgRun>((resolve, reject) => {
-        const child = spawn(rgPath, args, { cwd: root, signal });
+        const child = spawn(rgPath, args, { cwd: root, signal, env: env === undefined ? process.env : { ...process.env, ...env } });
         // Nothing is ever searched from stdin; closed at once, a `-` among the paths reads as empty.
         child.stdin.end();
         let stopped = false;

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { ownerStamp } from "../../seams/workload-stamp.js";
 
 // A manifest edit and its lockfile must leave the worktree in the same patch: reconciled here, before the land commits
 // the remainder, for a turn that edited a manifest by hand rather than through its package manager. Runs only when the
@@ -19,14 +20,23 @@ export type LockfileReconciliation = { readonly outcome: "current" | "regenerate
 
 export type InstallRunner = (dir: string) => Promise<void>;
 
-const defaultInstall: InstallRunner = async (dir) => {
-    await promisify(execFile)("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], {
-        cwd: dir,
-        timeout: RESOLVE_TIMEOUT_MS,
-        env: { ...process.env, CI: "1", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" },
-        maxBuffer: 16 * 1024 * 1024,
-    });
-};
+// `owner` is the conversation landing: the resolution is its work, counted on its card (ownerStamp, by name alone).
+export const lockfileInstall =
+    (owner?: string): InstallRunner =>
+    async (dir) => {
+        const env: NodeJS.ProcessEnv = { ...process.env, CI: "1", COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" };
+        if (owner !== undefined) {
+            Object.assign(env, ownerStamp(owner));
+        }
+        await promisify(execFile)("pnpm", ["install", "--lockfile-only", "--ignore-scripts"], {
+            cwd: dir,
+            timeout: RESOLVE_TIMEOUT_MS,
+            env,
+            maxBuffer: 16 * 1024 * 1024,
+        });
+    };
+
+const defaultInstall: InstallRunner = lockfileInstall();
 
 // Every path the delta touches: the dirty tree, plus what the commits since `from` changed.
 const changedPaths = async (dir: string, from: string | undefined, git: GitRunner): Promise<string[]> => {

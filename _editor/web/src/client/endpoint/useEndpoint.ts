@@ -1,7 +1,20 @@
 import { computed, ref, shallowRef } from "vue";
-import { couldBeOnThisMachine, type Endpoint, probeEndpoint, shortcutFailedAlone, sandboxIdOf, selectEndpoint, settledEndpoint } from "./endpoint";
+import {
+    couldBeOnThisMachine,
+    type Endpoint,
+    PLAIN_HTTP_REPROBE_FLOOR_MS,
+    plainHttpStandsMs,
+    probeEndpoint,
+    shortcutFailedAlone,
+    sandboxIdOf,
+    selectEndpoint,
+    settledEndpoint,
+} from "./endpoint";
 import { shortcutAnswer, useLocalShortcut } from "./localShortcut";
-import { measuredProtocol, setStreamCapacity, setStreamOverflow, setStreamScope, streamPermits } from "../../lib/streamBudget";
+import { STREAM_MUX_ROUTE } from "@intentic/sandbox-contract/protocol/stream-mux";
+import { measuredProtocol, setStreamCapacity, setStreamCarrier, setStreamOverflow, setStreamScope, streamCapacity, streamPermits } from "../../lib/streamBudget";
+import { carriesStreams, driveStreamMux, muxSettled } from "../transport/muxCarrier";
+import { supportsRoute } from "../sandbox/useDaemonRoutes";
 import { useSandbox } from "../sandbox/useSandbox";
 import { rememberedLocalId } from "../directory/deviceDirectory";
 import { rememberRoute } from "./onThisComputer";
@@ -80,11 +93,26 @@ const activeKind = (): Endpoint[`kind`] => {
     const id = activeSandboxId.value;
     return (id === undefined ? undefined : endpoints.value.get(id)?.kind) ?? `public`;
 };
-setStreamCapacity((stream) => streamPermits(activeKind(), measuredProtocol(daemonBase.value), stream));
+// The address in use when the browser does not multiplex to it (plain-HTTP loopback; the certified name under WebKit),
+// and the daemon has not said it lacks the socket: the window carries its streams and calls on one WebSocket there
+// (client/transport/muxCarrier.ts), and while that is open nothing is rationed. Until it opens, or once it fails, the
+// streams take permits as before.
+const unmultiplexedBase = (): string | undefined => {
+    const base = daemonBase.value;
+    return base !== undefined && streamCapacity(activeKind(), measuredProtocol(base)) !== Number.POSITIVE_INFINITY && supportsRoute(STREAM_MUX_ROUTE)
+        ? base
+        : undefined;
+};
+driveStreamMux(unmultiplexedBase);
+setStreamCapacity((stream) =>
+    carriesStreams(daemonBase.value) ? Number.POSITIVE_INFINITY : streamPermits(activeKind(), measuredProtocol(daemonBase.value), stream),
+);
+setStreamCarrier((signal) => muxSettled(daemonBase.value, signal));
 setStreamScope(() => daemonBase.value ?? `unaddressed`);
 // A pool fills on the certified loopback name only where the browser is not known to multiplex there (WebKitGTK speaks
 // HTTP/1.1 to it): new streams move to the tunnel, which does. Plain HTTP loopback is chosen only when the tunnel failed
-// its probe, so it has nowhere to send them: it re-probes for a better address at once, and the stream waits its turn.
+// its probe, so it has nowhere to send them: it asks for a better address at once (plainHttpStarve), and the stream
+// waits its turn.
 setStreamOverflow(() => {
     const id = activeSandboxId.value;
     if (id === undefined) {
@@ -97,13 +125,63 @@ setStreamOverflow(() => {
     }
     if (kind === `local-insecure`) {
         starvedOn.value = id;
-        resolvedAt.delete(id);
+        plainHttpStarve(id);
     }
     return false;
 });
 
 // When each sandbox's endpoint resolved; `settledEndpoint` (endpoint.ts) ages a provisional one out with it.
 const resolvedAt = new Map<string, number>();
+
+/* THE PLAIN-HTTP LADDER (endpoint.ts plainHttpStandsMs), per sandbox: how many probes in a row chose plain HTTP, and
+   whether a stream starved on its pool since the last probe, which cuts the wait to the floor. A starve used to delete
+   the answer's timestamp instead, which `settledEndpoint` reads as "just now": the route then read as settled on every
+   later resolve and was never asked about again, leaving the window on HTTP/1.1 for the page's life (2026-12-15). One
+   timer for the window, since only the active sandbox is resolved; every ask goes through `resolve`, whose one probe in
+   flight per sandbox the rest wait on. */
+const plainHttpFound = new Map<string, number>();
+const plainHttpStarved = new Set<string>();
+let plainHttpReprobe: ReturnType<typeof setTimeout> | undefined;
+
+// How long `id`'s plain-HTTP answer stands before the route is asked again.
+const plainHttpStands = (id: string): number =>
+    plainHttpStarved.has(id) ? PLAIN_HTTP_REPROBE_FLOOR_MS : plainHttpStandsMs(plainHttpFound.get(id) ?? 1);
+
+// Arms the window's one re-ask for when the active sandbox's plain-HTTP answer has stood its time; nothing on any other
+// route, or for a sandbox no longer active.
+const armPlainHttpReprobe = (id: string): void => {
+    clearTimeout(plainHttpReprobe);
+    plainHttpReprobe = undefined;
+    if (id !== activeSandboxId.value || endpoints.value.get(id)?.kind !== `local-insecure`) {
+        return;
+    }
+    const left = (resolvedAt.get(id) ?? Date.now()) + plainHttpStands(id) - Date.now();
+    // allow(product-polling): nothing announces a better route coming back (the tunnel healing, a stalled sandbox
+    // answering again); armed only while plain HTTP is in use, backing off to a minute, gone the moment the route changes,
+    // and brought forward by a starved stream, the one event that says the wait costs something.
+    // allow(silent-catch): a probe that could not run leaves the route as it was, and the next frame or starve asks again.
+    plainHttpReprobe = setTimeout(() => void resolve().catch(() => undefined), Math.max(0, left));
+};
+
+// A stream waited on plain HTTP's full pool: the route is asked again now, or once the last probe is the floor old.
+const plainHttpStarve = (id: string): void => {
+    plainHttpStarved.add(id);
+    // allow(silent-catch): a probe that could not run leaves the route as it was, and the stream's next wait asks again.
+    void resolve().catch(() => undefined);
+};
+
+// A probe for `id` chose `chosen` where `before` stood: the ladder climbs while it keeps choosing the same plain address
+// and starts over on any other answer; a starve that asked early has had its answer.
+const climbPlainHttp = (id: string, before: Endpoint | undefined, chosen: Endpoint): void => {
+    plainHttpStarved.delete(id);
+    const again = chosen.kind === `local-insecure` && before?.kind === `local-insecure` && before.base === chosen.base;
+    if (chosen.kind === `local-insecure`) {
+        plainHttpFound.set(id, again ? (plainHttpFound.get(id) ?? 1) + 1 : 1);
+    } else {
+        plainHttpFound.delete(id);
+    }
+    armPlainHttpReprobe(id);
+};
 
 // Qualifies the active sandbox's fastest address; safe to call on every reconnect or frame since it short-circuits
 // once settled and coalesces concurrent callers.
@@ -112,14 +190,13 @@ const resolve = async (): Promise<void> => {
     const url = daemonUrl.value;
     const sandbox = active.value;
     const now = Date.now();
-    if (
-        id === undefined ||
-        sandbox === undefined ||
-        url === undefined ||
-        url === `` ||
-        settledEndpoint(endpoints.value.get(id), resolvedAt.get(id), now) ||
-        demotionHolds(id, now)
-    ) {
+    if (id === undefined || sandbox === undefined || url === undefined || url === `` || demotionHolds(id, now)) {
+        return;
+    }
+    if (settledEndpoint(endpoints.value.get(id), resolvedAt.get(id), now, plainHttpStands(id))) {
+        // Plain HTTP still standing: its re-ask is armed for when it stops (after a sandbox switch, or a starve inside the
+        // floor, nothing else would arm it).
+        armPlainHttpReprobe(id);
         return;
     }
     // Avoids asking about a shortcut that cannot exist for this browser; also checked inside `candidatesFor`.
@@ -152,9 +229,11 @@ const resolve = async (): Promise<void> => {
         });
         // Written under the id probed for, not whatever is active now, in case the sandbox switched mid-probe.
         if (!demotionHolds(id, Date.now())) {
+            const before = endpoints.value.get(id);
             // Stamped even when the answer is unchanged, so a still-missing certificate still buys another interval.
             resolvedAt.set(id, Date.now());
             endpoints.value = new Map(endpoints.value).set(id, endpoint);
+            climbPlainHttp(id, before, endpoint);
             // Kept past this visit, so the switcher's other rows can still say which sandboxes run here.
             rememberRoute(id, endpoint);
             // A better route is a fresh start: plain HTTP again later has to make a stream wait again to be said.

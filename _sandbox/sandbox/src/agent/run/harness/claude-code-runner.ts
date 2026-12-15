@@ -35,7 +35,7 @@ import { browserSessionHooks } from "../../../browser/sessions/browser-session-h
 import { depsNoticeHooks } from "../../tools/notices/agent-deps.js";
 import { searchNoticeHooks } from "../../verification/agent-search.js";
 import { searchProbeHooks } from "../../verification/search-probe-hooks.js";
-import { editDiagnosticsHooks } from "../../verification/agent-diagnostics.js";
+import { editDiagnostics, type EditDiagnostics } from "../../verification/agent-diagnostics.js";
 import { createShellEditTracker } from "../../tools/agent-shell-edits.js";
 import { EDIT_TOOL_NAMES } from "../../../rules/edit-tools.js";
 import { installSteeringHooks } from "../../providers/agent-installs.js";
@@ -428,8 +428,8 @@ const commandGate = (request: HarnessRequest, push: (event: AgentEvent) => void,
         outwardCommands: request.policy.outwardCommands,
     });
 
-const landableHooks = (request: HarnessRequest, push: (event: AgentEvent) => void, quiet: () => Promise<boolean>) => [
-    namedHooks("turn-checks", turnCheckHooks(request.hooks.turnChecks, ownWorktree(request.spec.isolation), push, stopCatchUp(request.hooks.catchUp, push))),
+const landableHooks = (request: HarnessRequest, push: (event: AgentEvent) => void, quiet: () => Promise<boolean>, typeCheck: EditDiagnostics["turnEnd"]) => [
+    namedHooks("turn-checks", turnCheckHooks(request.hooks.turnChecks, ownWorktree(request.spec.isolation), push, stopCatchUp(request.hooks.catchUp, push), typeCheck)),
     namedHooks("main-catch-up", catchUpHooks(request.hooks.catchUp, quiet, push)),
 ];
 
@@ -449,6 +449,18 @@ const baseOptions = (
 ): Options => {
     // This turn's outside-content bit, set once here; the wrap hook sets it, the gate reads it per command.
     const taint = createTurnTaint(request.policy.outsideWake);
+    // The per-edit checks and the turn-end type check, placed by the turn's isolation, since an anchored turn's
+    // dependencies exist only inside its own namespace. The checks they start are this conversation's work, counted on
+    // its card.
+    const diagnostics = editDiagnostics(
+        request.spec.isolation,
+        undefined,
+        undefined,
+        request.hooks.dirtyFiles === undefined ? undefined : createShellEditTracker(request.hooks.dirtyFiles),
+        request.hooks.editReviewers ?? [],
+        undefined,
+        request.spec.conversationId,
+    );
     // Published for consult sites outside this generator (wallet gate, host bridge); cleared when the turn settles.
     if (request.spec.conversationId !== undefined) {
         publishTurnTaint(request.spec.conversationId, taint, request.policy.unattended === true);
@@ -500,7 +512,7 @@ const baseOptions = (
                 ...policyBoundaryHooks(request.policy),
                 ...sessionHooks(request.spec, request.hooks.children),
                 // What keeps an isolated turn's work landable: the main line caught up, the repositories' `turn` checks.
-                ...landableHooks(request, push, quiet),
+                ...landableHooks(request, push, quiet, diagnostics.turnEnd),
                 // Refuses a mid-turn edit that would change which settings or skill hooks run, which the CLI applies live.
                 namedHooks("settings-hook-gate", settingsHookChangeHooks(request)),
                 // Apply worktree redirection only when no anchor already resolves paths.
@@ -510,7 +522,7 @@ const baseOptions = (
                 // One-time advisories: rg vs grep and an empty result (never rewritten, the regex dialects disagree).
                 namedHooks("search-notice", searchNoticeHooks()),
                 // An empty Grep says what one changed switch would have found, asked where the turn's files are.
-                namedHooks("search-probes", searchProbeHooks(request.spec.isolation)),
+                namedHooks("search-probes", searchProbeHooks(request.spec.isolation, undefined, request.spec.conversationId)),
                 // Registers a watchable session the moment a browser call launches Chromium; the MCP owns its lifecycle.
                 request.tools.browserPorts !== undefined
                     ? namedHooks("browser-sessions", browserSessionHooks(
@@ -526,15 +538,8 @@ const baseOptions = (
                 // Drawn in the chat after a call: a connected MCP server's app (mcp-apps.ts), a review's findings (review-findings.ts).
                 namedHooks("apps", appHooks(request, push)),
                 namedHooks("reviews", reviewHooks(push)),
-                // Placed by the turn's isolation, since an anchored turn's dependencies exist only inside its own
-                // namespace.
-                namedHooks("edit-diagnostics", editDiagnosticsHooks(
-                    request.spec.isolation,
-                    undefined,
-                    undefined,
-                    request.hooks.dirtyFiles === undefined ? undefined : createShellEditTracker(request.hooks.dirtyFiles),
-                    request.hooks.editReviewers ?? [],
-                )),
+                // The per-edit checks; their turn-end type check is said from the turn-checks Stop above.
+                namedHooks("edit-diagnostics", diagnostics.hooks),
                 // Flags a failing test/build caused by a genuinely missing package, checked first; asked of the main
                 // checkout.
                 namedHooks("deps-notice", depsNoticeHooks(request.hooks.dependencyIssue ?? (async () => undefined), request.policy.dependencyInstallAllowed === true)),

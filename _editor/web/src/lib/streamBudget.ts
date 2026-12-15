@@ -1,8 +1,10 @@
+import { shallowRef, watch } from "vue";
 import type { EndpointKind } from "../client/endpoint/endpoint";
 
 // Caps concurrent long-lived streams (`/events`, `/agent/attach`) per origin so they cannot exhaust the browser's
 // 6-connection HTTP/1.1 limit and starve ordinary requests. Inert wherever the connection is known to multiplex (h2,
-// h3); binds wherever it is known not to, and on a loopback route whose protocol is not known yet.
+// h3), and wherever the window's socket carries the streams instead (client/transport/muxCarrier.ts); binds wherever
+// neither holds, and on a loopback route whose protocol is not known yet.
 
 // HTTP/1.1's per-origin connection ceiling; not configurable.
 const HTTP1_CONNECTIONS_PER_ORIGIN = 6;
@@ -50,6 +52,9 @@ export const streamCapacity = (kind: EndpointKind | undefined, protocol: string 
 // (a cross-origin response without Timing-Allow-Origin) says nothing and is skipped. Fed by an observer rather than
 // read from the timeline, which stops recording at its 250-entry buffer within minutes of a busy window.
 const protocols = new Map<string, string>();
+// Bumped whenever an origin's protocol is first heard or changes, so a reading of `measuredProtocol` inside a watch (a
+// stream waiting unwatched, below) hears a route found to multiplex after all. Not on every timed response: most repeat.
+const protocolsHeard = shallowRef(0);
 
 export const recordProtocols = (entries: readonly Pick<PerformanceResourceTiming, `name` | `nextHopProtocol`>[]): void => {
     for (const entry of entries) {
@@ -57,7 +62,11 @@ export const recordProtocols = (entries: readonly Pick<PerformanceResourceTiming
             continue;
         }
         try {
-            protocols.set(new URL(entry.name).origin, entry.nextHopProtocol);
+            const origin = new URL(entry.name).origin;
+            if (protocols.get(origin) !== entry.nextHopProtocol) {
+                protocols.set(origin, entry.nextHopProtocol);
+                protocolsHeard.value += 1;
+            }
             // allow(silent-catch): an entry without a URL for a name cannot say anything about an origin.
         } catch {
             continue;
@@ -77,6 +86,8 @@ export const measuredProtocol = (base: string | undefined): string | undefined =
     if (base === undefined) {
         return undefined;
     }
+    // Read for the dependency alone: a watch over this answer runs again once the origin's protocol is heard.
+    void protocolsHeard.value;
     try {
         return protocols.get(new URL(base).origin);
         // allow(silent-catch): a malformed endpoint is unknown, which keeps the HTTP/1.1 reserve on loopback.
@@ -89,7 +100,8 @@ export const measuredProtocol = (base: string | undefined): string | undefined =
 export const streamPermits = (kind: EndpointKind | undefined, protocol: string | undefined, stream: StreamKind): number =>
     streamCapacity(kind, protocol) === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : POOLS[stream];
 
-// Re-read on every acquire/release, not snapshotted: the endpoint can change under a running stream.
+// Re-read on every acquire/release, not snapshotted: the endpoint can change under a running stream. Also read inside a
+// watch (a claimed stream waiting unwatched, below), so a reading built on refs (useEndpoint's) is heard as it changes.
 let permitsOf: (stream: StreamKind) => number = () => Number.POSITIVE_INFINITY;
 
 export const setStreamCapacity = (read: (stream: StreamKind) => number): void => {
@@ -101,6 +113,15 @@ let scopeOf: () => string = () => `default`;
 
 export const setStreamScope = (read: () => string): void => {
     scopeOf = read;
+};
+
+// A carrier that multiplexes on its way to the address in use (the window's socket being dialled: client/transport/
+// muxCarrier.ts), which a stream waits a moment for before it is rationed: carried on it, it holds none of HTTP/1.1's six
+// for its life. Undefined when none is on its way.
+let carrierComing: (signal: AbortSignal | undefined) => Promise<void> | undefined = () => undefined;
+
+export const setStreamCarrier = (coming: (signal: AbortSignal | undefined) => Promise<void> | undefined): void => {
+    carrierComing = coming;
 };
 
 // Called when a window can't be admitted. True means the caller moved to an alternate transport.
@@ -232,12 +253,59 @@ const aborted = (signal: AbortSignal | undefined): boolean => signal?.aborted ==
 
 /** What a stream says of itself when it asks for a permit; a stream that says nothing never yields and never takes. */
 export interface StreamClaim {
-    // Whether somebody is looking at what it carries now; read whenever a permit is contested, since that moves.
+    // Whether somebody is looking at what it carries now. Read whenever a permit is contested, and inside a Vue watch
+    // while it waits unwatched or holds a permit (UNWATCHED HOLD NO PERMIT, below): answered from refs, a change is heard
+    // the moment it happens; answered from anything else, only at the next contest.
     readonly wanted: () => boolean;
-    // Its permit went to a stream somebody is watching: the caller closes its connection and asks again. Its own release
-    // frees nothing by then, since the permit is the other stream's.
+    // Its permit went to a stream somebody is watching, or nobody watched it for UNWATCHED_HOLD_MS: the caller closes its
+    // connection and asks again. Its own release frees nothing by then, since the permit is gone.
     readonly giveUp: () => void;
 }
+
+/* UNWATCHED HOLD NO PERMIT, where permits are rationed (2026-12-15). Taking over (above) still let every chat open in a
+   tab nobody shows hold a permit whenever one was free and queue for one whenever none was: on plain HTTP, five running
+   agents in tabs and one chat on screen held both attach permits and kept three more asking, and each of those asking
+   for five seconds told useEndpoint the pool was starved, which put up the "Limited connection" card while the one chat
+   anybody saw streamed. A claimed stream now asks only while it is watched: unwatched, it waits holding nothing (no lock,
+   no place in the queue) until somebody watches it or the transport stops rationing, and a permit it holds goes back
+   UNWATCHED_HOLD_MS after the last person stopped watching. Its caller attaches again once shown, its next head bringing
+   it level, as after a take-over; meanwhile its card reads the window's /events roster. Where nothing is rationed (h2,
+   h3) none of this runs, since every stream is admitted before a claim is read. */
+
+// How long a held permit outlives the last look at its stream: a glance at another tab and back costs no re-attach, and a
+// watched stream waiting meanwhile still takes it over within HANDOFF_MS.
+const UNWATCHED_HOLD_MS = 5_000;
+
+// Whether `stream`'s pool is rationed on the transport in use now.
+const rationed = (stream: StreamKind): boolean => permitsOf(stream) !== Number.POSITIVE_INFINITY;
+
+// Whether a claimed stream may ask for a permit, or keep one: somebody watches it, or nothing is rationed.
+const mayAsk = (stream: StreamKind, claim: StreamClaim): boolean => claim.wanted() || !rationed(stream);
+
+// Waits, holding nothing, until a claimed stream may ask (true) or `signal` ends the wait (false).
+const untilWatched = (stream: StreamKind, claim: StreamClaim, signal: AbortSignal | undefined): Promise<boolean> =>
+    new Promise((resolve) => {
+        if (aborted(signal)) {
+            resolve(false);
+            return;
+        }
+        const finish = (asks: boolean): void => {
+            stop();
+            signal?.removeEventListener(`abort`, ended);
+            resolve(asks);
+        };
+        const ended = (): void => finish(false);
+        const stop = watch(
+            () => mayAsk(stream, claim),
+            (asks) => {
+                if (asks) {
+                    finish(true);
+                }
+            },
+            { flush: `sync` },
+        );
+        signal?.addEventListener(`abort`, ended, { once: true });
+    });
 
 // A permit this window holds for a stream that made a claim, kept findable so a watched stream can take it over.
 interface Holding {
@@ -246,20 +314,59 @@ interface Holding {
     readonly claim: StreamClaim;
     // The permit's own release; undefined once released or handed over.
     release: (() => void) | undefined;
+    // Stops listening for the claim going unwatched, and the countdown that gives the permit back.
+    unwatch: () => void;
 }
 
 // This window's only: another window's permits are its Web Locks, which nothing here can hand over.
 const holdings = new Set<Holding>();
+
+// No longer findable or listened to; its release, if any, is for the caller to use or drop.
+const forget = (kept: Holding): void => {
+    holdings.delete(kept);
+    kept.unwatch();
+};
+
+// Gives a held permit back to the pool, telling its stream to close: nobody watched it for UNWATCHED_HOLD_MS.
+const giveBackUnwatched = (kept: Holding): void => {
+    const release = kept.release;
+    if (release === undefined) {
+        return;
+    }
+    kept.release = undefined;
+    forget(kept);
+    kept.claim.giveUp();
+    release();
+};
+
+// Counts UNWATCHED_HOLD_MS down from the moment a held stream's claim reads unwatched where permits are rationed, and
+// stops the count if it is watched again (or the transport stops rationing) first. Returns what ends the listening.
+const giveBackWhenUnwatched = (kept: Holding): (() => void) => {
+    let countdown: ReturnType<typeof setTimeout> | undefined;
+    const stop = watch(
+        () => mayAsk(kept.stream, kept.claim),
+        (keeps) => {
+            clearTimeout(countdown);
+            countdown = keeps ? undefined : setTimeout(() => giveBackUnwatched(kept), UNWATCHED_HOLD_MS);
+        },
+        { flush: `sync`, immediate: true },
+    );
+    return (): void => {
+        stop();
+        clearTimeout(countdown);
+    };
+};
 
 // The caller's release for a permit it now holds: findable while held if it made a claim, released exactly once.
 const holding = (stream: StreamKind, scope: string, release: () => void, claim: StreamClaim | undefined): (() => void) => {
     if (claim === undefined) {
         return once(release);
     }
-    const kept: Holding = { stream, scope, claim, release };
+    const kept: Holding = { stream, scope, claim, release, unwatch: () => undefined };
     holdings.add(kept);
+    kept.unwatch = giveBackWhenUnwatched(kept);
     return (): void => {
-        holdings.delete(kept);
+        forget(kept);
         const own = kept.release;
         kept.release = undefined;
         own?.();
@@ -276,7 +383,7 @@ const takeUnwatched = (stream: StreamKind, scope: string): (() => void) | undefi
             continue;
         }
         kept.release = undefined;
-        holdings.delete(kept);
+        forget(kept);
         kept.claim.giveUp();
         return release;
     }
@@ -330,10 +437,22 @@ const takeRound = async (
     const round = new AbortController();
     const end = (): void => round.abort();
     signal?.addEventListener(`abort`, end, { once: true });
+    // Nobody watching it any more, or nothing rationed any more, ends its place in the queue: takePermit then waits
+    // unwatched or admits it free, rather than it taking a permit only to give it back.
+    const stopQueueing = watch(
+        () => claim.wanted() && rationed(stream),
+        (queues) => {
+            if (!queues) {
+                end();
+            }
+        },
+        { flush: `sync` },
+    );
     const asked = ask(round.signal);
     const handed = handedOver(stream, scope, claim, round.signal);
     await Promise.race([asked, handed]);
     end();
+    stopQueueing();
     signal?.removeEventListener(`abort`, end);
     const [own, given] = await Promise.all([asked, handed]);
     if (own !== undefined) {
@@ -351,6 +470,13 @@ const takePermit = async (stream: StreamKind, signal: AbortSignal | undefined, c
         if (permits === Number.POSITIVE_INFINITY) {
             return () => undefined;
         }
+        // Unwatched where permits are rationed: no permit and no place in the queue until somebody watches it.
+        if (claim !== undefined && !claim.wanted()) {
+            if (!(await untilWatched(stream, claim, signal))) {
+                return undefined;
+            }
+            continue;
+        }
         const scope = scopeOf();
         const release = await takeRound(stream, scope, permits, signal, claim);
         if (release !== undefined) {
@@ -358,6 +484,10 @@ const takePermit = async (stream: StreamKind, signal: AbortSignal | undefined, c
         }
         if (aborted(signal)) {
             return undefined;
+        }
+        // A round its claim ended (unwatched, or nothing rationed any more) starved nothing: back to the top, no overflow.
+        if (claim !== undefined && !(claim.wanted() && rationed(stream))) {
+            continue;
         }
         // A loopback route can hand new callers to the tunnel. With nowhere to go, an attach keeps waiting: opening
         // on HTTP/1.1 past a full pool spends the connections kept for permission answers and sends. A window's one
@@ -370,11 +500,18 @@ const takePermit = async (stream: StreamKind, signal: AbortSignal | undefined, c
 
 // Acquires a permit for one long-lived stream; call the release when the stream ends. A caller with a signal
 // must re-check it after awaiting: an abort landing in that gap is not covered here. A `claim` lets a full pool serve the
-// stream somebody is watching first (StreamClaim).
+// stream somebody is watching first (StreamClaim), and, where permits are rationed, keeps one nobody watches from asking
+// at all until somebody does (UNWATCHED HOLD NO PERMIT).
 export const acquireStreamSlot = async (stream: StreamKind = `attach`, signal?: AbortSignal, claim?: StreamClaim): Promise<(() => void) | undefined> => {
     // An already-aborted signal never fires again; a caller that queued on one would wait forever.
     if (aborted(signal)) {
         return undefined;
+    }
+    if (permitsOf(stream) !== Number.POSITIVE_INFINITY) {
+        await carrierComing(signal);
+        if (aborted(signal)) {
+            return undefined;
+        }
     }
     const permits = permitsOf(stream);
     if (permits === Number.POSITIVE_INFINITY) {
@@ -392,8 +529,12 @@ export const resetStreamBudget = (): void => {
     held.attach = 0;
     waiting.events.length = 0;
     waiting.attach.length = 0;
+    for (const kept of holdings) {
+        kept.unwatch();
+    }
     holdings.clear();
     permitsOf = () => Number.POSITIVE_INFINITY;
+    carrierComing = () => undefined;
     resets += 1;
     const scope = `reset-${resets}`;
     scopeOf = () => scope;

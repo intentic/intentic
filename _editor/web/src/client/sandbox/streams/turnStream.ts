@@ -50,9 +50,10 @@ export interface RunRenderer {
     // One entry after the head. `replay` marks an entry already delivered to an earlier attach of this stream (at
     // or below the head's seq).
     entry(entry: AttachEntry, turn: TurnContext, replay: boolean): void;
-    // Whether somebody is looking at this run now (a pane draws its chat). Where streams are rationed (streamBudget.ts),
-    // a run that is takes the stream of one that is not, which attaches again once a permit frees; absent, the follow
-    // neither takes nor gives one up.
+    // Whether somebody is looking at this run now (a pane draws its chat); read from refs, so a change is heard as it
+    // happens (streamBudget.ts StreamClaim). Where streams are rationed, a run nobody looks at holds no stream: it waits
+    // holding nothing, and one it held closes once nobody has looked for a few seconds or a watched run needs the permit;
+    // shown again, it attaches and its head brings the rows level. Absent, the follow neither takes nor gives one up.
     readonly watched?: () => boolean;
 }
 
@@ -196,8 +197,8 @@ type AttachOutcome =
 
 // One attach of a follow: a permit, the stream opened and read to its end, the permit given back however it ended. A
 // `watched` follow takes the permit of one nobody is watching rather than queue behind it, and gives its own up to one
-// that is (streamBudget.ts StreamClaim): handed off, it closes and attaches again once a permit frees, its next head
-// bringing it level.
+// that is, or once nobody has watched it for a while (streamBudget.ts StreamClaim): handed off, it closes and attaches
+// again once watched and a permit frees, its next head bringing it level.
 const attachOnce = async (
     open: (attempt: Silence) => Promise<AttachOpening>,
     read: (frames: AsyncIterable<AttachFrame>, heard: () => void) => Promise<AttachRead>,

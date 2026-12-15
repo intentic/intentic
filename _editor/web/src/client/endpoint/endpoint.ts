@@ -81,15 +81,34 @@ export const candidatesFor = async (sandbox: Addressing): Promise<Endpoint[]> =>
 };
 
 // `local-insecure` is provisional, not final: unlike the other two kinds, a better address may appear as the
-// network heals, so it is re-probed on this interval rather than trusted indefinitely.
+// network heals, so it is re-probed rather than trusted indefinitely, at most this long apart.
 export const PROMOTION_INTERVAL_MS = 60_000;
+
+/* PLAIN HTTP IS LEFT AS SOON AS A BETTER ROUTE ANSWERS (2026-12-15). It used to stand a minute between probes, so a
+   browser that fell to it while the tunnel flapped and the sandbox stalled under memory pressure stayed on HTTP/1.1's
+   six connections for up to a minute after both had recovered, its agents' output waiting its turn. It is now asked
+   again on a ladder that starts fast: 5 s after the probe that chose it, then 10, 20, 40 and every minute after, while
+   each probe chooses it again; any other answer starts the ladder over. A stream starved on its pool asks at once
+   (useEndpoint.ts), no sooner than the floor after the last probe, whose answer is still news. */
+export const PLAIN_HTTP_REPROBE_FLOOR_MS = 5_000;
+
+/** How long plain HTTP stands before the route is asked again, after `found` probes in a row chose it (1: the first). */
+export const plainHttpStandsMs = (found: number): number =>
+    Math.min(PLAIN_HTTP_REPROBE_FLOOR_MS * 2 ** Math.max(0, found - 1), PROMOTION_INTERVAL_MS);
 
 // A default nothing vouched for is re-asked far sooner. 2026-10-21: a tab that opened a sleeping sandbox found every
 // candidate silent, defaulted to the tunnel and kept it for good, so when the edge then sat on that sandbox's requests
 // for minutes after the wake, the tab waited on the tunnel while its own loopback answered.
 export const UNANSWERED_RETRY_MS = 10_000;
 
-export const settledEndpoint = (endpoint: Endpoint | undefined, resolvedAt: number | undefined, now: number): boolean => {
+// `plainHttpMs`: how long a plain-HTTP answer stands (plainHttpStandsMs, or the floor for a starved stream); the
+// ladder's ceiling when not said.
+export const settledEndpoint = (
+    endpoint: Endpoint | undefined,
+    resolvedAt: number | undefined,
+    now: number,
+    plainHttpMs: number = PROMOTION_INTERVAL_MS,
+): boolean => {
     if (endpoint === undefined) {
         return false;
     }
@@ -98,7 +117,7 @@ export const settledEndpoint = (endpoint: Endpoint | undefined, resolvedAt: numb
     if (endpoint.unanswered === true) {
         return age < UNANSWERED_RETRY_MS;
     }
-    return endpoint.kind !== `local-insecure` || age < PROMOTION_INTERVAL_MS;
+    return endpoint.kind !== `local-insecure` || age < plainHttpMs;
 };
 
 // Generous versus the loopback budget, so a slow-but-alive tunnel is not mistaken for a dead one.

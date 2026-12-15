@@ -25,6 +25,8 @@ export interface JsExecutionPlan {
     readonly writeRoots: readonly string[];
     // Whether the script may start other programs; granted only with `shell`.
     readonly allowSpawn: boolean;
+    // The conversation whose turn runs it: the script and anything it starts count on its card (run-check.ts `owner`).
+    readonly owner?: string | undefined;
 }
 
 // The daemon's own records, read-only: the diagnostics tools and the sandbox's notes point agents at these files (its
@@ -121,6 +123,7 @@ export const runJs = async (
         signal: options.signal,
         workload: { class: "command" },
         kind: "js-run",
+        owner: placed.owner,
         // The hard stop that kills a run flooding its pipes; what comes back is the tail of each.
         captureBytes: MAX_OUTPUT_BYTES,
         keep: "tail",

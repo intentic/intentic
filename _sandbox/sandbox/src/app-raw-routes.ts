@@ -52,6 +52,7 @@ import { deviceDoorRawRoutes } from "./hosts/device-door.routes.js";
 import { deviceFileRawRoutes } from "./hosts/device-files.routes.js";
 import { lentRawRoutes } from "./hosts/lent/lent.routes.js";
 import { deviceRunRawRoutes } from "./hosts/runs/device-runs.routes.js";
+import { streamMuxRawRoutes } from "./http/stream-mux/stream-mux.routes.js";
 import { s2sContactTasksRawRoutes } from "./links/contacts/contact-tasks.routes.js";
 import { linkOperateRawRoutes } from "./links/link-operate.js";
 import { linkRecordsRawRoutes } from "./links/link-records.js";
@@ -136,6 +137,7 @@ export const appRawRoutes = (services: Services) =>
         deviceFileRawRoutes(services),
         lentRawRoutes(services),
         deviceRunRawRoutes(services),
+        streamMuxRawRoutes(services),
         s2sContactTasksRawRoutes(services),
         linkOperateRawRoutes(services),
         linkRecordsRawRoutes(services),

@@ -45,7 +45,7 @@ const mcpServersOf = async (request: AgentRequest, connection: AcpConnection): P
         }));
     }
     const script = await acpMcpProxyFile();
-    return tools.map((tool) => stdioProxyServer(tool, script));
+    return tools.map((tool) => stdioProxyServer(tool, script, undefined, request.spec.conversationId));
 };
 
 // The SDK wraps a throwing handler as "Internal error"; the real reason lives in data.details, unwrapped here.

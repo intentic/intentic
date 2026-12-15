@@ -34,6 +34,12 @@ export const ProcessGroupMetricsSchema = z.object({
         .describe(
             "Their process resident memory (RSS) added up, in bytes, including file mappings and shared pages counted once per process. This can exceed what they cost together. It excludes unmapped file cache, kernel memory and swapped-out pages.",
         ),
+    swapBytes: z
+        .number()
+        .optional()
+        .describe(
+            "Their swapped-out memory (VmSwap) added up, in bytes. Resident plus swapped is what they hold: the one memory figure the editor shows, and the one the minute log ranks its heaviest processes by, since a process paged out still holds its memory. Absent from a daemon that predates it.",
+        ),
 });
 export type ProcessGroupMetrics = z.infer<typeof ProcessGroupMetricsSchema>;
 
@@ -149,6 +155,7 @@ export type SandboxUsage = z.infer<typeof SandboxUsageSchema>;
 
 export const DaemonUsageSchema = z.object({
     rssBytes: z.number().describe("The daemon's own resident memory."),
+    swapBytes: z.number().optional().describe("The daemon's own swapped-out memory. Absent from a daemon that predates it, or where it cannot be read."),
     heapUsedBytes: z.number().describe("Of that, JavaScript objects in use."),
     cpuPercent: z.number().optional().describe("CPU the daemon itself used over the window, as a percentage of one core. Absent on a first reading."),
     eventLoopPercent: z
@@ -159,6 +166,33 @@ export const DaemonUsageSchema = z.object({
         ),
 });
 export type DaemonUsage = z.infer<typeof DaemonUsageSchema>;
+
+// WHAT NO CONVERSATION ACCOUNTS FOR (2026-12-15). Three post-edit compilers held 10 GB and 950% CPU while every card on
+// /agents together said 2 GB and 30%: nothing stamped them, so nothing on the board counted them. Every process is now in
+// exactly one place, a conversation's session or one of these, so the cards and this add up to `processTotal`.
+export const UnstampedProgramSchema = z.object({
+    program: z.string().describe("What it is, by program name alone (`node`, `dockerd`, `mutagen-agent`), never its command line."),
+    processes: z.number().describe("How many."),
+    rssBytes: z.number().describe("Their resident memory added up, in bytes."),
+    swapBytes: z.number().describe("Their swapped-out memory added up, in bytes."),
+});
+export type UnstampedProgram = z.infer<typeof UnstampedProgramSchema>;
+
+export const UnattributedMetricsSchema = z.object({
+    daemon: SessionMetricsSchema.describe("The daemon's own process."),
+    shared: SessionMetricsSchema.describe(
+        "Processes stamped as the sandbox's own rather than a conversation's: runtimes pooled across turns, the translator, extension gateways and host, one-shot helper calls.",
+    ),
+    unstamped: SessionMetricsSchema.extend({
+        programs: z.array(UnstampedProgramSchema).describe("What they are, by program, heaviest first, at most eight."),
+    }).describe(
+        "Processes no stamp names: started outside the daemon (an ssh session, the tmux server, a person's terminal, a container) or by a spawner that does not stamp its work yet. The daemon logs each program it finds here once.",
+    ),
+    hidden: SessionMetricsSchema.optional().describe(
+        "Conversations' processes this caller is not shown: another person's, behind a fence, or a conversation the registry no longer knows. Absent when there are none.",
+    ),
+});
+export type UnattributedMetrics = z.infer<typeof UnattributedMetricsSchema>;
 
 export const SandboxMetricsSchema = z.object({
     at: z.number().describe("When this reading was taken, in milliseconds."),
@@ -173,11 +207,17 @@ export const SandboxMetricsSchema = z.object({
     sessions: z
         .record(z.string(), SessionMetricsSchema)
         .describe(
-            "What each conversation's processes use, by conversation id: the agent's own process and everything it started, excluding the daemon. These group many of the same process readings as roles, not additional memory. Only conversations with processes running, and only those the caller may see.",
+            "What each conversation's processes use, by conversation id: the agent's own process, everything it started, and what the daemon ran for it (its post-edit checks, its repositories' checks, its watches), excluding the daemon. A subagent is a conversation of its own here. These group many of the same process readings as roles, not additional memory. Only conversations with processes running, and only those the caller may see.",
         ),
     roles: z
         .partialRecord(ProcessRoleSchema, ProcessGroupMetricsSchema)
         .describe("Every process in the sandbox but the daemon, by what kind of work it is. A kind with nothing running is absent."),
+    unattributed: UnattributedMetricsSchema.optional().describe(
+        "What no conversation in `sessions` accounts for: the daemon, shared services, unstamped processes and conversations hidden from this caller. With `sessions` it adds up to `processTotal`. Absent from a daemon that predates it.",
+    ),
+    processTotal: SessionMetricsSchema.optional().describe(
+        "Every process in the sandbox, the daemon included, each counted once: what `sessions` and `unattributed` add up to, its CPU the sum of theirs. Not `sandbox.memoryBytes`, the cgroup's charge, which counts kernel memory and file cache and swap only when nearly full. Absent from a daemon that predates it.",
+    ),
 });
 export type SandboxMetrics = z.infer<typeof SandboxMetricsSchema>;
 

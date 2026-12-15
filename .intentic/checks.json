@@ -1,8 +1,6 @@
 {
     "checks": [
-        { "when": "edit", "run": "node _tools/checks/run.mjs --paths {file}", "label": "checks that can read one file" },
         { "when": "edit", "run": "node _tools/oxlint/lint-edit.mjs {file}", "label": "Lint the edit" },
-        { "when": "turn", "run": "node _tools/scripts/verify/verify-turn.mjs", "label": "CI push checks" },
-        { "when": "turn", "run": "node _tools/turbo-cache/warm.mjs", "timeoutMs": 120000, "label": "Warm CI's typecheck cache" }
+        { "when": "turn", "run": "node _tools/scripts/verify/verify-turn.mjs", "label": "CI push checks" }
     ]
 }

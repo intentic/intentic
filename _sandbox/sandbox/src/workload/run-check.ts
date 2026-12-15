@@ -1,5 +1,5 @@
 import { whenAborted } from "@intentic/base/async";
-import { type DetachedKind, detachedStamp } from "../seams/workload-stamp.js";
+import { type DetachedKind, detachedStamp, ownerStamp } from "../seams/workload-stamp.js";
 import { spawnAs, type Workload } from "./workload-class.js";
 import { killGroup, TERM_GRACE_MS } from "./process-group.js";
 
@@ -37,6 +37,9 @@ export interface CheckSpec {
     readonly workload: Workload;
     // What the reaper and the process scan call it.
     readonly kind: DetachedKind;
+    // The conversation it runs for, when it runs for one: stamped by name alone (ownerStamp), so its memory and CPU are
+    // that conversation's on /agents rather than nobody's. Absent for the daemon's own probes.
+    readonly owner?: string | undefined;
     // Bytes kept per stream. Past it the stream is still read, so a chatty command never blocks on a full pipe.
     readonly captureBytes: number;
     // Which end of an overflowing stream is kept; the head by default.
@@ -122,10 +125,14 @@ export const runCheck = (spec: CheckSpec): Promise<CheckOutcome> =>
         const stderr = new Capture(spec.captureBytes, keep);
         let ended: CheckOutcome["ended"];
         let spawnError: string | undefined;
+        // Its deadline rides along, so the reaper ends it even when the daemon that set it is gone.
+        const env: NodeJS.ProcessEnv = { ...(spec.env ?? process.env), ...detachedStamp(spec.kind, Date.now() + spec.timeoutMs) };
+        if (spec.owner !== undefined) {
+            Object.assign(env, ownerStamp(spec.owner));
+        }
         const child = spawnAs(spec.workload, program, args, {
             cwd: spec.cwd,
-            // Its deadline rides along, so the reaper ends it even when the daemon that set it is gone.
-            env: { ...(spec.env ?? process.env), ...detachedStamp(spec.kind, Date.now() + spec.timeoutMs) },
+            env,
             detached: true,
             stdio: ["pipe", "pipe", "pipe"],
         });

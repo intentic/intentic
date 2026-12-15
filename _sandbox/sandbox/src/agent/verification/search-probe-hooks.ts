@@ -5,6 +5,8 @@ import { z } from "zod";
 import { fromWorktree, inWorktree, type TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import { namespaceTargetOf, nsenterArgv } from "../../workload/namespace-entry.js";
 import { namedHook, type TurnHookList } from "../run/hook-timing.js";
+import { opt } from "../../opt.js";
+import { ownerStamp } from "../../seams/workload-stamp.js";
 
 // After a Grep that found nothing, what one changed switch would have found (@intentic/text-search's probes): any case,
 // gitignored files, the pattern as plain text. A bare zero sends an agent through casing variants one call at a time;
@@ -92,7 +94,8 @@ const said = (context: string | undefined): HookJSONOutput =>
 
 // PostToolUse on Grep: silent unless it found nothing and a probe finds something. A paged call (`offset`) can come back
 // empty past its last page, so it is left alone.
-export const searchProbeHooks = (placement?: TurnPlacement, probe: SearchProbe = probeRgSearch): TurnHookList => ({
+// `owner` is the turn's conversation: the probes' rg counts on its card (ownerStamp).
+export const searchProbeHooks = (placement?: TurnPlacement, probe: SearchProbe = probeRgSearch, owner?: string): TurnHookList => ({
     PostToolUse: [
         {
             matcher: "Grep",
@@ -106,7 +109,7 @@ export const searchProbeHooks = (placement?: TurnPlacement, probe: SearchProbe =
                         return {};
                     }
                     const at = placed(grepSearch(grep, input.cwd), placement);
-                    const hits = await probe(at.search, { ...at.options, signal });
+                    const hits = await probe(at.search, { ...at.options, signal, ...opt("env", owner === undefined ? undefined : ownerStamp(owner)) });
                     return said(probeNote(hits.map((hit) => ({ ...hit, examples: hit.examples.map(at.named) })), GREP_LABELS));
                 }),
             ],

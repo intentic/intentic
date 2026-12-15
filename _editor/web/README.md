@@ -277,7 +277,14 @@ flowchart LR
   signs in again; deleting the account removes them too. One `/events` stream per active sandbox
   (`useSandboxLiveness.ts`) invalidates what each frame makes stale (`systemEvents.ts`). Push refreshes let an
   in-flight read finish and queue one catch-up when another frame arrives. Hello reannounces file, runtime, derived-text and repository changes with wildcard batches to recover
-  frames missed while disconnected. Terminals, the browser view and the desktop view (the sandbox's own screen, or one
+  frames missed while disconnected. Where the window reaches its sandbox over HTTP/1.1 (plain-HTTP loopback, or a
+  WebKit engine on the loopback name), the browser gives the page six connections to it, and each `/events` and
+  `/agent/attach` stream held one for its life. There the window opens one WebSocket to the daemon instead
+  (`client/transport/muxCarrier.ts`, 2026-12-15): the streams and the JSON calls ride it as channels, and a browser's
+  WebSockets come from a pool of their own, not the six. Uploads, downloads and whatever the daemon declines go over
+  HTTP, and so does everything while the socket is not open; the streams are then rationed instead (`lib/streamBudget.ts`).
+  Batching calls into one POST was rejected: a batch waits for its slowest call, and the window would have to hold calls
+  back to gather one. Terminals, the browser view and the desktop view (the sandbox's own screen, or one
   window on it, which a maintainer can take over) use WebSockets opened with a short-lived ticket (`wsTicket.ts`); a terminal's and a window's media socket are spoken on a stream of the edge's WebTransport session where the sandbox
   row says the edge serves one (`client/transport/`). Each of them, and a connected account's browser window, rides one
   live socket (`client/session/liveSocket.ts`): minted, pinged, closed when silent, and redialled on one

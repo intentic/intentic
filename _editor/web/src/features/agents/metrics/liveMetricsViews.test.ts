@@ -75,6 +75,8 @@ const mount = (
     grouped?: {
         readonly from: SandboxMetrics;
         readonly cardOf: Record<string, string>;
+        // The conversation (or run card) that spawned one, as the board knows it.
+        readonly spawners?: Record<string, string>;
         readonly runs?: Record<string, { title: string; opens: string | undefined }>;
     },
 ): HTMLElement => {
@@ -98,7 +100,11 @@ const mount = (
         app.provide(
             CARD_METRICS_KEY,
             computed(() => ({
-                usage: cardUsages(grouped.from.sessions, (id) => grouped.cardOf[id] ?? id),
+                usage: cardUsages(
+                    grouped.from.sessions,
+                    (id) => grouped.cardOf[id] ?? id,
+                    (key) => grouped.spawners?.[key],
+                ),
                 runs: new Map(Object.entries(grouped.runs ?? {})),
             })),
         );
@@ -144,7 +150,7 @@ describe("a card's figure", () => {
     it("says what the conversation's processes hold and use, with the whole reading on hover", () => {
         const figure = mount(SessionMetrics, { card: `a1` }, reading()).querySelector<HTMLElement>(`[data-session-metrics]`)!;
         expect(figure.textContent?.trim()).toBe(`0.4 GB/37%`);
-        expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 37% · Process memory (RSS) 412 MiB · Processes 12 · 100% = 1 core`);
+        expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 37% · Memory (resident + swap) 412 MiB · Processes 12 · 100% = 1 core`);
         expect(figure.classList.contains(`text-warning`)).toBe(false);
     });
 
@@ -153,13 +159,13 @@ describe("a card's figure", () => {
         const metrics = { ...reading(), sessions: { a1: { processes: 2, rssBytes: 260 * MIB, cpuPercent: 0.4 } } };
         const figure = mount(SessionMetrics, { card: `a1` }, metrics).querySelector<HTMLElement>(`[data-session-metrics]`)!;
         expect(figure.textContent?.trim()).toBe(`0.3 GB/0%`);
-        expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 0.4% · Process memory (RSS) 260 MiB · Processes 2 · 100% = 1 core`);
+        expect(figure.dataset[`tip`]).toBe(`Session usage · CPU 0.4% · Memory (resident + swap) 260 MiB · Processes 2 · 100% = 1 core`);
     });
 
     it("leaves CPU out of a first reading rather than guessing it", () => {
         const figure = mount(SessionMetrics, { card: `fresh` }, reading()).querySelector<HTMLElement>(`[data-session-metrics]`)!;
         expect(figure.textContent?.trim()).toBe(`<0.1 GB`);
-        expect(figure.dataset[`tip`]?.startsWith(`Session usage · Process memory (RSS) 40 MiB · Processes 1 · `)).toBe(true);
+        expect(figure.dataset[`tip`]?.startsWith(`Session usage · Memory (resident + swap) 40 MiB · Processes 1 · `)).toBe(true);
     });
 
     // A quarter of a 16 GiB limit is 4 GiB: the boundary itself tints, a byte under it does not.
@@ -175,18 +181,20 @@ describe("a card's figure", () => {
         expect([holding(4 * GIB), holding(4 * GIB - 1)]).toEqual([true, false]);
     });
 
-    // The board draws a family as one card, so the card says what the family holds: its children's processes too.
-    it("counts the sessions grouped under the card, and says how much of it they hold", () => {
+    // The board draws a family as one card, so the card says what the family holds: its subagents' processes too, marked
+    // as such, with its own share apart on hover.
+    it("counts the subagents under the card, marks the figure, and says the card's own share apart", () => {
         const metrics = {
             ...reading(),
             sessions: { a1: { processes: 2, rssBytes: 300 * MIB, cpuPercent: 1.2 }, c1: { processes: 5, rssBytes: 900 * MIB, cpuPercent: 80 } },
         };
-        const figure = mount(SessionMetrics, { card: `a1` }, metrics, { from: metrics, cardOf: { c1: `a1` } }).querySelector<HTMLElement>(
+        const figure = mount(SessionMetrics, { card: `a1` }, metrics, { from: metrics, cardOf: { c1: `a1` }, spawners: { c1: `a1` } }).querySelector<HTMLElement>(
             `[data-session-metrics]`,
         )!;
         expect(figure.textContent?.trim()).toBe(`1.2 GB/81%`);
+        expect(figure.querySelector(`[data-with-subagents]`)).not.toBeNull();
         expect(figure.dataset[`tip`]).toBe(
-            `Session usage · CPU 81% · Process memory (RSS) 1.2 GiB · Processes 7 · Grouped sessions 1 · 900 MiB · 100% = 1 core`,
+            `Session usage · CPU 81% · Memory (resident + swap) 1.2 GiB · Processes 7 · Own 300 MiB · Subagents 1 · 900 MiB · 100% = 1 core`,
         );
         app?.unmount();
         // A card whose own conversation holds nothing still says what its working children hold.
@@ -196,6 +204,21 @@ describe("a card's figure", () => {
         expect(mount(SessionMetrics, { card: runCardKey(`r1`) }, idle, { from: idle, cardOf: { c1: runCardKey(`r1`) } }).textContent?.trim()).toBe(
             `0.9 GB/80%`,
         );
+    });
+
+    // A subagent standing as a card of its own keeps its figure, and its spawner's card counts it too.
+    it("counts a subagent on its own card and on the card that spawned it, and marks only the latter", () => {
+        const metrics = {
+            ...reading(),
+            sessions: { a1: { processes: 2, rssBytes: 300 * MIB, cpuPercent: 1 }, b2: { processes: 6, rssBytes: 1.5 * GIB, swapBytes: 0.5 * GIB, cpuPercent: 90 } },
+        };
+        const grouped = { from: metrics, cardOf: {}, spawners: { b2: `a1` } };
+        const own = mount(SessionMetrics, { card: `b2` }, metrics, grouped).querySelector<HTMLElement>(`[data-session-metrics]`)!;
+        expect([own.textContent?.trim(), own.querySelector(`[data-with-subagents]`)]).toEqual([`2.0 GB/90%`, null]);
+        app?.unmount();
+        const spawner = mount(SessionMetrics, { card: `a1` }, metrics, grouped).querySelector<HTMLElement>(`[data-session-metrics]`)!;
+        expect(spawner.textContent?.trim()).toBe(`2.3 GB/91%`);
+        expect(spawner.querySelector(`[data-with-subagents]`)).not.toBeNull();
     });
 
     it("draws nothing for a conversation with nothing running, or on a card the board did not provide a reading to", () => {
@@ -282,10 +305,10 @@ describe("the sandbox panel", () => {
         );
         expect(wordsOf(el.querySelector(`[data-section="roles"] h4`)!)).toBe(`Memory by kind`);
         expect(el.querySelector(`[data-section="roles"] h4`)!.closest<HTMLElement>(`[data-tip]`)!.dataset[`tip`]).toBe(
-            `Memory by kind · RSS only; daemon shown separately. Shared pages count in each process; unmapped cache, kernel memory and swap are excluded. These rows do not add up to sandbox memory.`,
+            `Memory by kind · Resident + swap; daemon shown separately. Shared pages count in each process; unmapped cache and kernel memory are excluded. These rows do not add up to sandbox memory.`,
         );
         expect(el.querySelector(`[data-section="sessions"] h4`)!.closest<HTMLElement>(`[data-tip]`)!.dataset[`tip`]).toContain(
-            `Another grouping of the same processes, not additional memory. CPU: 100% = 1 core.`,
+            `Each card with all its subagents; every process counted once. CPU: 100% = 1 core.`,
         );
     });
 
@@ -313,7 +336,7 @@ describe("the sandbox panel", () => {
             `CPU · All available sandbox cores; 100% means all are busy (last few seconds).`,
         );
         expect(el.querySelector<HTMLElement>(`[data-section="figures"] dt:last-of-type`)!.dataset[`tip`]).toBe(
-            `Daemon · Process memory (RSS) 412 MiB · CPU 2.0% · Event loop 4.5% · Included in sandbox memory, not process groups. CPU: 100% = 1 core.`,
+            `Daemon · Memory (resident + swap) 412 MiB · CPU 2.0% · Event loop 4.5% · Included in sandbox memory, not process groups. CPU: 100% = 1 core.`,
         );
     });
 
@@ -402,7 +425,7 @@ describe("the sandbox panel", () => {
         expect(figuresOf(el, `sessions`)).toEqual([`Translate the notes 1.3 GiB 179%`, `Wire the checkout 412 MiB 37%`, `fresh 40 MiB –`]);
         const rows = [...el.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure]`)];
         expect(rows[0]!.querySelector<HTMLElement>(`button`)!.dataset[`tip`]).toBe(
-            `Session usage · CPU 179% · Process memory (RSS) 1.3 GiB · Processes 27 · 100% = 1 core`,
+            `Session usage · CPU 179% · Memory (resident + swap) 1.3 GiB · Processes 27 · 100% = 1 core`,
         );
 
         rows[1]!.querySelector<HTMLButtonElement>(`button`)!.click();
@@ -431,6 +454,48 @@ describe("the sandbox panel", () => {
         [...el.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure] button`)][1]!.click();
         await nextTick();
         expect(opened).toHaveBeenCalledWith(`s1`, undefined);
+    });
+
+    // Every process once: the cards no other card counts, what no card counts, and the line they add up to.
+    it("lists what no card counts under the cards, naming unstamped programs, and the line every row adds up to", () => {
+        const metrics: SandboxMetrics = {
+            ...reading(),
+            sessions: {
+                a1: { processes: 2, rssBytes: 300 * MIB, cpuPercent: 1 },
+                c1: { processes: 5, rssBytes: 700 * MIB, swapBytes: 200 * MIB, cpuPercent: 80 },
+                b2: { processes: 1, rssBytes: 100 * MIB, cpuPercent: 2 },
+            },
+            unattributed: {
+                daemon: { processes: 1, rssBytes: 412 * MIB, swapBytes: 0, cpuPercent: 2 },
+                shared: { processes: 4, rssBytes: 600 * MIB, swapBytes: 0, cpuPercent: 3 },
+                unstamped: { processes: 3, rssBytes: 1_000 * MIB, swapBytes: 24 * MIB, cpuPercent: 300, programs: [{ program: `tsgo`, processes: 3, rssBytes: 1_000 * MIB, swapBytes: 24 * MIB }] },
+                hidden: { processes: 2, rssBytes: 512 * MIB, swapBytes: 0 },
+            },
+            processTotal: { processes: 18, rssBytes: 3_624 * MIB, swapBytes: 224 * MIB, cpuPercent: 388 },
+        };
+        const el = mount(SandboxMetricsDetails, { metrics }, undefined, { from: metrics, cardOf: { c1: `a1` }, spawners: { c1: `a1` } });
+        expect(figuresOf(el, `sessions`)).toEqual([`Wire the checkout 1.2 GiB 81%`, `Translate the notes 100 MiB 2.0%`, `Everything else 2.5 GiB 305%`, `All processes 3.8 GiB 388%`]);
+        expect(el.querySelectorAll(`[data-section="sessions"] [data-with-subagents]`)).toHaveLength(1);
+        expect(el.querySelector<HTMLElement>(`[data-rest] [data-tip]`)!.dataset[`tip`]).toBe(
+            `Everything else · Daemon 412 MiB · Shared services 600 MiB · Unstamped 1.0 GiB · tsgo · Others' sessions 512 MiB`,
+        );
+        expect(el.querySelector<HTMLElement>(`[data-total] [data-tip]`)!.dataset[`tip`]).toBe(
+            `All processes · Memory (resident + swap) 3.8 GiB · Processes 18 · Sessions plus everything else. Sandbox memory also counts file cache and the kernel.`,
+        );
+    });
+
+    it("keeps the rest and the total on the panel while no conversation runs", () => {
+        const metrics: SandboxMetrics = {
+            ...reading(),
+            sessions: {},
+            unattributed: {
+                daemon: { processes: 1, rssBytes: 412 * MIB, swapBytes: 0 },
+                shared: { processes: 0, rssBytes: 0, swapBytes: 0 },
+                unstamped: { processes: 0, rssBytes: 0, swapBytes: 0, programs: [] },
+            },
+            processTotal: { processes: 1, rssBytes: 412 * MIB, swapBytes: 0 },
+        };
+        expect(figuresOf(mount(SandboxMetricsDetails, { metrics }), `sessions`)).toEqual([`Everything else 412 MiB –`, `All processes 412 MiB –`]);
     });
 
     it("tints a session holding a quarter of the sandbox's memory in the list too", () => {

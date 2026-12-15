@@ -130,8 +130,18 @@ const verdictOf = (ended: Ended, timeoutMs: number, queued: boolean): RunResult 
     return { failure: `the checker exited with code ${String(code)}${said === "" ? "" : `: ${said}`}` };
 };
 
+// Variables laid over this process's environment for the run (and so for whatever it is entered or queued through):
+// the sandbox's post-edit hook names whose edit a run checks, which is what its memory and CPU are counted against.
+export type RunEnv = Readonly<Record<string, string>>;
+
 // Runs the compiler to completion at lowered priority, since a check must lose to the control plane under contention.
-const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlacement | undefined, limits: RunLimits): Promise<RunResult> =>
+const runCompiler = (
+    args: readonly string[],
+    cwd: string,
+    placement: CheckPlacement | undefined,
+    limits: RunLimits,
+    env: RunEnv | undefined,
+): Promise<RunResult> =>
     new Promise((settle) => {
         let exe: string;
         try {
@@ -143,7 +153,11 @@ const runCompiler = (args: readonly string[], cwd: string, placement: CheckPlace
         const timeoutMs = limits.timeoutMs ?? RUN_TIMEOUT_MS;
         const { queue } = limits;
         const launch = launchOf(exe, args, cwd, placement, queue);
-        const child = spawn(launch.command, [...launch.args], { cwd: launch.cwd, stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(launch.command, [...launch.args], {
+            cwd: launch.cwd,
+            stdio: ["ignore", "pipe", "pipe"],
+            env: env === undefined ? process.env : { ...process.env, ...env },
+        });
         if (child.pid !== undefined) {
             try {
                 os.setPriority(child.pid, 10);
@@ -215,10 +229,11 @@ export const checkProject = async (
     files: readonly string[],
     placement: CheckPlacement | undefined,
     limits: RunLimits = {},
+    env?: RunEnv,
 ): Promise<DiagReport> => {
     const projectDir = dirname(tsconfigPath ?? files[0] ?? ".");
     const args = tsconfigPath === undefined ? ["--noEmit", "--pretty", "false", ...files] : ["--noEmit", "--pretty", "false", "-p", tsconfigPath];
-    const run = await runCompiler(args, projectDir, placement, limits);
+    const run = await runCompiler(args, projectDir, placement, limits, env);
     if ("failure" in run) {
         return refusal(files, run.failure);
     }

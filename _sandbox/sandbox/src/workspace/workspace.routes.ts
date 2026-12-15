@@ -1,4 +1,5 @@
 import type { WorkspaceScope } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { startedForEnv } from "../auth/scope/proven-turn.js";
 import { isInside } from "@intentic/base/contained";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -381,7 +382,7 @@ export const createWorkspaceRoutes = (services: Services) => {
             const { source, ref } = await readTemplatesConfig(services);
             const apps = input.apps.map((app) => (app.name === app.template ? app.template : `${app.template}:${app.name}`)).join(",");
             const command = `intentic scaffold add-app --dir ${shellQuote(repoDir)} --apps ${shellQuote(apps)} --source ${shellQuote(source)} --ref ${shellQuote(ref)}`;
-            await services.processes.start(`${repo}--add_apps`, { command, cwd: repoDir, oneShot: true });
+            await services.processes.start(`${repo}--add_apps`, { command, cwd: repoDir, oneShot: true, env: startedForEnv(context.headers) });
             return { ok: true } as const;
         }),
         // App instances in this repository with preview URL and live status, for the apps extension's list and the
@@ -423,7 +424,8 @@ export const createWorkspaceRoutes = (services: Services) => {
             if (found === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: `no app "${input.app}" in ${repo}` });
             }
-            const spec = buildAppSpec({ repo, repoDir, pkg: found.pkg, app: input.app, preview: found.preview, zone, sandboxId });
+            const built = buildAppSpec({ repo, repoDir, pkg: found.pkg, app: input.app, preview: found.preview, zone, sandboxId });
+            const spec = { ...built, env: { ...built.env, ...startedForEnv(context.headers) } };
             // A run.json target may be a program with a window rather than a server: it gets the sandbox desktop, as a
             // repository's own Start does.
             await services.processes.start(appPanelKey(repo, input.app), found.command === undefined ? spec : { ...spec, desktop: true });
@@ -451,7 +453,7 @@ export const createWorkspaceRoutes = (services: Services) => {
                     return `(cd ${shellQuote(abs)} && ${testCommandOf(abs)})`;
                 })
                 .join("; ");
-            await services.processes.start(`${repo}--${input.session}`, { command, cwd: repoDir, oneShot: true });
+            await services.processes.start(`${repo}--${input.session}`, { command, cwd: repoDir, oneShot: true, env: startedForEnv(context.headers) });
             return { ok: true } as const;
         }),
     };

@@ -63,6 +63,10 @@ export const RAW_ROUTES = {
     "GET /system/sync/ssh": { sync: "pipe", control: "never", lane: "bulk" },
     "GET /system/browser-profile": { auth: "door", beforeBoot: true, control: "never" },
     "GET /system/browser-view": { auth: "door", beforeBoot: true, control: "never" },
+    // A window's one socket for its streams and calls where the browser speaks HTTP/1.1 (protocol/stream-mux.ts). The
+    // upgrade carries no bearer and opens nothing by itself: every channel on it is a call the app authenticates as it
+    // would over HTTP, with that call's own credential.
+    "GET /system/mux": { auth: "door", beforeBoot: true, control: "never" },
     // A file the person picked for a page's file chooser, or dropped on one (browser/uploads): operating the window,
     // like the view's own socket, so the maintainer's. Into a temp folder the daemon cleans, never the workspace.
     "POST /browser/uploads": { floor: "maintainer", control: "never", lane: "bulk" },

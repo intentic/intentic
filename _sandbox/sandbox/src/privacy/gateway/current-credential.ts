@@ -49,13 +49,16 @@ export const standInFor = (relay: RelayBinding | undefined, headers: Headers, cr
 // The CLI's own reading of a revoked token answered with a 403 (and of any 401) as a refusal of the credential.
 const REVOKED_403 = "OAuth token has been revoked";
 
-// The body of an answer refusing the credential it carried, or undefined for any other answer, which is left unread.
-const refusedBody = async (response: Response): Promise<string | undefined> => {
+// A 401 or 403 read whole, and whether it refuses the credential it carried (so a successor may be asked for); undefined
+// for any other answer, which is left unread. A 403 that is not a revocation (an organization that does not allow OAuth,
+// a model the account is not entitled to) is read too, so it must go on as `asCame` rebuilds it: handing on the answer
+// whose body was read here gave the runtime a locked stream, which the gateway reported as an unreachable provider.
+const refusalOf = async (response: Response): Promise<{ readonly body: string; readonly replaceable: boolean } | undefined> => {
     if (response.status !== 401 && response.status !== 403) {
         return undefined;
     }
     const body = await response.text();
-    return response.status === 401 || body.includes(REVOKED_403) ? body : undefined;
+    return { body, replaceable: response.status === 401 || body.includes(REVOKED_403) };
 };
 
 // A refusal read whole, as the runtime would have had it.
@@ -91,16 +94,19 @@ export const standingIn = (send: typeof fetch, credentials: RelayCredentials, re
             return send(input, init);
         }
         const answer = await sendWith(token);
-        const refused = await refusedBody(answer);
-        if (refused === undefined) {
+        const refusal = await refusalOf(answer);
+        if (refusal === undefined) {
             return answer;
+        }
+        if (!refusal.replaceable) {
+            return asCame(answer, refusal.body);
         }
         const replacement = await credentials.replace(relay.account, token).catch((error: Error) => {
             warn("privacy gateway: a refused token could not be replaced", error);
             return undefined;
         });
         if (replacement === undefined || replacement === token) {
-            return asCame(answer, refused);
+            return asCame(answer, refusal.body);
         }
         return sendWith(replacement);
     }) as typeof fetch;

@@ -127,6 +127,8 @@ export interface ProbeOptions {
     // Runs rg somewhere else, another mount namespace: handed rg's argv, answers the one to spawn, which sets its own
     // working directory.
     readonly enter?: ((command: string, args: readonly string[]) => { readonly command: string; readonly args: readonly string[] }) | undefined;
+    // Laid over this process's environment for every rg: the sandbox's hook names the conversation the probes run for.
+    readonly env?: Readonly<Record<string, string>> | undefined;
 }
 
 interface RgProbe {
@@ -163,10 +165,17 @@ const listed = async (search: RgSearch, probe: RgProbe, options: ProbeOptions, s
     const said = (path: string): string => normalized(path.startsWith(`${search.cwd}/`) ? path.slice(search.cwd.length + 1) : path);
     let more: boolean;
     try {
-        const run = await runRg(spawned.command, options.enter === undefined ? search.cwd : "/", spawned.args, signal, (line) => {
-            found.push(said(line));
-            return found.length < FILE_CAP;
-        });
+        const run = await runRg(
+            spawned.command,
+            options.enter === undefined ? search.cwd : "/",
+            spawned.args,
+            signal,
+            (line) => {
+                found.push(said(line));
+                return found.length < FILE_CAP;
+            },
+            options.env,
+        );
         more = run.stopped;
     } catch {
         // allow(silent-catch): the budget ran out, or rg could not start; whatever it listed before is still true.

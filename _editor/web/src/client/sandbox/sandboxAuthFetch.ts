@@ -5,6 +5,7 @@ import { currentSandboxTarget, type SandboxTarget } from "./sandboxTarget";
 import { useEndpoint } from "../endpoint/useEndpoint";
 import { useSandbox } from "./useSandbox";
 import { forecastRefusal } from "./access/forecast";
+import { carriedFetch } from "../transport/muxCarrier";
 
 const { getSessionToken, rejectSessionToken } = useSandboxSession();
 const { usingLocal, demoteIfUnreachable, routeRechecked, onRouteLost } = useEndpoint();
@@ -193,7 +194,9 @@ export const sandboxAuthenticatedFetch = async (
     const retrySource = request.clone();
     const send = async (outgoing: Request, token: string): Promise<Response> => {
         try {
-            const answer = await globalThis.fetch(new Request(authenticated(outgoing, target, token), { signal }));
+            // On the window's socket where it reaches the daemon over HTTP/1.1 and the call rides it, else fetch itself
+            // (client/transport/muxCarrier.ts).
+            const answer = await carriedFetch(new Request(authenticated(outgoing, target, token), { signal }));
             // The one place every daemon call passes through, and the only place the edge's own verdict is still a
             // response rather than an oRPC error. Noted here so the connection machine can read it.
             noteEdgeVerdict(target.sandboxId, answer);

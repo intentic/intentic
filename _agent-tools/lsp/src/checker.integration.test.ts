@@ -220,3 +220,29 @@ describe("a run the caller queues or bounds", () => {
         expect(report).toEqual({ diagnostics: [], unavailable: [{ file, reason: "the checker did not answer within 1s" }] });
     });
 });
+
+// The sandbox's turn-end check names whose change a run checks (INTENTIC_WORK_OF), so its memory and CPU are that
+// conversation's on /agents: the variables reach the compiler, entered or queued, laid over this process's own.
+describe("the environment a run is handed", () => {
+    const echoed = 'echo "a.ts(1,1): error TS2322: $LSP_RUN_PROBE ${PATH:+path}"; exit 1';
+    const project = () => {
+        const dir = fixture();
+        writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
+        const file = join(dir, "a.ts");
+        writeFileSync(file, "export {};\n");
+        return { tsconfig: join(dir, "tsconfig.json"), file };
+    };
+
+    test("reaches a compiler entered into another namespace", async () => {
+        const { tsconfig, file } = project();
+        const report = await checkProject(tsconfig, [file], standIn(echoed), {}, { LSP_RUN_PROBE: "conv-a" });
+        expect(report.diagnostics.map((each) => each.message)).toEqual(["conv-a path"]);
+    });
+
+    test("reaches the queue a run starts behind, and so the compiler it becomes", async () => {
+        const { tsconfig, file } = project();
+        const queue = standInQueue(echoed, []);
+        const report = await checkProject(tsconfig, [file], undefined, { queue }, { LSP_RUN_PROBE: "conv-b" });
+        expect(report.diagnostics.map((each) => each.message)).toEqual(["conv-b path"]);
+    });
+});

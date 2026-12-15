@@ -229,9 +229,11 @@ const jsExecutionFor = (
     startPath: string | undefined,
     shellEnv: Record<string, string> | undefined,
 ): TurnTools["jsExecution"] =>
-    capabilities.execution.includes("js")
-        ? jsExecutionPlanOf(role, { root: context.effectiveCwd, cwd: startPath ?? context.base.spec.cwd }, { ...shellEnv })
-        : undefined;
+    capabilities.execution.includes("js") ? ownedBy(jsExecutionPlanOf(role, { root: context.effectiveCwd, cwd: startPath ?? context.base.spec.cwd }, { ...shellEnv }), context) : undefined;
+
+// The plan with the turn's conversation as the owner of what it runs.
+const ownedBy = (plan: TurnTools["jsExecution"], context: TurnContext): TurnTools["jsExecution"] =>
+    plan === undefined ? undefined : { ...plan, ...opt("owner", context.base.spec.conversationId) };
 
 export const honoured = (
     facts: AdmittedTurnFacts,

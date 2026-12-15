@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Reports added findings once at an isolated turn's end, without blocking land/commit/push; optionally typechecks reached dependents.
-// Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--no-reach]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
+// Reports added findings once at an isolated turn's end, without blocking land/commit/push; with --reach, typechecks reached dependents.
+// Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--reach]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
 // Compare committed, uncommitted and untracked files with that base using the push check's attribution; existing failures are not charged.
 // Exit 1 with added findings on stdout; exit 0 when clean or unable to judge (reason on stderr). Reach failures need a clean baseline.
 import { spawnSync } from "node:child_process";
@@ -237,9 +237,10 @@ export const run = async (root, args, reach = reachTypecheck) => {
     for (const line of out) {
         process.stdout.write(`${line}\n`);
     }
-    // Then the packages that depend on what the change edits, typechecked within what is left of the Stop's ceiling
-    // (reach-typecheck.mjs); `--no-reach` reads the checks alone.
-    if (args.includes("--no-reach")) {
+    // With `--reach`, then the packages that depend on what the change edits, typechecked within what is left of the
+    // Stop's ceiling (reach-typecheck.mjs). Off by default since 2026-12-15: over two weeks of turns it typechecked
+    // nothing (no turbo-cache card), and with one it would cost a Stop up to 120 s of compilers that CI runs anyway.
+    if (!args.includes("--reach")) {
         return code;
     }
     const deadline = Math.min(Date.now() + REACH_BUDGET_SECONDS * 1000, started + REACH_CEILING_MS);

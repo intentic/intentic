@@ -1,5 +1,6 @@
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { type Ref, ref } from "vue";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { resetStreamBudget, setStreamCapacity, setStreamOverflow } from "../../../lib/streamBudget";
 import { ATTACH_SILENCE_MS, followRun, type RunRenderer, type TurnContext } from "./turnStream";
@@ -146,39 +147,134 @@ describe(`followRun where the transport rations streams`, () => {
             }
         })();
 
-    it(`gives a run nobody is watching's stream to the run on screen, and catches the first up once it frees`, async () => {
+    // What the daemon has been asked to attach, by conversation, and which of those attaches are open right now.
+    const daemon = () => {
         const opened: string[] = [];
+        const open = new Set<string>();
         attach.mockImplementation(async (input, options) => {
             // SAFETY: every attach this suite makes names its conversation (attachInput).
             const { conversationId } = input as { readonly conversationId: string };
             opened.push(conversationId);
+            open.add(conversationId);
+            options?.signal?.addEventListener(`abort`, () => open.delete(conversationId), { once: true });
             return heldOpen(conversationId, options);
         });
-        const behind = { ...renderer, attached: jest.fn(() => ({ ...TURN, run: `run-behind` })), watched: () => false };
-        const shown = { ...renderer, attached: jest.fn(() => ({ ...TURN, run: `run-shown` })), watched: () => true };
+        return { opened, open };
+    };
+    const follower = (conversationId: string, shown: Ref<boolean>) => ({
+        ...renderer,
+        attached: jest.fn(() => ({ ...TURN, run: `run-${conversationId}` })),
+        watched: () => shown.value,
+    });
+
+    it(`holds no stream for a run nobody is watching, and attaches it with its rows as they stand once shown`, async () => {
+        const { opened, open } = daemon();
+        const behindShown = ref(false);
+        const behind = follower(`behind`, behindShown);
         const behindStop = new AbortController();
-        const shownStop = new AbortController();
         let behindEnded = false;
         void followRun(`behind`, `run-behind`, behind, behindStop, undefined).then(() => (behindEnded = true));
-        await advanceTimersByTimeAsync(0);
-        expect(opened).toEqual([`behind`]);
-
-        let shownEnded = false;
-        void followRun(`shown`, `run-shown`, shown, shownStop, undefined).then(() => (shownEnded = true));
-        await advanceTimersByTimeAsync(500);
-        // The chat on screen streams; the one behind it closed for it, and waits for a permit rather than ending.
-        expect(opened).toEqual([`behind`, `shown`]);
-        expect(shown.attached).toHaveBeenCalledTimes(1);
+        await advanceTimersByTimeAsync(60_000);
+        // Not a stream, and not an end either: it waits, holding nothing, for somebody to look.
+        expect(opened).toEqual([]);
         expect(behindEnded).toBe(false);
 
-        // Its turn over, the permit goes back to the run behind it, which attaches again for its rows as they stand.
-        shownStop.abort();
+        behindShown.value = true;
         await advanceTimersByTimeAsync(0);
-        expect(shownEnded).toBe(true);
-        expect(opened).toEqual([`behind`, `shown`, `behind`]);
-        expect(behind.attached).toHaveBeenCalledTimes(2);
+        expect(opened).toEqual([`behind`]);
+        expect(behind.attached).toHaveBeenCalledTimes(1);
+        expect([...open]).toEqual([`behind`]);
         behindStop.abort();
         await advanceTimersByTimeAsync(0);
         expect(behindEnded).toBe(true);
+    });
+
+    it(`closes the stream of a chat looked away from, and attaches again from its next head when it is shown`, async () => {
+        const { opened, open } = daemon();
+        const shown = ref(true);
+        const chat = follower(`chat`, shown);
+        const stop = new AbortController();
+        void followRun(`chat`, `run-chat`, chat, stop, undefined);
+        await advanceTimersByTimeAsync(0);
+        expect([...open]).toEqual([`chat`]);
+
+        // A glance at another tab and back keeps the stream.
+        shown.value = false;
+        await advanceTimersByTimeAsync(4_000);
+        shown.value = true;
+        await advanceTimersByTimeAsync(30_000);
+        expect(opened).toEqual([`chat`]);
+
+        // Looked away for good: its stream closes and nothing attaches again while nobody looks.
+        shown.value = false;
+        await advanceTimersByTimeAsync(5_000);
+        expect([...open]).toEqual([]);
+        await advanceTimersByTimeAsync(60_000);
+        expect(opened).toEqual([`chat`]);
+
+        // Shown again: one attach, whose head carries the rows whole.
+        shown.value = true;
+        await advanceTimersByTimeAsync(0);
+        expect(opened).toEqual([`chat`, `chat`]);
+        expect(chat.attached).toHaveBeenCalledTimes(2);
+        stop.abort();
+        await advanceTimersByTimeAsync(0);
+    });
+
+    it(`gives the stream of a chat just looked away from to the chat now on screen`, async () => {
+        const { opened, open } = daemon();
+        const leftShown = ref(true);
+        const nextShown = ref(false);
+        const left = follower(`left`, leftShown);
+        const next = follower(`next`, nextShown);
+        const stops = [new AbortController(), new AbortController()];
+        void followRun(`left`, `run-left`, left, stops[0]!, undefined);
+        void followRun(`next`, `run-next`, next, stops[1]!, undefined);
+        await advanceTimersByTimeAsync(0);
+        expect(opened).toEqual([`left`]);
+
+        // The pane switches tabs: the chat now shown takes the permit within the hand-off look, not after the hold.
+        leftShown.value = false;
+        nextShown.value = true;
+        await advanceTimersByTimeAsync(500);
+        expect(opened).toEqual([`left`, `next`]);
+        expect([...open]).toEqual([`next`]);
+        for (const stop of stops) {
+            stop.abort();
+        }
+        await advanceTimersByTimeAsync(0);
+    });
+
+    it(`streams only the chat on screen when five agents run in tabs nobody shows`, async () => {
+        // Plain HTTP's attach pool, as streamBudget.ts sizes it.
+        setStreamCapacity(() => 2);
+        const starved = jest.fn(() => false);
+        setStreamOverflow(starved);
+        const { opened, open } = daemon();
+        const tabs = [`a`, `b`, `c`, `d`].map((id) => ({ id, shown: ref(false) }));
+        const stops: AbortController[] = [];
+        for (const { id, shown } of tabs) {
+            const stop = new AbortController();
+            stops.push(stop);
+            void followRun(id, `run-${id}`, follower(id, shown), stop, undefined);
+        }
+        const onScreen = new AbortController();
+        stops.push(onScreen);
+        void followRun(`open`, `run-open`, follower(`open`, ref(true)), onScreen, undefined);
+        await advanceTimersByTimeAsync(60_000);
+        // One attach stream for the window, the chat on screen's; before, both permits were held and three tabs kept
+        // asking, each ask past five seconds reading as a starved pool.
+        expect([...open]).toEqual([`open`]);
+        expect(opened).toEqual([`open`]);
+        expect(starved).not.toHaveBeenCalled();
+
+        // Opening one of the tabs beside it attaches that one too, on the second permit.
+        tabs[0]!.shown.value = true;
+        await advanceTimersByTimeAsync(0);
+        expect([...open].sort()).toEqual([`a`, `open`]);
+        for (const stop of stops) {
+            stop.abort();
+        }
+        await advanceTimersByTimeAsync(0);
     });
 });

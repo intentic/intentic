@@ -2,7 +2,8 @@ import { readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { mapPool } from "@intentic/base/async";
 import { readText } from "../cgroup.js";
-import { listPids, ownerOf, procUnits } from "../process-scan.js";
+import { ownerOf } from "../../../seams/workload-stamp.js";
+import { listPids, procUnits } from "../process-scan.js";
 import { parseProcStat } from "../proc-stat.js";
 import { heldSlots, poolQueueFiles, type QueueWaiter, queueRoot } from "./queue-slots.js";
 

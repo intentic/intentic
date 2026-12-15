@@ -32,7 +32,13 @@ const MAX_STDOUT_BYTES = 16 * 1024 * 1024;
 // One tool run, demoted (an agent's command's class) and bounded, entered into the turn's own namespace when there is
 // one, the same placement dance as @intentic/lsp's checker.ts. stderr is read and dropped: it is noise, and left
 // unread it would fill the pipe and block a chatty run.
-const run = async (command: string, args: readonly string[], cwd: string, placement: CheckPlacement | undefined): Promise<RunOutcome> => {
+const run = async (
+    command: string,
+    args: readonly string[],
+    cwd: string,
+    placement: CheckPlacement | undefined,
+    owner: string | undefined,
+): Promise<RunOutcome> => {
     const entered = placement?.enter("/usr/bin/env", ["-C", cwd, command, ...args]);
     const ran = await runCheck({
         argv: entered === undefined ? [command, ...args] : [entered.command, ...entered.args],
@@ -40,6 +46,8 @@ const run = async (command: string, args: readonly string[], cwd: string, placem
         timeoutMs: RUN_TIMEOUT_MS,
         workload: { class: "command" },
         kind: "python-check",
+        // Whose edit it checks (DiagRequest.owner).
+        owner,
         captureBytes: MAX_STDOUT_BYTES,
         killOnOverflow: true,
     });
@@ -187,12 +195,13 @@ const gateFindings = async (
     cwd: string,
     placement: CheckPlacement | undefined,
     named: (file: string) => string,
+    owner: string | undefined,
 ): Promise<RuffFinding[] | undefined> => {
     if (!(await onPath("ruff"))) {
         return undefined;
     }
     const args = ["check", "--isolated", "--no-cache", "--quiet", "--color", "never", "--select", "E9,F821", "--output-format", "json", file];
-    const outcome = await run("ruff", args, cwd, placement);
+    const outcome = await run("ruff", args, cwd, placement, owner);
     return outcome.answered ? ruffFindings(outcome.stdout, cwd, named) : undefined;
 };
 
@@ -205,12 +214,13 @@ const typeFindings = async (
     placement: CheckPlacement | undefined,
     named: (file: string) => string,
     gated: boolean,
+    owner: string | undefined,
 ): Promise<string[] | undefined> => {
     if (!(await onPath("pyright"))) {
         return undefined;
     }
     const args = ["--outputjson", ...(interpreter === undefined ? [] : ["--pythonpath", interpreter]), file];
-    const outcome = await run("pyright", args, cwd, placement);
+    const outcome = await run("pyright", args, cwd, placement, owner);
     return outcome.answered ? pyrightErrors(outcome.stdout, named, droppedRules({ environment: interpreter !== undefined, gated })) : undefined;
 };
 
@@ -227,17 +237,17 @@ const assembled = (gate: readonly RuffFinding[] | undefined, types: readonly str
 
 // One python file, checked as far as this sandbox can; `unavailable` means nothing could be said, never conflated with
 // a clean file.
-export const runPythonDiag = async ({ file, placement, named }: DiagRequest): Promise<DiagAnswer> => {
+export const runPythonDiag = async ({ file, placement, named, owner }: DiagRequest): Promise<DiagAnswer> => {
     const interpreter = await interpreterNear(file);
     // Where the tools run: the project root the environment implies, else the file's own directory. It is what
     // pyright resolves a `pyrightconfig.json` or a `pyproject.toml` against.
     const cwd = interpreter === undefined ? dirname(resolvePath(file)) : dirname(dirname(dirname(interpreter)));
-    const gate = await gateFindings(file, cwd, placement, named);
+    const gate = await gateFindings(file, cwd, placement, named, owner);
     // A file that fails to parse ends the story: every other question about it is unanswerable until it does.
     if (gate?.some((finding) => finding.code === SYNTAX_CODE) === true) {
         return assembled(gate, undefined, undefined);
     }
-    const types = await typeFindings(file, cwd, interpreter, placement, named, gate !== undefined);
+    const types = await typeFindings(file, cwd, interpreter, placement, named, gate !== undefined, owner);
     return assembled(gate, types, noteFor(gate, types, interpreter));
 };
 

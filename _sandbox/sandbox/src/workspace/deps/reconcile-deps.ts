@@ -8,6 +8,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { ManagedProcesses } from "../../processes/managed-processes.js";
+import { DAEMON_OWNER, ownerStamp } from "../../seams/workload-stamp.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { unresolvedDependencies } from "./dependency-drift.js";
@@ -148,6 +149,12 @@ const landedManifests = async (origin: Extract<DependencyOrigin, { kind: "land" 
     );
     return dirs;
 };
+
+// ONE INSTALL, ONE OWNER (2026-12-15). An install of the main tree serves every conversation after it, so it is charged to
+// the one whose land or request caused it, the cause this coordinator credits (highest priority first), and to the
+// sandbox's own `daemon` when it fixes drift nobody asked about, so /agents counts it somewhere rather than nowhere.
+const installOwnerOf = (origin: DependencyOrigin): string =>
+    origin.kind === "land" ? origin.agentId : origin.kind === "request" ? (origin.conversationId ?? DAEMON_OWNER) : DAEMON_OWNER;
 
 // Who waits on each project's install (installEnded), and which installs a pass of this coordinator is running now.
 const createInstallEndings = () => {
@@ -308,7 +315,7 @@ export const createDependencyCoordinator = (deps: DependencyCoordinatorDeps): De
             try {
                 const command = await installLine(project);
                 if (signal.aborted) {break;}
-                await startInstall(deps.workspace.root, project, deps.processes, command);
+                await startInstall(deps.workspace.root, project, deps.processes, command, ownerStamp(installOwnerOf(origin)));
             } catch (error) {
                 deps.logger.warn({ err: error, dir: project.dir }, "dependency coordinator: install would not start");
                 tell(failureListeners, { dir: project.dir, origin }, deps.logger, "failure listener");

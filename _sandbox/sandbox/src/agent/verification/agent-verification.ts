@@ -261,6 +261,14 @@ const readCheck = (command: string, depth = 0): CheckReading => {
     return { kind, name: [...new Set(named)].join(" && ") };
 };
 
+/** Whether any invocation in `command` is a check of `kind`, shell wrappers read through as `readCheck` reads them; unlike
+ *  the ledger's reading, a stronger kind beside it does not hide it (`pnpm typecheck && pnpm test` proves types too). */
+export const provesKind = (command: string, kind: VerificationKind, depth = 0): boolean =>
+    commandWords(agentCommand(command)).some((words) => {
+        const script = depth < WRAPPER_DEPTH ? shellScriptOf(words) : undefined;
+        return script === undefined ? classifyCommand(words.join(" ")) === kind : provesKind(script, kind, depth + 1);
+    });
+
 // What the checks after the last edit add up to, and the one that says so.
 interface Judgement {
     readonly state: Exclude<VerificationState, "no-code">;

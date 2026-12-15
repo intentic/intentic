@@ -4,6 +4,8 @@ import {
     certifiedLoopbackUrl,
     couldBeOnThisMachine,
     healthAnswers,
+    PLAIN_HTTP_REPROBE_FLOOR_MS,
+    plainHttpStandsMs,
     probeEndpoint,
     PROMOTION_INTERVAL_MS,
     sandboxIdOf,
@@ -252,9 +254,30 @@ it(`keeps the tunnel and the certified shortcut for good, and only ages out the 
     const stale = now - PROMOTION_INTERVAL_MS - 1;
     for (const kind of [`public`, `local`] as const) {
         expect(settledEndpoint({ kind, base: TUNNEL }, stale, now)).toBe(true);
+        expect(settledEndpoint({ kind, base: TUNNEL }, stale, now, PLAIN_HTTP_REPROBE_FLOOR_MS)).toBe(true);
     }
     expect(settledEndpoint({ kind: `local-insecure`, base: TUNNEL }, stale, now)).toBe(false);
     expect(settledEndpoint({ kind: `local-insecure`, base: TUNNEL }, now - 1, now)).toBe(true);
+});
+
+it(`asks about plain HTTP again on a ladder that starts at 5 s and stops climbing at a minute`, () => {
+    // 2026-12-15: a browser that fell to plain HTTP while the tunnel flapped sat on six connections for a minute at a time
+    // after the tunnel was back. The first probes come fast, and a route that keeps answering only on plain HTTP is
+    // asked no more than once a minute.
+    expect([1, 2, 3, 4, 5, 6, 20].map(plainHttpStandsMs)).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+    expect(plainHttpStandsMs(1)).toBe(PLAIN_HTTP_REPROBE_FLOOR_MS);
+    expect(plainHttpStandsMs(99)).toBe(PROMOTION_INTERVAL_MS);
+    // No probe yet counted reads as the first rung, never shorter.
+    expect(plainHttpStandsMs(0)).toBe(PLAIN_HTTP_REPROBE_FLOOR_MS);
+});
+
+it(`ages a plain-HTTP answer out after the time its rung gives it`, () => {
+    const now = 1_000_000;
+    const plain = { kind: `local-insecure` as const, base: TUNNEL };
+    for (const stands of [5_000, 10_000, 20_000, 40_000, 60_000]) {
+        expect(settledEndpoint(plain, now - stands + 1, now, stands)).toBe(true);
+        expect(settledEndpoint(plain, now - stands, now, stands)).toBe(false);
+    }
 });
 
 it(`treats an undated answer as fresh rather than expired`, () => {

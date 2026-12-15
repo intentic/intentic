@@ -63,6 +63,7 @@ const underRoots = (file: string, roots: readonly string[]): string | undefined 
 // doesn't spam a feed row per save.
 const editReviewersOf = (deps: HarnessHooksDeps, context: TurnContext, rules: readonly Rule[]): Pick<TurnHooks, "editReviewers"> => {
     const isolation = context.base.spec.isolation;
+    const conversationId = context.base.spec.conversationId;
     const roots = [context.localCwd, isolation?.plan?.root, deps.workspace.root].filter((root): root is string => root !== undefined);
     // Read by the daemon itself, so an isolated turn's file is its worktree's copy whether or not a namespace is entered.
     const bytes = editBytesReviewer({ onDisk: (file) => inWorktree(file, isolation?.plan), relative: (file) => underRoots(file, roots) });
@@ -70,7 +71,7 @@ const editReviewersOf = (deps: HarnessHooksDeps, context: TurnContext, rules: re
         // In the repository the rule named, as at every other moment; the file itself travels as an absolute path, so
         // where the command runs changes without what it is given changing.
         run: (command, timeoutMs, repo) =>
-            spawnEditCommand(repoCwd(context.localCwd, repo))(ruleCommandIn(command, isolation?.anchor, repo), timeoutMs),
+            spawnEditCommand(repoCwd(context.localCwd, repo), undefined, conversationId)(ruleCommandIn(command, isolation?.anchor, repo), timeoutMs),
         repos: () => discoverRepos(context.localCwd),
         roots,
         place: (file) => (isolation?.anchor === undefined ? inWorktree(file, isolation?.plan) : file),
@@ -85,7 +86,6 @@ const editReviewersOf = (deps: HarnessHooksDeps, context: TurnContext, rules: re
         relative: (file) => underRoots(file, roots),
     });
     // Another live conversation changing the same file and not landed yet, said once per pair (conversations/overlap/).
-    const conversationId = context.base.spec.conversationId;
     const inFlight = deps.inFlight;
     const overlap =
         conversationId === undefined || inFlight === undefined
@@ -156,7 +156,7 @@ const turnChecksOf = (deps: HarnessHooksDeps, context: TurnContext, rules: reado
             run: async (command, timeoutMs, repo) => {
                 const base = await childBaseOf(deps, conversationId, repo);
                 const env = base === undefined ? context.cliEnv : { ...context.cliEnv, INTENTIC_TURN_BASE: base };
-                return spawnEditCommand(repoCwd(context.localCwd, repo), env)(ruleCommandIn(command, isolation.anchor, repo), timeoutMs);
+                return spawnEditCommand(repoCwd(context.localCwd, repo), env, conversationId)(ruleCommandIn(command, isolation.anchor, repo), timeoutMs);
             },
             // A firing date on the settings list, as an edit check's; a feed row per turn would be noise.
             onFired: (rule) => stampFiring(deps, rule),

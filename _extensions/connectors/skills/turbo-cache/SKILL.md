@@ -21,5 +21,6 @@ TURBO_API="$TURBO_CACHE_URL" TURBO_TOKEN="$TURBO_CACHE_TOKEN" TURBO_TEAM="${TURB
 - Is the cache up? `curl -s -H "Authorization: Bearer $TURBO_CACHE_TOKEN" "$TURBO_CACHE_URL/v8/artifacts/status"`
   answers `{"status":"enabled"}`.
 
-In the intentic repository nothing needs doing by hand: the `turn` check `node _tools/turbo-cache/warm.mjs`
-(`.intentic/checks.json`) sends each turn's typecheck passes when the turn ends, and CI's import step replays them.
+In the intentic repository, `node _tools/turbo-cache/warm.mjs` sends a checkout's typecheck passes to the cache for
+CI's import step to replay. It is no longer run at every turn's end (taken out of `.intentic/checks.json` on 2026-12-15,
+since each Stop would wait up to 90 s on it); run it by hand after a typecheck you want CI to reuse.

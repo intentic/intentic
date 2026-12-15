@@ -5,6 +5,7 @@ import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import type { FleetLane } from "../../agent-status/agentStatus-lanes";
 import { type CardMetrics, cardUsages, runCardKey, showLiveMetrics } from "../../sandbox/liveMetrics";
+import { parentOf } from "../../agent-status/ownership";
 import { useAgents } from "../useAgents";
 import type { FleetAgent } from "../useAgents-fleet";
 import { insideRun, runIdsInLedger } from "../useWorkflowRuns";
@@ -14,8 +15,9 @@ import { cardKey, foldChildren } from "./childFold";
 // (liveMetrics.cardUsages). The board's own rules, read off this sandbox's whole fleet: a run's step rides its run's
 // card for as long as the run is in the ledger (useWorkflowRuns.insideRun), and every other conversation rides the
 // card its family is drawn under (childFold.foldChildren: spawned children, their children, fresh sessions on a card's
-// work), unless it stands as a card of its own, which keeps its own figures. Not the board's scope (project, owner,
-// other boxes): the metrics are this sandbox's, and a family is one family whichever of it a filter shows.
+// work), unless it stands as a card of its own, which keeps its own figure and counts on its spawner's card as well
+// (metricsParentOf). Not the board's scope (project, owner, other boxes): the metrics are this sandbox's, and a family is
+// one family whichever of it a filter shows.
 
 export const metricsCardOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((id: string) => string) => {
     const ledger = runIdsInLedger(runs);
@@ -40,6 +42,28 @@ export const metricsCardOf = (lanes: Readonly<Record<FleetLane, readonly FleetAg
     return (id) => steps.get(id) ?? hosts.get(cardKey({ id, sandboxId: undefined }))?.id ?? id;
 };
 
+// The conversation that spawned each one this sandbox's fleet holds, with the spawner on the board too, for its card to
+// count the child's whole tree (liveMetrics.cardUsages): a child of the subagents tool or of a workflow the agent ran.
+// A run's card answers for the conversation that spawned its steps, when one did.
+export const metricsParentOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((key: string) => string | undefined) => {
+    const agents = [...lanes.attention, ...lanes.active, ...lanes.finished].filter((agent) => agent.sandboxId === undefined);
+    const known = new Set(agents.map((agent) => agent.id));
+    const parents = new Map<string, string>();
+    for (const agent of agents) {
+        const parent = parentOf(agent.startedBy);
+        if (parent !== undefined && known.has(parent)) {
+            parents.set(agent.id, parent);
+        }
+    }
+    for (const run of runs) {
+        const parent = run.steps.map((step) => parents.get(step.conversationId)).find((each) => each !== undefined);
+        if (parent !== undefined) {
+            parents.set(runCardKey(run.runId), parent);
+        }
+    }
+    return (key) => parents.get(key);
+};
+
 // What a press on a run's row in the panel opens: a running step's chat, else its latest step's.
 const opensOf = (run: WorkflowRun): string | undefined => (run.steps.find((step) => step.state === `running`) ?? run.steps.at(-1))?.conversationId;
 
@@ -48,7 +72,7 @@ export const cardMetricsOf = (
     lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>,
     runs: readonly WorkflowRun[],
 ): CardMetrics => ({
-    usage: cardUsages(reading.sessions, metricsCardOf(lanes, runs)),
+    usage: cardUsages(reading.sessions, metricsCardOf(lanes, runs), metricsParentOf(lanes, runs)),
     runs: new Map(runs.map((run) => [runCardKey(run.runId), { title: run.workflow.name, opens: opensOf(run) }])),
 });
 

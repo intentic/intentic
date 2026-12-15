@@ -5,6 +5,7 @@ import { SETUP_NOTICE_HEADER, STALE_NOTICE_HEADER } from "@intentic/constants";
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { isManifest, managerFromPackageJson, recipeFor, type SetupRecipe } from "@intentic/workspace-setup";
 import { onPath } from "../../image/on-path.js";
+import { opt } from "../../opt.js";
 import type { ManagedProcesses } from "../../processes/managed-processes.js";
 import {
     type OutdatedDependency,
@@ -133,17 +134,20 @@ export const behindSummary = (status: ProjectSetupStatus): string => {
 // Starts the install as a one-shot panel process (attachable tmux): survives a reload, output stays in history.
 // `start` no-ops while the session lives, so a re-drop mid-install can't spawn a second one.
 // `command` is the recipe's own unless the caller routes it (the coordinator runs it in the heavy table's install lane).
+// `env` names whose work it is (reconcile-deps.ts installOwnerOf), laid over the pane's environment.
 export const startInstall = async (
     root: string,
     project: WorkspaceProject,
     processes: ManagedProcesses,
     command: string = project.recipe.command,
+    env?: Record<string, string>,
 ): Promise<void> => {
     await processes.start(installPanelKey(project.dir), {
         command,
         cwd: join(root, project.dir),
         oneShot: true,
         workload: "install",
+        ...opt("env", env),
     });
 };
 

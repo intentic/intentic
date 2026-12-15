@@ -13,9 +13,10 @@ import { useSandboxReadout } from "./sandboxFigures";
 // The popover the board's metrics open: every figure the header's meters leave out, grouped by
 // what it answers. The gauges again with their capacity, then the machine's other readings, then which kinds of process
 // hold the memory, one kind a row with the small ones folded (sandboxFigures.ts decides which), since a row of
-// side-by-side kinds reads as a puzzle rather than a list. Last, which cards hold it, heaviest first, each counting the
-// sessions grouped under it as the card itself does (CARD_METRICS_KEY): where the memory went, in one look rather than a
-// scan across every card, and each row opens its conversation, so the one eating the box is a press from being stopped. Every figure explains itself on hover, since "load" or "pressure" is a number
+// side-by-side kinds reads as a puzzle rather than a list. Last, which cards hold it, heaviest first, each with all its
+// subagents as the card itself counts them (CARD_METRICS_KEY), every process once: where the memory went, in one look
+// rather than a scan across every card, and each row opens its conversation, so the one eating the box is a press from
+// being stopped. Under them, what no card counts and every process, which the rows above add up to. Every figure explains itself on hover, since "load" or "pressure" is a number
 // only a reader who already knows it can read bare; a figure past its limit wears the warning dot there too. Its heading
 // is the board readout's header (BoardMetrics.vue).
 
@@ -160,7 +161,12 @@ const open = (key: string): void => {
 
         <!-- One conversation a row, its memory against the heaviest's and its CPU beside it; tinted when it holds a
              quarter of the box. Its title opens it; its whole reading is on hover. -->
-        <div v-if="readout.sessions.length > 0" role="group" data-section="sessions" class="flex w-80 max-w-full shrink-0 flex-col gap-1.5">
+        <div
+            v-if="readout.sessions.length > 0 || readout.rest !== undefined"
+            role="group"
+            data-section="sessions"
+            class="flex w-80 max-w-full shrink-0 flex-col gap-1.5"
+        >
             <div class="flex h-8 shrink-0 items-center">
                 <SectionHeader
                     :label="t(`agents.liveMetrics.sessionsLabel`)"
@@ -183,6 +189,7 @@ const open = (key: string): void => {
                     v-tooltip.top="session.tip"
                     @click="open(session.key)"
                 >
+                    <Icon v-if="session.subagents" name="subagents" data-with-subagents class="mr-1 shrink-0" />
                     <span class="truncate">{{ titleOf(session.key) }}</span>
                 </button>
                 <Meter :value="session.share" :tone="session.heavy ? `warning` : `accent`" />
@@ -210,6 +217,22 @@ const open = (key: string): void => {
                           )
                 }}
             </button>
+            <!-- What no card counts, then every process: the rows above and the first add up to the second. -->
+            <div v-if="readout.rest !== undefined" data-figure data-rest class="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center gap-2 text-2xs">
+                <span v-tooltip.top="readout.rest.tip" class="cursor-help truncate text-muted">{{ t(`agents.liveMetrics.restLabel`) }}</span>
+                <span class="text-right whitespace-nowrap tabular-nums text-content">{{ readout.rest.value }}</span>
+                <span class="text-right whitespace-nowrap tabular-nums text-muted">{{ readout.rest.cpu ?? `–` }}</span>
+            </div>
+            <div
+                v-if="readout.total !== undefined"
+                data-figure
+                data-total
+                class="grid grid-cols-[minmax(0,1fr)_4.5rem_3rem] items-center gap-2 border-t border-line-subtle pt-1.5 text-2xs"
+            >
+                <span v-tooltip.top="readout.total.tip" class="cursor-help truncate text-muted">{{ t(`agents.liveMetrics.totalLabel`) }}</span>
+                <span class="text-right whitespace-nowrap tabular-nums text-content">{{ readout.total.value }}</span>
+                <span class="text-right whitespace-nowrap tabular-nums text-muted">{{ readout.total.cpu ?? `–` }}</span>
+            </div>
         </div>
     </div>
 </template>
