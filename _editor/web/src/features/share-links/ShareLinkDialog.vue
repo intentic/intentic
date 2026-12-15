@@ -27,6 +27,7 @@ import {
 import { shareHeading, unavailableWords } from "../../models/share-links/shareLinkWords";
 import { useShareLinks } from "../../models/share-links/useShareLinks";
 import { useOperation } from "../../workbench/operations/operations";
+import ShareAlready from "./ShareAlready.vue";
 import ShareLinkForm from "./ShareLinkForm.vue";
 import ShareLinkFrame from "./ShareLinkFrame.vue";
 
@@ -306,6 +307,9 @@ const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? pla
                 />
             </div>
 
+            <!-- Before a new one, first: what it is shared as already, each to copy again or stop sharing. -->
+            <ShareAlready v-if="editId === undefined && (phase === `form` || phase === `page` || phase === `unavailable`)" :source="source" />
+
             <!-- After: the link, and the two facts that decide how it is used. -->
             <div v-if="phase === `made` && made" class="flex flex-col gap-3">
                 <AddressField
@@ -393,7 +397,7 @@ const madeUrl = computed(() => made.value?.url ?? paging.value.value?.url ?? pla
         <template #actions="{ small }">
             <template v-if="phase === `made` || phase === `paged` || phase === `placed`">
                 <Button
-                    v-if="phase === `made`"
+                    v-if="phase !== `placed`"
                     :as="RouterLink"
                     :to="here(page.sandboxSettings(`public`))"
                     tier="quiet"

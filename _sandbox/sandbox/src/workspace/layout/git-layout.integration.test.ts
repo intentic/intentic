@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { HEAVY_CLASSES_FILE, RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import { STATE_DIR } from "@intentic/constants";
-import { convergedExclude, projectExcludes, rootExcludes, syncProjectExcludes } from "./git-layout.js";
+import { convergedExclude, projectExcludes, rootExcludes, rootPathIsExcluded, syncProjectExcludes } from "./git-layout.js";
 
 const NOTE = "# intentic: heavy dependency dirs excluded by default to keep the Changes panel fast.";
 
@@ -42,6 +42,21 @@ test("the root repo tracks a root project's run targets and heavy commands and i
     await writeFile(join(root, HEAVY_CLASSES_FILE), `{"classes":[{"id":"capture","scripts":["scripts/capture.py"]}]}\n`);
     await writeFile(join(root, STATE_DIR, "local", "cache.json"), "{}\n");
     expect(await sh(root, "status", "--porcelain", "--untracked-files=all")).toBe(`?? ${HEAVY_CLASSES_FILE}\n?? ${RUN_TARGETS_FILE}`);
+});
+
+// A conversation shared as a page brings the page viewer's built files with it (share/share-publish.ts): hundreds of
+// them, which once flooded the Changes panel. The daemon owns that folder; what the owner puts in public/ stays theirs.
+test("the root repo leaves out the pages Share publishes, and nothing else of public/", async () => {
+    const root = await mkdtemp(join(tmpdir(), "intentic-root-"));
+    tempDirs.push(root);
+    await sh(root, "init", "-q", "--initial-branch=main");
+    await writeFile(join(root, ".git", "info", "exclude"), `${rootExcludes([]).join("\n")}\n`);
+    await mkdir(join(root, "public", "conversations", "_viewer", "assets"), { recursive: true });
+    await writeFile(join(root, "public", "conversations", "_viewer", "assets", "katex.js"), "x\n");
+    await writeFile(join(root, "public", "notes.html"), "<p>hi</p>\n");
+    expect(await sh(root, "status", "--porcelain", "--untracked-files=all")).toBe("?? public/notes.html");
+    expect(rootPathIsExcluded("public/conversations/abc/index.html", [])).toBe(true);
+    expect(rootPathIsExcluded("public/notes.html", [])).toBe(false);
 });
 
 test("projectExcludes returns an any-depth directory pattern for the IGNORED_DIRS entries no project versions", () => {

@@ -3,7 +3,8 @@ import { join, resolve } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { VERSIONED_STATE_PATHS } from "@intentic/sandbox-contract/state/workspace-state";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { IGNORED_DIRS, REFERENCE_DIR } from "@intentic/workspace-ignore";
+import { IGNORED_DIRS, PUBLIC_DIR, REFERENCE_DIR } from "@intentic/workspace-ignore";
+import { SHARE_DIR } from "@intentic/sandbox-contract/share-paths";
 import { keptHiddenBlock } from "../../store/git/kept-hidden-excludes.js";
 import { skillLinkExcludeBlock } from "../../store/git/skill-link-excludes.js";
 import { textFile } from "../../store/plain-files/text-file.js";
@@ -38,7 +39,7 @@ export const rootPathIsExcluded = (path: string, repoIds: readonly string[]): bo
     if (repoIds.some((id) => path === id || path.startsWith(`${id}/`))) {
         return true;
     }
-    if (segments[0] === REFERENCE_DIR) {
+    if (segments[0] === REFERENCE_DIR || (segments[0] === PUBLIC_DIR && segments[1] === SHARE_DIR)) {
         return true;
     }
     if (segments[0] === STATE_DIR && !isVersionedStatePath(path)) {
@@ -48,13 +49,16 @@ export const rootPathIsExcluded = (path: string, repoIds: readonly string[]): bo
         (segment) => IGNORED_DIRS.has(segment) || (segment.startsWith(".env") && segment !== ".env.example") || COMMON_PRIVATE_FILES.has(segment),
     );
 };
-// Root scope also excludes every discovered repo dir, /.intentic/ (daemon-internal state) and /refs/ (reference shelf);
-// derived from the live repo set since repos can appear anywhere under /work.
+// Root scope also excludes every discovered repo dir, /.intentic/ (daemon-internal state), /refs/ (reference shelf) and
+// /public/conversations/ (the pages Share publishes, share/share-publish.ts: the daemon writes and removes them, and the
+// first one copies the page viewer's hundreds of built files in, which flooded the Changes panel, 2026-12-15); derived
+// from the live repo set since repos can appear anywhere under /work.
 export const rootExcludes = (repoIds: readonly string[]): string[] => [
     ...repoIds.map((id) => `/${id}/`),
     // Excludes /.intentic's children, not the directory, so the negations below can re-include specific files.
     ...trackedStateExcludes(),
     `/${REFERENCE_DIR}/`,
+    `/${PUBLIC_DIR}/${SHARE_DIR}/`,
     ...COMMON_EXCLUDES,
 ];
 

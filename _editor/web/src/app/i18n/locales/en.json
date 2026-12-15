@@ -17418,6 +17418,15 @@
         "emailChips": {
             "placeholder": "name{'@'}example.com",
             "remove": "Remove {email}"
+        },
+        "shareAlready": {
+            "heading": "Shared already | Shared already, {count} times",
+            "link": "Link",
+            "page": "Page in public/",
+            "stop": "Stop sharing",
+            "keep": "Keep",
+            "confirm": "Its address stops opening for everyone.",
+            "couldNotStop": "Could not stop sharing"
         }
     }
 }

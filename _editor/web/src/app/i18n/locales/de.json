@@ -17418,6 +17418,15 @@
         "emailChips": {
             "placeholder": "name{'@'}beispiel.de",
             "remove": "{email} entfernen"
+        },
+        "shareAlready": {
+            "heading": "Bereits geteilt | Bereits {count}-mal geteilt",
+            "link": "Link",
+            "page": "Seite in public/",
+            "stop": "Teilen beenden",
+            "keep": "Behalten",
+            "confirm": "Die Adresse öffnet sich für niemanden mehr.",
+            "couldNotStop": "Teilen konnte nicht beendet werden"
         }
     }
 }

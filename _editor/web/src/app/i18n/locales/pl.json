@@ -17418,6 +17418,15 @@
         "emailChips": {
             "placeholder": "imie{'@'}przyklad.pl",
             "remove": "Usuń {email}"
+        },
+        "shareAlready": {
+            "heading": "Już udostępnione | Już udostępnione, {count} razy | Już udostępnione, {count} razy",
+            "link": "Link",
+            "page": "Strona w public/",
+            "stop": "Przestań udostępniać",
+            "keep": "Zostaw",
+            "confirm": "Adres przestanie się otwierać dla wszystkich.",
+            "couldNotStop": "Nie udało się przestać udostępniać"
         }
     }
 }
