@@ -305,7 +305,11 @@ flowchart LR
   the open socket (`{type: "token"}`). The screen is that same media path, its peer gathering with the STUN servers the
   sandbox names so it goes direct across NATs, drawn full page on the Devices view (`?screen=`, keys sent as physical
   keys, Keyboard Lock in full screen); a terminal is a tab of the terminal panel dialled through its own door
-  (`models/terminal/terminalDoor.ts`), kept per sandbox in this browser so a reload reattaches it. On a Windows computer
+  (`models/terminal/terminalDoor.ts`), kept per sandbox in this browser so a reload reattaches it.
+  An extension's `api.terminal.openDevice({ device, container?, title? })` opens the same tab on the device card's
+  native connection, the one its compose stacks use. For a container, the editor first checks that the sandbox
+  understands the request (`remote.status`'s `acceptsContainer`). Closing the tab ends the session on the computer
+  once the undo window expires. On a Windows computer
   the Remote access section also says whether its lock screen and administrator prompts can be reached
   (`remoteService.ts`): set up, set up at an older version, or not, with the one change a maintainer can make, which
   waits on the administrator's yes at that computer and is kept in the operations ledger, so leaving the page does not

@@ -6,6 +6,7 @@ import { extensionIdOf, sandboxRouteAllowed } from "@intentic/extension-manifest
 import { useDevice, useTheme } from "@intentic/ui";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
+import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { watch } from "vue";
 import { projectScope, setProjectScope, withinScope } from "../app/projectScope";
@@ -32,6 +33,9 @@ import { sandboxRaw } from "../client/sandbox/sandboxRaw";
 import { gatedSandboxRpc, sandboxRpc } from "../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../client/sandbox/useSandboxQuery";
 import { useTerminalPanel } from "../models/terminal/useTerminalPanel";
+import { remoteApiOf } from "../models/sandbox/devices/remote/remoteApi";
+import { useSandboxScope } from "../client/sandbox/scope/useSandboxScope";
+import { openDeviceTerminal } from "../features/sandbox/devices/remote/remoteActions";
 import { sandboxKey } from "../app/storage/activeSandbox";
 import { rpcKey } from "../lib/queryKeys";
 import { useSandbox } from "../client/sandbox/useSandbox";
@@ -163,6 +167,7 @@ export const createExtensionApi = (
     fromInventory = true,
 ): { readonly api: IntenticApi; readonly context: ExtensionContext } => {
     const extensionId = extensionIdOf(summary.manifest);
+    const remote = remoteApiOf(useSandboxScope());
     deactivateExtension(extensionId);
     const subscriptions: Disposable[] = [];
     activations.set(extensionId, subscriptions);
@@ -434,6 +439,15 @@ export const createExtensionApi = (
         },
         terminal: {
             open: (session) => useTerminalPanel().openFocused(session),
+            openDevice: async ({ device, container, title }) => {
+                // The stacks relay asks the card's native connection, even on a PC with WSL connections of its own.
+                if (parseHostConnection(device).card !== device) {
+                    throw new Error(`Use the computer's device card id to open a terminal.`);
+                }
+                const environment = HOST_NATIVE_ENVIRONMENT;
+                const at = { device: hostConnectionKey(device, environment), environment, container, title: title ?? container ?? device };
+                await openDeviceTerminal(at, remote, useDevice().mobile.value, navigation());
+            },
             setOpen: (open) => useTerminalPanel().setOpen(open),
         },
         chat: {

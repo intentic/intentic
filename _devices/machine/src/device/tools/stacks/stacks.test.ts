@@ -9,6 +9,7 @@ import {
     CONTAINERS_FORMAT,
     dockerFailure,
     healthOf,
+    INSPECT_FORMAT,
     listStacks,
     mergeStacks,
     parseComposeLs,
@@ -56,12 +57,12 @@ const PS = [
 test("docker is asked for every project and every compose container, each label read by name", () => {
     expect(COMPOSE_LS_ARGS).toEqual(["compose", "ls", "--all", "--format", "json"]);
     expect(CONTAINERS_FORMAT).toBe(
-        '{"container":{{json .Names}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},' +
+        '{"id":{{json .ID}},"container":{{json .Names}},"ports":{{json .Ports}},"image":{{json .Image}},"state":{{json .State}},"status":{{json .Status}},' +
             '"project":{{json (.Label "com.docker.compose.project")}},"service":{{json (.Label "com.docker.compose.service")}},' +
             '"workingDir":{{json (.Label "com.docker.compose.project.working_dir")}},' +
             '"configFiles":{{json (.Label "com.docker.compose.project.config_files")}},"kind":{{json (.Label "dev.intentic.kind")}}}',
     );
-    expect(CONTAINERS_ARGS).toEqual(["ps", "-a", "--filter", "label=com.docker.compose.project", "--format", CONTAINERS_FORMAT]);
+    expect(CONTAINERS_ARGS).toEqual(["ps", "-a", "--no-trunc", "--filter", "label=com.docker.compose.project", "--format", CONTAINERS_FORMAT]);
 });
 
 test("compose ls is read with its comma-joined files split, and an empty engine in any of its spellings is no project", () => {
@@ -253,4 +254,43 @@ test("stack_logs reads the tail compose keeps, by default the contract's", async
     expect(calls.at(-1)?.args).toEqual(["compose", "-p", "notes", "logs", "--no-color", "--tail", String(STACK_LOG_TAIL_DEFAULT)]);
     await stackLogs("notes", 40, shell, SANDBOX, docker);
     expect(calls.at(-1)?.args.slice(-2)).toEqual(["--tail", "40"]);
+});
+
+const running = row({ id: "123", container: "shop-web-1", project: "shop", service: "web", ports: "0.0.0.0:8080->80/tcp, [::]:8080->80/tcp", state: "running" });
+const stopped = row({ id: "456", container: "shop-db-1", project: "shop", service: "db", state: "exited" });
+const zero = "0001-01-01T00:00:00Z";
+const startedAt = "2026-12-01T13:45:20.654321Z";
+const finishedAt = "2026-12-01T14:05:12Z";
+const inspected = [
+    JSON.stringify({ id: "456", restart: "on-failure", exitCode: 1, startedAt, finishedAt }),
+    JSON.stringify({ id: "123", restart: "unless-stopped", exitCode: 0, startedAt, finishedAt }),
+    JSON.stringify({ id: "789", restart: "no", exitCode: 0, startedAt: zero, finishedAt: zero }),
+].join("\n");
+
+test("list_stacks adds ports and one inspect across all projects, joined by id, omitting zero times and stale exits", async () => {
+    const created = row({ id: "789", container: "notes-1", project: "notes", service: "notes", state: "created" });
+    const { docker, calls } = fakeDocker({
+        ps: dockerAnswered([running, stopped, created].join("\n")),
+        respond: (args) => args[0] === "inspect" ? dockerAnswered(inspected) : undefined,
+    });
+    const answer = DeviceStacksSchema.parse(JSON.parse(await listStacks(shell, SANDBOX, docker)));
+    expect(calls.map((call) => call.args)).toEqual([COMPOSE_LS_ARGS, CONTAINERS_ARGS, ["inspect", "--format", INSPECT_FORMAT, "123", "456", "789"]]);
+    expect(answer.stacks.flatMap((stack) => stack.services)).toEqual([
+        { service: "notes", container: "notes-1", image: "", state: "created", status: "", restart: "no", exitCode: 0 },
+        { service: "db", container: "shop-db-1", image: "", state: "exited", status: "", restart: "on-failure", exitCode: 1, startedAt, finishedAt },
+        { service: "web", container: "shop-web-1", image: "", state: "running", status: "", ports: ["0.0.0.0:8080->80/tcp", "[::]:8080->80/tcp"], restart: "unless-stopped", startedAt },
+    ]);
+});
+
+test("inspect failures, timeouts and unreadable lines leave the listing and the ports available", async () => {
+    for (const result of [{ status: null, stdout: inspected, stderr: "" }, { status: 1, stdout: inspected, stderr: "gone" }, dockerAnswered("bad json")]) {
+        const { docker } = fakeDocker({ ps: dockerAnswered(running), respond: (args) => args[0] === "inspect" ? result : undefined });
+        const answer = DeviceStacksSchema.parse(JSON.parse(await listStacks(shell, SANDBOX, docker)));
+        expect(answer.stacks[0]?.services).toEqual([
+            { service: "web", container: "shop-web-1", image: "", state: "running", status: "", ports: ["0.0.0.0:8080->80/tcp", "[::]:8080->80/tcp"] },
+        ]);
+    }
+    const empty = fakeDocker();
+    await listStacks(shell, SANDBOX, empty.docker);
+    expect(empty.calls).toHaveLength(2);
 });

@@ -3,15 +3,23 @@ import {
     DeviceHostStatsInputSchema,
     DeviceStackDeployInputSchema,
     DeviceStackDeployResultSchema,
+    DeviceStackInputSchema,
     DeviceStackLogsInputSchema,
     DeviceStackManagedDeployInputSchema,
     DeviceStackManagedDeployResultSchema,
     DeviceStackOpInputSchema,
+    DeviceStackPathInputSchema,
+    DeviceStackServiceInputSchema,
     DeviceStacksInputSchema,
     DeviceStacksSchema,
     HostStatsSchema,
+    StackConfigSchema,
+    StackDiffSchema,
+    StackFileSchema,
+    StackFilesSchema,
     StackLogsSchema,
     StackOpResultSchema,
+    StackStatsSchema,
 } from "../schemas/device-stacks.js";
 
 // DOCKER COMPOSE STACKS ON A CONNECTED COMPUTER (schemas/device-stacks.ts): what the Deployments board reads and drives
@@ -28,7 +36,7 @@ export const deviceStackRoutes = {
             path: "/system/devices/{id}/stacks",
             summary: "The Docker compose stacks on one of your devices",
             description:
-                "Every Docker compose project on a computer you connected, with each service's container, image and state, and the folder this sandbox deploys stacks into there. Intentic's own sandboxes are marked rather than left out. Needs that computer's \"Run commands\" switch.",
+                "Every Docker compose project on a computer you connected, with each service's container, image, state, ports, restart policy and lifecycle times when available, and the folder this sandbox deploys stacks into there. Intentic's own sandboxes are marked rather than left out. Needs that computer's \"Run commands\" switch.",
         })
         .meta({ floor: "maintainer", panel: false })
         .input(DeviceStacksInputSchema)
@@ -56,6 +64,56 @@ export const deviceStackRoutes = {
         .meta({ floor: "maintainer", panel: false })
         .input(DeviceStackLogsInputSchema)
         .output(StackLogsSchema),
+    deviceStackStats: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/devices/{id}/stacks/{name}/stats",
+            summary: "Resource use by the running containers of a compose stack",
+            description: "One sample from Docker on the computer, with CPU percentages, memory and I/O in bytes, and process counts when available.",
+        })
+        .meta({ floor: "maintainer", panel: false })
+        .input(DeviceStackInputSchema)
+        .output(StackStatsSchema),
+    deviceStackConfig: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/devices/{id}/stacks/{name}/config",
+            summary: "The compose files and environment names of a stack",
+            description: "The compose files recorded on the project, up to 256 KiB each, and just the variable names in its working directory’s .env file.",
+        })
+        .meta({ floor: "maintainer", panel: false })
+        .input(DeviceStackInputSchema)
+        .output(StackConfigSchema),
+    deviceStackFiles: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/devices/{id}/stacks/{name}/files",
+            summary: "One directory in a compose service’s container",
+            description: "Up to 1000 entries at an absolute path, directories first. Also works on stopped containers.",
+        })
+        .meta({ floor: "maintainer", panel: false })
+        .input(DeviceStackPathInputSchema)
+        .output(StackFilesSchema),
+    deviceStackFile: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/devices/{id}/stacks/{name}/file",
+            summary: "One file in a compose service’s container",
+            description: "The size and up to 512 KiB of UTF-8 text at an absolute path. Binary files return metadata alone.",
+        })
+        .meta({ floor: "maintainer", panel: false })
+        .input(DeviceStackPathInputSchema)
+        .output(StackFileSchema),
+    deviceStackDiff: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/devices/{id}/stacks/{name}/diff",
+            summary: "Filesystem changes in a compose service’s container",
+            description: "Up to 2000 paths Docker reports added, changed or deleted since the container was created.",
+        })
+        .meta({ floor: "maintainer", panel: false })
+        .input(DeviceStackServiceInputSchema)
+        .output(StackDiffSchema),
     // The repository's committed tree, packed here, carried over the device link and brought up there with `--build`.
     deployDeviceStack: systemRoute
         .route({

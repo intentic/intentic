@@ -1,8 +1,12 @@
 import { createHmac } from "node:crypto";
+import { remoteContract } from "@intentic/sandbox-contract/contracts/remote.contract";
+import { unstubbed } from "@intentic/testing";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
+import { proven, routesClient } from "../../harness/route-client.testing.js";
 import { netdUplinks } from "./netd-uplinks.js";
 import { createRemoteAccess, iceUrlsOf } from "./remote-access.js";
+import { createRemoteRoutes } from "./remote.routes.js";
 import { digestOf } from "./remote-keys.js";
 import { ALL_ON, fakeLink, fakeNetd, fakeRemoted, infoWith, memoryKeys, NOW, remoteHarness, SERVICE_NOT_SET_UP } from "./remote-access.testing.js";
 
@@ -113,6 +117,33 @@ describe("opening a screen", () => {
 });
 
 describe("terminals", () => {
+    test("the route checks the running remoted on a first open and sends it the container and environment", async () => {
+        const { remote, remoted, audit, link } = remoteHarness({ info: { ...infoWith(), features: ["container-terminal"] } });
+        type Services = Parameters<typeof createRemoteRoutes>[0];
+        const routes = createRemoteRoutes(unstubbed<Services>("remote", { remoteAccess: remote, auth: unstubbed<NonNullable<Services["auth"]>>("auth", {}) }));
+        const client = routesClient(remoteContract, routes, proven("owner@example.com", "owner"));
+        const input = { device: "rog", container: "web-1", environment: "wsl:Ubuntu", cols: 120, rows: 32 };
+        expect((await client.status({ device: input.device })).acceptsContainer).toBe(true);
+        await expect(client.openTerminal({ ...input, shell: "sh" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        await expect(client.openTerminal({ ...input, container: "--help" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+        expect(link.starts).toHaveLength(0);
+        const { session } = await client.openTerminal(input);
+        expect(remoted.asked).toMatchObject([{ session, container: "web-1", environment: "wsl:Ubuntu", cols: 120, rows: 32 }]);
+        expect(audit.at(-1)).toMatchObject({ target: "rog", details: { container: "web-1", session, environment: "wsl:Ubuntu" } });
+        remoted.refuseNext(400, "Docker was not found in wsl:Ubuntu.");
+        await expect(client.openTerminal(input)).rejects.toMatchObject({ code: "CONFLICT", message: '"rog" did not open a terminal: Docker was not found in wsl:Ubuntu.' });
+    });
+
+    test("a remoted without container terminals receives no open, even after it starts", async () => {
+        const { remote, remoted, link } = remoteHarness();
+        const input = { device: "rog", container: "web-1", cols: 120, rows: 32 };
+        const expected = { code: "CONFLICT", message: 'Update remote access on "rog" to open a terminal inside a container.' };
+        expect(await refusal(remote.openTerminal(input, owner))).toEqual(expected);
+        expect(await refusal(remote.openTerminal(input, owner))).toEqual(expected);
+        expect(link.starts).toHaveLength(1);
+        expect(remoted.asked).toEqual([]);
+    });
+
     test("Full access opens one under a fresh session, remoted makes it, and the token names it", async () => {
         const { remote, keys, remoted, audit } = remoteHarness();
         const opened = await remote.openTerminal({ device: "rog", environment: "wsl:archlinux", cols: 120, rows: 30 }, owner);
@@ -199,6 +230,7 @@ describe("status and refresh", () => {
     test("says why nothing can open, and starts nothing", async () => {
         const offline = remoteHarness({ offline: true });
         expect(await offline.remote.status("rog", owner)).toEqual({
+            acceptsContainer: true,
             available: false,
             reason: `"rog" is not connected right now`,
             allow: ALL_ON,

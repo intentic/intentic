@@ -49,7 +49,7 @@ export const remoteContract = {
             path: "/system/devices/{device}/remote/terminals",
             summary: "Open a terminal on a device",
             description:
-                "Starts the device's remote access if it is not running, opens a new terminal there and answers where its socket opens, with a token. Full access only, and only where the device allows terminals. Recorded in the audit log.",
+                "Starts the device's remote access if needed, opens a terminal and answers where its socket opens, with a token. Set container to open bash or sh inside a running Docker container. Leave shell unset in that case. Full access only, and only where the device allows terminals. Recorded in the audit log.",
         })
         .input(RemoteOpenTerminalInputSchema)
         .output(RemoteTerminalOpenedSchema),

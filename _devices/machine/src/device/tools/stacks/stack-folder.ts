@@ -205,12 +205,12 @@ export const readDeployRecord = async (dir: string): Promise<DeployRecord | unde
     return text === undefined ? undefined : parseJsonWith(text, DeployRecordSchema);
 };
 
-// A stack another sandbox deployed is that sandbox's: deploying over it, driving it or reading its logs from here is
+// A stack another sandbox deployed is that sandbox's: deploying over it, driving it, inspecting it or reading its logs from here is
 // refused, naming whose it is (which is no secret). A record with no owner is from before owners were recorded.
 export const refuseOtherOwner = (name: string, record: DeployRecord | undefined, caller: string): void => {
     if (record?.owner !== undefined && record.owner !== caller) {
         throw new ScopeError(
-            `"${name}" on this device was deployed by another sandbox (${record.owner}): only that sandbox may deploy it, drive it or read its logs. Deploy under another name.`,
+            `"${name}" on this device was deployed by another sandbox (${record.owner}): only that sandbox may deploy it, drive it, inspect it or read its logs. Deploy under another name.`,
         );
     }
 };

@@ -15,6 +15,11 @@ flowchart LR
   returns a `Disposable`. A manifest's `server` bundle gets `ExtensionServerApi` in a Node process shared by every
   enabled extension, and reaches daemon routes only as far as `permissions.daemon` allows. The browser half reaches
   its own backend through `api.backend`, by a path relative to its namespace, never by spelling `/x/<id>`.
+- Since 2.80.0, `await api.terminal.openDevice({ device, container, title })` opens and focuses a tab in the editor's
+  terminal panel. Pass the device card id as `device`, the same id used to list its compose stacks. Omit `container`
+  for the computer's own shell, or name a running Docker container to open bash or sh inside it. The optional `title`
+  defaults to the container name or the device id. The person needs Full access and the computer must allow remote
+  terminals. The promise rejects with the sandbox's reason for a refusal. The host keeps the session and its token.
 - The backend api is one shape wherever an extension's Node code runs. `./runtime` builds it: `createServerApi` for the
   daemon's backend host, and `connectExtensionProcess` for a declared process, which gets the same api less the
   slots only the host serves (`ExtensionProcessApi`: no `routes`, `tools`, `approvals`, `automations`, nor the turn's

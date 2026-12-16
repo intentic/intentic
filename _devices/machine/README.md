@@ -58,7 +58,9 @@ flowchart LR
   `stack-folder.ts`): the Deployments board deploys to a paired server through this agent, with no second agent (a
   Komodo Periphery) beside it. `list_stacks` reads `docker compose ls --all` and `docker ps` into the contract's
   `DeviceStacks`, each label read by name through a `--format` template: `{{json .}}` joins them into one string, and a
-  project's comma-joined compose files make that string ambiguous. `stack_action` runs `up`, `pull` (then `up`),
+  project's comma-joined compose files make that string ambiguous. The listing includes ports. One optional
+  `docker inspect` over the container ids adds restart policies, start times and, on stopped containers, exit codes
+  and finish times. `stack_action` runs `up`, `pull` (then `up`),
   `restart`, `start` or `stop` on one project by name, refusing a sandbox's own and, for `up` and `pull`, one whose
   compose files are gone; `stack_logs` reads its tail. `deploy_stack` copies a repository the sandbox pushed (only a
   folder filed whole in that sandbox's own `runs/` folder) into `~/.intentic/machine/stacks/<name>`, records the commit
@@ -69,11 +71,19 @@ flowchart LR
   project already runs under is refused. Reading and driving need "Run commands"; a deploy also needs "Run programs
   this sandbox sends". Nothing here runs `down`, `rm` or `-v`, and `uninstall --purge` keeps `stacks/` as the person's
   data (`ic uninstall`, which removes `~/.intentic` whole, does not).
+- **Stack inspection** ([`stack-inspect.ts`](src/device/tools/stacks/stack-inspect.ts), advertised as
+  `stacks-inspect`). The read-only `stack_inspect` tool uses the same "Run commands" and owner checks as `stack_logs`.
+  It samples the project's running services with one `docker stats`, reads the compose files in its labels (256 KiB
+  each) and returns only variable names from its working directory's `.env`. For a service it resolves the container
+  from the project and service labels, preferring a running replica then sorting by name. It reads `docker diff`
+  (2000 changes), lists a directory with a fixed shell script (1000 entries), or previews a file (512 KiB of UTF-8
+  text, metadata alone for binary files). Files and the directory fallback for stopped or minimal images stream from
+  `docker cp`. The reader stops at 64 MiB of archive data and extracts nothing onto the computer.
 - (2026-11-25) **Managed stacks** ([`tools/stacks/deploy.ts`](src/device/tools/stacks/deploy.ts), the folder's own
   state in `stack-state.ts`, the health wait in `deploy-health.ts`; advertised as `stacks-managed`): the stacks a
   repository declares for the Deployments extension, which the sandbox deploys and keeps running in place of Komodo. Every
   deploy records the sandbox that made it (`owner`, from the link, never from the call) in `.intentic-deploy.json`,
-  and from then on `deploy_stack`, `stack_action` and `stack_logs` from any other sandbox are refused, saying the stack
+  and from then on `deploy_stack`, `stack_action`, `stack_logs` and `stack_inspect` from any other sandbox are refused, saying the stack
   was deployed by another sandbox; `list_stacks` shows the owner. A stack deployed before owners were recorded is
   claimed by the next deploy. A managed deploy may bring its own `.env`, rendered by the daemon: written 0600 by a
   rename, its sha256 recorded. A `.env` there that no deploy wrote, or that was edited since, is refused before

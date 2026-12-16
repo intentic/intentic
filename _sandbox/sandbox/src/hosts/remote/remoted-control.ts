@@ -42,12 +42,13 @@ const askRemoted: RemotedAsk = (socket, method, path, body) =>
         asked.end(payload);
     });
 
-// remoted's `GET /info` (its http.rs: `{version, monitors, environments, encoders, allow, paused}`), read as remoteStart
+// remoted's `GET /info` (its http.rs: `{version, features, monitors, environments, encoders, allow, paused}`), read as remoteStart
 // answers it (the contract's RemoteStartResult): what the daemon does not read is dropped, a monitor's included, so a
 // newer remoted saying more of one is still read.
 const InfoSchema = z
     .object({
         version: z.string(),
+        features: z.array(z.string()).optional(),
         allow: RemoteAllowSchema.strip(),
         monitors: z.array(RemoteMonitorSchema.strip()),
         environments: z.array(z.string()),
@@ -55,8 +56,9 @@ const InfoSchema = z
         screen: z.object({ reason: z.string().optional() }).optional().catch(undefined),
     })
     .transform(
-        ({ version, allow, monitors, environments, screen }): RemoteInfo => ({
+        ({ version, features, allow, monitors, environments, screen }): RemoteInfo => ({
             version,
+            ...opt("features", features),
             allow,
             monitors,
             environments,
@@ -78,6 +80,7 @@ export interface TerminalAsk {
     readonly session: string;
     readonly environment?: string | undefined;
     readonly shell?: string | undefined;
+    readonly container?: string | undefined;
     readonly cwd?: string | undefined;
     readonly cols: number;
     readonly rows: number;

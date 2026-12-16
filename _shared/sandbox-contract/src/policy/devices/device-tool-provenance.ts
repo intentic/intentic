@@ -40,7 +40,7 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - inspect_sandbox: another sandbox's transcripts.
    - manage_sandbox, swap_sandbox, reshape_sandbox: a failure answers with ic's whole run, which can hold an
      environment build's output.
-   - list_stacks, stack_action, deploy_stack: compose files' paths and names, image pulls and builds, deploy hooks.
+   - list_stacks, stack_inspect, stack_action, deploy_stack: compose and container files, image pulls and builds, deploy hooks.
    - ci_runners: `job` is a workflow's job name, which a pull request's author writes. ci_runner_register and
      ci_runner_remove: config.sh's and GitHub's words.
    - android_install: a failure ends with adb's own tail.
@@ -125,6 +125,7 @@ export const DEVICE_TOOL_PROVENANCE: ReadonlyMap<string, ToolProvenance> = new M
     ["list_stacks", "outside"],
     ["stack_action", "outside"],
     ["stack_logs", "outside"],
+    ["stack_inspect", "outside"],
     ["deploy_stack", "outside"],
     ["host_stats", "control"],
     ["ci_runners", "outside"],

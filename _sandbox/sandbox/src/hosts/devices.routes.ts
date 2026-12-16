@@ -11,7 +11,18 @@ import { noteAudit } from "../audit/audit-http.js";
 import { opt } from "../opt.js";
 import { runDeviceCommand } from "./device-commands.js";
 import { devices, manageDeviceSandbox, runDeviceAgentFlow } from "./device-reports.js";
-import { deployDeviceStack, deviceHostStats, deviceStackLogs, deviceStackOp, deviceStacks } from "./stacks/device-stacks.js";
+import {
+    deployDeviceStack,
+    deviceHostStats,
+    deviceStackConfig,
+    deviceStackDiff,
+    deviceStackFile,
+    deviceStackFiles,
+    deviceStackLogs,
+    deviceStackOp,
+    deviceStacks,
+    deviceStackStats,
+} from "./stacks/device-stacks.js";
 import { deployManaged, managedDeployDeps } from "./stacks/managed-deploy.js";
 import { deviceCiFleet, deviceCiRunnerLogs, deviceCiRunnerOp } from "./ci-fleet/device-ci-fleet.js";
 import { registerDeviceCiRunner, removeDeviceCiRunner } from "../ci/fleet/runner-registration.js";
@@ -159,6 +170,11 @@ const createDeviceStackRoutes = (services: Services) => {
         deviceStacks: i.deviceStacks.handler(async ({ input }) => await deviceStacks(services, input.id)),
         deviceStackOp: i.deviceStackOp.handler(async ({ input }) => await deviceStackOp(services, input)),
         deviceStackLogs: i.deviceStackLogs.handler(async ({ input }) => await deviceStackLogs(services, input)),
+        deviceStackStats: i.deviceStackStats.handler(async ({ input }) => await deviceStackStats(services, input)),
+        deviceStackConfig: i.deviceStackConfig.handler(async ({ input }) => await deviceStackConfig(services, input)),
+        deviceStackFiles: i.deviceStackFiles.handler(async ({ input }) => await deviceStackFiles(services, input)),
+        deviceStackFile: i.deviceStackFile.handler(async ({ input }) => await deviceStackFile(services, input)),
+        deviceStackDiff: i.deviceStackDiff.handler(async ({ input }) => await deviceStackDiff(services, input)),
         deployDeviceStack: i.deployDeviceStack.handler(async ({ input }) => await deployDeviceStack(services, input)),
         // (2026-11-25) The Deployments extension's managed deploy, its secrets filled here under the stack's grant
         // (stacks/managed-deploy.ts), and how full the computer is, for its monitor.

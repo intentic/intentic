@@ -142,6 +142,7 @@ test("tools/list is the machine's whole surface, and there is no delete", async 
         "list_stacks",
         "stack_action",
         "stack_logs",
+        "stack_inspect",
         "deploy_stack",
         "host_stats",
         "ci_runners",
@@ -233,6 +234,15 @@ test("the stack tools take only the contract's ops and arguments, and name the s
     const unread = await call("list_stacks", {}, grantWith("agent", { shell: "off" }));
     expect(unread.isError).toBe(true);
     expect(unread.text).toMatch(/Run commands.*switched off/);
+    const inspect = { name: "shop", view: "files", service: "web" };
+    for (const path of ["relative", "/bad\0path", "/".repeat(4097)]) {
+        const invalid = await call("stack_inspect", { ...inspect, path }, grantWith("agent", { shell: "off" }));
+        expect(invalid.isError).toBe(true);
+        expect(invalid.text).toContain("path");
+    }
+    const blocked = await call("stack_inspect", { ...inspect, path: "/" }, grantWith("agent", { shell: "off" }));
+    expect(blocked.isError).toBe(true);
+    expect(blocked.text).toMatch(/Run commands.*switched off/);
     const unmeasured = await call("host_stats", {}, grantWith("agent", { shell: "off" }));
     expect(unmeasured.isError).toBe(true);
     expect(unmeasured.text).toMatch(/Run commands.*switched off/);
@@ -350,6 +360,7 @@ test("every tool says what a call can do to the device", async () => {
         "diagnose_sandbox",
         "list_stacks",
         "stack_logs",
+        "stack_inspect",
         "host_stats",
         "ci_runners",
         "ci_runner_logs",

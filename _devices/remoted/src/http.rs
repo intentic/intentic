@@ -6,8 +6,8 @@
 //! | Route | Answer |
 //! |---|---|
 //! | `GET /health` | `{ok, version}` |
-//! | `GET /info` | `{version, monitors, environments, encoders, screen, audio, camera, allow, paused}`; `screen` says how screens are reached here, `audio` whether this build hears sound here, `camera` whether it sees cameras here |
-//! | `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 the terminal as listed; 400, 403, 409, 429, 500 |
+//! | `GET /info` | `{version, features, monitors, environments, encoders, screen, audio, camera, allow, paused}`; `screen` says how screens are reached here, `audio` whether this build hears sound here, `camera` whether it sees cameras here |
+//! | `POST /terminals` | `{session, environment?, shell?, container?, cwd?, cols?, rows?}` → 201 the terminal as listed; 400, 403, 409, 429, 500 |
 //! | `GET /terminals` | `[{session, title, environment, createdAt, viewers}]` |
 //! | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
 //! | `POST /viewers/drop[?read_write=1]` | `{dropped: n}`: castd's drop, for this uplink's viewers |
@@ -212,6 +212,7 @@ async fn info(daemon: &Daemon, uplink: &str) -> Answer {
         StatusCode::OK,
         &json!({
             "version": crate::VERSION,
+            "features": ["container-terminal"],
             "monitors": daemon.screens.platform().monitors(),
             "environments": crate::environments::list().await,
             "encoders": daemon.screens.platform().encoders(),

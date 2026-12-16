@@ -311,6 +311,7 @@ const status = async (held: Held, device: string, caller: RemoteCaller): Promise
     const listed = up && caller.full ? ((await control.terminals()) ?? []) : [];
     const terminals = listed.map((terminal) => ({ ...terminal, environment: fromRemoted(terminal.environment, environments) }));
     return {
+        acceptsContainer: true,
         available: off === undefined,
         ...opt("reason", off),
         allow,
@@ -351,11 +352,20 @@ const openTerminal = async (held: Held, input: RemoteOpenTerminalInput, caller: 
     if (!info.allow.terminal) {
         throw conflict(`Terminals are off on "${input.device}".`);
     }
+    const control = held.deps.control(uplinkId);
+    const { shell, container, cwd, cols, rows } = input;
+    // On the first open we have only the machine agent's remoteStart answer. Ask the running remoted itself before
+    // sending a field an older build could ignore, leaving the person at a prompt on the host.
+    if (container !== undefined) {
+        const features = info.features ?? (await control.info())?.features;
+        if (features?.includes("container-terminal") !== true) {
+            throw conflict(`Update remote access on "${input.device}" to open a terminal inside a container.`);
+        }
+    }
     const session = `${TERMINAL_PREFIX}${randomBytes(12).toString("base64url")}`;
-    const { shell, cwd, cols, rows } = input;
     try {
-        const made = await held.deps.control(uplinkId).openTerminal({ session, environment: asked.environment, shell, cwd, cols, rows });
-        record(held, caller, "terminal.open", input.device, { session, environment: fromRemoted(made.environment, environments) });
+        const made = await control.openTerminal({ session, environment: asked.environment, shell, ...opt("container", container), cwd, cols, rows });
+        record(held, caller, "terminal.open", input.device, { session, environment: fromRemoted(made.environment, environments), ...opt("container", container) });
     } catch (error) {
         throw error instanceof RemotedRefused ? conflict(`"${input.device}" did not open a terminal: ${error.message}`) : error;
     }

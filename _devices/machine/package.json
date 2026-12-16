@@ -37,6 +37,7 @@
         "@intentic/sandbox-run": "workspace:*",
         "@orpc/server": "catalog:",
         "@stricli/core": "catalog:",
+        "tar-stream": "catalog:",
         "zod": "catalog:"
     },
     "devDependencies": {

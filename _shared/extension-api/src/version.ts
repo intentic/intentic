@@ -291,4 +291,6 @@
 // sandbox serving such a request, and `fakeSessionApi().unload()` for the page gone. Additive: with no record, or a
 // host or sandbox that serves none, `report.undertaking` is undefined and `recordedCall` adds nothing to the call. The
 // recorded surface grows `moduleExports`.
-export const extensionApiVersion = "2.79.0";
+// 2.80.0 (2026-12-16) adds `api.terminal.openDevice({ device, container?, title? })` to open and focus a terminal
+// on a paired computer, optionally inside a running Docker container. Additive. The surface now records `terminalApi`.
+export const extensionApiVersion = "2.80.0";

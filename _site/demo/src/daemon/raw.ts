@@ -10,6 +10,7 @@ import { workspaceRaw } from "./workspace/rawFile";
 import { repoAppsBackend } from "./workspace/graph";
 import { maintenanceBackend } from "./extensions/maintenance.backend";
 import { issuesBackend } from "./extensions/issues.backend";
+import { deploymentsBackend } from "./extensions/deployments.backend";
 import { pipelinesBackend } from "./board/ci.handler";
 import { networkBackend } from "./extensions/network.backend";
 import { productHealthBackend } from "./extensions/product-health.backend";
@@ -142,7 +143,7 @@ const knowledge: Readonly<Record<string, (context: RawContext) => Response | Pro
 };
 
 // Every extension backend the demo stands in for, by method and path.
-const backends: typeof knowledge = { ...knowledge, ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...windowsAppsBackend };
+const backends: typeof knowledge = { ...knowledge, ...repoAppsBackend, ...maintenanceBackend, ...issuesBackend, ...visitorChatBackend, ...pipelinesBackend, ...productHealthBackend, ...forgeInboxBackend, ...networkBackend, ...windowsAppsBackend, ...deploymentsBackend };
 
 // The API keys the visitor's laptop holds, for GET /arrivals/keys: the hint and digest only, as the daemon answers.
 const DEMO_KEYS = [

@@ -24,6 +24,9 @@ test("/info is read as remoteStart answers it, whatever else remoted says beside
         environments: ["native", "wsl:archlinux"],
         allow: { view: true, control: false, terminal: true },
     });
+    const body = JSON.stringify({ ...said, features: ["container-terminal", "another"] });
+    const newer = await remotedControl("/x.sock", answering({ "GET /info": { status: 200, body } })).info();
+    expect(newer?.features).toEqual(["container-terminal", "another"]);
 });
 
 test("/info's screen reason is kept only while there is no screen to show", async () => {

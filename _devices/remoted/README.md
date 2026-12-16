@@ -122,8 +122,8 @@ post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roo
 | Route | Answer |
 |---|---|
 | `GET /health` | `{ok, version}` |
-| `GET /info` | `{version, monitors, environments, encoders, screen, audio, camera, allow, paused}`; `environments` is `native`, then `wsl:<distro>` for each distro on a Windows PC (Docker Desktop's own left out); `screen` says how this computer's screens are reached (below); `audio` whether this build hears sound here, `camera` whether it sees cameras here |
-| `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 `{session, title, environment, createdAt, viewers}`; 400 (a name not `[A-Za-z0-9_-]{1,64}`, an unknown environment or shell), 403 (terminal switch off), 409 (name taken), 429 (16 per uplink, 64 in all), 500 (the program did not start) |
+| `GET /info` | `{version, features, monitors, environments, encoders, screen, audio, camera, allow, paused}`. `environments` lists `native` and the Windows PC's `wsl:<distro>` entries except Docker Desktop's own. `screen` describes how to reach the screens. `audio` and `camera` say whether this build can hear sound and see cameras here. |
+| `POST /terminals` | `{session, environment?, shell?, container?, cwd?, cols?, rows?}` → 201 `{session, title, environment, createdAt, viewers}`. 400 (invalid session, environment, shell or container, or Docker unavailable), 403 (terminal switch off), 409 (name taken), 429 (16 per uplink, 64 in all), 500 (the program did not start) |
 | `GET /terminals` | the uplink's terminals, oldest first |
 | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
 | `POST /viewers/drop[?read_write=1]` | castd's drop for this uplink: closes its viewers with 4001 (only those that can type) and refuses tokens minted before now; `{dropped: n}` |
@@ -151,6 +151,12 @@ elsewhere. On Windows `pwsh` where it is installed (on PATH or under Program Fil
 `TERM=xterm-256color`. A terminal outlives every viewer and the uplink dropping, for as long as remoted runs, which under
 `--control` includes the machine agent restarting (above).
 
+- **Container shells** (`container-terminal` in `GET /info`'s `features`) take a Docker name matching
+  `^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$` in `container` and refuse a simultaneous `shell`. The pseudo-terminal runs
+  `docker exec -it` with `TERM=xterm-256color` and `COLORTERM=truecolor`, passing the name as one argument. The
+  container's `sh` starts bash if installed, otherwise sh. Windows uses `docker.exe` on the native side and
+  `wsl.exe -d <distro> -- docker` for a distro. A missing Docker CLI refuses the open. The container name is the
+  initial title and the working directory is the container's default.
 - **The socket is netd's terminal protocol exactly**: browser-wire's `TerminalClientMessage` in, `TerminalServerMessage`
   and the pane's bytes as binary messages out, `cols`, `rows`, `away=1` and `deflate=1` in the query, `ping`/`pong`, 45 s
   and 90 s silence rules, so the editor's terminal client opens one unchanged but for its URL. It also takes

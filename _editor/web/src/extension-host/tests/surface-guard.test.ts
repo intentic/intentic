@@ -35,6 +35,8 @@ interface RecordedSurface {
     readonly backendApi?: readonly string[];
     // api.workspace's own members, recorded from 2.10.0 on; a top-level record can't see additions inside workspace.
     readonly workspaceApi?: readonly string[];
+    // api.terminal's own members, recorded from 2.80.0 on, when openDevice joined.
+    readonly terminalApi?: readonly string[];
     /* api.chat's own members, recorded from 2.11.0 on: `openAgent` was added there. */
     readonly chatApi?: readonly string[];
     // api.models' own members, recorded from 2.38.0 on: `allowance` was added there.
@@ -162,6 +164,7 @@ const liveSurface = (): RecordedSurface => ({
     sandboxApi: nestedMembers(`sandbox`),
     backendApi: nestedMembers(`backend`),
     workspaceApi: nestedMembers(`workspace`),
+    terminalApi: nestedMembers(`terminal`),
     chatApi: nestedMembers(`chat`),
     modelsApi: nestedMembers(`models`),
     daemonApi: nestedMembers(`daemon`, `src/server.ts`),

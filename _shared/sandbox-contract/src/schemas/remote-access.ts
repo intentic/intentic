@@ -54,6 +54,8 @@ export const RemoteTerminalSchema = z.object({
 export type RemoteTerminal = z.infer<typeof RemoteTerminalSchema>;
 
 export const RemoteStatusSchema = z.object({
+    // The sandbox understands `container` on an open. An older one drops the field and would open a host shell.
+    acceptsContainer: z.boolean().optional(),
     // Whether a screen or a terminal can be opened now; `reason` says why not, in words for the person.
     available: z.boolean(),
     reason: z.string().optional(),
@@ -116,10 +118,11 @@ export const RemoteOpenTerminalInputSchema = RemoteDeviceInputSchema.extend({
     // `native` or a distro (`wsl:archlinux`) from `status`; absent, remoted's own.
     environment: z.string().max(200).optional(),
     shell: z.string().max(400).optional(),
+    container: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/, "a Docker container name").optional(),
     cwd: z.string().max(4000).optional(),
     cols: z.number().int().min(1).max(1000),
     rows: z.number().int().min(1).max(1000),
-});
+}).refine(({ container, shell }) => container === undefined || shell === undefined, "A container terminal chooses its own shell.");
 export type RemoteOpenTerminalInput = z.infer<typeof RemoteOpenTerminalInputSchema>;
 
 export const RemoteSessionInputSchema = RemoteDeviceInputSchema.extend({ session: SessionNameSchema });

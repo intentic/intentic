@@ -8,16 +8,36 @@ import {
     DeployStackToolResultSchema,
     type DeviceStackDeployInput,
     type DeviceStackDeployResult,
+    type DeviceStackInput,
     type DeviceStackLogsInput,
     type DeviceStackOpInput,
+    type DeviceStackPathInput,
+    type DeviceStackServiceInput,
     type DeviceStacks,
     DeviceStacksSchema,
     type HostStats,
     HostStatsSchema,
+    type StackConfig,
+    StackConfigSchema,
+    type StackDiff,
+    StackDiffSchema,
+    type StackFile,
+    StackFileSchema,
+    type StackFiles,
+    StackFilesSchema,
+    type StackInspectToolArgs,
     type StackLogs,
     type StackOpResult,
+    type StackStats,
+    StackStatsSchema,
 } from "@intentic/sandbox-contract/schemas/device-stacks";
-import { DEVICE_FEATURE_HOST_STATS, DEVICE_FEATURE_PROGRAMS, DEVICE_FEATURE_STACKS, DEVICE_FEATURE_STACKS_MANAGED } from "@intentic/sandbox-contract/schemas/hosts";
+import {
+    DEVICE_FEATURE_HOST_STATS,
+    DEVICE_FEATURE_PROGRAMS,
+    DEVICE_FEATURE_STACKS,
+    DEVICE_FEATURE_STACKS_INSPECT,
+    DEVICE_FEATURE_STACKS_MANAGED,
+} from "@intentic/sandbox-contract/schemas/hosts";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import type { Services } from "../../composition.js";
@@ -28,7 +48,7 @@ import { alreadyStaged, type StagedBundle, stageBundle, type StagingDeadlines } 
 import type { HostClient } from "../host-peer.js";
 
 // DOCKER COMPOSE STACKS ON ONE OF THE OWNER'S COMPUTERS (schemas/device-stacks.ts), for the Deployments board: relayed
-// to the machine's own tools (`list_stacks`, `stack_action`, `stack_logs`, `deploy_stack`), which run compose and check
+// to the machine's own tools (`list_stacks`, `stack_action`, `stack_logs`, `stack_inspect`, `deploy_stack`), which check
 // the computer's switches themselves. The daemon adds no judgement of its own past the routes' floor: it refuses only
 // what the machine could not answer (offline, an agent too old to have the tools), and passes a refusal on in the
 // machine's words, which name the switch to flip. A deploy also packs the repository here and carries it over the
@@ -52,6 +72,7 @@ const STAGING_DEADLINES: StagingDeadlines = { chunkMs: QUICK_CALL_MS, commitMs: 
 
 // What each part of this needs of the computer's agent, and how a refusal says what it could not do.
 const STACKS: DeviceNeed = { feature: DEVICE_FEATURE_STACKS, to: "read or drive Docker compose stacks" };
+const STACKS_INSPECT: DeviceNeed = { feature: DEVICE_FEATURE_STACKS_INSPECT, to: "inspect a Docker compose stack" };
 const PROGRAMS: DeviceNeed = { feature: DEVICE_FEATURE_PROGRAMS, to: "receive what this sandbox sends" };
 // (2026-11-25) A managed deploy's fields (a rendered `.env`, registry logins, hooks, health, pins): an older agent's args
 // are strict and would refuse them, so it is refused here first, saying to update it.
@@ -81,6 +102,27 @@ export const deviceStackLogs = async (services: StackServices, input: DeviceStac
     const args = input.tail === undefined ? { name: input.name } : { name: input.name, tail: input.tail };
     return { text: await relayTool(services, input.id, "stack_logs", args, READ_DEADLINE_MS) };
 };
+
+// The machine checks ownership and resolves the service on every read. No caller-supplied container id or host path.
+const inspectStack = async <T>(services: StackServices, id: string, args: StackInspectToolArgs, schema: z.ZodType<T>): Promise<T> => {
+    deviceClientFor(services, id, [STACKS_INSPECT]);
+    return parsedToolAnswer(id, "stack_inspect", await relayTool(services, id, "stack_inspect", args, READ_DEADLINE_MS), schema);
+};
+
+export const deviceStackStats = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackStats> =>
+    await inspectStack(services, id, { name, view: "stats" }, StackStatsSchema);
+
+export const deviceStackConfig = async (services: StackServices, { id, name }: DeviceStackInput): Promise<StackConfig> =>
+    await inspectStack(services, id, { name, view: "config" }, StackConfigSchema);
+
+export const deviceStackFiles = async (services: StackServices, { id, name, service, path }: DeviceStackPathInput): Promise<StackFiles> =>
+    await inspectStack(services, id, { name, view: "files", service, path }, StackFilesSchema);
+
+export const deviceStackFile = async (services: StackServices, { id, name, service, path }: DeviceStackPathInput): Promise<StackFile> =>
+    await inspectStack(services, id, { name, view: "file", service, path }, StackFileSchema);
+
+export const deviceStackDiff = async (services: StackServices, { id, name, service }: DeviceStackServiceInput): Promise<StackDiff> =>
+    await inspectStack(services, id, { name, view: "diff", service }, StackDiffSchema);
 
 // What `deploy_stack` answers: the folder the stack now runs from, and what `docker compose up` printed.
 const DeployedSchema = z.object({ path: z.string(), output: z.string() });

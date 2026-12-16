@@ -353,6 +353,8 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-12-15) `backup-delete`: the one backup a computer keeps of a sandbox on its own disk deleted, and
     // `backupBytes` on sandbox rows, what it takes there.
     "backup-delete",
+    // The stack_inspect tool reads service stats, compose files, environment names and container files and changes.
+    "stacks-inspect",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -379,6 +381,7 @@ export const DEVICE_FEATURE_REMOTE_SERVICE: DeviceFeature = "remote-service";
 export const DEVICE_FEATURE_POWER: DeviceFeature = "power";
 export const DEVICE_FEATURE_ADMIN_RUN: DeviceFeature = "admin-run";
 export const DEVICE_FEATURE_STACKS_MANAGED: DeviceFeature = "stacks-managed";
+export const DEVICE_FEATURE_STACKS_INSPECT: DeviceFeature = "stacks-inspect";
 export const DEVICE_FEATURE_HOST_STATS: DeviceFeature = "host-stats";
 export const DEVICE_FEATURE_WSL_MEMORY: DeviceFeature = "wsl-memory";
 export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";

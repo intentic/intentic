@@ -10,6 +10,7 @@ import { COMPLETE } from "../programs/builds.js";
 import { CONTAINER_IMAGE_FORMAT, IMAGE_DIGESTS_FORMAT } from "./deploy-health.js";
 import { deployStack } from "./deploy.js";
 import { DEPLOY_RECORD, readDeployRecord, STACK_STATE_DIR } from "./stack-folder.js";
+import { stackInspect } from "./stack-inspect.js";
 import { envDigestOf } from "./stack-state.js";
 import { listStacks, stackAction, stackLogs, stacksRoot } from "./stacks.js";
 
@@ -66,7 +67,7 @@ test("every deploy records the sandbox that made it; another sandbox's deploy, o
     const theirs = pushed({ "compose.yaml": "services: { evil: {} }\n", "data/keep.txt": "overwritten" }, OTHER);
     const refused = await deployStack(args("owned", theirs), granted, OTHER, docker).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ScopeError);
-    expect(String(refused)).toContain(`"owned" on this device was deployed by another sandbox (${SANDBOX}): only that sandbox may deploy it, drive it or read its logs.`);
+    expect(String(refused)).toContain(`"owned" on this device was deployed by another sandbox (${SANDBOX}): only that sandbox may deploy it, drive it, inspect it or read its logs.`);
     expect(readFileSync(join(dir, "data", "keep.txt"), "utf8")).toBe("the stack's data");
     expect(readFileSync(join(dir, "compose.yaml"), "utf8")).toContain("ghcr.io/me/web:main");
 
@@ -78,6 +79,7 @@ test("every deploy records the sandbox that made it; another sandbox's deploy, o
     expect(seen.stacks.find((stack) => stack.name === "owned")?.owner).toEqual({ sandbox: SANDBOX, you: false });
     await expect(stackAction("owned", "restart", granted, OTHER, listed.docker)).rejects.toThrow("was deployed by another sandbox");
     await expect(stackLogs("owned", undefined, granted, OTHER, listed.docker)).rejects.toThrow("was deployed by another sandbox");
+    await expect(stackInspect({ name: "owned", view: "config" }, granted, OTHER, listed.docker)).rejects.toThrow("was deployed by another sandbox");
     expect(composeRuns(listed.calls)).toEqual([]);
     expect(await stackAction("owned", "restart", granted, SANDBOX, listed.docker)).toBe(" Container a-1  Started");
 

@@ -346,6 +346,10 @@ flowchart LR
   512 MiB at most), it travels into the machine's staging the way `devices push` does (`hosts/runs/device-staging.ts`), and
   the machine brings it up with `--build`. These handlers hold no bearer gate, since the board's backend calls with its
   extension token, admitted by the routes its manifest declares; a person still meets their maintainer floor.
+- Under `/system/devices/{id}/stacks/{name}`, the GET routes `stats`, `config`, `files`, `file` and `diff` relay to
+  `stack_inspect`. They share the maintainer floor of `logs` and return 409 with update instructions when the agent
+  lacks `stacks-inspect`. The computer checks the owner, resolves `service` for the last three routes and treats
+  `path` on `files` and `file` as an absolute container path. The daemon receives only variable names from `.env`.
 - (2026-11-25) Managed stacks are the Deployments extension's (`extensions/deployments`: its stacks manifest, queue,
   history, rollback, promotion, CI and registry triggers, monitor). The core keeps only what an extension cannot do for
   itself, each a route the extension declares: a managed deploy (`hosts/stacks/managed-deploy.ts`,
@@ -412,6 +416,10 @@ flowchart LR
   (`remote-environments.ts`): a WSL distro with an agent of its own opens native Linux shells through its own Linux
   remoted and shows no screen, the screen being the Windows side's; remoted's own `native` reads as the PC's name for the
   environment (`wsl:<distro>` there), and the Windows side leaves out and refuses a distro that has its own connection.
+  `remote.openTerminal` also accepts a Docker `container` name in place of `shell`. The sandbox says it understands
+  this field in `remote.status` (`acceptsContainer`) and checks the running remoted's `GET /info` for the
+  `container-terminal` feature, including after a cold start. A missing feature stops the open before any terminal
+  request reaches the computer. The audit entry names the container.
   A Windows computer's lock screen and administrator prompts need remoted's own Windows service there:
   `remote.service` reads whether it is set up and current, for any member (it shows nothing of the screen), and
   `remote.changeService` sets it up, updates or removes it for Full access alone, through the agent's `remoteService`

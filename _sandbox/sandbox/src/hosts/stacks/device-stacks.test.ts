@@ -1,5 +1,16 @@
-import type { DeviceStacks, HostStats } from "@intentic/sandbox-contract/schemas/device-stacks";
-import { deployDeviceStack, deviceHostStats, deviceStackLogs, deviceStackOp, deviceStacks } from "./device-stacks.js";
+import type { DeviceStacks, HostStats, StackConfig, StackDiff, StackFile, StackFiles, StackStats } from "@intentic/sandbox-contract/schemas/device-stacks";
+import {
+    deployDeviceStack,
+    deviceHostStats,
+    deviceStackConfig,
+    deviceStackDiff,
+    deviceStackFile,
+    deviceStackFiles,
+    deviceStackLogs,
+    deviceStackOp,
+    deviceStacks,
+    deviceStackStats,
+} from "./device-stacks.js";
 import { STACK_DEVICE, stackDevice } from "./device-stacks.testing.js";
 
 // The stack routes' relay to a computer's own tools: what reaches the machine, and how each way a call can end reads to
@@ -16,7 +27,17 @@ const LISTED: DeviceStacks = {
             managed: true,
             sandbox: false,
             services: [
-                { service: "web", container: "shop-web-1", image: "shop-web", state: "running", status: "Up 3 hours (healthy)", health: "healthy" },
+                {
+                    service: "web",
+                    container: "shop-web-1",
+                    image: "shop-web",
+                    state: "running",
+                    status: "Up 3 hours (healthy)",
+                    health: "healthy",
+                    ports: ["8080->80/tcp"],
+                    restart: "always",
+                    startedAt: "2026-12-01T10:00:00Z",
+                },
                 { service: "db", container: "shop-db-1", image: "postgres:17", state: "running", status: "Up 3 hours" },
             ],
         },
@@ -140,4 +161,78 @@ test("host stats are relayed as host_stats answers them, and an agent without th
         message: `The agent on "${STACK_DEVICE}" is too old to say how full its disks and memory are: update it there (\`intentic-machine upgrade\`, or Update on its Devices card), then try again.`,
     });
     expect(older.tools).toEqual([]);
+});
+
+const shop = { id: STACK_DEVICE, name: "shop" };
+const web = { ...shop, service: "web" };
+const path = "/srv/log";
+
+test("each inspection needs stacks-inspect and names the computer to update before any call", async () => {
+    const { services, tools } = stackDevice();
+    const calls = [
+        () => deviceStackStats(services, shop),
+        () => deviceStackConfig(services, shop),
+        () => deviceStackFiles(services, { ...web, path }),
+        () => deviceStackFile(services, { ...web, path }),
+        () => deviceStackDiff(services, web),
+    ];
+    for (const call of calls) {
+        await expect(call()).rejects.toMatchObject({
+            code: "CONFLICT",
+            message: `The agent on "${STACK_DEVICE}" is too old to inspect a Docker compose stack: update it there (\`intentic-machine upgrade\`, or Update on its Devices card), then try again.`,
+        });
+    }
+    expect(tools).toEqual([]);
+});
+
+test("each read reaches stack_inspect with just its inputs and returns the machine's answer", async () => {
+    const stats: StackStats = {
+        at: 123,
+        services: [
+            {
+                service: "web",
+                container: "shop-web-1",
+                cpuPercent: 1.2,
+                memoryBytes: 150,
+                memoryLimitBytes: 400,
+                netRxBytes: 11,
+                netTxBytes: 22,
+                blockReadBytes: 33,
+                blockWriteBytes: 44,
+                pids: 2,
+            },
+        ],
+    };
+    const config: StackConfig = { files: [{ path: "/srv/compose.yaml", text: "services: {}", truncated: false }], env: [{ path: "/srv/.env", names: ["TOKEN"] }] };
+    const files: StackFiles = { path, entries: [{ name: "current", kind: "link", size: 2, modifiedAt: 123, target: "01" }], truncated: true };
+    const file: StackFile = { path, size: 3, binary: false, text: "ok\n", truncated: false };
+    const diff: StackDiff = { changes: [{ kind: "changed", path }], truncated: false };
+    const answers = [stats, config, files, file, diff];
+    const { services, tools } = stackDevice({
+        features: ["stacks", "stacks-inspect"],
+        tool: async () => ({ text: JSON.stringify(answers.shift()) }),
+    });
+    expect(await deviceStackStats(services, shop)).toEqual(stats);
+    expect(await deviceStackConfig(services, shop)).toEqual(config);
+    expect(await deviceStackFiles(services, { ...web, path })).toEqual(files);
+    expect(await deviceStackFile(services, { ...web, path })).toEqual(file);
+    expect(await deviceStackDiff(services, web)).toEqual(diff);
+    expect(tools.map((call) => call.args)).toEqual([
+        { name: "shop", view: "stats" },
+        { name: "shop", view: "config" },
+        { name: "shop", view: "files", service: "web", path },
+        { name: "shop", view: "file", service: "web", path },
+        { name: "shop", view: "diff", service: "web" },
+    ]);
+    expect(tools.every((call) => call.tool === "stack_inspect" && call.device === STACK_DEVICE && call.signal?.aborted === false)).toBe(true);
+});
+
+test("a service outside the stack is refused in the machine's words, and a wrong view is a bad gateway", async () => {
+    const said = 'There is no service called "elsewhere" in the compose stack "shop".';
+    const { services } = stackDevice({
+        features: ["stacks", "stacks-inspect"],
+        tool: async ({ args }) => (args["service"] === "elsewhere" ? { text: said, refused: true } : { text: '{"files":[],"env":[]}' }),
+    });
+    await expect(deviceStackFile(services, { ...shop, service: "elsewhere", path })).rejects.toMatchObject({ code: "FORBIDDEN", message: said });
+    await expect(deviceStackStats(services, shop)).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 });

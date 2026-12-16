@@ -155,6 +155,11 @@ flowchart LR
   answer of `ic sandbox swaps --json` (`src/schemas/device-swaps.ts`), and what `ic os status --json`,
   `ic os update --check --json`, `ic os screen status --json` and (2026-12-07) `ic os devices status --json` answer, with the argv of every `ic os` verb and the
   bar's DOM events, the focused window's sandbox among them (`src/schemas/intentic-os.ts`).
+- [Device stack routes](src/contracts/device-stacks.contract.ts) and their [schemas](src/schemas/device-stacks.ts)
+  cover compose projects on a paired computer. The service listing optionally includes ports, restart policy, exit
+  code and start and finish times. The `stacks-inspect` feature adds five GET routes beside the stack's logs.
+  `stats` samples running services and `config` reads compose files and environment variable names. `files`, `file`
+  and `diff` require a compose service, and the two file reads require an absolute path inside its container.
 - What each capability kind is lives in one table, `CAPABILITY_KIND_TRAITS` in `src/policy/capabilities/capability-kinds.ts`
   (2026-11-23): its Map group, whether a reach can hold it back, whether it is a signed-in account, a sandbox browser
   profile, a mounted credential, a turn-start mount, a peer, a tunnel or a model provider, whether its id names an MCP

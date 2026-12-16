@@ -1,18 +1,26 @@
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { DeployStackToolArgsSchema, STACK_LOG_TAIL_DEFAULT, STACK_LOG_TAIL_MAX, StackNameSchema, StackOpSchema } from "@intentic/sandbox-contract/schemas/device-stacks";
+import {
+    DeployStackToolArgsSchema,
+    STACK_LOG_TAIL_DEFAULT,
+    STACK_LOG_TAIL_MAX,
+    StackInspectToolArgsSchema,
+    StackNameSchema,
+    StackOpSchema,
+} from "@intentic/sandbox-contract/schemas/device-stacks";
 import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import { deployStack } from "./deploy.js";
 import { hostStats } from "./host-stats.js";
+import { stackInspect } from "./stack-inspect.js";
 import { listStacks, stackAction, stackLogs } from "./stacks.js";
 
-// The stack tools as the device serves them (stacks.ts, deploy.ts, host-stats.ts); `caller` is the sandbox the call came
-// from, whose pushed builds alone a deploy may copy, and which owns every stack it deploys.
+// The stack tools as the device serves them (stacks.ts, stack-inspect.ts, deploy.ts, host-stats.ts). The caller
+// owns the stacks it deploys and only its own pushed builds may be copied into them.
 export const stackTools = (caller: () => string): McpTool<DeviceScopes>[] => [
     tool({
         name: "list_stacks",
         description:
-            "The Docker compose stacks on this device, as JSON: `root`, the folder deploy_stack puts stacks in, and for each compose project, running or stopped, its name, compose's status, the compose files it was started from, its working folder, whether a deploy put it in `root` (`managed`), on a managed stack the sandbox that deployed it (`owner`: `sandbox`, and `you` when that is the sandbox asking; absent on one deployed before owners were recorded), whether it is an Intentic sandbox's own (`sandbox`: list_sandboxes and manage_sandbox drive those, not these tools), and each service's container, image, state, status and health. Reads `docker compose ls` and `docker ps` and changes nothing. A device without Docker, or whose Docker does not answer, is an error in Docker's own words, never an empty list. Requires the 'Run commands' permission.",
+            "The Docker compose stacks on this device, as JSON: `root`, the folder deploy_stack puts stacks in, and for each compose project, running or stopped, its name, compose's status, the compose files it was started from, its working folder, whether a deploy put it in `root` (`managed`), on a managed stack the sandbox that deployed it (`owner`: `sandbox`, and `you` when that is the sandbox asking; absent on one deployed before owners were recorded), whether it is an Intentic sandbox's own (`sandbox`: list_sandboxes and manage_sandbox drive those, not these tools), and each service's container, image, state, status, health and ports. One optional `docker inspect` adds restart policy, start time and, for stopped containers, exit code and finish time. Changes nothing. A device without Docker, or whose Docker does not answer, is an error in Docker's own words, never an empty list. Requires the 'Run commands' permission.",
         effect: "read",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await listStacks(scopes, caller())),
@@ -43,6 +51,14 @@ export const stackTools = (caller: () => string): McpTool<DeviceScopes>[] => [
                 .describe(`How many lines from the end of each service's log. Default ${STACK_LOG_TAIL_DEFAULT}, maximum ${STACK_LOG_TAIL_MAX}.`),
         }),
         run: async ({ name, tail }, scopes) => textResult(await stackLogs(name, tail, scopes, caller())),
+    }),
+    tool({
+        name: "stack_inspect",
+        description:
+            "Read one compose stack by name from list_stacks. The stats view samples its running containers, config reads its compose files and .env variable names only. For one service, diff lists changed paths, files lists an absolute directory and file previews a regular file at an absolute path inside its container. Requires 'Run commands' and refuses stacks another sandbox deployed.",
+        effect: "read",
+        input: StackInspectToolArgsSchema,
+        run: async (args, scopes) => textResult(await stackInspect(args, scopes, caller())),
     }),
     tool({
         name: "deploy_stack",

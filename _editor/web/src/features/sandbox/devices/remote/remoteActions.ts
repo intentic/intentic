@@ -33,8 +33,9 @@ const show = (name: string, title: string, mobile: boolean, router: Router): voi
  * Opens a new shell on the computer as a tab, in the connection's own environment: asked for no environment, the
  * connection's own remoted opens its own shell, a distro's a native Linux one. Rejects with the sandbox's sentence.
  */
-export const openDeviceTerminal = async (at: TerminalAt, api: RemoteApi, mobile: boolean, router: Router): Promise<void> => {
-    const grant = await api.openTerminal({ device: at.device, ...START_GRID });
+export const openDeviceTerminal = async (at: TerminalAt & { readonly container?: string | undefined }, api: RemoteApi, mobile: boolean, router: Router): Promise<void> => {
+    const input = { device: at.device, ...START_GRID };
+    const grant = await api.openTerminal(at.container === undefined ? input : { ...input, container: at.container });
     const held = holdDeviceTerminal({ device: at.device, session: grant.session, title: at.title, environment: at.environment }, grant);
     show(held.name, held.title, mobile, router);
 };

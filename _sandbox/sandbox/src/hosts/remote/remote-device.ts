@@ -33,9 +33,8 @@ import { type ConnectionEnvironments, isDistro } from "./remote-environments.js"
    (DEVICE_FEATURE_AUDIO), held to the card's `hearOutput` and `hearMic`; and its sight of the cameras (hosts/camera/) on
    one advertising `camera` (DEVICE_FEATURE_CAMERA), held to the card's `seeCamera`. */
 
-// What remoteStart answers, and what remoted's own `GET /info` is read as (remoted-control.ts).
-// What remoteStart answers, plus what only remoted's own `/info` says: why there is no screen to show (remoted-control.ts).
-export type RemoteInfo = RemoteStartResult & { readonly screenReason?: string };
+// What remoteStart answers, plus what only remoted's own `/info` says (remoted-control.ts).
+export type RemoteInfo = RemoteStartResult & { readonly screenReason?: string; readonly features?: readonly string[] };
 
 // What an agent is sent: `iceServers` only to one advertising `remote-ice`, since the input schema is strict and an older
 // agent would refuse the whole call over a field it does not know. Pure.

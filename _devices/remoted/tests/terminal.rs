@@ -378,6 +378,10 @@ fn config(port: u16, generation: u64, terminal: bool) -> Value {
 
 impl Remoted {
     async fn start(first: &Value) -> Self {
+        Self::start_with(first, |_, _| {}).await
+    }
+
+    async fn start_with(first: &Value, setup: impl FnOnce(&mut Command, &std::path::Path)) -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "remoted-test-{}-{}",
@@ -388,7 +392,9 @@ impl Remoted {
         let config = dir.join("remoted.json");
         std::fs::write(&config, first.to_string()).unwrap();
         owner_only(&config);
-        let mut child = Command::new(binary())
+        let mut command = Command::new(binary());
+        setup(&mut command, &dir);
+        let mut child = command
             .args(["run", "--config"])
             .arg(&config)
             .arg("--parent-stdin")
@@ -491,6 +497,44 @@ fn width_command() -> &'static str {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_container_terminal_refuses_missing_docker_then_runs_it_on_the_pty() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sandbox = Sandbox::start().await;
+    // Nothing from the real PATH, even on a computer that runs Docker.
+    let mut remoted = Remoted::start_with(&config(sandbox.port, 1, true), |command, dir| {
+        command.env("PATH", dir);
+    })
+    .await;
+    let uplink = sandbox.next_uplink().await;
+    remoted.until_uplink("up").await;
+    let ask = json!({ "session": "t-web", "container": "Web_1.dev-2" });
+    let (status, refusal) = uplink.call("POST", "/terminals", Some(ask.clone())).await;
+    assert_eq!(status, 400, "{refusal}");
+    assert_eq!(refusal["error"], "Docker was not found on this computer.");
+
+    // A stand-in CLI that answers only on a terminal and includes the container argument in each reply.
+    let docker = remoted.config.with_file_name("docker");
+    std::fs::write(
+        &docker,
+        r#"#!/bin/sh
+[ -t 0 ] && [ -t 1 ] && [ "$1" = exec ] || exit 1
+while read -r line; do echo "$7 received $line"; done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let (status, created) = uplink.call("POST", "/terminals", Some(ask)).await;
+    assert_eq!(status, 201, "{created}");
+    assert_eq!(created["title"], "Web_1.dev-2");
+    let query = format!("token={}", viewer_token("t-web", false, 60_000));
+    let mut viewer = uplink.viewer("t-web", &query).await.unwrap();
+    viewer.type_line("hello").await;
+    viewer.until_row("Web_1.dev-2 received hello").await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_is_created_attached_typed_in_resized_shared_and_refused() {
     let sandbox = Sandbox::start().await;
@@ -518,10 +562,23 @@ async fn a_terminal_is_created_attached_typed_in_resized_shared_and_refused() {
         json!(cfg!(any(target_os = "linux", windows)))
     );
     assert_eq!(info["environments"][0], "native");
+    assert!(
+        info["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("container-terminal"))
+    );
     // The screens are this computer's (a virtual desktop wherever Xvfb is installed), and `screen` says how they are reached.
     assert!(info["monitors"].is_array());
     assert!(info["screen"]["mode"].is_string(), "{info}");
 
+    for body in [
+        json!({ "session": "bad-name", "container": "--help" }),
+        json!({ "session": "two-shells", "container": "web", "shell": "sh" }),
+    ] {
+        let (status, refusal) = uplink.call("POST", "/terminals", Some(body)).await;
+        assert_eq!(status, 400, "{refusal}");
+    }
     let (status, created) = uplink
         .call(
             "POST",

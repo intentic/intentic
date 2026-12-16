@@ -440,18 +440,15 @@ export interface IntenticApi {
         // Opens a diff in the editor area, beside the files it's about. Re-opening the same key+scope+path
         // focuses the existing tab instead of stacking a new one.
         openDiff(payload: DiffPayload): void;
-        // Fills a diff opened with `pending`. Refreshes only: a tab the user has since closed or replaced takes
-        // nothing.
+        // Fills a pending diff only if its tab is still open and unchanged.
         fillDiff(payload: DiffPayload): void;
         // Reads and writes workspace files without the encoding boilerplate. Gated exactly as
         // `sandbox.request`/`sandbox.json`: the manifest grant is unchanged.
         // The file's text, or undefined when it doesn't exist — a valid first state, not a thrown error.
         file(path: string): Promise<string | undefined>;
-        // Parsed as a JSON object, or undefined if absent, truncated, or not an object. One tolerant reader:
-        // a bad file is skipped, never a thrown error.
+        // Reads a JSON object. A missing file, invalid JSON or a different value gives undefined.
         readJson<T>(path: string): Promise<T | undefined>;
-        // Creates or replaces a file. Throws on failure, unlike the reads: a silent no-op would lose what the
-        // caller was told was saved.
+        // Creates or replaces a file. Throws if the write fails.
         write(path: string, body: string): Promise<void>;
     };
     // The extension's own declared background processes; names outside the manifest are refused.
@@ -460,10 +457,13 @@ export interface IntenticApi {
         start(name: string): Promise<void>;
         stop(name: string): Promise<void>;
     };
-    // The shell's one global terminal panel; extensions aim it at a tmux session, the host owns the panel.
+    // The shell's one global terminal panel. The host owns the tabs and their connections.
     readonly terminal: {
         // Opens the panel focused on a tmux session, starting or attaching it.
         open(session: string): void;
+        // Opens and focuses a new shell on the computer named by its device card id. With `container` it opens only
+        // inside that Docker container. Rejects with the sandbox's reason when refused.
+        openDevice(input: { device: string; container?: string; title?: string }): Promise<void>;
         // Shows or hides the panel without focusing a session.
         setOpen(open: boolean): void;
     };

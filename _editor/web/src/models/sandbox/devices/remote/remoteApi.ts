@@ -1,4 +1,5 @@
 import { type InjectionKey, inject, hasInjectionContext, type MaybeRefOrGetter, toValue, computed } from "vue";
+import { activeSandboxScope, type SandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
@@ -75,6 +76,7 @@ export interface RemoteToken {
 export interface OpenTerminal {
     readonly device: string;
     readonly environment?: string | undefined;
+    readonly container?: string | undefined;
     readonly cols: number;
     readonly rows: number;
 }
@@ -116,22 +118,36 @@ export interface RemoteServiceApi {
     readonly changeService: (device: string, action: RemoteServiceChange) => Promise<RemoteServiceState>;
 }
 
-export const remoteApi: RemoteApi = {
-    status: (device) => sandboxRpc.remote.status({ device }),
-    openScreen: (device, monitor) => sandboxRpc.remote.openScreen(monitor === undefined ? { device } : { device, monitor }),
-    openTerminal: async ({ device, environment, cols, rows }) => {
-        const opened = await sandboxRpc.remote.openTerminal(environment === undefined ? { device, cols, rows } : { device, environment, cols, rows });
+export const remoteApiOf = (scope: SandboxScope): RemoteApi => ({
+    status: (device) => scope.rpc.remote.status({ device }),
+    openScreen: (device, monitor) => scope.rpc.remote.openScreen(monitor === undefined ? { device } : { device, monitor }),
+    openTerminal: async (input) => {
+        const { device } = input;
+        if (input.container !== undefined) {
+            // compat(daemon<1.456.0): without acceptsContainer the daemon would drop container and open a host shell.
+            const sandbox = scope.id.value;
+            const status = await scope.rpc.remote.status({ device });
+            if (sandbox !== scope.id.value) {
+                throw new Error(`The sandbox changed while checking the computer. Open the terminal again.`);
+            }
+            if (status.acceptsContainer !== true) {
+                throw new Error(`Update this sandbox to open a terminal inside a container.`);
+            }
+        }
+        const opened = await scope.rpc.remote.openTerminal(input);
         // The device page lists it at once, rather than at its next read.
-        await queryClient.invalidateQueries({ queryKey: remoteStatusKey(device) });
+        await queryClient.invalidateQueries({ queryKey: scope.key(`remote.status`, { device }) });
         return opened;
     },
-    attachTerminal: (device, session) => sandboxRpc.remote.attachTerminal({ device, session }),
-    refresh: (device, session) => sandboxRpc.remote.refresh({ device, session }),
+    attachTerminal: (device, session) => scope.rpc.remote.attachTerminal({ device, session }),
+    refresh: (device, session) => scope.rpc.remote.refresh({ device, session }),
     closeTerminal: async (device, session) => {
-        await sandboxRpc.remote.closeTerminal({ device, session });
-        await queryClient.invalidateQueries({ queryKey: remoteStatusKey(device) });
+        await scope.rpc.remote.closeTerminal({ device, session });
+        await queryClient.invalidateQueries({ queryKey: scope.key(`remote.status`, { device }) });
     },
-};
+});
+
+export const remoteApi = remoteApiOf(activeSandboxScope);
 
 const remoteServiceApi: RemoteServiceApi = {
     service: (device) => sandboxRpc.remote.service({ device }),

@@ -1,6 +1,6 @@
 //! Which program a person's terminal runs, and where. Windows: PowerShell 7 (`pwsh`) where it is installed, else Windows
 //! PowerShell; `cmd` when asked for; `wsl.exe -d <distro>` for a `wsl:<distro>` environment. Linux: the user's login
-//! shell, or another one `/etc/shells` lists when asked for by name.
+//! shell, or another one `/etc/shells` lists when asked for by name. A container runs Docker directly in that environment.
 
 #[cfg(not(windows))]
 use std::ffi::OsString;
@@ -22,18 +22,109 @@ pub struct Launch {
 
 /// The program a terminal opens with: `shell` is the daemon's ask (`pwsh`, `powershell`, `cmd` on Windows; a shell's
 /// name or path from `/etc/shells` on Linux), `cwd` where it starts (the home folder when absent or not a folder).
-pub fn launch(
+pub async fn launch(
     environment: &Environment,
     shell: Option<&str>,
     cwd: Option<&str>,
+    container: Option<&str>,
 ) -> Result<Launch, Refusal> {
-    let mut launch = match environment {
-        Environment::Native => native(shell, cwd)?,
-        Environment::Wsl(distro) => wsl(distro, shell, cwd)?,
+    let mut launch = match (container, environment) {
+        (Some(_), _) if shell.is_some() => {
+            return Err(Refusal(
+                "A container terminal chooses its own shell.".into(),
+            ));
+        }
+        (Some(name), _) => {
+            let launch = docker_shell(environment, name, on_path)?;
+            if let Environment::Wsl(distro) = environment {
+                require_wsl_docker(distro).await?;
+            }
+            launch
+        }
+        (None, Environment::Native) => native(shell, cwd)?,
+        (None, Environment::Wsl(distro)) => wsl(distro, shell, cwd)?,
     };
     // A person's shell, not an agent's: the keyring's hint must not ride along from the agent that started remoted.
     launch.command.env_remove("INTENTIC_AGENT_COMMAND");
     Ok(launch)
+}
+
+// Only the fixed script runs through a shell, inside the container. Its name is a single Docker argument,
+// checked here too so an option can never stand in for it.
+fn docker_shell(
+    environment: &Environment,
+    name: &str,
+    find: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Result<Launch, Refusal> {
+    if name.len() > 255
+        || !name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return Err(Refusal("Enter a valid Docker container name.".into()));
+    }
+    let mut command = match environment {
+        Environment::Native => {
+            let docker = find(if cfg!(windows) {
+                "docker.exe"
+            } else {
+                "docker"
+            })
+            .ok_or_else(|| Refusal("Docker was not found on this computer.".into()))?;
+            CommandBuilder::new(docker.as_os_str())
+        }
+        Environment::Wsl(distro) => {
+            let mut command = CommandBuilder::new("wsl.exe");
+            command.args(["-d", distro, "--", "docker"]);
+            command
+        }
+    };
+    command.args([
+        "exec",
+        "-it",
+        "-e",
+        "TERM=xterm-256color",
+        "-e",
+        "COLORTERM=truecolor",
+        name,
+        "sh",
+        "-c",
+        "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi",
+    ]);
+    Ok(Launch {
+        command,
+        title: name.to_owned(),
+    })
+}
+
+// Windows' PATH says nothing about a distro's Docker CLI. Check there, within the daemon's five-second deadline.
+#[cfg(windows)]
+async fn require_wsl_docker(distro: &str) -> Result<(), Refusal> {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let probe = tokio::process::Command::new("wsl.exe")
+        .args(["-d", distro, "--", "docker", "--version"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .kill_on_drop(true)
+        .status();
+    match tokio::time::timeout(Duration::from_secs(4), probe).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Err(_) => Err(Refusal(format!(
+            "Docker did not answer in wsl:{distro} in time."
+        ))),
+        _ => Err(Refusal(format!("Docker was not found in wsl:{distro}."))),
+    }
+}
+
+#[cfg(not(windows))]
+async fn require_wsl_docker(_distro: &str) -> Result<(), Refusal> {
+    Err(Refusal("WSL terminals open only on Windows".into()))
 }
 
 fn home() -> Option<PathBuf> {
@@ -193,6 +284,88 @@ fn basename(path: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_container_name_is_one_argument_to_docker_in_the_chosen_environment() {
+        let native = if cfg!(windows) {
+            "docker.exe"
+        } else {
+            "docker"
+        };
+        for (environment, prefix) in [
+            (Environment::Native, vec![native]),
+            (
+                Environment::Wsl("Ubuntu".into()),
+                vec!["wsl.exe", "-d", "Ubuntu", "--", "docker"],
+            ),
+        ] {
+            let launch = docker_shell(&environment, "Web_1.dev-2", |program| {
+                assert_eq!(environment, Environment::Native);
+                Some(PathBuf::from(program))
+            })
+            .unwrap();
+            assert_eq!(launch.title, "Web_1.dev-2");
+            let argv: Vec<_> = launch
+                .command
+                .get_argv()
+                .iter()
+                .map(|arg| arg.to_str().unwrap())
+                .collect();
+            assert_eq!(&argv[..prefix.len()], prefix);
+            assert_eq!(
+                &argv[prefix.len()..],
+                [
+                    "exec",
+                    "-it",
+                    "-e",
+                    "TERM=xterm-256color",
+                    "-e",
+                    "COLORTERM=truecolor",
+                    "Web_1.dev-2",
+                    "sh",
+                    "-c",
+                    "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi",
+                ]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bad_container_ask_or_missing_docker_never_opens_a_host_shell() {
+        assert_eq!(
+            docker_shell(&Environment::Native, "web", |_| None).err(),
+            Some(Refusal("Docker was not found on this computer.".into()))
+        );
+        for name in [
+            "",
+            "-it",
+            ".abc",
+            "_abc",
+            "web;id",
+            "web\n",
+            "a/b",
+            "one two",
+            &"x".repeat(256),
+        ] {
+            assert!(
+                docker_shell(&Environment::Native, name, |_| panic!("unexpected lookup")).is_err()
+            );
+        }
+        assert!(
+            docker_shell(&Environment::Native, &"1".repeat(255), |program| Some(
+                program.into()
+            ))
+            .is_ok()
+        );
+        assert_eq!(
+            launch(&Environment::Native, Some("sh"), None, Some("web"))
+                .await
+                .err(),
+            Some(Refusal(
+                "A container terminal chooses its own shell.".into()
+            ))
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_shell_is_found_by_its_path_or_its_name_and_only_where_etc_shells_lists_it() {
@@ -207,24 +380,34 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn a_linux_terminal_refuses_a_wsl_environment() {
-        let refused = launch(&Environment::Wsl("Ubuntu".into()), None, None).err();
-        assert_eq!(
-            refused,
-            Some(Refusal("WSL terminals open only on Windows".into()))
-        );
+    #[tokio::test]
+    async fn a_linux_terminal_refuses_a_wsl_environment() {
+        for container in [None, Some("web")] {
+            let refused = launch(&Environment::Wsl("Ubuntu".into()), None, None, container)
+                .await
+                .err();
+            assert_eq!(
+                refused,
+                Some(Refusal("WSL terminals open only on Windows".into()))
+            );
+        }
     }
 
     #[cfg(windows)]
-    #[test]
-    fn a_windows_terminal_names_its_shell_and_refuses_an_unknown_one() {
-        let launched = launch(&Environment::Native, Some("cmd"), None)
+    #[tokio::test]
+    async fn a_windows_terminal_names_its_shell_and_refuses_an_unknown_one() {
+        let launched = launch(&Environment::Native, Some("cmd"), None, None)
+            .await
             .ok()
             .unwrap();
         assert_eq!(launched.title, "cmd");
-        assert!(launch(&Environment::Native, Some("bash"), None).is_err());
-        let wsl = launch(&Environment::Wsl("Ubuntu".into()), None, Some("/tmp"))
+        assert!(
+            launch(&Environment::Native, Some("bash"), None, None)
+                .await
+                .is_err()
+        );
+        let wsl = launch(&Environment::Wsl("Ubuntu".into()), None, Some("/tmp"), None)
+            .await
             .ok()
             .unwrap();
         assert_eq!(wsl.title, "Ubuntu");

@@ -18,6 +18,7 @@ import {
     DEVICE_FEATURE_CAMERA,
     DEVICE_FEATURE_STACKS,
     DEVICE_FEATURE_STACKS_MANAGED,
+    DEVICE_FEATURE_STACKS_INSPECT,
     DEVICE_FEATURE_HOST_STATS,
     DEVICE_FEATURE_CI_RUNNERS,
     DEVICE_FEATURE_WSL_MEMORY,
@@ -173,12 +174,9 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         ...(wsl === undefined ? {} : { wsl }),
         ...(distros === undefined ? {} : { wslDistros: distros }),
         ...(links === undefined ? {} : { links }),
-        // What this agent and the ic under it implement: the ic's asked of that ic rather than written down here, and
-        // the agent's own (the loopback catch, landed work delivered into an attached folder, a `devices reach` tunnel to
-        // a host on this machine's network, a file copied to or from a path, the compose stack tools, their managed deploys
-        // and host_stats) always, since this build answers them: a machine without Docker answers the stack tools with
-        // Docker's own error. The keyring only
-        // while one is installed here and answers (keyring/feature.ts); remoted's own where it can be had
+        // The installed ic reports its own features. This agent always advertises its compose stack tools, including
+        // managed deploys, stack_inspect and host_stats. A machine without Docker answers with Docker's own error.
+        // The keyring is advertised only while it answers (keyring/feature.ts), remoted where it can be had
         // (remotedFeatures). The `power-stay-on` op on Windows' own side alone, the one environment whose power
         // plans the agent changes (power/apply.ts): a Linux or macOS fix needs root, and a WSL distro's are Windows'; so are the
         // `update-pause` and `before-sign-in` ops (power-restart), which answer Windows Update's restarts. The CI
@@ -193,6 +191,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_FILE_COPY,
             DEVICE_FEATURE_STACKS,
             DEVICE_FEATURE_STACKS_MANAGED,
+            DEVICE_FEATURE_STACKS_INSPECT,
             DEVICE_FEATURE_HOST_STATS,
             ...(keyring ? [DEVICE_FEATURE_KEYRING] : []),
             ...remotedFeatures(),

@@ -17,6 +17,8 @@ export type StackName = z.infer<typeof StackNameSchema>;
 export const StackContainerStateSchema = z.enum(["running", "restarting", "paused", "exited", "created", "dead", "removing", "unknown"]);
 export type StackContainerState = z.infer<typeof StackContainerStateSchema>;
 
+export const StackRestartSchema = z.enum(["no", "always", "unless-stopped", "on-failure"]);
+
 export const StackServiceSchema = z.object({
     // The compose service name (`com.docker.compose.service`).
     service: z.string(),
@@ -27,11 +29,18 @@ export const StackServiceSchema = z.object({
     status: z.string(),
     // The healthcheck's verdict, when the service declares one.
     health: z.enum(["healthy", "unhealthy", "starting"]).optional(),
+    // Docker's port mappings, and what one best-effort inspect adds. Older agents omit all five.
+    ports: z.array(z.string()).optional(),
+    restart: StackRestartSchema.optional(),
+    startedAt: z.string().optional(),
+    // Only while the container is stopped. Docker's zero timestamps are omitted.
+    exitCode: z.number().optional(),
+    finishedAt: z.string().optional(),
 });
 export type StackService = z.infer<typeof StackServiceSchema>;
 
 // (2026-11-25) Who deployed a stack: the machine records the calling sandbox (its link, never a value the call names) in
-// `.intentic-deploy.json`, and refuses deploy_stack, stack_action and stack_logs on that stack to every other sandbox.
+// `.intentic-deploy.json`, and refuses deploy_stack, stack_action, stack_logs and stack_inspect to every other sandbox.
 // `list_stacks` shows it on managed stacks so a board can say "deployed by another sandbox" instead of offering buttons.
 export const StackOwnerSchema = z.object({
     // The sandbox's URL as the link knows it, and whether that is the caller.
@@ -82,6 +91,79 @@ export const STACK_LOG_TAIL_MAX = 5000;
 export const StackLogsSchema = z.object({ text: z.string() });
 export type StackLogs = z.infer<typeof StackLogsSchema>;
 
+// The five read-only views of one project (device feature stacks-inspect). The machine resolves a service through
+// compose's labels. Only container paths travel to it, never a path on the computer running Docker.
+const ServiceNameSchema = z.string().min(1);
+const ContainerPathSchema = z
+    .string()
+    .max(4096)
+    .regex(/^\/[^\0]*$/, "an absolute path inside the container without NUL");
+export const StackInspectToolArgsSchema = z.strictObject({
+    name: StackNameSchema,
+    view: z.enum(["stats", "config", "files", "file", "diff"]),
+    service: ServiceNameSchema.optional(),
+    path: ContainerPathSchema.optional(),
+});
+export type StackInspectToolArgs = z.infer<typeof StackInspectToolArgsSchema>;
+
+export const StackStatsSchema = z.object({
+    at: z.number(), // epoch ms on the device
+    services: z.array(
+        z.object({
+            service: z.string(),
+            container: z.string(),
+            cpuPercent: z.number(),
+            memoryBytes: z.number(),
+            memoryLimitBytes: z.number().optional(),
+            netRxBytes: z.number().optional(),
+            netTxBytes: z.number().optional(),
+            blockReadBytes: z.number().optional(),
+            blockWriteBytes: z.number().optional(),
+            pids: z.number().optional(),
+        }),
+    ),
+});
+export type StackStats = z.infer<typeof StackStatsSchema>;
+
+export const StackConfigSchema = z.object({
+    files: z.array(z.object({ path: z.string(), text: z.string(), truncated: z.boolean() })),
+    // Only variable names cross the device link.
+    env: z.array(z.object({ path: z.string(), names: z.array(z.string()) })),
+});
+export type StackConfig = z.infer<typeof StackConfigSchema>;
+
+export const StackFilesSchema = z.object({
+    path: ContainerPathSchema,
+    entries: z
+        .array(
+            z.object({
+                name: z.string(),
+                kind: z.enum(["file", "dir", "link", "other"]),
+                size: z.number().optional(),
+                modifiedAt: z.number().optional(), // epoch ms
+                target: z.string().optional(),
+            }),
+        )
+        .max(1000),
+    truncated: z.boolean(),
+});
+export type StackFiles = z.infer<typeof StackFilesSchema>;
+
+export const StackFileSchema = z.object({
+    path: ContainerPathSchema,
+    size: z.number(),
+    binary: z.boolean(),
+    text: z.string().optional(),
+    truncated: z.boolean(),
+});
+export type StackFile = z.infer<typeof StackFileSchema>;
+
+export const StackDiffSchema = z.object({
+    changes: z.array(z.object({ kind: z.enum(["added", "changed", "deleted"]), path: z.string() })).max(2000),
+    truncated: z.boolean(),
+});
+export type StackDiff = z.infer<typeof StackDiffSchema>;
+
 // A compose file inside the deployed repository, relative to its root: forward slashes, no `..`, no leading slash.
 export const ComposeFilePathSchema = z
     .string()
@@ -92,6 +174,12 @@ export const ComposeFilePathSchema = z
 // The daemon's route inputs: the device by its card id, then what the machine is asked.
 const DeviceIdSchema = z.string().min(1);
 export const DeviceStacksInputSchema = z.object({ id: DeviceIdSchema });
+export const DeviceStackInputSchema = DeviceStacksInputSchema.extend({ name: StackNameSchema });
+export type DeviceStackInput = z.infer<typeof DeviceStackInputSchema>;
+export const DeviceStackServiceInputSchema = DeviceStackInputSchema.extend({ service: ServiceNameSchema });
+export type DeviceStackServiceInput = z.infer<typeof DeviceStackServiceInputSchema>;
+export const DeviceStackPathInputSchema = DeviceStackServiceInputSchema.extend({ path: ContainerPathSchema });
+export type DeviceStackPathInput = z.infer<typeof DeviceStackPathInputSchema>;
 export const DeviceStackOpInputSchema = z.object({ id: DeviceIdSchema, name: StackNameSchema, op: StackOpSchema });
 export type DeviceStackOpInput = z.infer<typeof DeviceStackOpInputSchema>;
 export const DeviceStackLogsInputSchema = z.object({
@@ -191,7 +279,10 @@ export const DeployStackToolArgsSchema = z
         // The whole `.env`, rendered (dotenv lines). Written 0600 and atomically, its sha256 kept in the deploy record; a
         // `.env` there that is not the one the last managed deploy wrote (hand-placed, or edited since) is refused, never
         // overwritten, and the refusal says so. Absent: a `.env` there is left as it is.
-        env: z.string().max(256 * 1024).optional(),
+        env: z
+            .string()
+            .max(256 * 1024)
+            .optional(),
         registries: z.array(StackRegistryLoginSchema).max(10).optional(),
         hooks: StackHooksSchema.optional(),
         health: StackHealthSchema.optional(),

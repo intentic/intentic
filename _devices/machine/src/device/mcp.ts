@@ -757,7 +757,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
         input: z.object({ slug: required.describe("The sandbox's slug, from list_sandboxes, or the first label of its address.") }),
         run: async ({ slug }, scopes) => textResult(await diagnoseSandbox(slug, scopes)),
     }),
-    // list_stacks, stack_action, stack_logs, deploy_stack and host_stats: Docker compose stacks on this machine, for the
+    // list_stacks, stack_action, stack_logs, stack_inspect, deploy_stack and host_stats: Docker compose stacks on this machine, for the
     // Deployments board (tools/stacks/stack-tools.ts). A deploy copies only what the calling sandbox pushed here.
     ...stackTools(callerSandbox),
     // The self-hosted CI runners here, for the Pipelines view (tools/ci-runners/ci-runners.ts); off Linux each says so.

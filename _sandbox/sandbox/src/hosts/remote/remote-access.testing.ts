@@ -64,7 +64,9 @@ export const fakeLink = (
                 throw new Error(options.refused);
             }
             options.connect?.(input.device);
-            return options.info ?? infoWith();
+            // Only /info carries remoted's features. The machine returns the remoteStart fields alone.
+            const { features: _features, ...started } = options.info ?? infoWith();
+            return started;
         },
         service: async (device, action) => {
             services.push({ device, action });

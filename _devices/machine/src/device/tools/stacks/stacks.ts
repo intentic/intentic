@@ -12,6 +12,7 @@ import {
     StackContainerStateSchema,
     StackNameSchema,
     type StackOp,
+    StackRestartSchema,
     type StackService,
 } from "@intentic/sandbox-contract/schemas/device-stacks";
 import { z } from "zod";
@@ -41,8 +42,8 @@ export type Docker = (
 export const machineDocker: Docker = async (args, { cwd, timeoutMs, env }) =>
     await runProcess("docker", args, { cwd, timeoutMs, env: env === undefined ? undefined : { ...process.env, ...env } });
 
-// A listing is two reads of the engine's own state, seconds even on a loaded machine. The daemon waits a minute for a
-// read (_sandbox/sandbox hosts/stacks/device-stacks.ts), and the logs are a lookup and then a read, so each stays well under half of that.
+// A read is a lookup followed by a sample, an inspect, or a log. The daemon waits a minute for the pair
+// (_sandbox/sandbox hosts/stacks/device-stacks.ts), so each stays under half of that.
 export const READ_TIMEOUT_MS = 25_000;
 // A pull, or an `up` that builds an image a service names, takes minutes on a home connection. Ten minutes for the
 // whole op (a pull and the up after it share them), as long as any device command runs (run_command's longest).
@@ -55,7 +56,9 @@ export const PROJECT_LABEL = "com.docker.compose.project";
 // Each container as one JSON object, every label read by name. `{{json .}}` gives the labels as one "k=v,k=v" string,
 // which a project of several compose files makes ambiguous: compose joins their paths with commas in its label.
 const CONTAINER_FIELDS = {
+    id: ".ID",
     container: ".Names",
+    ports: ".Ports",
     image: ".Image",
     state: ".State",
     status: ".Status",
@@ -71,12 +74,14 @@ export const CONTAINERS_FORMAT = `{${Object.entries(CONTAINER_FIELDS)
     .join(",")}}`;
 
 export const COMPOSE_LS_ARGS: readonly string[] = ["compose", "ls", "--all", "--format", "json"];
-export const CONTAINERS_ARGS: readonly string[] = ["ps", "-a", "--filter", `label=${PROJECT_LABEL}`, "--format", CONTAINERS_FORMAT];
+export const CONTAINERS_ARGS: readonly string[] = ["ps", "-a", "--no-trunc", "--filter", `label=${PROJECT_LABEL}`, "--format", CONTAINERS_FORMAT];
 
 const ComposeLsRowSchema = z.object({ Name: z.string(), Status: z.string().catch(""), ConfigFiles: z.string().catch("") });
 
 const ContainerRowSchema = z.object({
+    id: z.string().catch(""),
     container: z.string(),
+    ports: z.string().catch(""),
     image: z.string().catch(""),
     state: z.string().catch(""),
     status: z.string().catch(""),
@@ -86,7 +91,51 @@ const ContainerRowSchema = z.object({
     configFiles: z.string().catch(""),
     kind: z.string().catch(""),
 });
-export type ContainerRow = z.infer<typeof ContainerRowSchema>;
+type Details = Pick<StackService, "restart" | "exitCode" | "startedAt" | "finishedAt">;
+export type ContainerRow = z.infer<typeof ContainerRowSchema> & { readonly details?: Details };
+
+// The full id from ps --no-trunc joins an inspect to the same container even if compose replaced it in the meantime.
+export const INSPECT_FORMAT =
+    '{"id":{{json .Id}},"restart":{{json .HostConfig.RestartPolicy.Name}},"exitCode":{{json .State.ExitCode}},"startedAt":{{json .State.StartedAt}},"finishedAt":{{json .State.FinishedAt}}}';
+const InspectRowSchema = z.object({
+    id: z.string(),
+    restart: StackRestartSchema.optional().catch(undefined),
+    exitCode: z.number(),
+    startedAt: z.string(),
+    finishedAt: z.string(),
+});
+
+const realTime = (time: string): boolean => time !== "" && time !== "0001-01-01T00:00:00Z";
+
+const inspectedContainers = (rows: ContainerRow[], stdout: string): ContainerRow[] => {
+    const byId = new Map<string, z.infer<typeof InspectRowSchema>>();
+    for (const line of stdout.split(/\r?\n/)) {
+        const read = parseJsonWith(line, InspectRowSchema);
+        if (read !== undefined) {
+            byId.set(read.id, read);
+        }
+    }
+    return rows.map((row) => {
+        const found = byId.get(row.id);
+        if (found === undefined) {
+            return row;
+        }
+        const details: Details = {};
+        if (found.restart !== undefined) {
+            details.restart = found.restart;
+        }
+        if (realTime(found.startedAt)) {
+            details.startedAt = found.startedAt;
+        }
+        if (row.state.toLowerCase() !== "running") {
+            details.exitCode = found.exitCode;
+            if (realTime(found.finishedAt)) {
+                details.finishedAt = found.finishedAt;
+            }
+        }
+        return { ...row, details };
+    });
+};
 
 export interface ComposeProject {
     readonly name: string;
@@ -138,6 +187,9 @@ const stateOf = (state: string): StackContainerState => {
     return known.success ? known.data : "unknown";
 };
 
+export const labelledFiles = (rows: readonly ContainerRow[]): string[] =>
+    splitFiles(rows.find((row) => row.configFiles !== "")?.configFiles ?? "");
+
 // The healthcheck's verdict as Docker's status prose carries it: "Up 3 hours (healthy)", "Up 5 seconds (health: starting)".
 const HEALTH: readonly (readonly [RegExp, NonNullable<StackService["health"]>])[] = [
     [/\(healthy\)/, "healthy"],
@@ -146,11 +198,16 @@ const HEALTH: readonly (readonly [RegExp, NonNullable<StackService["health"]>])[
 ];
 export const healthOf = (status: string): StackService["health"] => HEALTH.find(([said]) => said.test(status))?.[1];
 
+// `.Names` lists a container's legacy link aliases after its own name.
+export const containerName = (row: ContainerRow): string => row.container.split(",")[0] ?? row.container;
+
 const serviceOf = (row: ContainerRow): StackService => {
     const health = healthOf(row.status);
-    // `.Names` lists a container's legacy link aliases after its own name.
-    const container = row.container.split(",")[0] ?? row.container;
-    const service: StackService = { service: row.service === "" ? container : row.service, container, image: row.image, state: stateOf(row.state), status: row.status };
+    const container = containerName(row);
+    const service: StackService = { service: row.service === "" ? container : row.service, container, image: row.image, state: stateOf(row.state), status: row.status, ...row.details };
+    if (row.ports !== "") {
+        service.ports = row.ports.split(", ");
+    }
     if (health !== undefined) {
         service.health = health;
     }
@@ -179,11 +236,10 @@ const insideRoot = (root: string, workingDir: string, platform: NodeJS.Platform)
 
 const stackOf = (root: string, name: string, listed: ComposeProject | undefined, rows: readonly ContainerRow[], platform: NodeJS.Platform): DeviceStack => {
     const workingDir = rows.find((row) => row.workingDir !== "")?.workingDir;
-    const labelled = splitFiles(rows.find((row) => row.configFiles !== "")?.configFiles ?? "");
     const stack: DeviceStack = {
         name,
         status: listed !== undefined && listed.status !== "" ? listed.status : combinedStatus(rows.map((row) => row.state)),
-        configFiles: listed !== undefined && listed.configFiles.length > 0 ? [...listed.configFiles] : labelled,
+        configFiles: listed !== undefined && listed.configFiles.length > 0 ? [...listed.configFiles] : labelledFiles(rows),
         managed: workingDir !== undefined && insideRoot(root, workingDir, platform),
         sandbox: rows.some((row) => row.kind !== ""),
         services: rows.map(serviceOf).toSorted((a, b) => a.service.localeCompare(b.service) || a.container.localeCompare(b.container)),
@@ -241,17 +297,31 @@ export const dockerFailure = (what: string, result: ExecResult, timeoutMs: numbe
         : `${what} failed (exit ${result.status}).${said}`;
 };
 
-const answered = (what: string, result: ExecResult, timeoutMs: number): string => {
+export const answered = (what: string, result: ExecResult, timeoutMs: number): string => {
     if (result.status !== 0) {
         throw new Error(dockerFailure(what, result, timeoutMs));
     }
     return result.stdout;
 };
 
-export const readStacks = async (docker: Docker = machineDocker): Promise<DeviceStacks> => {
+const readProjects = async (docker: Docker) => {
     const [ls, ps] = await Promise.all([docker(COMPOSE_LS_ARGS, { timeoutMs: READ_TIMEOUT_MS }), docker(CONTAINERS_ARGS, { timeoutMs: READ_TIMEOUT_MS })]);
     const projects = parseComposeLs(answered("docker compose ls", ls, READ_TIMEOUT_MS));
-    return mergeStacks(stacksRoot(), projects, parseContainers(answered("docker ps", ps, READ_TIMEOUT_MS)));
+    return { projects, rows: parseContainers(answered("docker ps", ps, READ_TIMEOUT_MS)) };
+};
+
+// Only list_stacks needs the extra details. Logs, deploys, inspections and ops keep their single lookup.
+export const readStacks = async (docker: Docker = machineDocker, details = false): Promise<DeviceStacks> => {
+    const { projects, rows } = await readProjects(docker);
+    const ids = rows.map((row) => row.id).filter(Boolean);
+    if (details && ids.length > 0) {
+        // allow(silent-catch): a failed optional inspect (including a container just removed) leaves the ps listing intact
+        const result = await docker(["inspect", "--format", INSPECT_FORMAT, ...ids], { timeoutMs: READ_TIMEOUT_MS }).catch(() => undefined);
+        if (result?.status === 0) {
+            return mergeStacks(stacksRoot(), projects, inspectedContainers(rows, result.stdout));
+        }
+    }
+    return mergeStacks(stacksRoot(), projects, rows);
 };
 
 // (2026-11-25) Each managed stack with the sandbox its record names, and whether that is the one asking.
@@ -267,19 +337,22 @@ const withOwners = async (listing: DeviceStacks, caller: string): Promise<Device
 
 export const listStacks = async (scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
     assertScope(scopes, "shell");
-    return JSON.stringify(await withOwners(await readStacks(docker), caller));
+    return JSON.stringify(await withOwners(await readStacks(docker, true), caller));
 };
 
 // The stack by its name, once the caller may act on it: a managed stack another sandbox deployed is refused.
-const findStack = async (name: string, caller: string, docker: Docker): Promise<DeviceStack> => {
-    const found = (await readStacks(docker)).stacks.find((stack) => stack.name === name);
-    if (found === undefined) {
+export const findStack = async (name: string, caller: string, docker: Docker) => {
+    const { projects, rows } = await readProjects(docker);
+    const listed = projects.find((project) => project.name === name);
+    const containers = rows.filter((row) => row.project === name);
+    if (listed === undefined && containers.length === 0) {
         throw new Error(`There is no compose stack called "${name}" on this device; list_stacks names them.`);
     }
-    if (found.managed) {
+    const stack = stackOf(stacksRoot(), name, listed, containers, process.platform);
+    if (stack.managed) {
         refuseOtherOwner(name, await readDeployRecord(join(stacksRoot(), name)), caller);
     }
-    return found;
+    return { stack, containers };
 };
 
 // The environment an op on a managed stack runs with: its own docker config, so a `pull` reaches the registries its
@@ -377,7 +450,7 @@ export const runSteps = async (steps: readonly (readonly string[])[], run: StepR
 export const stackAction = async (name: string, op: StackOp, scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
     assertScope(scopes, "shell");
     return await oneAtATime(name, async () => {
-        const stack = await findStack(name, caller, docker);
+        const { stack } = await findStack(name, caller, docker);
         if (stack.sandbox) {
             throw new Error(`"${name}" belongs to an Intentic sandbox on this device: the Devices view drives sandboxes (manage_sandbox), not stack_action.`);
         }
@@ -402,7 +475,7 @@ const lastOf = (text: string): string =>
 
 export const stackLogs = async (name: string, tail: number | undefined, scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
     assertScope(scopes, "shell");
-    const stack = await findStack(name, caller, docker);
+    const { stack } = await findStack(name, caller, docker);
     const files = (await filesOnDisk(stack.configFiles)) ?? [];
     const args = stackLogsArgs(name, tail ?? STACK_LOG_TAIL_DEFAULT, files);
     const result = await docker(args, { cwd: await existingDir(stack.workingDir), timeoutMs: READ_TIMEOUT_MS });

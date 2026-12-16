@@ -41,6 +41,8 @@ pub struct Create {
     #[serde(default)]
     pub shell: Option<String>,
     #[serde(default)]
+    pub container: Option<String>,
+    #[serde(default)]
     pub cwd: Option<String>,
     #[serde(default)]
     pub cols: Option<u16>,
@@ -113,8 +115,14 @@ impl Terminals {
                 "{environment_name:?} is not a WSL distro on this computer"
             )));
         }
-        let launch = shell::launch(&environment, asked.shell.as_deref(), asked.cwd.as_deref())
-            .map_err(|refusal| Refused::Asked(refusal.0))?;
+        let launch = shell::launch(
+            &environment,
+            asked.shell.as_deref(),
+            asked.cwd.as_deref(),
+            asked.container.as_deref(),
+        )
+        .await
+        .map_err(|refusal| Refused::Asked(refusal.0))?;
         let cols = asked
             .cols
             .filter(|cols| *cols > 0)
