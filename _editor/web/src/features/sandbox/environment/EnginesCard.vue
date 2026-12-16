@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EngineRow } from "@intentic/sandbox-contract/schemas/engines";
-import { Await, BrandMark, Button, Notice, Picker, type PickerOption, Row, RowGroup, SkeletonRows, StatusBadge, ui } from "@intentic/ui";
+import { Await, BrandMark, Button, Notice, Picker, type PickerOption, Row, RowGroup, StatusBadge, ui } from "@intentic/ui";
+import EnginesOutline from "./EnginesOutline.vue";
 import { useEngines } from "./useEngines";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useHubWork } from "../../../workbench/hub/hubWork";
@@ -69,24 +70,22 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
          nothing smaller than the group can hold their imprint. -->
     <Await :of="loaded" imprint="sandbox.environment.engines" :label="t(`sandbox.enginesCard.readingSandboxsAgentEngines`)">
         <template #fallback>
-            <!-- Until it has been seen once: the header with its refresh, over rows. -->
-            <RowGroup :label="t(`sandbox.enginesCard.agentEngines`)">
-                <template #actions>
-                    <button
-                        type="button"
-                        :class="ui.iconButton()"
-                        :aria-label="t(`ui.action.refresh`)"
-                        v-tooltip.top="t(`ui.action.refresh`)"
-                        @click="query.refetch()"
-                    >
-                        <Icon name="refresh" class="text-sm" :spin="isFetching" />
-                    </button>
-                </template>
-                <div role="status" aria-busy="true">
-                    <span class="sr-only">{{ t(`sandbox.enginesCard.readingSandboxsAgentEngines`) }}</span>
-                    <SkeletonRows :rows="6" description control />
-                </div>
-            </RowGroup>
+            <!-- Until it has been seen once: the header with its refresh, over rows shaped as an engine's (EnginesOutline.vue). -->
+            <div role="status" aria-busy="true" :aria-label="t(`sandbox.enginesCard.readingSandboxsAgentEngines`)">
+                <EnginesOutline>
+                    <template #actions>
+                        <button
+                            type="button"
+                            :class="ui.iconButton()"
+                            :aria-label="t(`ui.action.refresh`)"
+                            v-tooltip.top="t(`ui.action.refresh`)"
+                            @click="query.refetch()"
+                        >
+                            <Icon name="refresh" class="text-sm" :spin="isFetching" />
+                        </button>
+                    </template>
+                </EnginesOutline>
+            </div>
         </template>
         <RowGroup data-setting="environment-engines" :label="t(`sandbox.enginesCard.agentEngines`)">
             <template #actions>

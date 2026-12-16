@@ -6,6 +6,18 @@ export const EDITABLE_VALUE = `group/value -mx-2 flex min-w-0 cursor-pointer fle
 // The same value where nothing here can change it: the same box, so a column of mixed rows keeps one edge.
 export const FIXED_VALUE = `flex min-w-0 flex-col items-start py-1`;
 
+// The page's frame, one string each, so the outline drawn while the page's code is on its way (OverviewOutline.vue)
+// stands on the same lines as the page (SandboxOverview.vue). The head: the logo, then the name and what it runs.
+// `sandbox-nameplate` is the hook each look gives the sandbox's face a material by (styles.css, sanctum.css, silver.css).
+export const NAMEPLATE = `sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 @2xl:gap-x-6`;
+// Under it, the two lists: what can be changed, then what is only read, side by side from 48rem.
+export const LISTS = `grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]`;
+export const LIST_SECTION = `flex min-w-0 flex-col gap-2`;
+// The second list, ruled off from the first where they stand side by side.
+export const LIST_SECTION_AFTER = `@3xl:border-l @3xl:border-line-subtle @3xl:pl-6`;
+export const LIST_HEADING = `text-xs font-medium text-content`;
+export const LIST = `flex flex-col divide-y divide-line-subtle`;
+
 // The heading's fact chips (the image, the version): a mono chip, its parts coloured by the caller. Its geometry and its
 // quiet colours are apart, so a chip that reports something (an update) can wear a tone's wash instead of the quiet one.
 export const FACT_CHIP = `inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-2xs leading-4`;

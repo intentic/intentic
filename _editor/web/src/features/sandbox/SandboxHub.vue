@@ -1,50 +1,60 @@
 <script lang="ts">
 import { type Component, defineAsyncComponent } from "vue";
 import { lazySection } from "../../workbench/hub/lazySection";
-// Access and Extensions are drawn as they are: their tabs are their frame, the same whatever they read, so they stand
+// Access, Extensions and Activity are drawn as they are: their tabs are their frame, the same whatever they read, so they stand
 // while the open tab's code is on its way, and each tab's list is the chunk of its own (lazySection.ts).
 import SandboxAccess from "./access/SandboxAccess.vue";
 import SandboxExtensions from "./extensions/SandboxExtensions.vue";
+import SandboxActivity from "./activity/SandboxActivity.vue";
+// Usage's tabs and Data protection's step tiles are their frames in the same way: their parts are the chunks
+// (SandboxUsage.vue, SandboxDataProtection.vue).
+import SandboxUsage from "./usage/SandboxUsage.vue";
+import SandboxDataProtection from "./data-protection/SandboxDataProtection.vue";
+// Agent's category tabs are its frame too: each category is the chunk (SandboxAgent.vue).
+import SandboxAgent from "./overview/SandboxAgent.vue";
+// The outline a section's own first read draws, drawn as well while its code is on its way (lazySection.ts).
+import GuardrailsOutline from "./guardrails/GuardrailsOutline.vue";
+import OverviewOutline from "./overview/outline/OverviewOutline.vue";
+import SecretsOutline from "./secrets/SecretsOutline.vue";
+import RetentionOutline from "./retention/RetentionOutline.vue";
+import PrivacyShieldOutline from "./privacy-shield/PrivacyShieldOutline.vue";
+import EnvironmentOutline from "./environment/EnvironmentOutline.vue";
+import MapOutline from "./map/MapOutline.vue";
+import RolesOutline from "./roles/RolesOutline.vue";
+import MessagesOutline from "./messages/MessagesOutline.vue";
+import ModelsOutline from "./models/ModelsOutline.vue";
 
 // Each section's code is a chunk of its own, fetched when the section is first drawn, so a reload of one page does not
 // pay for all of them (workbench/hub/lazySection.ts); the rest are warmed at idle once the open one has drawn. Module
 // scope, not setup: a stand-in made once keeps its landed chunk across the hub's remounts, so a section drawn once
 // draws at once from then on.
-const SandboxOverview = lazySection(`SandboxOverview`, () => import("./overview/SandboxOverview.vue"));
-const SandboxUsage = lazySection(`SandboxUsage`, () => import("./usage/SandboxUsage.vue"));
-const SandboxSecrets = lazySection(`SandboxSecrets`, () => import("./secrets/SandboxSecrets.vue"));
-const SandboxDataProtection = lazySection(`SandboxDataProtection`, () => import("./data-protection/SandboxDataProtection.vue"));
-const SandboxPrivacyShield = lazySection(`SandboxPrivacyShield`, () => import("./privacy-shield/SandboxPrivacyShield.vue"));
-const SandboxGuardrails = lazySection(`SandboxGuardrails`, () => import("./guardrails/SandboxGuardrails.vue"));
-const SandboxRetention = lazySection(`SandboxRetention`, () => import("./retention/SandboxRetention.vue"));
-const SandboxActivity = lazySection(`SandboxActivity`, () => import("./activity/SandboxActivity.vue"));
-const SandboxEnvironment = lazySection(`SandboxEnvironment`, () => import("./environment/SandboxEnvironment.vue"));
-const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"));
-const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"));
-const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/SandboxMessages.vue"));
-const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"));
-const SandboxAgent = lazySection(`SandboxAgent`, () => import("./overview/SandboxAgent.vue"));
+const SandboxOverview = lazySection(`SandboxOverview`, () => import("./overview/SandboxOverview.vue"), OverviewOutline);
+const SandboxSecrets = lazySection(`SandboxSecrets`, () => import("./secrets/SandboxSecrets.vue"), SecretsOutline);
+const SandboxPrivacyShield = lazySection(`SandboxPrivacyShield`, () => import("./privacy-shield/SandboxPrivacyShield.vue"), PrivacyShieldOutline);
+const SandboxGuardrails = lazySection(`SandboxGuardrails`, () => import("./guardrails/SandboxGuardrails.vue"), GuardrailsOutline);
+const SandboxRetention = lazySection(`SandboxRetention`, () => import("./retention/SandboxRetention.vue"), RetentionOutline);
+const SandboxEnvironment = lazySection(`SandboxEnvironment`, () => import("./environment/SandboxEnvironment.vue"), EnvironmentOutline);
+const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"), MapOutline);
+const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"), RolesOutline);
+const SandboxMessages = lazySection(`SandboxMessages`, () => import("./messages/SandboxMessages.vue"), MessagesOutline);
+const SandboxModels = lazySection(`SandboxModels`, () => import("./models/SandboxModels.vue"), ModelsOutline);
 // The jobs under an extension's power to start agent runs, with the Jobs page's own setup panel: Agent settings sit above
 // the Extensions and Access sections in the feature graph, so the hub hands it down (models/jobs/agentRunJobs.ts).
 const AgentRunJobs = defineAsyncComponent(() => import("./agent-settings/jobs/AgentRunJobs.vue"));
 
-// The lazy sections by slug, for the warm-up alone: the template's chain is what draws them. Access and Extensions
-// warm their own tabs once drawn.
+// The lazy sections by slug, for the warm-up alone: the template's chain is what draws them. Access, Extensions, Activity,
+// Usage, Data protection and Agent warm their own parts once drawn.
 const SECTIONS = new Map<string, Component>([
     [`overview`, SandboxOverview],
-    [`usage`, SandboxUsage],
     [`secrets`, SandboxSecrets],
-    [`data-protection`, SandboxDataProtection],
     [`privacy-shield`, SandboxPrivacyShield],
     [`guardrails`, SandboxGuardrails],
     [`retention`, SandboxRetention],
-    [`activity`, SandboxActivity],
     [`environment`, SandboxEnvironment],
     [`map`, SandboxMap],
     [`roles`, SandboxRoles],
     [`messages`, SandboxMessages],
     [`models`, SandboxModels],
-    [`agent`, SandboxAgent],
 ]);
 </script>
 

@@ -3,7 +3,7 @@ import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/h
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
-import { BrandMark, Notice, type NoticeModel, SearchBar, SegmentedControl, ui } from "@intentic/ui";
+import { BrandMark, Notice, type NoticeModel, SearchBar, ui } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, shallowRef } from "vue";
 import HarnessProfileChoice from "../../../parts/harness/HarnessProfileChoice.vue";
@@ -13,6 +13,7 @@ import ModelPinList from "../agent-settings/models/ModelPinList.vue";
 import ModelPinPicker from "../agent-settings/models/ModelPinPicker.vue";
 import RoleAccessFields from "./RoleAccessFields.vue";
 import RoleBriefingFields from "./RoleBriefingFields.vue";
+import RoleFormTabs, { type RoleFormSection } from "./RoleFormTabs.vue";
 import RoleKitFields from "./RoleKitFields.vue";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
 import { useRepos } from "../../../models/workspace/tree/useRepos";
@@ -20,7 +21,7 @@ import { formatBytes } from "@intentic/ui/format";
 import { useSandboxStorage } from "../overview/storage/useSandboxStorage";
 import { useT } from "@intentic/ui/i18n";
 
-// Role editor: one of four questions shown at a time via SegmentedControl, replacing a ~30-control scroll. The draft is
+// Role editor: one of four questions shown at a time via its tabs (RoleFormTabs.vue), replacing a ~30-control scroll. The draft is
 // the parent's, mutated in place. What a role may reach is not on the card: the Access tab shows the access profile
 // that holds it (RoleAccessFields), which is kept off the workspace.
 const t = useT();
@@ -61,21 +62,9 @@ const { draft, accounts, connected, error, showRepositories } = defineProps<{
     error?: NoticeModel;
 }>();
 
-// Order follows how someone thinks about a role: who, what it may touch, what it runs on, what it's told. Labels
-// match the headings this replaced, so nothing has to be relearned.
-const SECTIONS = computed(
-    () =>
-        [
-            { label: t(`sandbox.roleForm.speaks`), value: `identity` },
-            { label: t(`sandbox.roleAccess.tab`), value: `access` },
-            { label: t(`sandbox.roleForm.runsOn`), value: `runs` },
-            { label: t(`sandbox.roleForm.whatTold`), value: `told` },
-        ] as const,
-);
-type Section = (typeof SECTIONS.value)[number][`value`];
 
 // Storage links open the repository controls; other visits start with who the role is.
-const section = ref<Section>(showRepositories ? `runs` : `identity`);
+const section = ref<RoleFormSection>(showRepositories ? `runs` : `identity`);
 const checkoutStorage = useSandboxStorage();
 const checkoutCosts = computed(() => new Map((checkoutStorage.report.value?.repositoryCheckouts ?? []).map((repo) => [repo.repo, repo.bytes])));
 const largeCheckout = (repo: string): number | undefined => {
@@ -164,8 +153,8 @@ const configure = (pin: ModelPin): void => {
 <template>
     <!-- The form spans the role row; text fields keep their own reading width. -->
     <div class="flex max-w-4xl flex-col gap-6">
-        <!-- Tabs under the role's name, one per part of it: as pills they read as one more choice among the form's own. -->
-        <SegmentedControl v-model="section" :options="SECTIONS" variant="underline" :aria-label="t(`sandbox.roleForm.whatToChangeAbout`)" />
+        <!-- Tabs under the role's name, one per part of it. -->
+        <RoleFormTabs v-model="section" />
 
         <template v-if="section === `identity`">
             <!-- The role's own line, shown first since it's the role saying who it is; also the sentence a new chat is matched on. -->

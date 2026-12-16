@@ -10,6 +10,7 @@ import { sideDocked } from "../../../../workbench/side/sideTabs";
 import { revealSideView } from "../../../../workbench/side/sideViews";
 import type { DiskTile } from "./diskMap";
 import DiskMap from "./DiskMap.vue";
+import DiskOutline from "./DiskOutline.vue";
 import DiskReclaim from "./DiskReclaim.vue";
 import DiskRules from "./DiskRules.vue";
 import { STORAGE_ANCHOR } from "./storageAnchor";
@@ -88,6 +89,7 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
 
 <template>
     <Await v-if="storage.available.value" :of="card" imprint="sandbox.storageCard">
+        <template #fallback><DiskOutline /></template>
         <RowGroup
             :id="STORAGE_ANCHOR"
             tabindex="-1"

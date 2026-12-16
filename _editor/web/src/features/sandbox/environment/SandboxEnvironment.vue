@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Await, RowGroup, RowNote, ui } from "@intentic/ui";
+import { Await, ui } from "@intentic/ui";
 import { computed } from "vue";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import EnginesCard from "./EnginesCard.vue";
 import EnvironmentCard from "./EnvironmentCard.vue";
-import EnvironmentContentsOutline from "./EnvironmentContentsOutline.vue";
+import EnvironmentOverlayOutline from "./EnvironmentOverlayOutline.vue";
 import ExportCard from "../access/ExportCard.vue";
 import ImportCard from "../access/ImportCard.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -26,22 +26,11 @@ const empty = computed(() => !proposal.value && !pending.value && !applied.value
         <Await :of="loaded" imprint="sandbox.environment.overlay" :label="t(`sandbox.sandboxEnvironment.readingSandboxsEnvironment`)">
             <EnvironmentCard />
             <div v-if="empty" :class="ui.emptyState('py-10')">{{ t(`sandbox.sandboxEnvironment.noEnvironmentChangesYet`) }}</div>
-            <!-- Until it has been seen once: the card an applied environment draws, its header with the view switch, badge and
-                 refresh as blocks (they read the overlay), over the contents' own outline. -->
+            <!-- Until it has been seen once: the card an applied environment draws, the same outline the wait for this page's
+                 code draws (EnvironmentOverlayOutline.vue, in EnvironmentOutline.vue). -->
             <template #fallback>
                 <div role="status" aria-busy="true" :aria-label="t(`sandbox.sandboxEnvironment.readingSandboxsEnvironment`)">
-                    <RowGroup :label="t(`sandbox.words.environment`)">
-                        <template #actions>
-                            <span class="flex items-center justify-end gap-2" aria-hidden="true">
-                                <span class="skeleton block h-7 w-32 rounded-md" />
-                                <span class="skeleton block h-5 w-16 rounded-full" />
-                                <span class="skeleton block size-5" />
-                            </span>
-                        </template>
-                        <RowNote variant="block">
-                            <EnvironmentContentsOutline />
-                        </RowNote>
-                    </RowGroup>
+                    <EnvironmentOverlayOutline />
                 </div>
             </template>
         </Await>

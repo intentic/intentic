@@ -1,3 +1,23 @@
+<script lang="ts">
+import { type Component, h } from "vue";
+import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
+import SandboxAgentFallback from "./SandboxAgentFallback.vue";
+
+// The tabs are this page's frame, the same whatever the settings say, so the hub imports this file as it is and the tabs
+// are drawn for real while a category's code is on its way; each category is a chunk of its own (lazySection.ts), waited
+// for under them with the outline its own first read draws. Module scope, as the hub's own sections are, so a category
+// drawn once draws at once from then on.
+const outlineOf = (section: AgentCategory): Component => () => h(SandboxAgentFallback, { section });
+const CATEGORIES = {
+    jobs: lazySection(`AgentModels`, () => import("../agent-settings/models/AgentModels.vue"), outlineOf(`jobs`)),
+    instructions: lazySection(`AgentInstructionsTab`, () => import("../agent-settings/AgentInstructionsTab.vue"), outlineOf(`instructions`)),
+    tools: lazySection(`AgentToolsTab`, () => import("../agent-settings/AgentToolsTab.vue"), outlineOf(`tools`)),
+    finishing: lazySection(`AgentFinishingTab`, () => import("../agent-settings/AgentFinishingTab.vue"), outlineOf(`finishing`)),
+} satisfies Record<AgentCategory, Component>;
+
+type AgentCategory = `jobs` | `instructions` | `tools` | `finishing`;
+</script>
+
 <script setup lang="ts">
 import { Await, Notice, type NoticeModel, SegmentedControl } from "@intentic/ui";
 import { computed, watch } from "vue";
@@ -5,28 +25,7 @@ import { useRoute, useRouter } from "vue-router";
 import { modelsPath } from "../../../lib/routes/modelsPath";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import AgentChangelog from "../agent-settings/behaviour/AgentChangelog.vue";
-import AgentChatPages from "../agent-settings/behaviour/AgentChatPages.vue";
-import AgentClock from "../agent-settings/behaviour/AgentClock.vue";
-import AgentCodeSearch from "../agent-settings/behaviour/AgentCodeSearch.vue";
-import AgentDocumentSearch from "../agent-settings/behaviour/AgentDocumentSearch.vue";
-import AgentCommandOutput from "../agent-settings/behaviour/AgentCommandOutput.vue";
-import AgentCommitAuthor from "../agent-settings/commits/AgentCommitAuthor.vue";
-import AgentToolLoading from "../agent-settings/behaviour/AgentToolLoading.vue";
-import AgentFinishedWork from "../agent-settings/behaviour/AgentFinishedWork.vue";
-import AgentInstructions from "../agent-settings/skills/AgentInstructions.vue";
-import AgentMemory from "../agent-settings/memory/AgentMemory.vue";
-import AgentModels from "../agent-settings/models/AgentModels.vue";
-import AgentNightHours from "../agent-settings/behaviour/AgentNightHours.vue";
-import AgentProceed from "../agent-settings/behaviour/AgentProceed.vue";
-import AgentRecovery from "../agent-settings/behaviour/AgentRecovery.vue";
-import AgentRepoChecks from "../agent-settings/behaviour/AgentRepoChecks.vue";
-import AgentSkills from "../agent-settings/skills/AgentSkills.vue";
-import AgentSubagents from "../agent-settings/behaviour/AgentSubagents.vue";
-import AgentVoice from "../agent-settings/behaviour/AgentVoice.vue";
-import AgentOffload from "../agent-settings/behaviour/offload/AgentOffload.vue";
 import { useT } from "@intentic/ui/i18n";
-import SandboxAgentFallback from "./SandboxAgentFallback.vue";
 import { here, page } from "../../../lib/routes/links";
 
 // Agent tab: how the agent works in this sandbox. Each group reads and writes the same settings object via
@@ -67,6 +66,9 @@ const section = computed<Section>({
     // Pushed, not replaced, so Back returns to the prior category instead of leaving the page.
     set: (value) => void router.push({ query: { ...route.query, section: value === DEFAULT ? undefined : value } }),
 });
+
+// The other categories, warmed at idle once the open one has drawn, so moving between tabs draws at once.
+useSectionWarmup(() => SECTIONS.value.map((entry) => CATEGORIES[entry.value]));
 
 // `?section=safety` was the command judge and the privacy shield, which are Privacy & safety's pages now; an older link
 // lands on Guardrails, where the first of them, the judge, is.
@@ -134,49 +136,8 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
                 />
             </template>
 
-            <AgentModels v-if="section === `jobs`" />
-
-            <!-- Ordered by widening scope: told every turn, told per job match, memory, then import from elsewhere. -->
-            <template v-else-if="section === `instructions`">
-                <AgentInstructions />
-                <AgentSkills />
-                <AgentMemory />
-            </template>
-
-            <!-- Simplest and most-met first, deepest last: how it answers you (pages, voice), what it can find (documents, then
-             code), what a turn costs (command output, then what every request carries), how its edits are checked, how
-             far it may delegate, and last where the heaviest of it runs, which only matters once a machine has a runner.
-             Each section with tuning behind its switches has a Simple | Advanced pair of its own (detailLevel.ts), and
-             each that takes explaining has an (i) that draws how it works. -->
-            <template v-else-if="section === `tools`">
-                <AgentChatPages />
-                <AgentVoice />
-                <AgentDocumentSearch />
-                <AgentCodeSearch />
-                <AgentCommandOutput />
-                <AgentToolLoading />
-                <AgentRepoChecks />
-                <AgentSubagents />
-                <AgentOffload />
-            </template>
-
-            <!-- Delivery, and last the recovery path for a turn that broke instead. (2026-11-26) Whether main's failing CI gets a
-                 fix agent is the Pipelines extension's own setting, on its page. -->
-            <template v-else>
-                <!-- Its archive row names Retention, the page that does delete, so nothing stands between it and the next group. -->
-                <AgentFinishedWork />
-                <!-- After the work that is committed, whose name those commits carry. -->
-                <AgentCommitAuthor />
-                <AgentChangelog />
-                <AgentRecovery />
-                <!-- Beside the automation failure limit above (in its Advanced view), which is the other setting that only
-                 matters once something runs on a clock rather than because somebody pressed send. -->
-                <AgentClock />
-                <!-- Under the clock its hours are read on: what a question an agent asks gets while the owner sleeps. -->
-                <AgentNightHours />
-                <!-- After the night: whether an agent stops for a go-ahead at all, which night hours override while they last. -->
-                <AgentProceed />
-            </template>
+            <!-- Each category's order is its own file's (agent-settings/Agent*Tab.vue, AgentModels.vue). -->
+            <component :is="CATEGORIES[section]" />
         </Await>
     </div>
 </template>

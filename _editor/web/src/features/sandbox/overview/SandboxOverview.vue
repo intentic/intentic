@@ -3,6 +3,7 @@ import { platformHealth } from "../../../lib/platform/platformHealth";
 import { directMode } from "../../../client/directory/directState";
 import {
     AnchoredOverlay,
+    Await,
     Button,
     Card,
     CopyButton,
@@ -30,7 +31,9 @@ import SandboxBackupCard from "./backup/SandboxBackupCard.vue";
 import SandboxPlanCard from "../../settings/hosted-plan/SandboxPlanCard.vue";
 import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
+import OverviewSettingsOutline from "./outline/OverviewSettingsOutline.vue";
+import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
+import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_HEADING, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "./overviewLook";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
@@ -102,6 +105,9 @@ const selfResources = useSelfResources();
 // the name and the logo read `canEditIdentity` (owner or Full access at the platform), and the hosted card `isOwner`,
 // since it goes to the platform's owner-only routes.
 const { canShip } = useTier();
+// The Settings rows each hide until their own read answers; the list waits on the settings read as one region instead,
+// so a first visit draws the rows' outline rather than an empty heading (OverviewSettingsOutline.vue).
+const { loaded: settingsLoaded } = useSandboxSettings();
 const shareLine = computed(() => (selfResources.row.value === undefined ? undefined : resourcesSummary(selfResources.row.value)));
 const resizing = ref(false);
 // The sandbox recreates under this page, so success is the reconnect, not a sentence here. Only a refusal the machine
@@ -275,9 +281,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
         <Card data-setting="overview-name" class="flex flex-col gap-4">
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
                  (the image, the version) stands at the line's far end while there is room, and under the name, on the
-                 name's own edge, when there is not, so nothing is ever stranded under the logo. `sandbox-nameplate` is
-                 the hook each look gives the sandbox's face a material by (styles.css, sanctum.css, silver.css). -->
-            <div class="sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 @2xl:gap-x-6">
+                 name's own edge, when there is not, so nothing is ever stranded under the logo. -->
+            <div :class="NAMEPLATE">
                 <div class="relative size-12">
                     <!-- The logo tile is the control itself for the owner and Full access, in every state; anyone else sees the logo alone. -->
                     <SandboxLogo v-if="!canEditIdentity" :size="48" :image="logo ?? null" :name="sandbox.active.value?.name" class="shrink-0" />
@@ -373,11 +378,15 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                  pushing everything under it down (2026-12-03). -->
             <div
                 v-if="info?.image || installed || agentUrl"
-                class="grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+                :class="LISTS"
             >
-                <section class="flex min-w-0 flex-col gap-2">
-                    <h3 class="text-xs font-medium text-content">{{ t(`shared.settings`) }}</h3>
-                    <dl data-overview="settings" class="flex flex-col divide-y divide-line-subtle">
+                <section :class="LIST_SECTION">
+                    <h3 :class="LIST_HEADING">{{ t(`shared.settings`) }}</h3>
+                    <dl data-overview="settings" :class="LIST">
+                        <Await :of="settingsLoaded" imprint="sandbox.overview.settings">
+                            <template #fallback><OverviewSettingsOutline /></template>
+                            <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
+                            <template #failed />
                         <!-- First: how it runs decides what the rest of the app asks of the reader (overview/mode/SandboxModeRow.vue). -->
                         <SandboxModeRow />
                         <!-- Its share of the machine, and the one form that changes it. Maintainer and up: acting on a device is
@@ -409,12 +418,13 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                         <SandboxGpuRow />
                         <!-- What it may reach on the networks around that machine; says a hosted one has none to fence. -->
                         <SandboxFenceRow />
+                        </Await>
                     </dl>
                 </section>
 
-                <section class="flex min-w-0 flex-col gap-2 @3xl:border-l @3xl:border-line-subtle @3xl:pl-6">
-                    <h3 class="text-xs font-medium text-content">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
-                    <dl data-overview="details" class="flex flex-col divide-y divide-line-subtle">
+                <section :class="[LIST_SECTION, LIST_SECTION_AFTER]">
+                    <h3 :class="LIST_HEADING">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
+                    <dl data-overview="details" :class="LIST">
                         <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
                         <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
                         <OverviewSettingRow v-if="agentUrl" stacked :label="t(`sandbox.sandboxOverview.sandboxUrl`)">

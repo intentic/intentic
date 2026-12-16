@@ -1,11 +1,22 @@
+<script lang="ts">
+import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
+import PlacesOutline from "./PlacesOutline.vue";
+import ProtectionsOutline from "./ProtectionsOutline.vue";
+
+// The step tiles are this page's frame, drawn from its reads whatever step is open, so the hub imports this file as it is
+// and the tiles stand while a step's code is on its way; each step is a chunk of its own (lazySection.ts), drawn
+// meanwhile as its own first read draws it. Documents reads nothing of its own, so it waits in the generic outline.
+// Module scope, as the hub's own sections are, so a step drawn once draws at once from then on.
+const ProtectionsStep = lazySection(`ProtectionsStep`, () => import("./ProtectionsStep.vue"), ProtectionsOutline);
+const PlacesStep = lazySection(`PlacesStep`, () => import("./PlacesStep.vue"), PlacesOutline);
+const DocumentsStep = lazySection(`DocumentsStep`, () => import("./DocumentsStep.vue"));
+</script>
+
 <script setup lang="ts">
 import { Icon, Notice, type NoticeModel, type Tone, toneInk, toneWash } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useId } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import DocumentsStep from "./DocumentsStep.vue";
-import PlacesStep from "./PlacesStep.vue";
-import ProtectionsStep from "./ProtectionsStep.vue";
 import { stepCounts } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
 
@@ -112,6 +123,9 @@ const focusTile = (event: KeyboardEvent, index: number): void => {
     step.value = target;
     document.getElementById(tabId(target))?.focus();
 };
+
+// The other steps, warmed at idle once the open one has drawn, so moving between tiles draws at once.
+useSectionWarmup(() => [ProtectionsStep, PlacesStep, DocumentsStep]);
 
 const pageNotice = computed<NoticeModel | undefined>(() =>
     reportError.value === undefined ? undefined : { tone: `danger`, title: t(`sandbox.dataProtection.couldntRead`), detail: reportError.value },

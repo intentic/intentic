@@ -39,13 +39,14 @@ import {
     linkArrival,
     LOCAL_TILE,
     MODEL_TILES,
+    shownTiles,
     type TileKey,
     tileCount,
     tileLine,
     tileOf,
 } from "./providerGrid";
 import ProvidersExplainer from "./ProvidersExplainer.vue";
-import ProviderTile from "./ProviderTile.vue";
+import ProviderGrid from "./ProviderGrid.vue";
 import { useLocalModelFit } from "./useLocalModelFit";
 import { FOUND_KEYS, useFoundKeys } from "./useFoundKeys";
 import { useModelSources } from "./useModelSources";
@@ -107,7 +108,7 @@ const stopFetching = (): void => {
 // named by the provider itself, so a chat's "Connect Claude" opens Claude's tile (opened, not signed in: `?provider=` is that).
 // Local models only for a reader who may add to them: every press under that tile writes a connection.
 const localOpen = computed(() => canShip.value || can(`capabilities.add`));
-const tiles = computed(() => MODEL_TILES.filter((tile) => tile !== LOCAL_TILE || localOpen.value));
+const tiles = computed(() => shownTiles(localOpen.value));
 const tileNamed = (value: unknown): TileKey | undefined => MODEL_TILES.find((tile) => tile === value);
 const remembered = tileNamed(route.query[`open`]);
 const selected = ref<TileKey | undefined>(remembered);
@@ -474,8 +475,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
             :of="{ tone: `danger`, title: t(`sandbox.aiAccountSection.couldntListProviders`), detail: runnableReadFailure }"
         />
 
-        <!-- The grid: every way in, always the same tiles in the same places; fluid columns, so a scrollbar never reflows it.
-             How it works and where what you connect is kept sit behind its (i). -->
+        <!-- The grid (ProviderGrid.vue). How it works and where what you connect is kept sit behind its (i). -->
         <Section :label="t(`shared.allProviders`)">
             <template #info>
                 <ProvidersExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`shared.allProviders`) })" :can-ship="canShip" />
@@ -497,20 +497,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
                     <template #icon><Icon name="search" /></template>
                 </Button>
             </template>
-            <div role="group" :aria-label="t(`shared.models`)" class="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1">
-                <ProviderTile
-                    v-for="tile in tiles"
-                    :key="tile"
-                    :tile="tile"
-                    :selected="selected === tile"
-                    :line="tileFacts[tile]?.line"
-                    :standing="tileFacts[tile]?.standing"
-                    :found="tileFacts[tile]?.found ?? false"
-                    :key-found="tileFacts[tile]?.keyFound ?? false"
-                    :controls="panelId"
-                    @select="select(tile)"
-                />
-            </div>
+            <ProviderGrid :tiles :selected :facts="tileFacts" :controls="panelId" @select="select" />
         </Section>
         <Notice v-if="keyNoticeUnplaced" :of="keyNoticeUnplaced" />
 

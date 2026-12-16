@@ -43,7 +43,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>, 
         setup(_props, { attrs, slots }) {
             const router = useRouter();
             // Per path and open part, as a route's view is imprinted (asyncView.ts), under a name of the hub's own: the
-            // route's imprint is the whole hub, rail and all. Followed, not read once: a section with parts (Agent's
+            // route's imprint is the whole hub, rail and all. Followed, not read once: a section with parts (Activity's
             // `?section=`) stays mounted while they change, and each part is remembered as itself. A new name alone
             // never takes a drawn region back (Await), it only moves where its look is kept.
             const imprint = computed(() => `hub:${pageImprint(router.currentRoute.value)}#${name}`);

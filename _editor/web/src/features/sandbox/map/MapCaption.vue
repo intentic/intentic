@@ -10,11 +10,12 @@ import { editPath, editWords, GROUP_ICONS, groupLabel, isGround, nodeDetail, nod
 import { bundleId, type Focus, type Lighting } from "./reachLighting";
 import type { MapNode, Principal, ReachMap } from "./reachModel";
 import { here, page } from "../../../lib/routes/links";
+import MapHint from "./MapHint.vue";
 
 // WHAT THE MAP IS SAYING RIGHT NOW, IN ONE LINE. Lines and edges show a reach; this says it, so nobody has to count them
 // to know that Jo sees the whole workspace and acts only through Maya, or that nothing that gets in reaches the VPN. With
-// nothing in focus it says how to read the map. One line high whatever it says, so a focus never moves the map under the
-// pointer; what does not fit is in its tooltip, and the group blocks carry the counts.
+// nothing in focus it says how to read the map (MapHint). Drawn in the map's bar (MapBar.vue), one line high whatever it
+// says; what does not fit is in its tooltip, and the group blocks carry the counts.
 
 const t = useT();
 
@@ -108,52 +109,47 @@ const markOf = (entry: MapNode): string => entry.icon ?? `folder`;
 </script>
 
 <template>
-    <div class="flex h-9 min-w-0 flex-1 items-center gap-2.5" aria-live="polite">
-        <template v-if="principal !== undefined">
-            <Avatar v-if="principal.kind === `person`" :size="20" :name="principal.label" :hue="identityHue(principal.label)" />
-            <span v-else class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"
-                ><Icon :name="principal.kind === `token` ? `key` : `link`"
-            /></span>
-            <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ principal.label }}</span>
-            <span class="shrink-0 text-xs text-muted">{{ principalLine(principal, roleName) }}</span>
-            <span class="min-w-0 truncate text-xs text-subtle" :title="summary">{{ summary }}</span>
-            <RouterLink :to="here(page.sandboxSettings(`access`))" :class="ui.textButton()" class="ml-auto shrink-0">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
-        </template>
+    <template v-if="principal !== undefined">
+        <Avatar v-if="principal.kind === `person`" :size="20" :name="principal.label" :hue="identityHue(principal.label)" />
+        <span v-else class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"
+            ><Icon :name="principal.kind === `token` ? `key` : `link`"
+        /></span>
+        <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ principal.label }}</span>
+        <span class="shrink-0 text-xs text-muted">{{ principalLine(principal, roleName) }}</span>
+        <span class="min-w-0 truncate text-xs text-subtle" :title="summary">{{ summary }}</span>
+        <RouterLink :to="here(page.sandboxSettings(`access`))" :class="ui.textButton()" class="ml-auto shrink-0">{{ t(`sandbox.sandboxMap.changeAccess`) }}</RouterLink>
+    </template>
 
-        <template v-else-if="bundle !== undefined">
-            <span class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"><Icon :name="bundle.icon" /></span>
-            <span class="shrink-0 text-sm font-medium text-content">{{ bundle.label }}</span>
-            <span class="shrink-0 text-xs tabular-nums text-muted">{{ bundle.count }}</span>
-            <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
-        </template>
+    <template v-else-if="bundle !== undefined">
+        <span class="flex size-5 shrink-0 items-center justify-center rounded-md bg-overlay text-2xs text-muted"><Icon :name="bundle.icon" /></span>
+        <span class="shrink-0 text-sm font-medium text-content">{{ bundle.label }}</span>
+        <span class="shrink-0 text-xs tabular-nums text-muted">{{ bundle.count }}</span>
+        <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
+    </template>
 
-        <template v-else-if="node !== undefined">
-            <RoleFace v-if="node.kind === `role`" :role="{ id: node.ref ?? node.id, label: node.label }" :size="20" />
-            <span v-else-if="node.kind === `model` && node.provider !== undefined" class="flex size-5 shrink-0 items-center justify-center text-sm text-content">
-                <ProviderLogo :provider="node.provider" />
-            </span>
-            <BrandMark v-else :size="20" :name="nodeLabel(node, areasExist)" :logo="node.logo" :icon="markOf(node)" />
-            <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ nodeLabel(node, areasExist) }}</span>
-            <span v-if="node.state ?? nodeDetail(node)" class="max-w-48 shrink-0 truncate text-xs text-muted">{{ node.state ?? nodeDetail(node) }}</span>
-            <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
-            <RouterLink v-if="nodePath !== undefined" :to="nodePath" :class="ui.textButton()" class="ml-auto shrink-0">{{ editWords(node) }}</RouterLink>
-        </template>
-
-        <span v-else class="flex min-w-0 items-center gap-2 text-xs text-muted">
-            <Icon name="sitemap" class="shrink-0" />
-            <span class="truncate">{{ t(`sandbox.sandboxMap.hint`) }}</span>
+    <template v-else-if="node !== undefined">
+        <RoleFace v-if="node.kind === `role`" :role="{ id: node.ref ?? node.id, label: node.label }" :size="20" />
+        <span v-else-if="node.kind === `model` && node.provider !== undefined" class="flex size-5 shrink-0 items-center justify-center text-sm text-content">
+            <ProviderLogo :provider="node.provider" />
         </span>
+        <BrandMark v-else :size="20" :name="nodeLabel(node, areasExist)" :logo="node.logo" :icon="markOf(node)" />
+        <span class="max-w-64 shrink-0 truncate text-sm font-medium text-content">{{ nodeLabel(node, areasExist) }}</span>
+        <span v-if="node.state ?? nodeDetail(node)" class="max-w-48 shrink-0 truncate text-xs text-muted">{{ node.state ?? nodeDetail(node) }}</span>
+        <span class="min-w-0 truncate text-xs text-subtle" :title="holderLine">{{ holderLine }}</span>
+        <RouterLink v-if="nodePath !== undefined" :to="nodePath" :class="ui.textButton()" class="ml-auto shrink-0">{{ editWords(node) }}</RouterLink>
+    </template>
 
-        <button
-            v-if="pinned"
-            type="button"
-            :class="ui.iconButton()"
-            class="shrink-0"
-            :aria-label="t(`sandbox.sandboxMap.clear`)"
-            :title="t(`sandbox.sandboxMap.clear`)"
-            @click="$emit(`clear`)"
-        >
-            <Icon name="times" />
-        </button>
-    </div>
+    <MapHint v-else />
+
+    <button
+        v-if="pinned"
+        type="button"
+        :class="ui.iconButton()"
+        class="shrink-0"
+        :aria-label="t(`sandbox.sandboxMap.clear`)"
+        :title="t(`sandbox.sandboxMap.clear`)"
+        @click="$emit(`clear`)"
+    >
+        <Icon name="times" />
+    </button>
 </template>

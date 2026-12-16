@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { Await, Notice, RowGroup, RowNote, SkeletonRows } from "@intentic/ui";
+import { Await, Notice, RowGroup, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { allowAdding } from "./privacyShield";
 import PrivacyShieldActivity from "./PrivacyShieldActivity.vue";
+import PrivacyShieldRecordOutline from "./PrivacyShieldRecordOutline.vue";
 import { shieldRefusal, usePrivacyLog, usePrivacyShield } from "../../../models/sandbox/usePrivacyShield";
 
 // What the privacy shield did, as Activity's Personal data part: every request it handled, and the values it replaced.
@@ -32,9 +33,7 @@ const neverMask = (value: string): void => {
 
 <template>
     <Await :of="loaded" imprint="sandbox.activity.privacy">
-        <template #fallback>
-            <RowGroup :label="t(`sandbox.agentPrivacyShield.activity`)"><SkeletonRows :rows="3" description /></RowGroup>
-        </template>
+        <template #fallback><PrivacyShieldRecordOutline /></template>
         <template #failed="{ error }">
             <RowGroup :label="t(`sandbox.agentPrivacyShield.activity`)">
                 <RowNote variant="block"><Notice tone="danger">{{ error }}</Notice></RowNote>

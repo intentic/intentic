@@ -60,26 +60,38 @@ const account = (tab: string): string => `${insidePath(DEMO_SANDBOX)}/account/${
 
 const HUB_SECTIONS = [
     [`overview`, `SandboxOverview`],
-    [`usage`, `SandboxUsage`],
+    // Its tabs are drawn for real; what waits is Spend's code, the part it opens on.
+    [`usage`, `UsageSpend`],
     [`secrets`, `SandboxSecrets`],
-    [`data-protection`, `SandboxDataProtection`],
+    // Its step tiles are drawn for real too; what waits is the open step's code, Protections' on a first visit.
+    [`data-protection`, `ProtectionsStep`],
     [`privacy-shield`, `SandboxPrivacyShield`],
     [`guardrails`, `SandboxGuardrails`],
     [`retention`, `SandboxRetention`],
-    [`activity`, `SandboxActivity`],
+    // Its parts are tabs drawn for real too; what waits is a record's code, the judge's log (PART below). The turns, which
+    // it opens on, are an extension's view, drawn by the hub's own host.
+    [`activity`, `AgentSafetyLog`],
     [`environment`, `SandboxEnvironment`],
     [`map`, `SandboxMap`],
     // Their tabs are drawn for real (lazySection.ts), so what waits is the open tab's code: People's, and Browse's, the
     // tab a browser that has never picked one opens on.
     [`access`, `AccessPeople`],
     [`roles`, `SandboxRoles`],
+    [`messages`, `SandboxMessages`],
     [`models`, `SandboxModels`],
-    [`agent`, `SandboxAgent`],
+    // Its category tabs are drawn for real too; what waits is Jobs' code, the category it opens on.
+    [`agent`, `AgentModels`],
     [`extensions`, `ExtensionsBrowse`],
 ] as const;
 
+// The part a section's code wait is measured on, where the one it opens on waits on no code of its own.
+const PART: Readonly<Record<string, string>> = { activity: `commands` };
+
 // The sections whose code wait draws the outline their own first read draws, not the generic one: scored and failed.
-const OWN_OUTLINE: ReadonlySet<string> = new Set([`access`, `extensions`]);
+const OWN_OUTLINE: ReadonlySet<string> = new Set([
+    `overview`, `usage`, `secrets`, `data-protection`, `privacy-shield`, `guardrails`, `retention`, `activity`, `environment`,
+    `map`, `access`, `roles`, `messages`, `models`, `agent`, `extensions`,
+]);
 
 const SURFACES: readonly Surface[] = [
     { name: `agents`, path: inDemo(pages.agents()) },
@@ -101,7 +113,7 @@ const SURFACES: readonly Surface[] = [
     { name: `route-capabilities`, path: inDemo(pages.capabilities()), hold: [`/Capabilities.vue`, `/Capabilities-`], generic: true },
     ...HUB_SECTIONS.map(([tab, component]) => ({
         name: `section-${tab}`,
-        path: hub(tab),
+        path: PART[tab] === undefined ? hub(tab) : inDemo(pages.sandboxSettings(tab, { query: { section: PART[tab] } })),
         hold: [`/${component}.vue`, `/${component}-`],
         ...(OWN_OUTLINE.has(tab) ? {} : { generic: true as const }),
     })),

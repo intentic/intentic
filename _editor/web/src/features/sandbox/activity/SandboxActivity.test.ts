@@ -1,5 +1,6 @@
 // Activity's parts by who reads it and what is switched on: the extension's turns, then the judge's and the shield's
 // records and the audit trail, which stay when the extension is off, and which a member below maintainer never sees.
+// Each record is a chunk of its own (lazySection.ts), so it lands a tick after the tabs.
 // jsdom: mounts the component tree and reads rendered DOM.
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
@@ -67,25 +68,25 @@ it(`opens on the turns, with the records beside them and the audit trail last`, 
 // The audit log was a hub row of its own until 2026-10-17; how it is kept is Retention's now, which its part ends on.
 it(`opens the audit trail as a part, with the way to how it is kept`, async () => {
     const { el } = await mount({ section: `audit` });
-    expect(shown(el)).toEqual([`audit`]);
+    await waitFor(() => expect(shown(el)).toEqual([`audit`]));
     expect(el.querySelector(`a[href="${settingsAt(`retention`)}"]`)).not.toBeNull();
 });
 
 it(`opens the record a settings page linked to, with the way back to those settings`, async () => {
     const { el } = await mount({ section: `commands` });
-    expect(shown(el)).toEqual([`commands`]);
+    await waitFor(() => expect(shown(el)).toEqual([`commands`]));
     expect(el.querySelector(`a[href="${settingsAt(`guardrails`)}"]`)).not.toBeNull();
 
     app?.unmount();
     document.body.innerHTML = ``;
     const { el: personal } = await mount({ section: `personal` });
-    expect(shown(personal)).toEqual([`personal`]);
+    await waitFor(() => expect(shown(personal)).toEqual([`personal`]));
     expect(personal.querySelector(`a[href="${settingsAt(`privacy-shield`)}"]`)).not.toBeNull();
 });
 
 it(`keeps every record when the extension is switched off, and says where the turns went`, async () => {
     const { el } = await mount({ section: `commands` }, { turns: false });
-    expect(shown(el)).toEqual([`commands`]);
+    await waitFor(() => expect(shown(el)).toEqual([`commands`]));
     expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`, `Audit log`]);
     (el.querySelectorAll<HTMLButtonElement>(`button[role="tab"]`)[0])?.click();
     await waitFor(() => expect(el.querySelector(`a[href="${settingsAt(`extensions`)}"]`)).not.toBeNull());

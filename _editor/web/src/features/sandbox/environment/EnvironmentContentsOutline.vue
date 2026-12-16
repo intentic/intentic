@@ -12,7 +12,7 @@ const CHIPS = [
     [`useEnvironmentContents.addedWorkspace`, [`w-40`, `w-36`]],
     [`useEnvironmentContents.capabilities`, [`w-32`]],
 ] as const;
-const STAPLES = [`w-28`, `w-24`, `w-20`, `w-24`, `w-28`, `w-16`, `w-20`, `w-32`];
+const STAPLES = [`w-28`, `w-24`, `w-20`, `w-24`, `w-28`, `w-16`, `w-24`, `w-36`, `w-20`];
 </script>
 
 <template>

@@ -25,6 +25,9 @@ export type TileKey = NativeProvider | typeof LOCAL_TILE;
  */
 export const MODEL_TILES: readonly TileKey[] = [...NATIVE_PROVIDERS, LOCAL_TILE];
 
+/** The grid a reader is drawn: Local models only for one who may add to them, since every press under that tile writes a connection. */
+export const shownTiles = (localOpen: boolean): readonly TileKey[] => MODEL_TILES.filter((tile) => tile !== LOCAL_TILE || localOpen);
+
 export const isProviderTile = (key: string): key is NativeProvider => NATIVE_PROVIDERS.some((provider) => provider === key);
 
 /**

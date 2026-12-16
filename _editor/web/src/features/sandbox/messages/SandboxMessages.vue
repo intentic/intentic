@@ -5,6 +5,7 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { listingServed } from "../../../models/messages/directory";
 import { attestationsServed, messagesServed, useMe } from "../../../models/messages/useMessages";
 import BlockedContacts from "./BlockedContacts.vue";
+import MessagesOutline from "./MessagesOutline.vue";
 import AttestationRows from "./identity/AttestationRows.vue";
 import DirectoryListing from "./identity/DirectoryListing.vue";
 import DomainRows from "./identity/DomainRows.vue";
@@ -27,7 +28,8 @@ const { me, loaded } = useMe(canShip);
     <div class="flex flex-col gap-6">
         <RowNote v-if="!messagesServed()" variant="empty">{{ t(`sandbox.messages.tooOld`) }}</RowNote>
         <template v-else>
-            <Await :of="loaded">
+            <Await :of="loaded" imprint="sandbox.messages">
+                <template #fallback><MessagesOutline /></template>
                 <div v-if="me" class="flex flex-col gap-6">
                     <ProfileCard :document="me.document" />
                     <DirectoryListing v-if="listingServed()" />

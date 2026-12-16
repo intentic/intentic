@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { DataFlow, DataFlowGroup } from "@intentic/sandbox-contract/schemas/compliance";
-import { type IconName, Notice, Row, RowGroup, SkeletonRows, type Tone, toneDot, toneInk } from "@intentic/ui";
+import { type IconName, Notice, Row, RowGroup, type Tone, toneDot, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import HintedTitle from "./HintedTitle.vue";
 import IdleExplainer from "./IdleExplainer.vue";
 import PlacesExplainer from "./PlacesExplainer.vue";
+import PlacesOutline from "./PlacesOutline.vue";
 import { flowFacts, flowTitle, keyOf, questionText, sortFlows } from "./dataProtection";
 import { useComplianceReport } from "./useCompliance";
 
@@ -40,10 +41,8 @@ const dataOf = (flow: DataFlow): string => t(`sandbox.dataProtection.data.${keyO
 
 <template>
     <div class="flex flex-col gap-6">
-        <!-- Unread, the places in use: each with its kind's icon, what goes there, and the facts under it. -->
-        <RowGroup v-if="isLoading" :label="t(`sandbox.dataProtection.inUse`)" role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)">
-            <SkeletonRows :rows="4" description />
-        </RowGroup>
+        <!-- Unread, the places in use (PlacesOutline.vue). -->
+        <PlacesOutline v-if="isLoading" />
         <template v-else>
             <Notice v-if="questions.length > 0" tone="warning">
                 <p class="font-medium">{{ t(`sandbox.dataProtection.questionsTitle`, { count: questions.length }, questions.length) }}</p>

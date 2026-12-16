@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Await, RowGroup, SkeletonRows } from "@intentic/ui";
+import { Await, RowGroup } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { groupTitle } from "../../../models/sandbox/guardrails/guardrailWords";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
@@ -13,6 +13,7 @@ import GuardrailPaymentCap from "./GuardrailPaymentCap.vue";
 import GuardrailPosture from "./GuardrailPosture.vue";
 import GuardrailsSandbox from "./GuardrailsSandbox.vue";
 import GuardrailRow from "../../../parts/sandbox/GuardrailRow.vue";
+import GuardrailsOutline from "./GuardrailsOutline.vue";
 
 // Guardrails: what the sandbox does wherever it would stop for a person (docs/architecture/guardrails.md). The posture
 // first, Comfort or Secure, with how many use cases answer otherwise; then every use case, grouped by the question a
@@ -30,14 +31,8 @@ const { loaded: settingsRead } = useSandboxSettings();
     <!-- The page draws the sandbox's guardrails and settings: never their defaults standing in for a read that has not
          answered or failed. The guardrails read joins this region by itself. -->
     <Await :of="settingsRead" imprint="sandbox.guardrails">
-        <!-- The first screen as it lands: the posture's row, then the first group's rows, each titled, described and with
-             a control at its end. The groups' titles never change, so they are drawn for real. -->
-        <template #fallback>
-            <div role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)" class="@container flex flex-col gap-6">
-                <RowGroup :label="t(`sandbox.guardrails.posture.group`)"><SkeletonRows :rows="1" description control /></RowGroup>
-                <RowGroup :label="groupTitle(`sandbox`)"><SkeletonRows :rows="3" description control /></RowGroup>
-            </div>
-        </template>
+        <!-- The first screen as it lands, the same outline the wait for this page's code draws (GuardrailsOutline.vue). -->
+        <template #fallback><GuardrailsOutline /></template>
         <div class="@container flex flex-col gap-6">
             <GuardrailPosture />
             <GuardrailsSandbox />

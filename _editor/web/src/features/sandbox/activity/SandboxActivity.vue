@@ -1,3 +1,18 @@
+<script lang="ts">
+import type { Component } from "vue";
+import { lazySection, useSectionWarmup } from "../../../workbench/hub/lazySection";
+import AuditOutline from "../audit/AuditOutline.vue";
+import SafetyLogOutline from "../guardrails/SafetyLogOutline.vue";
+import PrivacyShieldRecordOutline from "../privacy-shield/PrivacyShieldRecordOutline.vue";
+
+// The tabs are this section's frame, the same whatever the parts read, so the hub imports this file as it is and the
+// tabs are drawn for real while a record's code is on its way; each record is a chunk of its own (lazySection.ts), waited
+// for under them. The turns need no chunk here: they are the extension's view, whose host the hub hands in.
+const AgentSafetyLog = lazySection(`AgentSafetyLog`, () => import("../guardrails/AgentSafetyLog.vue"), SafetyLogOutline);
+const PrivacyShieldRecord = lazySection(`PrivacyShieldRecord`, () => import("../privacy-shield/PrivacyShieldRecord.vue"), PrivacyShieldRecordOutline);
+const SandboxAudit = lazySection(`SandboxAudit`, () => import("../audit/SandboxAudit.vue"), AuditOutline);
+</script>
+
 <script setup lang="ts">
 import { Notice, SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -5,9 +20,6 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useOrgPolicy } from "../../organisations/useOrgPolicy";
-import AgentSafetyLog from "../guardrails/AgentSafetyLog.vue";
-import PrivacyShieldRecord from "../privacy-shield/PrivacyShieldRecord.vue";
-import SandboxAudit from "../audit/SandboxAudit.vue";
 import SectionLink from "../SectionLink.vue";
 import { ACTIVITY_PARTS, type ActivityPart } from "./activityParts";
 import { here, page } from "../../../lib/routes/links";
@@ -63,6 +75,10 @@ const part = computed<ActivityPart>({
     get: () => parts.value.find((entry) => entry !== first.value && entry === route.query[`section`]) ?? first.value,
     set: (value) => void router.push({ query: { ...route.query, section: value === first.value ? undefined : value } }),
 });
+
+// The records the reader may open, warmed at idle once the open part has drawn, so moving to one draws at once.
+const RECORDS: Partial<Record<ActivityPart, Component>> = { commands: AgentSafetyLog, personal: PrivacyShieldRecord, audit: SandboxAudit };
+useSectionWarmup(() => parts.value.map((entry) => RECORDS[entry]));
 </script>
 
 <template>

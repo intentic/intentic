@@ -98,6 +98,8 @@ const mount = async (query: Record<string, string> = {}): Promise<{ el: HTMLElem
     app.directive(`tooltip`, {});
     app.use(router);
     app.mount(el);
+    // Each category is a chunk of its own (lazySection.ts): the mount is done once the open one has drawn.
+    await waitFor(() => expect(el.querySelector(`[data-group]`)).not.toBeNull());
     return { el, router };
 };
 
@@ -197,16 +199,16 @@ it(`writes the picked category to the address, and the default writes no param`,
     const { el, router } = await mount();
     pill(el, `Finishing`).click();
     await waitFor(() => expect(router.currentRoute.value.query[`section`]).toBe(`finishing`));
-    expect(shown(el)).toEqual([
+    await waitFor(() => expect(shown(el)).toEqual([
         `Finished work`,
         `Commit author`,
         `Changelog`,
         `When a turn breaks`,
         `Clock`,
         `Night hours`,
-    ]);
+    ]));
 
     pill(el, `Jobs`).click();
     await waitFor(() => expect(router.currentRoute.value.query[`section`]).toBeUndefined());
-    expect(shown(el)).toEqual([`Jobs`]);
+    await waitFor(() => expect(shown(el)).toEqual([`Jobs`]));
 });

@@ -3,6 +3,9 @@
 import "@intentic/testing/dom";
 import type { HostedPlanState, SandboxSummary } from "@intentic/api-contract";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { queryClient } from "../../../lib/queryPersistence";
+import { rpcKey } from "../../../lib/queryKeys";
 import type { DeviceSandboxRow } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
@@ -127,6 +130,8 @@ const mount = (sandbox: SandboxSummary): HTMLElement => {
     // The Resources form is a PrimeVue dialog and reads the plugin's config while rendering.
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient: new QueryClient() });
+    // The settings read the Settings list waits on (<Await>), answered with the schema's defaults so the list draws.
+    queryClient.setQueryData(rpcKey(`settings.get`), SandboxSettingsSchema.parse({}));
     // No computer of the owner's backs this sandbox up, so the backup warning stays undrawn; pinned in deviceBackups.test.ts.
     app.provide(BACKUP_MACHINES, { rows: computed(() => []), ownSlug: computed(() => undefined), readAt: computed(() => 0) });
     app.mount(el);

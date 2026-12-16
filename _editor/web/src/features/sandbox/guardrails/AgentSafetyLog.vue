@@ -13,12 +13,12 @@ import {
     RowNote,
     Section,
     SegmentedControl,
-    SkeletonRows,
     StatusBadge,
     type StatusVariant,
     timeAgo,
 } from "@intentic/ui";
 import { computed, ref } from "vue";
+import SafetyLogOutline from "./SafetyLogOutline.vue";
 import { useSafetyLog } from "../environment/useSafetyPolicy";
 import { judgeOff } from "../../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
@@ -168,15 +168,7 @@ const commandSummary = (program: string): string => {
          the list down when it arrives. Until then the shape a log with entries has: the filter bar (drawn only once there
          are entries, so a block of its height) and decisions with their reason under them and a verdict at their end. -->
     <Await :of="loaded" imprint="sandbox.agent.safety-log">
-        <template #fallback>
-            <div class="flex flex-col gap-3">
-                <span class="flex gap-2" aria-hidden="true">
-                    <span class="skeleton block h-8 flex-1 rounded-md" />
-                    <span class="skeleton block h-8 w-52 rounded-md" />
-                </span>
-                <RowGroup :label="t(`sandbox.words.recentDecisions`)"><SkeletonRows :rows="3" description control /></RowGroup>
-            </div>
-        </template>
+        <template #fallback><SafetyLogOutline /></template>
         <template #failed="{ error: unread }">
             <RowGroup :label="t(`sandbox.words.recentDecisions`)">
                 <RowNote variant="block"><Notice tone="danger">{{ unread }}</Notice></RowNote>
