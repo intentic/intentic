@@ -16,8 +16,6 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.ShapeDrawable
-import android.graphics.drawable.shapes.RoundRectShape
 import android.os.Build
 import android.text.TextPaint
 import android.text.TextUtils
@@ -83,9 +81,10 @@ fun tabsFor(snapshot: Snapshot): Set<Tab> {
 
 /**
  * The dock along the foot of the root screens: a capsule of frosted glass floating over them, a tile per [Tab] with its
- * glyph over its name, the picked one on a raised bead that slides from tile to tile, its glyph filled and inked in the
- * link's colour. Each tile carries the core's count for it (`Event.Counts`), Run a turning mark while something runs; a
- * new count redraws its own tile and lays nothing out.
+ * glyph over its name, the picked one marked by nothing but its glyph filled and its glyph and name inked in the
+ * link's colour, faded in as the last one fades out: no plate, ring or pill behind it. Each tile carries the core's
+ * count for it (`Event.Counts`), Run a turning mark while something runs; a new count redraws its own tile and lays
+ * nothing out.
  *
  * The screens run under it, edge to edge. A native one (the board, More) shows through the glass blurred (API 31+;
  * before, the glass is the card's colour over the canvas), and the dock slides away as the reader scrolls on through
@@ -132,7 +131,6 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit) : FrameLayout(ui
         clipToPadding = false
         addView(capsule, LayoutParams(LayoutParams.MATCH_PARENT, ui.dp(HEIGHT), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         for (tile in tiles.values) capsule.addView(tile)
-        capsule.moved = { bead -> for (tile in tiles.values) tile.lit = tile.cover(bead) }
         ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             // Above the gesture handle or the buttons, by a gap; a phone with neither keeps a margin of its own.
@@ -154,14 +152,12 @@ class Dock(private val ui: Ui, private val pick: (Tab) -> Unit) : FrameLayout(ui
         if (tab == picked) return
         val first = picked == null
         picked = tab
-        for ((each, tile) in tiles) tile.picked = each == tab
-        capsule.pick(tiles.getValue(tab), animate = !first && isLaidOut)
+        for ((each, tile) in tiles) tile.pick(each == tab, animate = !first && isLaidOut)
         reveal()
     }
 
     /** Which tiles this reader has: Run for one who may run things, Messages for one shown threads. */
     fun shown(tabs: Set<Tab>) {
-        // A tile coming or going lays the capsule out again, which sets the bead under the picked tile where it now is.
         for ((tab, tile) in tiles) {
             val visibility = if (tab in tabs) VISIBLE else GONE
             if (tile.visibility != visibility) tile.visibility = visibility
@@ -296,15 +292,11 @@ internal fun fitName(label: String, room: Float, base: Float, least: Float, wide
  * The glass and what it holds: the tiles side by side, as many as are shown, each at most [SLOT] wide and the capsule no
  * wider than they need (two tiles do not stretch across a phone), centred. Under them it draws, in one pass: its drop,
  * the canvas, the screen behind it blurred and saturated a little (API 31+, while a native screen is there), the glass's
- * tint, its lit lip and hairline, and the bead under the picked tile, which slides with its leading edge ahead and its
- * trailing edge following, stretching as it goes and settling as it arrives.
+ * tint, and its lit lip and hairline. Nothing is drawn behind the picked tile: the tile marks itself.
  */
 @SuppressLint("ViewConstructor")
 private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
     var backdrop: View? = null
-
-    /** Told where the bead is each time it moves, so the tiles under it light up as it passes. */
-    var moved: (RectF) -> Unit = {}
 
     private val radius = ui.px(Dock.HEIGHT / 2f)
     private val box = RectF()
@@ -328,16 +320,6 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
     var frosted = false
         private set
 
-    private val bead = Bead(ui)
-    private val beadBox = RectF()
-    private val from = RectF()
-    private val to = RectF()
-    private var target: View? = null
-    private val travel = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = BEAD_MS
-        addUpdateListener { stretch(it.animatedFraction) }
-    }
-
     init {
         setWillNotDraw(false)
         clipChildren = false
@@ -350,46 +332,6 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
         if (next == frosted) return
         frosted = next
         invalidate()
-    }
-
-    /** The bead to [tile]: sliding there from where it stood, or set there at once (the first pick, a new set of tabs). */
-    fun pick(tile: View, animate: Boolean) {
-        target = tile
-        if (tile.width == 0) return
-        slot(tile, to)
-        if (!animate || beadBox.isEmpty) {
-            travel.cancel()
-            beadBox.set(to)
-            moved(beadBox)
-            invalidate()
-            return
-        }
-        from.set(beadBox)
-        travel.cancel()
-        travel.start()
-    }
-
-    // The bead between [from] and [to] at [t]: the edge it leads with runs ahead on a quick curve, the other follows on a
-    // slower one, so it stretches toward where it goes and settles there.
-    private fun stretch(t: Float) {
-        val right = to.centerX() > from.centerX()
-        val lead = LEAD.getInterpolation(t)
-        val trail = TRAIL.getInterpolation(t)
-        val l = if (right) trail else lead
-        val r = if (right) lead else trail
-        beadBox.set(from.left + (to.left - from.left) * l, to.top, from.right + (to.right - from.right) * r, to.bottom)
-        moved(beadBox)
-        invalidate()
-    }
-
-    // The bead's place under a tile: inset from its slot.
-    private fun slot(tile: View, into: RectF) {
-        into.set(
-            tile.left + ui.px(BEAD_X),
-            tile.top + ui.px(BEAD_Y),
-            tile.right - ui.px(BEAD_X),
-            tile.bottom - ui.px(BEAD_Y),
-        )
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -416,12 +358,6 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
             x += child.measuredWidth
         }
         fitNames()
-        target?.let { tile ->
-            if (!travel.isRunning) {
-                slot(tile, beadBox)
-                moved(beadBox)
-            }
-        }
     }
 
     // One size for every name in the dock: the largest at which each fits its tile, whole where it fits at the least
@@ -441,7 +377,6 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
         outline.addRoundRect(box, radius, radius, Path.Direction.CW)
         // The lip: the hairline's top half lit, fading out down the rounded ends (the kit's `inset 0 1px 0`).
         lip.shader = LinearGradient(0f, 0f, 0f, h * LIP_DEPTH, ui.color(R.color.dock_lip), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        bead.size(h)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -457,7 +392,6 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
         val inner = ui.px(0.5f)
         canvas.drawRoundRect(inner, inner, width - inner, height - inner, radius - inner, radius - inner, edge)
         canvas.drawRoundRect(inner, inner, width - inner, height - inner, radius - inner, radius - inner, lip)
-        if (!beadBox.isEmpty) bead.draw(canvas, beadBox)
     }
 
     private companion object {
@@ -467,16 +401,10 @@ private class Capsule(private val ui: Ui) : ViewGroup(ui.context) {
         const val WIDEST = 440
         /** Between the capsule's rounded ends and its first and last tile. */
         const val INSET = 6
-        /** The bead, set in from its tile's slot. */
-        const val BEAD_X = 3f
-        const val BEAD_Y = 6f
-        const val BEAD_MS = 360L
         /** How far down the capsule its lip's light reaches before it is gone. */
         const val LIP_DEPTH = 0.5f
         /** The least a tile's name is set at before it gives up words. */
         const val LEAST_NAME_SP = 9.5f
-        val LEAD = PathInterpolator(0.2f, 0.9f, 0.3f, 1f)
-        val TRAIL = PathInterpolator(0.55f, 0f, 0.25f, 1f)
     }
 }
 
@@ -537,72 +465,11 @@ private class GlassBlur(ui: Ui) {
 }
 
 /**
- * The bead under the picked tile: the house's raised plate ("a picked thing is raised", [Ui.raisedFace]) drawn live
- * rather than baked, since it changes width every frame as it slides: the raised gradient, its fine hatch, a lit lip
- * fading down its ends, a hairline, and its small drop.
- */
-private class Bead(private val ui: Ui) {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val hatch = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ui.px(1f)
-        color = ui.color(R.color.raised_edge)
-    }
-    private val lip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ui.px(1f)
-    }
-    private var drop: Shadow? = null
-    private var radius = 0f
-    private val inner = RectF()
-    private val dropBox = android.graphics.Rect()
-
-    init {
-        val px = ui.px(1f)
-        val period = HATCH_PERIOD * px
-        val step = period / SQRT2
-        val ink = ui.color(R.color.hatch)
-        hatch.shader = LinearGradient(0f, 0f, step, step, intArrayOf(ink, ink, Color.TRANSPARENT, Color.TRANSPARENT), floatArrayOf(0f, px / period, px / period, 1f), Shader.TileMode.REPEAT)
-    }
-
-    /** Shaped for a capsule [height] px tall: its gradients run down it, wherever along it the bead goes. */
-    fun size(height: Int) {
-        val top = ui.px(BEAD_Y)
-        val bottom = height - top
-        radius = (bottom - top) / 2
-        fill.shader = LinearGradient(0f, top, 0f, bottom, ui.color(R.color.raised_top), ui.color(R.color.raised_bottom), Shader.TileMode.CLAMP)
-        lip.shader = LinearGradient(0f, top, 0f, top + radius, ui.color(R.color.raised_lip), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        drop = Shadow.of(ui.context, Lift.RAISED, (bottom - top) / 2 / ui.px(1f), ui.night)
-    }
-
-    fun draw(canvas: Canvas, at: RectF) {
-        val r = min(radius, min(at.width(), at.height()) / 2)
-        drop?.let {
-            dropBox.set(at.left.roundToInt(), at.top.roundToInt(), at.right.roundToInt(), at.bottom.roundToInt())
-            it.draw(canvas, dropBox)
-        }
-        canvas.drawRoundRect(at, r, r, fill)
-        canvas.drawRoundRect(at, r, r, hatch)
-        val half = ui.px(0.5f)
-        inner.set(at.left + half, at.top + half, at.right - half, at.bottom - half)
-        canvas.drawRoundRect(inner, r - half, r - half, edge)
-        canvas.drawRoundRect(inner, r - half, r - half, lip)
-    }
-
-    private companion object {
-        const val BEAD_Y = 6f
-        const val HATCH_PERIOD = 6f
-        const val SQRT2 = 1.4142135f
-    }
-}
-
-/**
- * One tile: its glyph over its name, lit as the bead covers it (the ink from muted to the link's, the glyph's shapes
- * filling), its count in a pill at the glyph's upper right, and for Run a turning mark at the glyph's foot. Glyph, name
+ * One tile: its glyph over its name, lit while picked (the ink from muted to the link's, the glyph's shapes filling,
+ * the name a weight heavier), its count in a pill at the glyph's upper right, and for Run a turning mark at the glyph's foot. Glyph, name
  * and count are drawn here, so a new count is one invalidate; the mark is its own view, shown or hidden without a layout
- * and turned by its rotation, which redraws nothing but the window. A press sinks its face a little and lets it spring
- * back.
+ * and turned by its rotation, which redraws nothing but the window. A press sinks the tile a little and lets it spring
+ * back, under a round ripple about the glyph that leaves nothing behind.
  */
 @SuppressLint("ViewConstructor")
 private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(ui.context) {
@@ -611,6 +478,8 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
     private val filled: Drawable = ui.icon(tab.picked, R.color.link)
     private val rest = ui.color(R.color.muted)
     private val lead = ui.color(R.color.link)
+    private val restFace = ui.face(R.font.public_sans, ui.weight(500))
+    private val pickedFace = ui.face(R.font.public_sans, ui.weight(600))
     private val name = TextPaint(ui.paint(Ui.Type(LABEL_SP, 500, 1f), rest)).apply {
         textAlign = Paint.Align.CENTER
         // The dock's height is fixed: its names grow with the reader's text size up to a point, as a tab bar's do.
@@ -640,24 +509,40 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
     }
 
     var picked = false
-        set(value) {
-            if (field == value) return
-            field = value
-            isSelected = value
-            describe()
-        }
+        private set
 
-    /** How much of the tile the bead covers, 0 to 1: its ink and its glyph's fill follow. */
-    var lit = 0f
+    // How lit the tile is, 0 to 1: its ink and its glyph's fill follow, faded over [FADE_MS] as it is picked or left.
+    private var lit = 0f
         set(value) {
             if (field == value) return
             field = value
             val ink = ColorUtils.blendARGB(rest, lead, value)
             outline.setTint(ink)
             name.color = ink
+            name.typeface = if (value >= 0.5f) pickedFace else restFace
             filled.alpha = (value * 255).roundToInt()
             invalidate()
         }
+    private val fade = ValueAnimator().apply {
+        duration = FADE_MS
+        addUpdateListener { lit = it.animatedValue as Float }
+    }
+
+    /** Picked or not, faded there unless [animate] is false (the dock's first pick). */
+    fun pick(on: Boolean, animate: Boolean) {
+        if (on == picked) return
+        picked = on
+        isSelected = on
+        describe()
+        fade.cancel()
+        val to = if (on) 1f else 0f
+        if (!animate) {
+            lit = to
+            return
+        }
+        fade.setFloatValues(lit, to)
+        fade.start()
+    }
 
     var count = 0
         set(value) {
@@ -696,12 +581,10 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
         isClickable = true
         isFocusable = true
         filled.alpha = 0
-        // A press spreads from the finger within the bead's shape; with a keyboard, the same shape marks the focus.
-        foreground = RippleDrawable(
-            ColorStateList.valueOf(ui.color(R.color.primary_tint)),
-            null,
-            ShapeDrawable(RoundRectShape(FloatArray(8) { ui.px(Dock.HEIGHT / 2f) }, null, null)),
-        )
+        // A press is a round ripple about the glyph, unbounded and gone once it ends: no plate stays behind a tile.
+        foreground = RippleDrawable(ColorStateList.valueOf(ui.color(R.color.primary_tint)), null, null).apply {
+            radius = ui.dp(RIPPLE)
+        }
         mark?.let { addView(it, LayoutParams(ui.dp(MARK), ui.dp(MARK))) }
         accessibilityDelegate = object : AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -711,13 +594,6 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
             }
         }
         describe()
-    }
-
-    /** How much of this tile [bead] covers, 0 to 1. */
-    fun cover(bead: RectF): Float {
-        if (visibility != VISIBLE || width == 0) return 0f
-        val overlap = min(bead.right, right.toFloat()) - max(bead.left, left.toFloat())
-        return (overlap / width).coerceIn(0f, 1f)
     }
 
     /**
@@ -754,10 +630,7 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val inset = ui.dp(BEAD_X)
-        val y = ui.dp(BEAD_Y)
-        foreground?.setBounds(inset, y, w - inset, h - y)
-        (foreground as? RippleDrawable)?.setHotspotBounds(inset, y, w - inset, h - y)
+        foreground?.setBounds(0, 0, w, h)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = placeMark()
@@ -831,8 +704,10 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
         const val NAME_ROOM = 10
         const val BADGE_HEIGHT = 16f
         const val MARK = 10
-        const val BEAD_X = 3
-        const val BEAD_Y = 6
+        /** A press's ripple, round about the tile's middle. */
+        const val RIPPLE = 30
+        /** How long a tile takes to light as it is picked, and to go out as another is. */
+        const val FADE_MS = 180L
         const val PRESSED = 0.9f
         const val SINK_MS = 90L
         const val SPRING_MS = 320L

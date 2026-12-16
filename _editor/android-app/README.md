@@ -160,9 +160,11 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **One activity, a floating dock.** Signed in, `MainActivity` holds the shell (`shell/Shell.kt`): Agents, Workspace,
   Messages, Run and More in a capsule of frosted glass floating over the foot (`shell/Dock.kt`), the web phone's rail
   turned on its side, in the rail's default order (the reader's pins live in the page's own storage, which the app
-  does not read). Each tile is its glyph over its name; the picked one stands on the raised, hatched bead, inked in
-  the link's colour with its glyph's shapes filled (`glyph_<name>_picked`, which `scripts/glyphs.mjs` draws from the
-  web's outline). The bead slides to a new tab with its leading edge ahead, and the tiles light as it passes. Names
+  does not read). Each tile is its glyph over its name; the picked one is marked by nothing behind it: its glyph's
+  shapes filled (`glyph_<name>_picked`, which `scripts/glyphs.mjs` draws from the web's outline), glyph and name in the
+  link's colour, the name a weight heavier, faded in as the last tab fades out. A press is a round ripple about the
+  glyph that leaves nothing behind. (2026-12-16) The picked tab first stood on the raised, hatched plate, which the
+  owner sent back as clutter: the app's big ones mark a tab by its own icon. Names
   share one size, the largest at which each fits, down to 9.5 sp, past which a name gives up all but its first word
   ("Espacio de trabajo" is "Espacio"). Each tile carries the core's count for it (`Event.Counts`), Run a turning mark
   while something runs; a new count redraws its own tile and lays nothing out. The screens run to the window's foot:

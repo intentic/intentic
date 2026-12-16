@@ -8,7 +8,7 @@
     <path
         android:pathData="m7 3 14 9-14 9Z"
         android:fillColor="#FF000000"
-        android:fillAlpha="0.24" />
+        android:fillAlpha="0.34" />
     <path
         android:pathData="m7 3 14 9-14 9Z"
         android:strokeColor="#FF000000"
