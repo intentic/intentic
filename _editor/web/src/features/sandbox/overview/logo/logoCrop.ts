@@ -10,6 +10,7 @@
 export type CropView = { scale: number; cx: number; cy: number };
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Size = { width: number; height: number };
+export type Point = { x: number; y: number };
 type Pixels = { width: number; height: number; data: ArrayLike<number> };
 
 /** The square framing `rect` whole and centred on it. */
@@ -66,6 +67,27 @@ export const zoomAt = (view: CropView, scale: number, px = 0, py = 0): CropView 
 export const placement = (view: CropView, size: Size, frame: number, box: number): Rect => {
     const k = (view.scale * box) / frame;
     return { x: box / 2 - view.cx * k, y: box / 2 - view.cy * k, width: size.width * k, height: size.height * k };
+};
+
+/**
+ * The view with its centre pulled onto the nearest of `anchors` (source points: the mark's middle, the picture's) on
+ * each axis where one lies within `reach` frame pixels, and which axes were pulled: what centres a drag by hand.
+ */
+export const snapView = (view: CropView, anchors: readonly Point[], reach: number) => {
+    const pull = (at: number, along: (anchor: Point) => number): number | undefined => {
+        let best: number | undefined;
+        for (const anchor of anchors) {
+            const to = along(anchor);
+            if (Math.abs(at - to) * view.scale <= reach && (best === undefined || Math.abs(at - to) < Math.abs(at - best))) {
+                best = to;
+            }
+        }
+        return best;
+    };
+    const cx = pull(view.cx, (anchor) => anchor.x);
+    const cy = pull(view.cy, (anchor) => anchor.y);
+    const snapped: CropView = { scale: view.scale, cx: cx ?? view.cx, cy: cy ?? view.cy };
+    return { view: snapped, x: cx !== undefined, y: cy !== undefined };
 };
 
 /** Two views the eye cannot tell apart: within a hundredth of a source pixel and of a percent of zoom. */

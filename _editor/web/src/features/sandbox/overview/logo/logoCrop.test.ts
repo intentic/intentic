@@ -1,4 +1,4 @@
-import { clampView, contentBounds, fillView, fitRect, halvingsFor, panBy, placement, wholeView, zoomAt, zoomLimits } from "./logoCrop";
+import { clampView, contentBounds, fillView, fitRect, halvingsFor, panBy, placement, snapView, wholeView, zoomAt, zoomLimits } from "./logoCrop";
 
 /** A width×height RGBA picture painted `fill` everywhere and `ink` inside `rect`. */
 const picture = (
@@ -71,6 +71,17 @@ describe(`the frame`, () => {
         const { min, max } = zoomLimits(size, frame);
         expect(clampView({ scale: 1_000, cx: -5, cy: 999 }, size, frame)).toEqual({ scale: max, cx: 0, cy: 200 });
         expect(clampView({ scale: 0, cx: 10, cy: 10 }, size, frame).scale).toBe(min);
+    });
+
+    it(`pulls a centre that comes close onto the nearest anchor, each axis on its own`, () => {
+        const mark = { x: 210, y: 90 };
+        const middle = { x: 200, y: 100 };
+        // At 2 frame pixels per source pixel, 4 frame pixels of reach is 2 source pixels.
+        expect(snapView({ scale: 2, cx: 211.5, cy: 140 }, [mark, middle], 4)).toEqual({ view: { scale: 2, cx: 210, cy: 140 }, x: true, y: false });
+        expect(snapView({ scale: 2, cx: 120, cy: 98.5 }, [mark, middle], 4)).toEqual({ view: { scale: 2, cx: 120, cy: 100 }, x: false, y: true });
+        // Both anchors within reach on both axes: the nearer wins on each.
+        expect(snapView({ scale: 0.5, cx: 207, cy: 97 }, [mark, middle], 4)).toEqual({ view: { scale: 0.5, cx: 210, cy: 100 }, x: true, y: true });
+        expect(snapView({ scale: 2, cx: 205, cy: 95 }, [mark, middle], 4)).toEqual({ view: { scale: 2, cx: 205, cy: 95 }, x: false, y: false });
     });
 
     it(`zooms out to half the whole picture and in past filling a tiny one`, () => {
