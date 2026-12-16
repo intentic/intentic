@@ -1,6 +1,5 @@
 import type { NoticeModel } from "@intentic/ui/async";
 import { computed, type ComputedRef, getCurrentInstance, hasInjectionContext, type MaybeRefOrGetter, onScopeDispose, toValue, watch } from "vue";
-import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { reloadOnHotUpdate } from "../../app/hotReload";
 import type { Progress } from "../../components/progress/progress";
 import { useProgress } from "../../components/progress/useProgress";
@@ -81,30 +80,15 @@ export const startOperation = <T, F extends OperationFailure = NoticeModel, P = 
     ledger.start(placeOf(keyText(key)), options, context, (started) => (started.kind === `refused` ? undefined : started.run));
 
 /**
- * Asks every family that can find its work again (operationKey's `reattach`) what still goes in the sandbox on screen,
- * now and each time another comes on screen, and files what it follows as runs: work started before a reload, or in a
- * window since closed, is busy here again. The sandbox's records under the declared scopes are followed as they are
- * claimed, too, so work started on another computer is busy here while it runs. For the session's one runner; answers
- * its stop.
+ * Asks every family that can find its work again (operationKey's `reattach`) what still goes in the sandbox on screen.
+ * Follows new records under the declared scopes for the runner's lifetime. Starts after the sandbox's hello so each
+ * family can check whether its routes are available.
  */
-export const startOperationReattach = (): (() => void) => {
-    let look: AbortController | undefined;
-    const stop = watch(
-        activeSandboxId,
-        (sandboxId) => {
-            look?.abort();
-            look = new AbortController();
-            if (sandboxId !== undefined) {
-                void ledger.reattach(sandboxId, look.signal);
-                void ledger.followRecords(sandboxId, look.signal);
-            }
-        },
-        { immediate: true },
-    );
-    return () => {
-        stop();
-        look?.abort();
-    };
+export const startOperationReattach = (sandboxId: string): (() => void) => {
+    const look = new AbortController();
+    void ledger.reattach(sandboxId, look.signal);
+    void ledger.followRecords(sandboxId, look.signal);
+    return () => look.abort();
 };
 
 // The app's router as the component's app holds it, read rather than imported: this ledger is workbench and knows no

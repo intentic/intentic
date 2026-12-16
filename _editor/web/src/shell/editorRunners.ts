@@ -5,6 +5,7 @@ import { activeSandboxId } from "../app/storage/activeSandbox";
 import { useAuth } from "../client/auth/useAuth";
 import { useTier } from "../client/sandbox/useTier";
 import { sandboxScopeOf } from "../client/sandbox/scope/useSandboxScope";
+import { sandboxWithHello } from "../client/sandbox/useDaemonRoutes";
 import { startPresentationSync } from "../client/presentation/presentationSync";
 import { HANDOFF_ROUTE } from "../features/auth/handoffSpent";
 import { startFleetNotices } from "../features/agents/board/view/boardNotices";
@@ -82,11 +83,7 @@ const EDITOR_RUNNERS: readonly Runner[] = [
             onScopeDispose(stopBackgroundLoader);
         },
     },
-    // Work started before a reload, or in a window since closed, found again and followed as runs (operations.ts). It
-    // follows the sandbox on screen itself, and the main window is the one that takes a closed window's runs over.
-    { name: `operation-reattach`, lifetime: `session`, start: () => onScopeDispose(startOperationReattach()) },
-    // A batch over one machine's sandboxes runs in the sandbox (features/sandbox/devices/batch/deviceBatchRun.ts): its
-    // family is declared with the session, before the look above, so a reload on any screen follows one still going.
+    // Load the device batch family for reattach, whichever screen the editor opens on.
     { name: `device-batches`, lifetime: `session`, start: () => void declareDeviceBatches() },
     // Follows the runs that end in this sandbox being replaced: the restart reaches the reader wherever they are, so what
     // explains it cannot live on the card that started it.
@@ -105,28 +102,6 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     { name: `account-verification`, lifetime: `sandbox`, start: () => startVerificationWatch() },
     // Reports a landing's commit message being drafted; the walk-away happens off the Changes panel itself.
     { name: `drafting-receipts`, lifetime: `sandbox`, start: () => startDraftingReceipts() },
-    // A push's verdict wherever the reader is: a push this window did not send followed as it starts and its refusal
-    // asked about, the ones the sandbox still holds brought back, and a standing verdict settled whichever copy it is about.
-    {
-        name: `push-verdicts`,
-        lifetime: `sandbox`,
-        start: ({ sandboxId }) => {
-            if (sandboxId !== undefined) {
-                startPushVerdicts(pushSandboxOf(sandboxId));
-            }
-        },
-    },
-    // A git action's failure the sandbox still records (a fetch, pull, discard or commit the reader walked away from, then
-    // reloaded), back on its row as the reader arrives.
-    {
-        name: `git-failures`,
-        lifetime: `sandbox`,
-        start: ({ sandboxId }) => {
-            if (sandboxId !== undefined) {
-                startRecordedFailures(sandboxId);
-            }
-        },
-    },
     // A Commit queued on its message goes when the message lands, wherever the reader has gone since the press.
     { name: `queued-commits`, lifetime: `sandbox`, start: ({ app }) => startQueuedCommits(app) },
     // So does a conflict fix pressed mid-turn, once that turn ends; and the review's "Fixing…" comes down with the turn the
@@ -138,6 +113,38 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // An update on offer is downloaded now rather than within the machine's next few hours, whether or not anybody opens
     // the update card, and asked for once across every window of the browser.
     { name: `update-download`, lifetime: `sandbox`, start: () => startBackgroundDownload() },
+];
+
+// These runners use the advertised routes to find work and restore verdicts. Start them once the active sandbox has
+// sent its hello so that discovery uses the fallbacks for routes absent from an older daemon.
+const DAEMON_RUNNERS: readonly Runner[] = [
+    {
+        name: `operation-reattach`,
+        lifetime: `sandbox`,
+        start: ({ sandboxId }) => {
+            if (sandboxId !== undefined) {
+                onScopeDispose(startOperationReattach(sandboxId));
+            }
+        },
+    },
+    {
+        name: `push-verdicts`,
+        lifetime: `sandbox`,
+        start: ({ sandboxId }) => {
+            if (sandboxId !== undefined) {
+                startPushVerdicts(pushSandboxOf(sandboxId));
+            }
+        },
+    },
+    {
+        name: `git-failures`,
+        lifetime: `sandbox`,
+        start: ({ sandboxId }) => {
+            if (sandboxId !== undefined) {
+                startRecordedFailures(sandboxId);
+            }
+        },
+    },
 ];
 
 // A session, for the runners: someone signed in with a sandbox open, in a window on the workspace (not one on a folder of
@@ -153,5 +160,12 @@ const sessionOpen = (router: Pick<Router, `currentRoute`>): boolean =>
  * Starts every runner of the editor in `app`, each for its lifetime in this window; answers their stop. `router` is the
  * app's, handed in: the router's own module imports the shell.
  */
-export const startEditorRunners = (app: App, router: Pick<Router, `currentRoute`>): (() => void) =>
-    startRunners(app, EDITOR_RUNNERS, { role: windowRole, session: () => sessionOpen(router), sandboxId: () => activeSandboxId.value });
+export const startEditorRunners = (app: App, router: Pick<Router, `currentRoute`>): (() => void) => {
+    const session = () => sessionOpen(router);
+    const stopEditor = startRunners(app, EDITOR_RUNNERS, { role: windowRole, session, sandboxId: () => activeSandboxId.value });
+    const stopDaemon = startRunners(app, DAEMON_RUNNERS, { role: windowRole, session, sandboxId: () => sandboxWithHello.value });
+    return () => {
+        stopDaemon();
+        stopEditor();
+    };
+};

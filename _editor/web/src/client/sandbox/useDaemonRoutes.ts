@@ -87,6 +87,12 @@ const activeSurface = computed((): DaemonSurfaceRecord => {
     return (id === undefined ? undefined : surfaces.value.get(id)) ?? unheardActive.value;
 });
 
+/** The active sandbox once its own hello has arrived. Optional startup reads can then check its routes. */
+export const sandboxWithHello = computed(() => {
+    const id = activeSandboxId.value;
+    return id !== undefined && surfaces.value.has(id) ? id : undefined;
+});
+
 const recordOf = (
     routes: readonly string[] | undefined,
     shapes: Readonly<Record<string, string>> | undefined,

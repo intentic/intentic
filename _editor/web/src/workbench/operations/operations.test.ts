@@ -1,13 +1,16 @@
 // WORK THAT OUTLIVES ITS VIEW. A view here is an effect scope: what a component's setup is, and what its unmount
 // stops. What is pinned is the promise the ledger makes to a reader who leaves mid-run: the run, its log and its end
 // are still there when they come back, and only once they have read the end does it go.
-import { type EffectScope, effectScope, nextTick, ref } from "vue";
+import { resetSandboxScope } from "@intentic/extension-api";
+import { createApp, type EffectScope, effectScope, nextTick, onScopeDispose, ref } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
+import { sandboxWithHello, setDaemonRoutesFor } from "../../client/sandbox/useDaemonRoutes";
 import { forgetHubWork, hubWorkRunning } from "../hub/hubWork";
 import type { NoticeModel } from "@intentic/ui/async";
 import { useNotifications } from "../notifications/notifications";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { WindowRole } from "../../lib/windows/windowRole";
+import { startRunners } from "../runtime/runners";
 import { OperationLedger, placeOf } from "./operationLedger";
 import { type LedgerNote, LedgerWindowLink } from "./operationWindows";
 import {
@@ -496,24 +499,49 @@ afterEach(() => {
     daemon.followed = 0;
 });
 
-it(`follows work still going after a reload, asks again for each sandbox brought on screen, and never follows twice`, async () => {
+it(`waits for each selected sandbox's hello before finding work again, and never follows it twice`, async () => {
+    resetSandboxScope();
     activeSandboxId.value = `alpha`;
     const push = pushing(`web`);
-    const stop = startOperationReattach();
-    await nextTick();
-    expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `running`, what: `Pushing web` });
+    const stop = startRunners(
+        createApp({}),
+        [
+            {
+                name: `operation-reattach`,
+                lifetime: `sandbox`,
+                start: ({ sandboxId }) => onScopeDispose(startOperationReattach(sandboxId!)),
+            },
+        ],
+        { role: `main`, session: () => true, sandboxId: () => sandboxWithHello.value },
+    );
+    try {
+        await nextTick();
+        expect(daemon.asked).toEqual([]);
+        setDaemonRoutesFor(`alpha`, []);
+        await nextTick();
+        expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `running`, what: `Pushing web` });
 
-    activeSandboxId.value = `beta`;
-    await nextTick();
-    activeSandboxId.value = `alpha`;
-    await nextTick();
-    expect(daemon.asked).toEqual([`alpha`, `beta`, `alpha`]);
-    expect(daemon.followed).toBe(1);
+        activeSandboxId.value = `beta`;
+        resetSandboxScope();
+        await nextTick();
+        expect(daemon.asked).toEqual([`alpha`]);
+        setDaemonRoutesFor(`beta`, []);
+        await nextTick();
 
-    push.resolve(`pushed`);
-    await advanceTimersByTimeAsync(0);
-    expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `done`, value: `pushed` });
-    stop();
+        activeSandboxId.value = `alpha`;
+        resetSandboxScope();
+        setDaemonRoutesFor(`alpha`, []);
+        await nextTick();
+        expect(daemon.asked).toEqual([`alpha`, `beta`, `alpha`]);
+        expect(daemon.followed).toBe(1);
+
+        push.resolve(`pushed`);
+        await advanceTimersByTimeAsync(0);
+        expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `done`, value: `pushed` });
+    } finally {
+        stop();
+        resetSandboxScope();
+    }
 });
 
 // WINDOWS. Every window is a ledger of its own; a bus stands for the BroadcastChannel between them, delivering a task
