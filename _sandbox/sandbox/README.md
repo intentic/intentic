@@ -720,6 +720,16 @@ flowchart LR
   spent allowance in a
   routed refusal envelope stays a spent allowance, not a model off the plan. An admin-granted credit ("send a request to
   your admin") is filed `unmetered`, so no usage reading answers it.
+- A spent allowance on a plan that publishes no reading (Devin's, Cursor's, an admin's credit) is believed two hours
+  when its words name no instant, and for the length of the pool they name where they name one ("Your weekly usage
+  quota has been exhausted": a week; `usage/provider-refusals.ts` `unreadHorizon`). A provider whose models all spend
+  one allowance (the contract's `oneAllowance` trait: Devin) files it under no model, so it holds every model of the
+  account. An automation's wake on an account nobody named answers a spent allowance with `move`
+  (`automations/wake/wake-fallback.ts` `wakePostures`): the held turn goes at once onto another of the provider's
+  accounts with room, and only where none has room does its ladder step to the next model. (2026-12-16) Before, a
+  Devin account's weekly quota was believed two hours and for the one model refused, so the oldest connected account
+  took every new turn and was refused each time, and the x-grow job fell back to Claude Haiku while ten Devin
+  accounts had served nothing.
 - A rate limit is filed only where something shows an allowance spent (`agent/run/frames/limits/limit-cause.ts`, one decision
   for every loop): the provider's words, a reset it names past a retry's horizon, a typed signal, the records reading
   every account spent, or the translator gateway's verdict, which outranks all but the words. Anything else is a

@@ -1,6 +1,8 @@
 import { loopDoor } from "@intentic/sandbox-contract/models/agent-catalog";
+import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
+import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isAdminGrantedAllowanceText, isOutOfCreditText, mentionsSpentAllowance } from "../../../../engines/failure-sentences.js";
 import { readableProviderText } from "../../../../engines/provider-error-text.js";
 import { namedReset, RETRY_HORIZON_S } from "../../../../usage/reset-sentences.js";
@@ -47,6 +49,13 @@ import { withClause } from "../frame-clause.js";
 /** Whether a turn's requests go through the daemon's translator gateway, which places each one on an account of its own. */
 export const routedTurn = (provider: AgentProvider, harness: AgentHarness): boolean =>
     KeyedProviderSchema.safeParse(provider).success && loopDoor(provider, harness) === undefined;
+
+/**
+ * The model a refusal is filed under: the one the turn ran, except a spent allowance on a provider whose models all spend
+ * one allowance (Devin's), which holds every model of the account and so is filed under none.
+ */
+export const refusedModelOf = (provider: AgentProvider, kind: ProviderRefusal["kind"], model: string | undefined): string | undefined =>
+    kind === "limit" && providerHas(provider, "oneAllowance") ? undefined : model;
 
 /** What a rate-limit failure is evidence of: an allowance spent, which stands until it reopens, or a throttle, which passes. */
 export type LimitCause = "spent" | "throttle";

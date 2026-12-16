@@ -15,7 +15,14 @@ import type { TurnInput } from "../../seams/turn-starter.js";
    was three minutes away and still waited an hour for a press. A wake now opens its conversation as a spawned child
    does (child-spec.ts childOpening): a spent allowance goes again at its reset, a stopped turn on the bounded stop
    ladder. And a refusal no near reset answers moves the held turn, whole, onto the next rung of the automation's own
-   ladder the records do not call spent. */
+   ladder the records do not call spent.
+
+   BUT ONTO ANOTHER ACCOUNT OF THE SAME RUNG FIRST, where the wake named none. The rung is the model the owner put first;
+   the account under it was only the sandbox's pick. On 2026-12-16 an x-grow wake on Devin was refused by the one Devin
+   account whose weekly quota was spent and went down its ladder to Claude Haiku, on an account with 8% of its week left,
+   while ten Devin accounts beside it had served nothing. So a wake on an account nobody named opens answering a spent
+   allowance with `move` (limit-booking.ts): the held turn goes at once onto an account of the provider with room, and
+   where none has any, the refusal stays the ladder's to answer, as before. */
 
 // A booked resend this close is waited for rather than moved off: the rung the automation put first is still its pick.
 export const WAIT_FOR_RESEND_MS = 15 * 60_000;
@@ -44,26 +51,40 @@ const untilLimitHeld = async (conversations: Pick<Services["conversations"], "ob
     }
 };
 
-/** What a wake's refusal frame said, as much of it as this needs. */
-export type WakeRefusal = Pick<Extract<AgentEvent, { kind: "error" }>, "code" | "autoResume" | "nextAt">;
+/** What a wake's refusal frame said, as much of it as this needs: `moving` is the account a booked move takes it onto. */
+export type WakeRefusal = Pick<Extract<AgentEvent, { kind: "error" }>, "code" | "autoResume" | "nextAt"> & { readonly moving?: string };
 
 export const refusalOf = (event: Extract<AgentEvent, { kind: "error" }>): WakeRefusal => ({
     ...opt("code", event.code),
     ...opt("autoResume", event.autoResume),
     ...opt("nextAt", event.nextAt),
+    ...opt("moving", event.held?.moving),
 });
 
 /**
- * The postures a wake's conversation opens with: where the sandbox waits for a press on a spent allowance, the wake
- * goes again at the reset instead; a sandbox already answering `resend` or `move` is inherited as it stands. A turn
- * that stopped short is carried on, on the stop ladder's bounded tries.
+ * The postures a wake's conversation opens with. A spent allowance on an account the wake did not name moves onto
+ * another of the provider's accounts with room (`move`, its reset the fallback). On an account its rung or automation
+ * names, the owner's pick, the sandbox's answer stands, except that where it waits for a press the wake goes again at
+ * the reset instead. A sandbox already answering `move` is inherited as it stands. A turn that stopped short is carried
+ * on, on the stop ladder's bounded tries.
  */
-export const wakePostures = (sandboxLimit: LimitPolicy): NonNullable<TurnInput["postures"]> =>
-    sandboxLimit === "wait" ? { limit: "resend", stopped: "retry" } : { stopped: "retry" };
+export const wakePostures = (sandboxLimit: LimitPolicy, accountNamed: boolean): NonNullable<TurnInput["postures"]> => {
+    if (sandboxLimit === "move") {
+        return { stopped: "retry" };
+    }
+    if (!accountNamed) {
+        return { limit: "move", stopped: "retry" };
+    }
+    return sandboxLimit === "wait" ? { limit: "resend", stopped: "retry" } : { stopped: "retry" };
+};
 
-/** Whether a refusal is one the ladder answers: a spent allowance with no resend booked, or one booked far off. */
+/**
+ * Whether a refusal is one the ladder answers: a spent allowance with no move onto another account booked, and no resend
+ * booked, or one booked far off.
+ */
 export const movesOnward = (refusal: WakeRefusal | undefined, now: number): boolean =>
     refusal?.code === "rate_limit" &&
+    refusal.moving === undefined &&
     (refusal.autoResume !== "scheduled" || (refusal.nextAt !== undefined && refusal.nextAt * 1000 - now > WAIT_FOR_RESEND_MS));
 
 const samePin = (a: ModelPin, b: ModelPin): boolean =>
@@ -162,6 +183,9 @@ export const wakeEnding = async (
     const moved = await moveWakeOnward(services, { ...wake, ladder: wake.ladder ?? [] }, refusal);
     if (moved !== undefined) {
         return { run: { outcome: "carried", detail: `${failure} Moved on to ${moved.rung.provider}/${moved.rung.model} (run ${moved.run}).` }, failed: false };
+    }
+    if (refusal?.moving !== undefined) {
+        return { run: { outcome: "carried", detail: `${failure} Goes again now on another ${wake.ran.provider} account, still on ${wake.ran.model}.` }, failed: false };
     }
     if (refusal?.autoResume === "scheduled") {
         const when = refusal.nextAt === undefined ? "once the allowance reopens" : `at ${clock(refusal.nextAt)} UTC`;

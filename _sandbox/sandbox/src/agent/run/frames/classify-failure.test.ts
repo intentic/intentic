@@ -200,6 +200,18 @@ describe("a spent allowance", () => {
         expect(write).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", unmetered: true } });
     });
 
+    // 2026-12-16: filed under swe-2-flash-medium, Devin's weekly quota held that model alone, and the account read open
+    // for swe-1-6-slow and took the next turn to be refused again.
+    test("a spent allowance every model of the account shares is filed under no model", async () => {
+        const devin: ErrorFrame = { ...limit, message: "Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload." };
+        const [write] = (await classifyFailure(devin, context({ provider: "devin", model: "swe-2-flash-medium" }), answering({ way }))).writes;
+        expect(write).toMatchObject({ kind: "provider-refusal", provider: "devin", refusal: { kind: "limit", account: "acct" } });
+        expect(write?.kind === "provider-refusal" ? write.refusal : undefined).not.toHaveProperty("model");
+        // A provider whose models spend allowances of their own keeps the model the turn ran.
+        const [cursor] = (await classifyFailure(limit, context({ provider: "cursor", model: "composer-2.5" }), answering({ way }))).writes;
+        expect(cursor).toMatchObject({ kind: "provider-refusal", refusal: { kind: "limit", model: "composer-2.5" } });
+    });
+
     // 2026-10-15, -17, -19: each "send a request to your admin or try again at …" named the team plan's 5-hour window,
     // which the reading measured full. Filed as a credit no reading answers, the last held every Codex account a day.
     test("Codex's admin wording is a spent window a reading measures, with the reset the vendor named", async () => {

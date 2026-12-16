@@ -19,7 +19,7 @@ import type { AgentRequest } from "../../providers/agent-request.js";
 import { heldReopensAt } from "../../../conversations/actor/limit-booking.js";
 import type { Attribution } from "./frame-decorators.js";
 import { withClause } from "./frame-clause.js";
-import { routedTurn, throttleAsOutage } from "./limits/limit-cause.js";
+import { refusedModelOf, routedTurn, throttleAsOutage } from "./limits/limit-cause.js";
 import { dressedForMemory, type MemoryDeath } from "./memory-death.js";
 import { namedVerification } from "./verification-sentence.js";
 
@@ -202,7 +202,7 @@ const refusalWrites = (event: ErrorFrame, context: FailureContext, reopening: Re
         message: event.message,
         ...actor,
         ...opt("account", refusingAccount(provider, context.turn.harness, context.attribution.account)),
-        ...opt("model", model),
+        ...opt("model", refusedModelOf(provider, kind, model)),
         ...opt("resetsAt", kind === "limit" ? refusalReset(event, context, reopening) : undefined),
         // An admin's allowance no usage endpoint reads (Cursor's team spend limit): the refusal stands against every
         // reading (ProviderRefusal.unmetered). Codex's "send a request to your admin" is not one (failure-sentences.ts).

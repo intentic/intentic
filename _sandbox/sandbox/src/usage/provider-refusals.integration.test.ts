@@ -193,6 +193,22 @@ test("forgets a refusal no reading can answer after two hours where it named no 
     expect(Object.keys(await store.onFile()).sort()).toEqual(["claude", "cursor"]);
 });
 
+// 2026-12-16: Devin's "weekly usage quota has been exhausted", believed two hours, read the account open again every two
+// hours, and each new turn placed on it was refused while ten accounts beside it sat idle.
+test("believes a refusal no reading can answer for as long as the pool its words name runs", async () => {
+    const { store } = tempStore();
+    const weekly = "Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload.";
+    const daily = "Your daily usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload.";
+    await store.record("devin", refusal({ message: weekly, account: "spent-this-week", at: Date.now() - 6 * DAY }));
+    await store.record("devin", refusal({ message: daily, account: "spent-today", at: Date.now() - 20 * 60 * 60_000 }));
+    expect(((await store.onFile())["devin"] ?? []).map((filed) => filed.account).sort()).toEqual(["spent-this-week", "spent-today"]);
+    // Past the length its words named, each is forgotten like any other.
+    const { store: later } = tempStore();
+    await later.record("devin", refusal({ message: weekly, account: "spent-this-week", at: Date.now() - 7 * DAY - 60_000 }));
+    await later.record("devin", refusal({ message: daily, account: "spent-today", at: Date.now() - DAY - 60_000 }));
+    expect(await later.onFile()).toEqual({});
+});
+
 // A month is the longest cycle a plan sells (reset-sentences.ts), and a billing cycle's refusal names its reset weeks
 // out: Cursor's "for this billing cycle", a Codex monthly credit. Forgotten after a week, the account read ready again
 // with weeks of its cycle left, and the next turn placed on it was refused to learn it again; on a plan that publishes no

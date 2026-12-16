@@ -35,6 +35,11 @@ export interface ProviderTraits {
     readonly seatProbe: boolean;
     // Which account an unnamed pick lands on depends on the model, so an unnamed model is judged as the catalog's default.
     readonly placesByModel: boolean;
+    // Every model an account runs spends one allowance, and the provider publishes no reading that says so: a spent
+    // allowance refused on one model is spent on all of them, so its refusal is filed under no model. Filed under the
+    // model, Devin's "weekly usage quota has been exhausted" held only that model, and the account read open for its
+    // other one and took the next turn to be refused again (2026-12-16).
+    readonly oneAllowance: boolean;
     // How the budget planner sees its ready accounts: each one a child may be placed on, or one pool the gateway spends.
     readonly childPlacement: "per-account" | "pooled";
     // A loop of a translator provider that spends the provider's own default sign-in (held at its own door) rather than the
@@ -69,6 +74,7 @@ const plain = {
     thinkingToggle: false,
     seatProbe: false,
     placesByModel: false,
+    oneAllowance: false,
     childPlacement: "pooled",
     needsProject: false,
     refusesClaudeCodeMentions: false,
@@ -112,7 +118,7 @@ export const PROVIDER_TRAITS = {
     },
     gemini: { ...plain, translatorSignIn: "redirect", needsProject: true, refusesClaudeCodeMentions: true },
     cursor: { ...plain, hubAccount: true, placesByModel: true },
-    devin: { ...plain, hubAccount: true, pasteBack: "token" },
+    devin: { ...plain, hubAccount: true, oneAllowance: true, pasteBack: "token" },
     zai: { ...plain, hubAccount: true, openWeight: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },
     meta: { ...plain, hubAccount: true, destination: { hosts: ["api.meta.ai"], operator: "Meta Platforms", region: "US", thirdCountry: true } },
 } as const satisfies Record<NativeProvider, ProviderTraits>;

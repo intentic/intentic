@@ -6,6 +6,7 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 import { opt } from "../opt.js";
 import { type EntitlementHistory, memoryEntitlementHistory } from "./entitlement-history.js";
+import { namedPeriod } from "./reset-sentences.js";
 
 /* EVERY TIME A PROVIDER SAID NO, IN ONE LEDGER, at <historyRoot>/provider-refusals.json, outside the agent's reach.
    account-usage.ts holds polled headroom; this holds the moments a plan actually refused, which polling can't produce: a
@@ -83,6 +84,16 @@ const ENTITLEMENT_FOR_MS = 24 * HOUR_MS;
 // week stood against the spawn gate for an allowance back in three and a half hours (2026-10-15).
 const OBSERVED_FOR_MS = 2 * HOUR_MS;
 
+/* UNLESS ITS OWN WORDS SAY HOW LONG ITS POOL RUNS. "Your weekly usage quota has been exhausted" names no instant, but
+   it does say the pool reopens within the week. Believed two hours, that Devin account read open again every two hours,
+   and as the oldest connected of eleven it took the next new turn each time: refused at 13:49, 16:23, 18:23 and 19:23
+   on 2026-12-16, while ten accounts beside it had served nothing. Believed for the pool's length instead, never less
+   than two hours; a turn the account answers in the meantime still settles it at once. */
+const unreadHorizon = (refusal: ProviderRefusal): number => {
+    const period = namedPeriod(refusal.message);
+    return period === undefined ? OBSERVED_FOR_MS : Math.max(OBSERVED_FOR_MS, period * 1000);
+};
+
 // How long a refusal is believed when nothing settles or answers it first. Forgotten on read, not pruned on write.
 const horizon = (provider: string, refusal: ProviderRefusal): number => {
     if (refusal.kind === "entitlement" || refusal.byHand === true) {
@@ -91,7 +102,7 @@ const horizon = (provider: string, refusal: ProviderRefusal): number => {
     // SAFETY: a provider id is a string on the wire and in this file; reportsPlanLimits only tests membership.
     const unread = refusal.unmetered === true || !reportsPlanLimits(provider as AgentProvider);
     if (refusal.kind === "limit" && refusal.resetsAt === undefined) {
-        return unread ? OBSERVED_FOR_MS : WEEK_MS;
+        return unread ? unreadHorizon(refusal) : WEEK_MS;
     }
     const named = refusal.kind === "limit" && refusal.resetsAt !== undefined ? refusal.resetsAt * 1000 - refusal.at : 0;
     return Math.max(WEEK_MS, named);

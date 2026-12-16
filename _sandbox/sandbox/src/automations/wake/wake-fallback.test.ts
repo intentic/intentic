@@ -15,11 +15,18 @@ const SOL: ModelPin = { provider: "codex", model: "gpt-6.1-sol", effort: "medium
 const CURSOR_OPUS: ModelPin = { provider: "cursor", model: "claude-opus-5-5" };
 const LADDER = [SONNET, OPUS_48, SOL, CURSOR_OPUS];
 
-test("a wake opens answering a spent allowance itself where the sandbox would wait for a press", () => {
-    expect(wakePostures("wait")).toEqual({ limit: "resend", stopped: "retry" });
+test("a wake on an account it names opens answering a spent allowance itself where the sandbox would wait for a press", () => {
+    expect(wakePostures("wait", true)).toEqual({ limit: "resend", stopped: "retry" });
     // A sandbox already answering by itself is inherited as it stands.
-    expect(wakePostures("move")).toEqual({ stopped: "retry" });
-    expect(wakePostures("resend")).toEqual({ stopped: "retry" });
+    expect(wakePostures("move", true)).toEqual({ stopped: "retry" });
+    expect(wakePostures("resend", true)).toEqual({ stopped: "retry" });
+});
+
+// 2026-12-16: an x-grow wake refused by the one spent Devin account of eleven went down its ladder to Claude Haiku.
+test("a wake on an account the sandbox picked moves a spent allowance onto another of the provider's accounts first", () => {
+    expect(wakePostures("wait", false)).toEqual({ limit: "move", stopped: "retry" });
+    expect(wakePostures("resend", false)).toEqual({ limit: "move", stopped: "retry" });
+    expect(wakePostures("move", false)).toEqual({ stopped: "retry" });
 });
 
 test("the ladder answers a spent allowance with no resend booked, or one booked far off, and nothing else", () => {
@@ -29,6 +36,8 @@ test("the ladder answers a spent allowance with no resend booked, or one booked 
     expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", nextAt: (NOW + WAIT_FOR_RESEND_MS + 60_000) / 1000 }, NOW)).toBe(true);
     expect(movesOnward({ code: "agent-busy" }, NOW)).toBe(false);
     expect(movesOnward(undefined, NOW)).toBe(false);
+    // A move onto another account of the same rung is booked: the ladder waits for it.
+    expect(movesOnward({ code: "rate_limit", autoResume: "scheduled", moving: "sibling" }, NOW)).toBe(false);
 });
 
 test("only the rungs after the one that ran are candidates, in the ladder's order", () => {
@@ -104,6 +113,12 @@ test("a wake's ending names what happens next, and only a failure nothing carrie
     const booked = await wakeEnding(services, wake, "Out of allowance.", { code: "rate_limit", autoResume: "scheduled", nextAt });
     expect(booked).toEqual({ failed: false, run: { outcome: "carried", detail: `Out of allowance. Goes again at ${new Date(nextAt * 1000).toISOString().slice(11, 16)} UTC.` } });
     expect(await wakeEnding(services, wake, "The provider crashed.", { code: "agent-busy" })).toEqual({ run: { outcome: "error", detail: "The provider crashed." }, failed: true });
+    // A move booked onto another account of the rung it ran on: nothing steps down the ladder, and the run says so.
+    const sibling = await wakeEnding(services, wake, "Your weekly usage quota has been exhausted.", { code: "rate_limit", autoResume: "scheduled", moving: "sibling" });
+    expect(sibling).toEqual({
+        failed: false,
+        run: { outcome: "carried", detail: "Your weekly usage quota has been exhausted. Goes again now on another cursor account, still on claude-opus-4-8." },
+    });
     // Turned away for memory after waiting as long as it was this slot's run: a missed slot, never counted against it.
     expect(await wakeEnding(services, wake, "Sandbox memory is low.", { code: "sandbox-memory-low" })).toEqual({
         run: { outcome: "skipped", detail: "Sandbox memory is low. This slot was missed; the next runs at its own time." },

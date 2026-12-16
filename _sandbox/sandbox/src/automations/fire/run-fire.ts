@@ -530,8 +530,9 @@ export const runFire = async (
             // Who the turn acts for, and the fence it is born inside: the service's steward held to its profile.
             ...opt("runAs", runAs),
             ...opt("areas", standing?.areas),
-            // Nobody presses Send again on a wake: it answers a spent allowance or a stop itself (wake-fallback.ts).
-            postures: wakePostures((await services.sandboxSettings.get()).limitPolicy),
+            // Nobody presses Send again on a wake: it answers a spent allowance or a stop itself (wake-fallback.ts), on an
+            // account the sandbox picked by moving onto another of the provider's first.
+            postures: wakePostures((await services.sandboxSettings.get()).limitPolicy, account !== undefined),
         };
         // The detached run every daemon-started turn takes (a loop's iteration, a spawned child): held by the
         // conversation, so a window opening it attaches to the live rows instead of waiting on a record written only
