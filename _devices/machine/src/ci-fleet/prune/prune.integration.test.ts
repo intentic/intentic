@@ -20,6 +20,8 @@ const createdAt = (hoursAgo: number): string => `${new Date(NOW - hoursAgo * HOU
 interface Options {
     readonly containers?: string[][];
     readonly ingest?: boolean;
+    // A lease dockerd holds for an image operation in flight (a commit applying its diff), with no ingest left.
+    readonly leased?: boolean;
     readonly percent?: number;
     readonly runners?: FakeRunner[];
     readonly dryRun?: boolean;
@@ -34,6 +36,9 @@ const prune = async (options: Options = {}) => {
     const answer = (command: string, args: readonly string[]) => {
         if (command === "docker") {
             return args[0] === "container" && args[1] === "ls" ? exec(listing) : exec("");
+        }
+        if (command === "ctr" && args.includes("leases")) {
+            return exec(options.leased === true ? "769549500-m9rX\n" : "");
         }
         if (command === "ctr") {
             return exec(`REF\tSIZE\tAGE\n${options.ingest === true ? "tar-blobs/sha256/2fbb\t118558746\t47s\n" : ""}`);
@@ -92,6 +97,12 @@ test("images and build cache wait while docker is writing an image; volumes do n
     const writing = await prune({ ingest: true });
     expect(writing.calls.some((call) => /^(image|builder) prune/u.test(call))).toBe(false);
     expect(writing.calls).toContain("volume prune -f");
+    // A `docker commit` applying its diff has no ingest left, only dockerd's lease, which an image prune deletes
+    // (z440, 2026-12-16: build.sh's commit of the OS base rootfs failed with "failed to Lchown ...").
+    const committing = await prune({ leased: true });
+    expect(committing.calls.some((call) => /^(image|builder) prune/u.test(call))).toBe(false);
+    expect(committing.pass.lines).toContain("images and build cache: left for the next pass, docker is writing an image (a pull, load, build or commit)");
+    expect(committing.sys.calls).toContainEqual(["ctr", "-n", "moby", "leases", "ls", "-q", 'labels."moby/prune.images"']);
     const quiet = await prune();
     expect(quiet.calls).toContain("image prune -f --filter until=1h");
     expect(quiet.calls).toContain("builder prune -f --max-used-space 40GB");

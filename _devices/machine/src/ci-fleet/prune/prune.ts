@@ -71,20 +71,35 @@ const docker = async (run: PruneRun, args: readonly string[]): Promise<void> => 
     }
 };
 
-/** Whether containerd is writing content for docker right now. "Idle" only knows about CI jobs, but an image prune on
- *  the containerd image store takes the lease of ANY transfer in flight, CI's or not: at 2026-11-17 16:37:45 EST an idle
- *  pass on z440 took the lease of an `ic` sandbox move's 8.7 GB image load, which failed 47 s later ("commit failed:
- *  lease does not exist"). `ctr content active` lists every ingest not yet committed; a host without ctr, or on the
- *  classic image store, has nothing listed there and prunes as before. */
-const ingesting = async (run: Pick<PruneRun, "context">): Promise<boolean> => {
-    const active = await run.context.sys.run("ctr", ["-n", "moby", "content", "active"], { timeoutMs: CTR_ASK_MS });
-    return (
-        active.status !== 127 &&
-        active.stdout
-            .split(/\r?\n/u)
-            .slice(1)
-            .some((line) => line.trim() !== "")
-    );
+// What `ctr` printed, but its header (`content active` has one, `leases ls -q` none): whether anything is listed.
+const listsAny = (stdout: string, header: number): boolean =>
+    stdout
+        .split(/\r?\n/u)
+        .slice(header)
+        .some((line) => line.trim() !== "");
+
+/** Whether docker is writing an image right now. "Idle" only knows about CI jobs, but an image prune on the containerd
+ *  image store deletes the lease of ANY image operation in flight, CI's or not, and containerd then collects what the
+ *  operation was writing. Two places say one is under way, and the prune waits while either lists anything:
+ *  - `ctr content active`, every ingest not yet committed (a pull, a load, the diff a commit writes). At 2026-11-17
+ *    16:37:45 EST an idle pass on z440 took the lease of an `ic` sandbox move's 8.7 GB image load, which failed 47 s
+ *    later ("commit failed: lease does not exist").
+ *  - moby's own leases, labelled `moby/prune.images`: dockerd takes one for every commit, pull, load and import, and
+ *    `docker image prune` deletes exactly these. They outlast the ingest: a `docker commit` holds one while it applies
+ *    its diff to a new snapshot, with nothing left in `content active`. At 2026-12-16 07:12:02 EST an idle pass on z440
+ *    took build.sh's commit of the Intentic OS base rootfs that way, which failed 14 s later ("failed to apply diff:
+ *    failed to Lchown ... no such file or directory": the snapshot it was writing into was gone). One left behind by an
+ *    operation that was cancelled holds the prune off until it expires (dockerd gives them 8 hours), well inside
+ *    `forceAfterHours`.
+ *  A host without ctr, or on the classic image store, has nothing listed in either and prunes as before. */
+const writingImage = async (run: Pick<PruneRun, "context">): Promise<boolean> => {
+    const ctr = async (args: readonly string[]) => await run.context.sys.run("ctr", ["-n", "moby", ...args], { timeoutMs: CTR_ASK_MS });
+    const active = await ctr(["content", "active"]);
+    if (active.status !== 127 && listsAny(active.stdout, 1)) {
+        return true;
+    }
+    const leased = await ctr(["leases", "ls", "-q", 'labels."moby/prune.images"']);
+    return leased.status === 0 && listsAny(leased.stdout, 0);
 };
 
 /* -- every pass: nothing a running job can still be using --------------------------------------------------------
@@ -159,8 +174,8 @@ export const fullPassMode = (used: number, isIdle: boolean, sinceHours: number, 
 const stampPath = (run: PruneRun): string => join(run.context.config.stateDir, "prune-full-at");
 
 const pruneImagesAndCache = async (run: PruneRun, mode: FullPassMode): Promise<void> => {
-    if (mode !== "pressure" && (await ingesting(run))) {
-        run.record.say("images and build cache: left for the next pass, docker is writing an image (a pull, load or build)");
+    if (mode !== "pressure" && (await writingImage(run))) {
+        run.record.say("images and build cache: left for the next pass, docker is writing an image (a pull, load, build or commit)");
         return;
     }
     await docker(run, ["image", "prune", "-f", "--filter", "until=1h"]);
