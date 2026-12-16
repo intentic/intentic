@@ -5,5 +5,5 @@
 # tool-pins.mjs moves the pin behind the soak; packs.integration.test.ts holds it at or past the floor the daemon's
 # extension needs (built-in MCP, 0.99). --ignore-scripts: nothing in the package needs a postinstall.
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0 \
+    npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.10.0 \
     && pi --version
