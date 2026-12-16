@@ -9,7 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.ContextThemeWrapper
+import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -47,6 +49,18 @@ object WebHost {
     private val main = Handler(Looper.getMainLooper())
     private var view: WebView? = null
     private var wrapper: MutableContextWrapper? = null
+
+    // What a screen adds: the WebView under a plain cover in the canvas of the look. While no screen shows the page it
+    // keeps the last frame it drew, so a screen that sent it elsewhere showed that frame (Browsers, pressing
+    // Capabilities next) until the page had routed and drawn again. The cover is up from the ask to that drawing.
+    private var frame: FrameLayout? = null
+    private var cover: View? = null
+    private var covering: String? = null
+    private var heardSince = 0
+    private val uncoverLate = Runnable { uncover() }
+
+    // The route the page last said it drew, whichever screen showed it.
+    private var drawn: String? = null
 
     // The app's context in the app's theme, the page's context while no screen shows it. The WebView tells the page the
     // light it is in (`prefers-color-scheme`) from its context's theme (`isLightTheme`), and the application context
@@ -96,20 +110,23 @@ object WebHost {
         load(path)
     }
 
-    fun attach(screen: WebScreen): WebView {
+    /** The page for [screen] to add to its layout: the WebView in its frame, moved out of the screen that had it. */
+    fun attach(screen: WebScreen): View {
         val activity = screen.activity
         val page = view ?: make(activity.applicationContext).also { view = it }
         wrapper?.baseContext = activity
         light(page, activity)
-        (page.parent as? ViewGroup)?.removeView(page)
+        cover?.setBackgroundColor(activity.getColor(R.color.canvas))
+        val holder = frame!!
+        (holder.parent as? ViewGroup)?.removeView(holder)
         this.screen = screen
-        return page
+        return holder
     }
 
     fun detach(screen: WebScreen) {
         if (this.screen !== screen) return
         shown(false)
-        (view?.parent as? ViewGroup)?.removeView(view)
+        (frame?.parent as? ViewGroup)?.removeView(frame)
         wrapper?.baseContext = themed ?: screen.activity.applicationContext
         this.screen = null
     }
@@ -134,15 +151,57 @@ object WebHost {
             load(path)
             return
         }
+        coverFor(path)
         whenUp {
             adopt(sandboxOf(path)) {
                 // False for a screen the app draws (or a path the page refuses): the app shows it itself, as it would
                 // had the page handed it over.
                 run("window.intenticEmbed.open(${quoted(path)})") { answer ->
-                    if (answer != "true") Bridge.open(path)
+                    if (answer != "true") {
+                        uncover()
+                        Bridge.open(path)
+                    }
                 }
             }
         }
+    }
+
+    /** The page said it routed to [path]: once that route is drawn, the cover asked for it comes down. */
+    internal fun routed(path: String) {
+        drawn = path
+        val asked = covering ?: return
+        // The first route said in another place may be the page finishing the last one; a second is a redirect.
+        if (place(asked) != place(path) && ++heardSince < 2) return
+        val page = view ?: return uncover()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
+            WebViewCompat.postVisualStateCallback(page, 0L) { if (covering == asked) uncover() }
+        } else {
+            page.postOnAnimation { page.postOnAnimation { if (covering == asked) uncover() } }
+        }
+    }
+
+    // Up while the page moves to another place than the one it last drew; a route in the same place (a step inside
+    // Settings) moves under the reader's eyes as it does on the web. Never up for longer than [COVER_MS]: a route
+    // the page never reports (a redirect elsewhere) shows whatever it drew.
+    private fun coverFor(path: String) {
+        if (place(path) == drawn?.let(::place)) return uncover()
+        covering = path
+        heardSince = 0
+        cover?.visibility = View.VISIBLE
+        main.removeCallbacks(uncoverLate)
+        main.postDelayed(uncoverLate, COVER_MS)
+    }
+
+    private fun uncover() {
+        covering = null
+        cover?.visibility = View.GONE
+        main.removeCallbacks(uncoverLate)
+    }
+
+    // A route's place: its first segment and the sandbox it is of (`/capabilities?sandbox=a` is not `/capabilities?sandbox=b`).
+    private fun place(path: String): String {
+        val section = path.substringBefore('?').substringBefore('#').trim('/').substringBefore('/')
+        return "$section ${sandboxOf(path).orEmpty()}"
     }
 
     /** One step back inside the page; false when there is none, and the screen showing it should close. */
@@ -164,10 +223,13 @@ object WebHost {
         ready = false
         whenReady.clear()
         adopted.clear()
+        drawn = null
+        uncover()
     }
 
     private fun load(path: String) {
         val page = view ?: return
+        coverFor(path)
         loaded = true
         ready = false
         session(null) {
@@ -238,6 +300,11 @@ object WebHost {
 
     internal fun gone() {
         view = null
+        (frame?.parent as? ViewGroup)?.removeView(frame)
+        frame = null
+        cover = null
+        drawn = null
+        uncover()
         loaded = false
         ready = false
         adopted.clear()
@@ -256,7 +323,7 @@ object WebHost {
         val theme = themed ?: ContextThemeWrapper(app, R.style.Theme_Intentic).also { themed = it }
         val wrap = MutableContextWrapper(theme)
         wrapper = wrap
-        return WebView(wrap).apply {
+        return WebView(wrap).also { page -> framed(page, theme) }.apply {
             with(settings) {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -288,4 +355,23 @@ object WebHost {
             }
         }
     }
+
+    // The frame and its cover are made in the app's own context, as they outlive every screen that shows them. The
+    // cover takes the presses meant for the page it hides.
+    private fun framed(page: WebView, theme: Context) {
+        val match = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        val sheet = View(theme).apply {
+            setBackgroundColor(theme.getColor(R.color.canvas))
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = if (covering != null) View.VISIBLE else View.GONE
+        }
+        cover = sheet
+        frame = FrameLayout(theme).apply {
+            addView(page, match)
+            addView(sheet, FrameLayout.LayoutParams(match))
+        }
+    }
+
+    private const val COVER_MS = 1500L
 }

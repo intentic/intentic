@@ -87,6 +87,7 @@ internal object Bridge {
         when (val message = PageMessage.of(json)) {
             is PageMessage.Routed -> {
                 WebHost.up()
+                WebHost.routed(message.path)
                 WebHost.screen?.routed(message.path, message.title, message.canGoBack)
             }
             is PageMessage.Open -> open(message.path)

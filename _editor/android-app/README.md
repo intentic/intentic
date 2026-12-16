@@ -169,7 +169,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   each screen that shows it (`web/WebScreen.kt`): the shell's tabs and places, or `WebActivity` for what opens over a
   conversation (Changes, a page, a link). Only the first of them loads a page. While no screen shows it the WebView is
   paused (`WebView.onPause`, `WebHost.shown`): warmed and left running out of sight, the page asked the main thread for
-  a frame every vsync, 300 in 5 s on an idle board where the board itself drew 5. The page runs in `?embed=native` mode
+  a frame every vsync, 300 in 5 s on an idle board where the board itself drew 5. A screen that sends it to another place
+  covers it in the look's canvas until the page has routed there and drawn (`WebHost.coverFor`, at most 1.5 s): a
+  hidden WebView keeps the last frame it drew, so pressing Capabilities after Browsers flashed Browsers. The page runs in `?embed=native` mode
   (`_editor/web`: `app/environments/nativeApp.ts`, and `router/nativeHandoff.ts` for `intenticEmbed`), told the app's
   look in its address. Under the System look it follows the light the WebView reports (`prefers-color-scheme`), which
   a WebView takes from its context's theme (`isLightTheme`), so it is made in the app's theme rather than the
