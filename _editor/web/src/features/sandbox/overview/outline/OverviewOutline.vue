@@ -10,7 +10,7 @@ import { useTier } from "../../../../client/sandbox/useTier";
 import OverviewSettingRow from "../OverviewSettingRow.vue";
 import OverviewSettingsOutline from "./OverviewSettingsOutline.vue";
 import DiskOutline from "../storage/DiskOutline.vue";
-import { FIXED_VALUE, LIST, LIST_HEADING, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "../overviewLook";
+import { FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "../overviewLook";
 
 const t = useT();
 const sandbox = useSandbox();
@@ -33,15 +33,13 @@ const { canShip } = useTier();
             </div>
             <div :class="LISTS">
                 <section :class="LIST_SECTION">
-                    <h3 :class="LIST_HEADING">{{ t(`shared.settings`) }}</h3>
                     <dl :class="LIST">
                         <OverviewSettingsOutline />
                     </dl>
                 </section>
                 <section :class="[LIST_SECTION, LIST_SECTION_AFTER]">
-                    <h3 :class="LIST_HEADING">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
                     <dl :class="LIST">
-                        <OverviewSettingRow :label="t(`sandbox.sandboxOverview.runsOn`)">
+                        <OverviewSettingRow brief :label="t(`sandbox.sandboxOverview.runsOn`)">
                             <span :class="FIXED_VALUE"><span class="flex h-[1lh] items-center"><span class="skeleton block h-2.5 w-20" /></span></span>
                         </OverviewSettingRow>
                         <OverviewSettingRow stacked :label="t(`sandbox.sandboxOverview.sandboxUrl`)">

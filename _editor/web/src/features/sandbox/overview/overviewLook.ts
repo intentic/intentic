@@ -15,7 +15,6 @@ export const LISTS = `grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @3xl
 export const LIST_SECTION = `flex min-w-0 flex-col gap-2`;
 // The second list, ruled off from the first where they stand side by side.
 export const LIST_SECTION_AFTER = `@3xl:border-l @3xl:border-line-subtle @3xl:pl-6`;
-export const LIST_HEADING = `text-xs font-medium text-content`;
 export const LIST = `flex flex-col divide-y divide-line-subtle`;
 
 // The heading's fact chips (the image, the version): a mono chip, its parts coloured by the caller. Its geometry and its

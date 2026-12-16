@@ -11,6 +11,9 @@ defineProps<{
     // below that, where beside it the address broke mid-host. Until 2026-12-08 it stood over its value at every width,
     // a row's height spent on a wide card with the room to spare.
     stacked?: boolean;
+    // A value of a few words (a machine's name): beside its name from 18rem. At the 24rem a sentence with a switch needs,
+    // "Runs on" stood over "rog::wsl:archlinux" in the details column, 344px at the page's widest (2026-12-16).
+    brief?: boolean;
 }>();
 </script>
 
@@ -21,7 +24,13 @@ defineProps<{
     <div class="@container/setting flex min-w-0 flex-wrap items-start gap-x-3 py-1">
         <dt
             class="shrink-0 basis-full pt-1 text-xs text-subtle"
-            :class="stacked ? `@md/setting:w-28 @md/setting:basis-auto @md/setting:py-1` : `@sm/setting:w-28 @sm/setting:basis-auto @sm/setting:py-1`"
+            :class="
+                stacked
+                    ? `@md/setting:w-28 @md/setting:basis-auto @md/setting:py-1`
+                    : brief
+                      ? `@2xs/setting:w-28 @2xs/setting:basis-auto @2xs/setting:py-1`
+                      : `@sm/setting:w-28 @sm/setting:basis-auto @sm/setting:py-1`
+            "
         >
             <label v-if="labelFor" :for="labelFor" class="cursor-pointer">{{ label }}</label>
             <template v-else>{{ label }}</template>

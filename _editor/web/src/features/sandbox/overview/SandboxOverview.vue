@@ -33,7 +33,7 @@ import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
 import OverviewSettingsOutline from "./outline/OverviewSettingsOutline.vue";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_HEADING, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "./overviewLook";
+import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "./overviewLook";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
@@ -370,7 +370,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
             <!-- What the sandbox reports about itself, relayed via /info and never stored by the platform. Its one wait, the
                  first read, is the hub section's own (lazySection), which holds this page's last look until /info answers.
                  Two lists, told apart by what a reader does with them: what can be changed, where each value is itself
-                 the press that changes it, and what is only read. Side by side from 48rem, where the narrower one still
+                 the press that changes it, and what is only read. No heading over either: the rule between them and
+                 the rows' own names say which is which, and "Settings" / "Details" only pushed the rows down (2026-12-16). Side by side from 48rem, where the narrower one still
                  holds an address on one line; split at 36rem it was 12rem wide and broke the sandbox's URL mid-host
                  (2026-12-05), so under 48rem the details follow the settings in the same columns.
                  Drawn from the last answer while the sandbox is away too (the pane's frame says how old it is): hidden
@@ -380,8 +381,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 v-if="info?.image || installed || agentUrl"
                 :class="LISTS"
             >
-                <section :class="LIST_SECTION">
-                    <h3 :class="LIST_HEADING">{{ t(`shared.settings`) }}</h3>
+                <section :class="LIST_SECTION" :aria-label="t(`shared.settings`)">
                     <dl data-overview="settings" :class="LIST">
                         <Await :of="settingsLoaded" imprint="sandbox.overview.settings">
                             <template #fallback><OverviewSettingsOutline /></template>
@@ -422,8 +422,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                     </dl>
                 </section>
 
-                <section :class="[LIST_SECTION, LIST_SECTION_AFTER]">
-                    <h3 :class="LIST_HEADING">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
+                <section :class="[LIST_SECTION, LIST_SECTION_AFTER]" :aria-label="t(`sandbox.sandboxOverview.details`)">
                     <dl data-overview="details" :class="LIST">
                         <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
                         <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />

@@ -45,7 +45,7 @@ const press = (): void => {
 </script>
 
 <template>
-    <OverviewSettingRow data-overview="placement" :label="t(`sandbox.sandboxOverview.runsOn`)">
+    <OverviewSettingRow data-overview="placement" brief :label="t(`sandbox.sandboxOverview.runsOn`)">
         <button
             v-if="offer.kind === `offered`"
             ref="value"
