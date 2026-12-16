@@ -8,7 +8,7 @@ import { holdsAt } from "../store/record-revision.js";
 // An in-memory automations store so the fire route is testable without the fs.
 export const memoryAutomationsStore = (initial: AutomationRecord[] = []): AutomationsStore => {
     let automations = [...initial];
-    const upsertAt = async (automation: Automation, base: string | undefined): Promise<string> => {
+    const upsertAt: AutomationsStore["upsertAt"] = async (automation, base) => {
         const current = automations.find((existing) => existing.id === automation.id);
         holdsAt(current === undefined ? undefined : manifestEntry(current), base);
         const written = switchedTo(automation, automation.enabled);

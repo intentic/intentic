@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withTimeout } from "@intentic/base/async";
 import { keyringPaths } from "../address.js";
 import { type PassphraseNotice, WRONG_PROOF } from "../consent/consent.js";
 import { KEYRING_RESPONSES } from "../protocol.js";
@@ -422,6 +423,34 @@ test("a restarted service that wants a person is passed over without a box, unti
     } finally {
         before.close();
         await helper.stop();
+    }
+});
+
+test("the helper stops if shutdown begins before it waits for another request", async () => {
+    const doorFile = join(dir, "door.json");
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
+    const stop = new AbortController();
+    const gate = new ProofGate();
+    const helper = keepProving({
+        doorFile,
+        hands: person([]).hands,
+        gate,
+        log: (line) => {
+            if (line === "the person did not prove this session") {
+                stop.abort();
+            }
+        },
+        asked: () => undefined,
+        signal: stop.signal,
+    });
+    try {
+        await withTimeout(helper, 5000, "the helper stayed waiting after it was stopped");
+        expect(stop.signal.aborted).toBe(true);
+    } finally {
+        stop.abort();
+        gate.want();
+        service.close();
+        await helper;
     }
 });
 

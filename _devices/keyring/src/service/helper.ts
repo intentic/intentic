@@ -407,10 +407,9 @@ const tryDoor = async ({ doorFile, hands, gate, log, asked, onDoor }: Proving, l
 // answer next. Undefined once `signal` stopped it.
 const waitForNeed = async ({ doorFile, gate, log, retryMs = RETRY_MS, signal }: Proving, token: string | undefined): Promise<Look | undefined> => {
     const watching = watchDoor(doorFile, token, () => gate.restarted(), retryMs);
-    const stop = (): void => gate.restarted();
-    signal?.addEventListener("abort", stop, { once: true });
+    const unhook = whenAborted(signal, () => gate.restarted());
     const why = await gate.whenWanted();
-    signal?.removeEventListener("abort", stop);
+    unhook();
     watching.abort();
     if (signal?.aborted === true) {
         return undefined;

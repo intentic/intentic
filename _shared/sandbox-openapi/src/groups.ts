@@ -500,6 +500,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
             "The group with the widest job. The identity read is what the daemon says it is, including the routes it implements, which is the one call that tells a newer client what this sandbox can do. The event stream is the sandbox-wide live feed. The rest is the machinery an agent leaves running: terminals and their history, browsers, and the records of helpers it delegated to.",
     },
     {
+        name: "deviceBatches",
+        shelf: "daemon",
+        label: "Device sandbox batches",
+        summary: "Start, stop, restart or update several sandboxes on one connected computer",
+        description:
+            "The daemon runs one batch at a time per computer and reports each sandbox's result as it goes. List running batches or follow a batch from its first result, including for a few minutes after it finishes.",
+    },
+    {
         name: "browser",
         shelf: "daemon",
         label: "Browser tools",
