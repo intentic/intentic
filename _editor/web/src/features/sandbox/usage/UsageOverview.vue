@@ -77,6 +77,15 @@ const figureLabel = computed(() =>
           : t(`sandbox.usageOverview.tokens`),
 );
 
+// The figure's width in ems, read off its characters, so its size follows its length: the column is 15rem wide beside
+// the chart, and a six-digit cost has to fit it whole instead of ending in an ellipsis. Widths are Public Sans
+// semibold, tabular and tracked tight (0.675em a digit, 0.275em a separator, 0.3em the half-size "≥"), rounded up.
+const figureText = computed(() => formatMeasure(figure.value, measure));
+const figureEms = computed(() => {
+    const narrow = figureText.value.replace(/[^.,\s]/gu, ``).length;
+    return (figureText.value.length - narrow) * 0.69 + narrow * 0.29 + (floor.value ? 0.32 : 0);
+});
+
 const delta = computed(() => (previousTotals.value === undefined ? undefined : deltaPercent(figure.value, measureOf(previousTotals.value, measure))));
 // Arrowed, never colour alone; up is `warning` where it costs money, `danger` stays for real breakage.
 const deltaTone = (value: number | undefined, upIsCost: boolean): string =>
@@ -175,8 +184,14 @@ const pin = (index: number | undefined): void => {
                             <Icon name="times" class="text-2xs" />
                         </button>
                     </div>
-                    <div class="truncate text-[clamp(2.25rem,12cqi,3.25rem)] font-semibold leading-none tracking-tight text-content">
-                        <span v-if="floor" class="mr-1 align-top text-[0.5em] font-medium text-muted">≥</span>{{ formatMeasure(figure, measure) }}
+                    <!-- Its own container, so the size is the column's width over the figure's length, up to 3.25rem. -->
+                    <div class="@container/figure min-w-0">
+                        <div
+                            class="truncate font-semibold leading-none tracking-tight tabular-nums text-content"
+                            :style="{ fontSize: `min(3.25rem, ${(100 / figureEms).toFixed(2)}cqi)` }"
+                        >
+                            <span v-if="floor" class="mr-[0.1em] align-top text-[0.5em] font-medium text-muted">≥</span>{{ figureText }}
+                        </div>
                     </div>
                     <div class="flex min-h-4 flex-wrap items-baseline gap-x-1.5 text-2xs">
                         <template v-if="active !== undefined">
