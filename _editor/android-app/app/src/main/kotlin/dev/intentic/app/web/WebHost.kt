@@ -15,6 +15,9 @@ import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -370,6 +373,15 @@ object WebHost {
         frame = FrameLayout(theme).apply {
             addView(page, match)
             addView(sheet, FrameLayout.LayoutParams(match))
+            // Every screen that shows the page already keeps it clear of the system bars and the cutout. Told them as
+            // well, the page kept clear of them a second time (`env(safe-area-inset-bottom)`, ShellMobile.vue): a band
+            // the navigation bar's height, empty, along the foot of every place. The keyboard's insets still reach it.
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+                WindowInsetsCompat.Builder(insets)
+                    .setInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(), Insets.NONE)
+                    .setDisplayCutout(null)
+                    .build()
+            }
         }
     }
 

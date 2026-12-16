@@ -159,7 +159,8 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   Needs you in the web's sentences (`BarCounts.needs`), the open sandbox's other places (Terminal, Devices with how
   many computers are live, Browsers, Capabilities, Sandbox settings), This phone's Notifications (below), and the
   Account: the avatar's sheet's own places, drawn from the same list, the community marked as leaving the app. A place,
-  or a page a sheet opens, shows in the same WebView with the page's title over it and no bar. Back steps back through
+  or a page a sheet opens, shows in the same WebView with the page's title over it, the bar still under it (its tab picked, a tile's press
+  going there). Back steps back through
   a web page, then returns to Agents (from a place, to the tab it was opened over), and leaves the app from Agents; the
   leaving pane follows the predictive back gesture. The sheets, More and the WebView are built once the board's first
   frame has reached the screen, one at a time while the main thread is idle.
@@ -171,7 +172,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   paused (`WebView.onPause`, `WebHost.shown`): warmed and left running out of sight, the page asked the main thread for
   a frame every vsync, 300 in 5 s on an idle board where the board itself drew 5. A screen that sends it to another place
   covers it in the look's canvas until the page has routed there and drawn (`WebHost.coverFor`, at most 1.5 s): a
-  hidden WebView keeps the last frame it drew, so pressing Capabilities after Browsers flashed Browsers. The page runs in `?embed=native` mode
+  hidden WebView keeps the last frame it drew, so pressing Capabilities after Browsers flashed Browsers. The page is
+  told no system-bar insets (`WebHost.framed`): every screen showing it already pads for them, and the page padding
+  for them again left an empty band the navigation bar's height along its foot. The page runs in `?embed=native` mode
   (`_editor/web`: `app/environments/nativeApp.ts`, and `router/nativeHandoff.ts` for `intenticEmbed`), told the app's
   look in its address. Under the System look it follows the light the WebView reports (`prefers-color-scheme`), which
   a WebView takes from its context's theme (`isLightTheme`), so it is made in the app's theme rather than the

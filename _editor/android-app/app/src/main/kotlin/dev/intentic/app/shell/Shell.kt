@@ -34,8 +34,9 @@ import dev.intentic.app.web.WebScreen
  * The signed-in app (redesign area 3): the root screens over the bottom bar, in the one activity. Agents is the board;
  * Workspace, Messages and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
  * route change inside the page (no activity, no reload, the board's list alive under it); More is native. A web place
- * opened from More or a sheet (Terminal, Settings, Add sandbox) shows in the same WebView with the page's title over it
- * and no bar; its Back steps back through the page, then returns to the tab it came from. Back on a tab steps back
+ * opened from More or a sheet (Terminal, Settings, Add sandbox) shows in the same WebView with the page's title over it,
+ * the bar still under it with the tab it was opened over picked; its Back steps back through the page, then returns to
+ * the tab it came from, and a tile's press goes to that tab. Back on a tab steps back
  * through its page, then returns to Agents; on Agents it is the system's, which leaves the app. Leaving a tab or a place
  * is shown as the predictive back gesture runs.
  */
@@ -127,10 +128,10 @@ class Shell(
         addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         bar.picked(tab)
-        // The web pane under the status bar; along the foot only on a place, where no bar takes the gesture area.
+        // The web pane under the status bar and inside the sides; the bar under it takes the foot.
         ViewCompat.setOnApplyWindowInsetsListener(webPane) { _, insets ->
             bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            padWeb(insets.isVisible(WindowInsetsCompat.Type.ime()))
+            padWeb()
             insets
         }
     }
@@ -235,7 +236,6 @@ class Shell(
         place = Place(full, title)
         placeTitle.text = title
         placeBar.visibility = VISIBLE
-        bar.wanted = false
         canGoBack = false
         show()
         showWeb(full)
@@ -263,7 +263,6 @@ class Shell(
     private fun closePlace(then: Tab = tab) {
         place = null
         placeBar.visibility = GONE
-        bar.wanted = true
         canGoBack = false
         tab = then
         show()
@@ -281,7 +280,7 @@ class Shell(
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
         if (place == null && tab.web) showWeb(routes[tab] ?: root(tab))
         bar.picked(tab)
-        padWeb(false)
+        padWeb()
         back.isEnabled = place != null || tab != Tab.AGENTS
         watch()
     }
@@ -312,10 +311,7 @@ class Shell(
             stage.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
 
-    private fun padWeb(typing: Boolean) {
-        val foot = if (place != null && !typing) bars.bottom else 0
-        webPane.setPadding(bars.left, bars.top, bars.right, foot)
-    }
+    private fun padWeb() = webPane.setPadding(bars.left, bars.top, bars.right, 0)
 
     private fun leaving(): Boolean = !canGoBack || (place == null && !tab.web)
 

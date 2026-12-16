@@ -72,13 +72,6 @@ class BottomBar(private val ui: Ui, private val pick: (Tab) -> Unit) : LinearLay
     private var counts: BarCounts? = null
     private var typing = false
 
-    /** Off on a screen that is no root (a web place), where Back is the way out. The keyboard puts it away as well. */
-    var wanted = true
-        set(value) {
-            field = value
-            showOrHide()
-        }
-
     init {
         orientation = HORIZONTAL
         background = BarFace(ui)
@@ -96,7 +89,7 @@ class BottomBar(private val ui: Ui, private val pick: (Tab) -> Unit) : LinearLay
     }
 
     private fun showOrHide() {
-        val visibility = if (wanted && !typing) VISIBLE else GONE
+        val visibility = if (typing) GONE else VISIBLE
         if (this.visibility != visibility) this.visibility = visibility
     }
 
