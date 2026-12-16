@@ -25,6 +25,7 @@ test("a full-powers card gets the whole turn tree, writable, spawn allowed, and 
     const plan = jsExecutionPlanOf(roleWith({}), TREE, ENV);
     expect(plan).toEqual({
         cwd: "/work/app",
+        root: "/work",
         env: ENV,
         readRoots: ["/work", tmpdir(), ...RECORD_READ_ROOTS],
         writeRoots: ["/work"],

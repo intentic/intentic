@@ -170,6 +170,28 @@ const sessionTokens = async (agentDir: string): Promise<TokenSplit | undefined> 
     return all.length === 0 ? undefined : { input: sum((x) => x.input), cacheRead: sum((x) => x.cacheRead), cacheWrite: sum((x) => x.cacheWrite), output: sum((x) => x.output) };
 };
 
+// Harbor's own Claude Code files a run at its stream's first result. A run the CLI woke again (a background command's
+// notification, a Monitor) has one result each time, each the session's running total, so the last and largest is the
+// run's: crack-7z-hash was filed at $0.40 of its $0.79 (2026-12-15), and read as cheaper than the arms it beat.
+const streamCostOf = async (agentDir: string): Promise<number | undefined> => {
+    // An arm other than Harbor's Claude Code has no such stream, and its own cost stands.
+    const text = await readCappedLog(join(agentDir, "claude-code.txt")).catch(undefinedIfMissing);
+    let most: number | undefined;
+    for (const line of (text ?? "").split("\n").filter((row) => row.includes('"result"') && row.includes("total_cost_usd"))) {
+        let event: { type?: string; total_cost_usd?: unknown };
+        try {
+            event = JSON.parse(line);
+            // allow(silent-catch): a line cut off as a stopped CLI was writing it is no result; the others still are.
+        } catch {
+            continue;
+        }
+        if (event.type === "result" && typeof event.total_cost_usd === "number") {
+            most = Math.max(most ?? 0, event.total_cost_usd);
+        }
+    }
+    return most;
+};
+
 // What a trial spent: as the agent reported it, or, stopped at the limit, as its session logs say, unpriced, since only
 // the CLI's result prices a turn (the daemon files a stopped one's tokens with no cost; Intentic's read $0 that way).
 // FreeHand prices each call as it comes back, so its cost holds at the limit too.
@@ -178,7 +200,10 @@ const spendOf = async (result: TrialResult, stopped: boolean, agentDir: string):
     const logged = stopped ? await sessionTokens(agentDir) : undefined;
     if (logged === undefined) {
         const priced = !stopped || isFreehand(agent?.metadata);
-        return { costUsd: priced ? (agent?.cost_usd ?? undefined) : undefined, inputTokens: agent?.n_input_tokens ?? undefined, outputTokens: agent?.n_output_tokens ?? undefined, weightedTokens: weightedOf(agent) };
+        const reported = agent?.cost_usd ?? undefined;
+        const streamed = priced ? await streamCostOf(agentDir) : undefined;
+        const costUsd = priced ? (streamed === undefined ? reported : Math.max(reported ?? 0, streamed)) : undefined;
+        return { costUsd, inputTokens: agent?.n_input_tokens ?? undefined, outputTokens: agent?.n_output_tokens ?? undefined, weightedTokens: weightedOf(agent) };
     }
     return { costUsd: undefined, inputTokens: logged.input + logged.cacheRead + logged.cacheWrite, outputTokens: logged.output, weightedTokens: weightedTokens(logged) };
 };

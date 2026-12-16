@@ -364,7 +364,10 @@ class BareClaudeBridgedAgent(_BridgedAgent):
 
     def _image(self) -> str:
         options: BridgedOptions = self.options  # type: ignore[assignment]
-        return options.image or "ademark-bare-cli:2.1.332"
+        # harbor-arms.ts names the image for the CLI the sandbox image bundles; a default here would run another version.
+        if not options.image:
+            raise ValueError("claude-code-bridged needs its image (harbor-arms.ts passes ademark-bare-cli:<version>)")
+        return options.image
 
     async def _prepare(self, folder: Path) -> None:
         options: BridgedOptions = self.options  # type: ignore[assignment]

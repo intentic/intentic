@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { insideRel } from "@intentic/base/contained";
 import { sdk } from "../engines/claude-sdk.js";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
@@ -39,6 +40,24 @@ export const formatJsResult = (result: JsRunResult, timeoutSeconds: number): str
     return `${parts.length === 0 ? "(no output)" : parts.join("\n")}\n${status}`;
 };
 
+// A root as the description names it: the turn's own tree and the folders in it relative to it, the rest (tmp, the
+// records) as they are. The description is a tool definition, and the tools open every request's cached prefix: with
+// the checkout's path in it, each conversation not checked out at /work wrote its whole opening prompt to the cache
+// afresh (2026-12-15, Harbor on a host without mount namespaces: about 19K tokens a conversation, read 0; at /work the
+// same opening read 14K), and each refused attempt of a safety fallback paid it again.
+const rootName = (root: string, plan: JsExecutionPlan): string => {
+    if (plan.root === undefined) {
+        return root;
+    }
+    const inside = insideRel(plan.root, root);
+    if (inside === undefined) {
+        return root;
+    }
+    return inside === "" ? "the workspace" : `the workspace's ${inside}/`;
+};
+
+const rootsNamed = (roots: readonly string[], plan: JsExecutionPlan): string => roots.map((root) => rootName(root, plan)).join(", ");
+
 // Exported for the tests that pin its honesty: what a scoped plan promises must be what js-runtime enforces.
 export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `Run a JavaScript program in the workspace: the code execution mode, a peer of the shell. ` +
@@ -46,10 +65,10 @@ export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `${
         plan.readRoots.length === 0
             ? "This session's scripts have NO filesystem access. "
-            : `Reads are allowed under ${plan.readRoots.join(", ")}; ${
+            : `Reads are allowed under ${rootsNamed(plan.readRoots, plan)}; ${
                   plan.writeRoots.length === 0
                       ? "nothing on disk may be changed: writes are refused by the runtime itself. "
-                      : `writes under ${plan.writeRoots.join(", ")}. `
+                      : `writes under ${rootsNamed(plan.writeRoots, plan)}. `
               }`
     }${
         plan.allowSpawn

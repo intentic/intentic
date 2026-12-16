@@ -80,6 +80,33 @@ describe("report on two runs of one arm", () => {
     });
 });
 
+describe("report on Harbor's own Claude Code", () => {
+    it("files a run the CLI woke again at its last result, the session's running total", async () => {
+        // As crack-7z-hash's run left it (2026-12-15): Harbor took the first of three results, $0.40 of $0.79.
+        await trial("r-claude-code", "crack-7z-hash__a", {
+            task_name: "terminal-bench/crack-7z-hash",
+            verifier_result: { rewards: { reward: 1 } },
+            agent_result: { cost_usd: 0.4, n_input_tokens: 100, n_cache_tokens: 0, n_output_tokens: 10, metadata: null },
+        });
+        const stream = [
+            { type: "system", subtype: "init" },
+            { type: "result", subtype: "success", total_cost_usd: 0.4 },
+            { type: "assistant", message: { content: [{ type: "text", text: 'a "result" with total_cost_usd: 9 in prose' }] } },
+            { type: "result", subtype: "success", total_cost_usd: 0.61 },
+            { type: "result", subtype: "success", total_cost_usd: 0.79 },
+        ];
+        await writeFile(join(jobs, "r-claude-code", "crack-7z-hash__a", "agent", "claude-code.txt"), stream.map((event) => `${JSON.stringify(event)}\n`).join(""));
+        await trial("r-claude-code", "fix-git__b", {
+            task_name: "terminal-bench/fix-git",
+            verifier_result: { rewards: { reward: 1 } },
+            agent_result: { cost_usd: 0.15, n_input_tokens: 100, n_cache_tokens: 0, n_output_tokens: 10, metadata: null },
+        });
+        const table = (await report(jobs, ["r"], ["claude-code"])).split("\n");
+        expect(table).toContain("| crack-7z-hash | pass $0.79 |");
+        expect(table).toContain("| fix-git | pass $0.15 |");
+    });
+});
+
 afterAll(async () => {
     await rm(jobs, { recursive: true, force: true });
 });

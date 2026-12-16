@@ -17,6 +17,9 @@ import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
 export interface JsExecutionPlan {
     // Where the script runs: the role's start folder when the card names one, else the turn's root.
     readonly cwd: string;
+    // The turn's root as the agent sees it. The tool's description names the roots under it relative to it, so the
+    // description reads the same in every conversation's checkout (js-tool.ts jsToolDescription).
+    readonly root?: string;
     // Same environment the shell gets: role-filtered connector credentials, the extension PATH.
     readonly env: Readonly<Record<string, string>>;
     // Directory roots reads are granted under; empty means no filesystem at all (role files "none").
@@ -55,6 +58,7 @@ export const jsExecutionPlanOf = (
     const roots = role.fence === undefined ? [tree.root] : folders;
     return {
         cwd: tree.cwd,
+        root: tree.root,
         env,
         readRoots: powers.files === "none" ? [] : [...roots, tmpdir(), ...(powers.shell && role.fence === undefined ? RECORD_READ_ROOTS : [])],
         writeRoots: powers.files === "write" ? roots : [],

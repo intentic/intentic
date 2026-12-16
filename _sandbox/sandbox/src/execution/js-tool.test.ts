@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { JsExecutionPlan } from "./js-runtime.js";
 import { formatJsResult, jsToolDescription } from "./js-tool.js";
 import { JS_SERVER_NAME, JS_TOOL_NAME } from "../seams/js-tool-names.js";
@@ -46,4 +48,20 @@ test("the description tells the truth the plan enforces", () => {
     for (const text of [open, fenced, noFs]) {
         expect(text).toContain("{{secret:name}}");
     }
+});
+
+// The description opens every request's cached prefix: a checkout's own path in it made each conversation checked out
+// outside /work write its whole opening prompt afresh. Its tree and the folders in it are named relative to it.
+test("the description is the same in every conversation's checkout", () => {
+    const worktree = (name: string): string => join(HISTORY_ROOT, "worktrees", name);
+    const at = (root: string, fence: readonly string[] = [root]): string =>
+        jsToolDescription({ cwd: root, root, env: {}, readRoots: [...fence, "/tmp", join(HISTORY_ROOT, "logs")], writeRoots: fence, allowSpawn: true });
+    expect(at(worktree("harbor-a"))).toBe(at(worktree("harbor-b")));
+    expect(at(worktree("harbor-a"))).toBe(at(WORKSPACE_ROOT));
+    expect(at(WORKSPACE_ROOT)).toContain(`Reads are allowed under the workspace, /tmp, ${join(HISTORY_ROOT, "logs")}; writes under the workspace.`);
+
+    const fenced = at(worktree("harbor-a"), [join(worktree("harbor-a"), "app"), join(worktree("harbor-a"), "libs/shared")]);
+    expect(fenced).toBe(at(WORKSPACE_ROOT, [join(WORKSPACE_ROOT, "app"), join(WORKSPACE_ROOT, "libs/shared")]));
+    expect(fenced).toContain("writes under the workspace's app/, the workspace's libs/shared/.");
+    expect(fenced).not.toContain("harbor-a");
 });

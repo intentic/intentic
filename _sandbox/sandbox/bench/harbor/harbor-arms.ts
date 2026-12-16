@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { opt } from "../../src/opt.js";
 
 // The arms harbor-bench.ts runs, and what each one's Harbor job is given: kept apart from the script so the job config
@@ -6,8 +9,13 @@ import { opt } from "../../src/opt.js";
 export const HARBOR = "harbor==0.27.0";
 const MODEL = "anthropic/claude-opus-5-5";
 export const EFFORT = "high";
-// Claude Code's version in the sandbox image the Intentic arm runs, so the Claude Code arms run the same harness underneath.
-export const CLAUDE_VERSION = "2.1.332";
+// Claude Code's version in the sandbox image the Intentic arm runs, so the Claude Code arms run the same harness underneath:
+// the CLI this checkout's agent SDK bundles, read rather than pinned. A pin of 2.1.332 outlived the image's move to 2.1.346
+// (2026-12-15), and the two part where a run shows it: on a safety stop 2.1.346 asks the refused model once more before
+// it falls back, which Intentic paid and the Claude Code arms did not.
+export const CLAUDE_VERSION: string = JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"))), "package.json"), "utf8"),
+).claudeCodeVersion;
 // FreeHand (github.com/microsoft/FreeHand, arXiv 2612.02442) at the commit the arm was built against. Its Harbor adapter
 // imports Harbor, so it is installed beside the pinned Harbor (`uvx --with`), from the commit's archive.
 export const FREEHAND_COMMIT = "1ac2ba45d915e765b5ad701dcc50dddd1ba31b7d";
