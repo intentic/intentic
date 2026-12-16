@@ -1655,6 +1655,17 @@ jobs:
         with:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The hosted runner's docker config has carried Docker Hub credentials that Docker Hub refuses ("401 incorrect
+      # username or password" on the `# syntax=docker/dockerfile:1` pull), and a refused credential fails a pull that
+      # anonymously would succeed. This job pulls only public images from Docker Hub, so it pulls them anonymously.
+      # Prints which registries the config names (never a secret), then logs out of Docker Hub only; ghcr.io stays.
+      - name: Drop the runner's Docker Hub credentials
+        shell: bash
+        run: |
+          cfg="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          [ -f "$cfg" ] && jq -c '{auths: ((.auths // {}) | keys), credsStore, credHelpers}' "$cfg" || true
+          docker logout || true
+          docker logout docker.io || true
       - run: pnpm install --frozen-lockfile
       - run: bash _tools/scripts/image/prepare-image-trees.sh
       - run: TAGS="latest sha-${GITHUB_SHA::8}" ARCH_SUFFIX=-arm64 IMAGES=sandbox bash _tools/scripts/image/publish-images.sh
