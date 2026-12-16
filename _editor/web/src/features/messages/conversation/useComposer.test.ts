@@ -4,14 +4,19 @@ import { unstubbed } from "@intentic/testing";
 import { nextTick } from "vue";
 import { inSetup, provided } from "../../../testing/inSetup";
 import { MESSAGES_API, type MessagesApi, type S2sMessageSendInput } from "../../../models/messages/messagesApi";
-import { type ComposerTarget, base64Of, filesProblem, useComposer } from "./useComposer";
+import { forgetOperations, operationAt, useOperation } from "../../../workbench/operations/operations";
+import { type ComposerTarget, base64Of, filesProblem, resendKey, resendMessage, useComposer } from "./useComposer";
 
 // One message being written: held to the drops' limits before anything is sent, its files carried as base64 under their
 // own names, a reply sent into its thread without a subject of its own, and the draft cleared only once the outbox took it.
+// The send is the ledger's, so a composer that goes away mid-send (the reader looking at another contact) loses nothing:
+// the draft still empties, and the composer opened next shows the send going, then how it ended.
 
 const THREAD = `t-research`;
 
-const composerWith = (answer: (message: S2sMessageSendInput) => S2sMessageSendOutcome, target: ComposerTarget = { to: `c-research`, thread: undefined }, draft?: string) => {
+type Answer = (message: S2sMessageSendInput) => S2sMessageSendOutcome | Promise<S2sMessageSendOutcome>;
+
+const apiAnswering = (answer: Answer) => {
     const sent: S2sMessageSendInput[] = [];
     const api = unstubbed<MessagesApi>(`messages`, {
         send: async (message) => {
@@ -19,9 +24,25 @@ const composerWith = (answer: (message: S2sMessageSendInput) => S2sMessageSendOu
             return answer(message);
         },
     });
-    const { result } = inSetup(() => useComposer(target, draft), { provides: [provided(MESSAGES_API, api)] });
-    return { composer: result, sent };
+    return { api, sent };
 };
+
+const composerWith = (answer: Answer, target: ComposerTarget = { to: `c-research`, thread: undefined }, draft?: string) => {
+    const { api, sent } = apiAnswering(answer);
+    const { result, stop } = inSetup(() => useComposer(target, draft), { provides: [provided(MESSAGES_API, api)] });
+    return { composer: result, sent, stop };
+};
+
+// An answer this test gives by hand, so a send can be left out while composers come and go.
+const later = (): { promise: Promise<S2sMessageSendOutcome>; resolve: (outcome: S2sMessageSendOutcome) => void } => {
+    let resolve!: (outcome: S2sMessageSendOutcome) => void;
+    const promise = new Promise<S2sMessageSendOutcome>((yes) => {
+        resolve = yes;
+    });
+    return { promise, resolve };
+};
+
+afterEach(() => forgetOperations());
 
 const queued = (): S2sMessageSendOutcome => ({ state: `queued`, id: `0190a5b2-0000-7000-8000-000000000001`, thread: THREAD });
 
@@ -64,6 +85,78 @@ it(`keeps an unsent draft and its files for the next composer of the same name, 
     await back.composer.send();
     await nextTick();
     expect(composerWith(queued, undefined, `box/c-research`).composer.text.value).toBe(``);
+});
+
+it(`goes on with a send whose composer went away: the draft empties once taken, and a composer opened meanwhile shows it going`, async () => {
+    const answer = later();
+    const first = composerWith(() => answer.promise, undefined, `box/c-away`);
+    first.composer.text.value = `See you at ten`;
+    const pressed = first.composer.send();
+    // The reader looks at another contact: the composer that pressed Send goes with its conversation.
+    first.stop();
+    const back = composerWith(queued, undefined, `box/c-away`);
+    expect([back.composer.sending.value, back.composer.text.value]).toEqual([true, `See you at ten`]);
+    // Send pressed again on the words still going sends nothing more.
+    expect(await back.composer.send()).toBeUndefined();
+    answer.resolve(queued());
+    expect(await pressed).toEqual({ state: `queued`, thread: THREAD });
+    expect([back.composer.sending.value, back.composer.text.value, back.composer.result.value]).toEqual([false, ``, { state: `queued`, thread: THREAD }]);
+    expect([first.sent.length, back.sent.length]).toEqual([1, 0]);
+    // Coming back once more finds nothing to send twice.
+    expect(composerWith(queued, undefined, `box/c-away`).composer.text.value).toBe(``);
+});
+
+it(`keeps how a send ended with no composer open for the one that opens next`, async () => {
+    const asked = later();
+    const first = composerWith(() => asked.promise, undefined, `box/c-guarded`);
+    first.composer.text.value = `Can we talk?`;
+    const pressed = first.composer.send();
+    first.stop();
+    asked.resolve({ state: `asked`, reason: `Held for a person's yes.`, needId: `need-1` });
+    await pressed;
+    const back = composerWith(queued, undefined, `box/c-guarded`);
+    expect(back.composer.result.value).toEqual({ state: `asked`, reason: `Held for a person's yes.` });
+    // Not taken, so the words are still there.
+    expect(back.composer.text.value).toBe(`Can we talk?`);
+
+    const broken = composerWith(
+        () => {
+            throw new Error(`outbox unreachable`);
+        },
+        { to: `c-broken`, thread: undefined },
+        `box/c-broken`,
+    );
+    broken.composer.text.value = `Hello`;
+    const failing = broken.composer.send();
+    broken.stop();
+    expect(await failing).toBeUndefined();
+    const again = composerWith(queued, { to: `c-broken`, thread: undefined }, `box/c-broken`);
+    expect([again.composer.failure.value?.title, again.composer.failure.value?.detail, again.composer.text.value]).toEqual([`Couldn't send`, `outbox unreachable`, `Hello`]);
+});
+
+it(`keeps words typed while the send was out, as the next message`, async () => {
+    const answer = later();
+    const { composer } = composerWith(() => answer.promise, undefined, `box/c-typing`);
+    composer.text.value = `First thought`;
+    const pressed = composer.send();
+    composer.text.value = `First thought, and a second`;
+    answer.resolve(queued());
+    await pressed;
+    expect(composer.text.value).toBe(`First thought, and a second`);
+});
+
+it(`sends an undelivered message's words again once, however often Send again is pressed, and remembers it went`, async () => {
+    const answer = later();
+    const { api, sent } = apiAnswering(() => answer.promise);
+    const message = { id: `m-undelivered`, contact: `c-research`, thread: THREAD, text: `Still there?` };
+    const pressed = resendMessage(api, message);
+    expect(await resendMessage(api, message)).toBeUndefined();
+    answer.resolve(queued());
+    expect((await pressed)?.value).toEqual(queued());
+    // Read and left (the conversation shown, then another), it is still known to have gone: no second go is offered.
+    inSetup(() => useOperation(resendKey(`m-undelivered`))).stop();
+    expect(operationAt(resendKey(`m-undelivered`))?.state).toBe(`done`);
+    expect(sent).toEqual([{ to: `c-research`, thread: THREAD, text: `Still there?`, files: [] }]);
 });
 
 it(`sends nothing with no contact, no words and no files`, async () => {

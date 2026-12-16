@@ -15,6 +15,9 @@ import EditPicker from "./EditPicker.vue";
 import PersonCard from "./PersonCard.vue";
 import ReachPicker from "./ReachPicker.vue";
 import { useRoleReach } from "./useRoleReach";
+import { personWriteKey } from "./parts/useRosterWrites";
+import { autosaveOf, flushAutosave } from "../../../workbench/autosave/autosave";
+import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
 import { useT } from "@intentic/ui/i18n";
 
 // ONE PERSON'S ACCESS, opened under their tile: first whether they manage the sandbox (full access, every answer below at
@@ -40,7 +43,7 @@ const {
     email: string;
     // Whether their invite is still out, for the line under the address and its Resend.
     pending: boolean;
-    // What the daemon holds for them, read once when the panel opens.
+    // What the daemon holds for them, as it holds it now: the panel opens on it, and follows it where it was not changed here.
     initial: AccessDraft;
     busy?: boolean;
     notice?: NoticeModel | undefined;
@@ -72,40 +75,46 @@ const set = (change: Partial<AccessDraft>): void => {
 
 const { namesOf } = useRoleReach();
 const problem = computed(() => draftProblem(draft.value, namesOf(draft.value.see).length));
-// Whether what is on screen is not yet what the daemon holds, compared as the grant each would send.
-const saved = ref(JSON.stringify(draftGrant(email, initial)));
-const dirty = computed(() => JSON.stringify(draftGrant(email, draft.value)) !== saved.value);
 
-// Debounced, since several flips or a few ticks are one intent, not one write each.
-const DEBOUNCE_MS = 600;
-let timer: ReturnType<typeof setTimeout> | undefined;
-const flush = (): void => {
-    timer = undefined;
-    if (problem.value !== undefined || !dirty.value) {
+// Each change is handed on as it is made; the wait that makes a run of clicks one write, the write and what it came to
+// are the app's, under this person's key (useRosterWrites, workbench/autosave/autosave.ts), and outlive this panel. Saved
+// is read from there, so it is the sandbox's answer, never the moment the write was asked for; a refusal stays said,
+// this panel opened again included, until the next change, which is its retry.
+const written = computed(() => autosaveOf(personWriteKey(email)));
+// The grant last handed on, so a change that comes back to it (a switch flipped twice) sends nothing new.
+let handed = JSON.stringify(draftGrant(email, initial));
+watch(draft, () => {
+    const grant = JSON.stringify(draftGrant(email, draft.value));
+    if (problem.value !== undefined || (grant === handed && written.value === undefined)) {
         return;
     }
-    saved.value = JSON.stringify(draftGrant(email, draft.value));
+    handed = grant;
     emit(`save`, email, draft.value);
-};
-watch(draft, () => {
-    clearTimeout(timer);
-    timer = problem.value === undefined && dirty.value ? setTimeout(flush, DEBOUNCE_MS) : undefined;
 });
-// A refused save leaves the draft standing as unsaved, so a retry is the next change rather than a lost one.
+// Closing the panel sends what still waits at once rather than a moment later.
+onBeforeUnmount(() => void flushAutosave(personWriteKey(email)));
+
+// The daemon's row the draft stands on: the one it opened on, moved whenever the roster brings this person back changed.
+// Every save sends their whole grant from the draft, so a draft left as it opened would hand back, at the next change
+// here, what another manager, a second window or an agent changed meanwhile. The answers this panel has not changed
+// follow the roster (workbench/autosave/rebase.ts); the ones it changed keep their value. The roster holding the row
+// already, only what this panel changed on top of it is left to hand on: a draft that only followed it hands on
+// nothing, and one carrying a change of its own hands it on again, rebased, in place of the write still waiting.
+let base = initial;
 watch(
-    () => notice,
-    (now) => {
-        if (now !== undefined) {
-            saved.value = JSON.stringify(draftGrant(email, initial));
+    () => initial,
+    (stored) => {
+        if (sameDraft(stored, base)) {
+            return;
+        }
+        const moved = rebasedDraft(stored, base, draft.value);
+        base = stored;
+        handed = JSON.stringify(draftGrant(email, stored));
+        if (!sameDraft(moved, draft.value)) {
+            draft.value = moved;
         }
     },
 );
-onBeforeUnmount(() => {
-    if (timer !== undefined) {
-        clearTimeout(timer);
-        flush();
-    }
-});
 
 // What the panel says of its own state, beside the address: held back, on its way, or what the daemon holds.
 interface SaveStatus {
@@ -113,10 +122,10 @@ interface SaveStatus {
     readonly tone: `muted` | `success` | `warning`;
 }
 const status = computed((): SaveStatus => {
-    if (problem.value !== undefined || notice !== undefined) {
+    if (problem.value !== undefined || notice !== undefined || written.value?.state === `failed`) {
         return { text: t(`sandbox.sandboxAccess.notSaved`), tone: `warning` };
     }
-    if (busy || dirty.value) {
+    if (busy || written.value !== undefined) {
         return { text: t(`sandbox.sandboxAccess.saving`), tone: `muted` };
     }
     return { text: t(`sandbox.sandboxAccess.saved`), tone: `success` };

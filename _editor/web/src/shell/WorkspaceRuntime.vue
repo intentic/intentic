@@ -11,6 +11,7 @@ import { awayFromWindow } from "../workbench/window/inputAway";
 import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackgroundLoader";
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
 import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
+import { startQueuedFixes } from "../features/agents/review/queuedFix";
 import { reportAway, reportIdle, reportSessionId, reportView } from "../workbench/presence/usePresence";
 import { useSandboxLiveness } from "../features/sandbox/overview/useSandboxLiveness";
 import { offerTimezone } from "../features/sandbox/overview/offerTimezone";
@@ -102,6 +103,9 @@ if (fullWindow) {
     startDraftingReceipts();
     // A Commit queued on its message goes when the message lands, wherever the reader has gone since the press.
     startQueuedCommits();
+    // So does a conflict fix pressed mid-turn, once that turn ends; and the review's "Fixing…" comes down with the turn
+    // the fix started, wherever the reader has gone since the press.
+    startQueuedFixes();
 
     // Follows the runs that end in this sandbox being replaced, for the same reason: the restart reaches the reader
     // wherever they are, so what explains it cannot live on the card that started it.

@@ -2,7 +2,7 @@ import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
 import { computed, ref } from "vue";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { askAgentToResolve, discardAgent, invalidateAgentAction, stopAgent } from "../../../models/fleet/agentActions";
+import { discardAgent, invalidateAgentAction, stopAgent } from "../../../models/fleet/agentActions";
 import { landByHand } from "../../../models/fleet/presses/landPress";
 import { refreshAcross } from "../../../models/sandbox/live/fleetAcross";
 import { otherFleet } from "../../../models/fleet/fleetScope";
@@ -15,6 +15,7 @@ import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { OwnerHold } from "../../../models/conversations/review/ownerHold";
 import { keepDeleted, restoreAndLand } from "../../../models/fleet/ownerHoldActions";
 import { asksFirst, cleared, type ForeignPress } from "../../../models/fleet/presses/foreignPress";
+import { handBackConflict } from "../review/queuedFix";
 
 // Pointer-driven card drag: Pointer Events (not HTML5 drag-and-drop) give a real AgentCard ghost, Escape-to-cancel, and
 // DOM hit-testing for the drop target. A drop never assigns a lane: it runs the action, and the action claims the card
@@ -133,7 +134,8 @@ const runAction = async (id: string, chosen: PendingAction, at?: string): Promis
         // The turn does the rest: it rebases and resolves, and the auto-land at completion moves the card, so a send
         // that went says nothing here, and neither does one the chat already answered for (`dropped`). A refusal must,
         // since the board can't tell from `status: "conflict"` alone whether it is the user's to clear.
-        const ask = await askAgentToResolve(id);
+        // Through the review's own way in, so the review opened next shows the agent on it (queuedFix.ts).
+        const ask = await handBackConflict(id);
         // A press that put the card right is an outcome, not a failure: it takes the floating receipt, leaving the
         // board's danger strip for the refusals it was written for.
         if (ask.kind === `settled`) {

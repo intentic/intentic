@@ -64,6 +64,7 @@ const { askAgentToResolve, landAgent } = await import("../../../models/fleet/age
 const { answerForeign, foreignAsk } = await import("../../../models/fleet/presses/foreignPress");
 const { pendingOn } = await import("../../../models/fleet/useAgents-provisional");
 const { foreignPressOf, useAgentDrag } = await import("./useAgentDrag");
+const { askedOf } = await import("../review/queuedFix");
 
 afterEach(() => {
     stub.agents.clear();
@@ -264,4 +265,21 @@ describe(`a land of a conversation somebody else owns`, () => {
         answerForeign(false);
         await pressed;
     });
+});
+
+// The board's drop and the review's Fix hand a conflict back the same way: a review opened after the drop says the agent
+// is on it, rather than offering Fix again while the turn the drop started is fixing it.
+it("marks the agent as on it, as the review's own press does, and unmarks a press that started no turn", async () => {
+    const { resolveNow } = useAgentDrag();
+
+    const sent = resolveNow(`a`);
+    expect(askedOf(`a`)).toBe(true);
+    stub.asks[0]?.({ kind: `sent` });
+    await sent;
+    expect(askedOf(`a`)).toBe(true);
+
+    const dropped = resolveNow(`b`);
+    stub.asks[1]?.({ kind: `dropped` });
+    await dropped;
+    expect(askedOf(`b`)).toBe(false);
 });

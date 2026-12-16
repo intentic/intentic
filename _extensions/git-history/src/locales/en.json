@@ -139,6 +139,10 @@
     "useOperation": {
         "couldntAbort": "Could not abort: try it in a terminal."
     },
+    "usePush": {
+        "pushing": "Pushing…",
+        "pushingBranch": "Pushing {branch}…"
+    },
     "useStashes": {
         "conflict": "Could not apply cleanly: resolve the conflict in the Changes panel. The stash is still there.",
         "couldntApply": "Could not apply that stash.",

@@ -9,7 +9,7 @@ import { mobileChatPath } from "../../../../lib/routes/phoneScreens";
 import { checkoutParts, checkoutTotal, LEADING_CHECKOUTS, landedReleasable } from "./checkoutsView";
 import { checkoutPartLabel, checkoutStateLabel } from "./checkoutLabels";
 import CheckoutsExplainer from "./CheckoutsExplainer.vue";
-import { PRESSING_MANY } from "./useSandboxStorage";
+import { PRESSING_MANY } from "./storageClean";
 
 // Every conversation's checkout on the history volume, on the Disk card's Conversation checkouts page, largest first,
 // with what may be done with each now (the daemon's checkout-usage.ts says, by the rules it applies when asked): free its

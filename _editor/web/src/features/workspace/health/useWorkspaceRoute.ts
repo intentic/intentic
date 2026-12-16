@@ -17,13 +17,16 @@ export function useWorkspaceRoute(): void {
 
     // URL <-> scope; the route wins at mount, but a scope set from outside (e.g. chat) writes back into the URL.
     const urlScope = computed(() => scopeFromQuery(route.query));
-    workspaceView.value = urlScope.value;
-    watch(
-        () => scopeKey(urlScope.value),
-        () => {
+    // Only a different scope is written. The URL's is a fresh object on every read, so writing it whenever the page
+    // mounted told every watcher of the view that the copy had changed when it had not, and the ones that start over
+    // on a switch (the upload queue, the tree's cut/copy) aborted an upload into that copy and emptied the clipboard.
+    const followUrl = (): void => {
+        if (!sameScope(workspaceView.value, urlScope.value)) {
             workspaceView.value = urlScope.value;
-        },
-    );
+        }
+    };
+    followUrl();
+    watch(() => scopeKey(urlScope.value), followUrl);
     watch(workspaceView, (scope) => {
         if (!sameScope(scope, urlScope.value)) {
             void router.replace({ query: queryWithScope(route.query, scope) });

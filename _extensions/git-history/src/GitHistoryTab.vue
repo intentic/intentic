@@ -28,6 +28,8 @@ import { repoAt } from "./repos.js";
 import { useBranches } from "./useBranches.js";
 import { useGitLog } from "./useGitLog.js";
 import { useOperation } from "./useOperation.js";
+import { usePush } from "./usePush.js";
+import { useDialogAction } from "./useDialogAction.js";
 import { useUndo } from "./useUndo.js";
 import { useStashes } from "./useStashes.js";
 import { useWorking } from "./useWorking.js";
@@ -57,6 +59,9 @@ const operation = useOperation(repoRef);
 const undo = useUndo(repoRef);
 // Same branch state BranchSwitcher renders, one query key; needed here for the ref pills' push/delete verbs.
 const branchState = useBranches(repoRef);
+// The ref pills' Push: its run and verdict outlive this tab (usePush.ts), so a reopened tab still shows it running and
+// says a refusal that landed while it was closed.
+const pushRun = usePush(repoRef);
 // Hard undo for anything that rewrote files, soft for a commit or amend whose content should stay in the tree.
 const runUndo = (): Promise<void> => undo.undo(undo.action.value?.changesWorkingTree === true);
 
@@ -342,11 +347,11 @@ const openMenu = (event: Event, commit: GitCommit): void => {
     menu.value?.show(event);
 };
 
-const pending = ref<{ kind: ActionKind; commit: GitCommit } | undefined>(undefined);
+// The open dialog, and the answer of a press made in one: that dialog's own, or the tab's line once it is gone.
+const dialog = useDialogAction<{ kind: ActionKind; commit: GitCommit }>();
+const { pending, acting, error: actionError, outcome: actionOutcome } = dialog;
 const nameInput = ref(``);
 const resetMode = ref<"soft" | "mixed" | "hard">(`mixed`);
-const acting = ref(false);
-const actionError = ref<string | undefined>(undefined);
 
 // `target` lets the ref pill's menu reuse these same dialogs, instead of a second copy of the branch/tag flow.
 const start = (kind: ActionKind, target?: GitCommit): void => {
@@ -357,13 +362,9 @@ const start = (kind: ActionKind, target?: GitCommit): void => {
     menuCommit.value = commit;
     nameInput.value = ``;
     resetMode.value = `mixed`;
-    actionError.value = undefined;
-    pending.value = { kind, commit };
+    dialog.open({ kind, commit });
 };
-const cancelAction = (): void => {
-    pending.value = undefined;
-    actionError.value = undefined;
-};
+const cancelAction = (): void => dialog.close();
 
 const menuItems = computed<MenuItem[]>(() => {
     const commit = menuCommit.value;
@@ -440,7 +441,8 @@ const refMenuItems = computed<MenuItem[]>(() => {
         ...offered(label),
         { label: t(`gitHistoryTab.newBranchHere`), command: () => start(`branch`, target.commit) },
         { separator: true },
-        { label: t(`gitHistoryTab.push`), command: () => void branchState.push(label) },
+        // Held while this repository's push runs, whichever branch: the daemon would join a second start to it.
+        { label: t(`gitHistoryTab.push`), disabled: pushRun.running.value, command: () => void pushRun.push(label) },
         { label: t(`gitHistoryTab.deleteBranch`), command: () => void branchState.remove(label) },
     ];
 });
@@ -495,33 +497,23 @@ const runAction = (kind: ActionKind, commit: GitCommit, name: string): Promise<u
     }
 };
 
-const runPending = async (): Promise<void> => {
+const runPending = (): Promise<void> => {
     const target = pending.value;
-    if (target === undefined || acting.value) {
-        return;
-    }
-    const { kind, commit } = target;
     const name = nameInput.value.trim();
-    if (ACTIONS[kind].needsName && name === ``) {
-        return;
+    if (target === undefined || (ACTIONS[target.kind].needsName && name === ``)) {
+        return Promise.resolve();
     }
-    acting.value = true;
-    actionError.value = undefined;
-    try {
+    return dialog.run(async ({ kind, commit }) => {
         const result = await runAction(kind, commit, name);
         if (isConflict(result)) {
-            actionError.value = t(`gitHistoryTab.conflict`, { action: actionWords(kind).confirm.toLowerCase() });
-            return; // keep the dialog open with the message
+            // Kept open with the message, while it is still the dialog open.
+            return t(`gitHistoryTab.conflict`, { action: actionWords(kind).confirm.toLowerCase() });
         }
-        pending.value = undefined; // success
         if (kind === `reset` || kind === `rebase` || kind === `drop`) {
             openSha.value = undefined; // HEAD moved / history rewrote: the open detail may be stale
         }
-    } catch (cause) {
-        actionError.value = cause instanceof Error ? cause.message : t(`useAsyncAction.actionFailed`);
-    } finally {
-        acting.value = false;
-    }
+        return undefined;
+    }, t(`useAsyncAction.actionFailed`));
 };
 </script>
 
@@ -574,6 +566,12 @@ const runPending = async (): Promise<void> => {
         <p v-if="undo.actionError.value" class="shrink-0 truncate px-3 py-1 text-2xs text-danger">{{ undo.actionError.value }}</p>
         <p v-if="stashes.actionError.value" class="shrink-0 px-3 py-1 text-2xs text-danger">{{ stashes.actionError.value }}</p>
         <p v-if="branchState.actionError.value" class="shrink-0 px-3 py-1 text-2xs text-danger">{{ branchState.actionError.value }}</p>
+        <p v-if="actionOutcome" class="shrink-0 px-3 py-1 text-2xs text-danger">{{ actionOutcome }}</p>
+        <p v-if="pushRun.running.value" class="flex shrink-0 items-center gap-1.5 px-3 py-1 text-2xs text-muted">
+            <Icon name="spinner" class="text-3xs" spin />
+            {{ pushRun.branch.value === undefined ? t(`usePush.pushing`) : t(`usePush.pushingBranch`, { branch: pushRun.branch.value }) }}
+        </p>
+        <p v-if="pushRun.refusal.value" class="shrink-0 px-3 py-1 text-2xs text-danger">{{ pushRun.refusal.value }}</p>
 
         <!-- A halted rebase explains the current HEAD and replay state. -->
         <Notice v-if="operation.operation.value" tone="warning" size="sm" strip>

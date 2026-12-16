@@ -24,6 +24,8 @@ import { selfMember } from "../../../client/sandbox/useMembers";
 import { useRoleReach } from "../access/useRoleReach";
 import AreasExplainer from "./AreasExplainer.vue";
 import { useAreas } from "../../../models/sandbox/access/useAreas";
+import { autosave, autosaveOf, flushAutosave, forgetAutosave } from "../../../workbench/autosave/autosave";
+import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
 
 // The named parts of the workspace, and the folders behind each: Access ▸ Areas, beside the profiles that name them. This
 // is where "who sees what" is decided: a person or a profile is handed an area by name, and this part is the only thing
@@ -75,14 +77,24 @@ const draftOf = (area: Area): AreaDraft => ({
     brief: area.brief ?? ``,
 });
 
-// Marks a draft change as not-an-edit (opening a row, or writing back a committed rename), so the autosave watcher
-// doesn't fire a write nobody asked for.
+// Marks a draft change as not-an-edit (opening a row, following the stored area, or writing back a committed rename),
+// so the autosave watcher doesn't fire a write nobody asked for.
 let settling = false;
 const quietly = (mutate: () => void): void => {
     settling = true;
     mutate();
     void nextTick(() => {
         settling = false;
+    });
+};
+
+// The stored area the open draft stands on: taken with it, and moved whenever the list brings the area back changed. A
+// field the draft still holds as this had it is one the reader has not touched (workbench/autosave/rebase.ts).
+let base: AreaDraft | undefined;
+const openOn = (area: Area): void => {
+    base = draftOf(area);
+    quietly(() => {
+        draft.value = draftOf(area);
     });
 };
 
@@ -95,10 +107,29 @@ const toggleOpen = (area: Area): void => {
         draft.value = undefined;
         return;
     }
-    quietly(() => {
-        draft.value = draftOf(area);
-    });
+    openOn(area);
 };
+
+// Every write sends the area whole, from the draft, so a draft left as it was taken would write back, at the reader's
+// next change, the folders or the line another manager or a second window changed meanwhile. When the stored area moves,
+// the fields the reader has not touched move with it, in place and quietly: following the store is no edit, and a write
+// already waiting reads the draft as it is when it goes. Fields they changed keep their value.
+const stored = computed(() => areas.value.find((area) => area.id === draft.value?.original));
+watch(stored, (area) => {
+    const open = draft.value;
+    if (area === undefined || open === undefined || base === undefined || base.original !== area.id) {
+        return;
+    }
+    const now = draftOf(area);
+    if (sameDraft(now, base)) {
+        return;
+    }
+    const moved = rebasedDraft(now, base, open);
+    base = now;
+    quietly(() => {
+        Object.assign(open, moved);
+    });
+});
 
 // Stores only what says something the id doesn't: a label that repeats it, or a blank line, is stored as absent.
 const areaFrom = (state: AreaDraft): Area => ({
@@ -109,50 +140,42 @@ const areaFrom = (state: AreaDraft): Area => ({
 });
 
 // Long enough to coalesce one decision (two folders picked, a line typed), short enough that the spinner has cleared
-// before attention moves on.
+// before attention moves on. The wait is the app's, under the area's own key (workbench/autosave/autosave.ts), so the write
+// and what it comes to outlive this page: a refusal heard after the tab was left is said when the area is open again.
 const WRITE_DELAY_MS = 400;
-let pending: ReturnType<typeof setTimeout> | undefined;
+const areaKey = (id: string): string => `areas/${id}`;
 
-const persist = async (): Promise<void> => {
-    const state = draft.value;
-    // An area holding no folder is a grant with no reader, which the daemon refuses: the drawer holds the write and
-    // says what it is still waiting for instead of sending one to be turned down.
-    if (state === undefined || state.folders.length === 0) {
-        return;
-    }
-    saveError.value = undefined;
-    try {
+// Read off the draft when it goes. An area holding no folder is a grant with no reader, which the daemon refuses: the
+// drawer holds the write and says what it is still waiting for instead of sending one to be turned down.
+const persist = async (state: AreaDraft): Promise<void> => {
+    if (state.folders.length > 0) {
         await save.mutateAsync(areaFrom(state));
-    } catch (err) {
-        saveError.value = noticeFrom(err, t(`sandbox.sandboxAreas.couldNotSave`));
     }
 };
 
 watch(
     draft,
-    () => {
-        if (settling || draft.value === undefined) {
+    (state) => {
+        if (settling || state === undefined) {
             return;
         }
-        clearTimeout(pending);
-        pending = setTimeout(() => {
-            pending = undefined;
-            void persist();
-        }, WRITE_DELAY_MS);
+        autosave(areaKey(state.original), state, persist, WRITE_DELAY_MS);
     },
     { deep: true },
 );
 // A write still waiting out its delay goes now: closing the row, opening another, or leaving the tab (Access mounts only
-// the part that is open) would otherwise drop what was typed in the last moment.
+// the part that is open) sends what was typed in the last moment at once, rather than a moment after it.
 function flush(): void {
-    if (pending === undefined) {
-        return;
+    if (draft.value !== undefined) {
+        void flushAutosave(areaKey(draft.value.original));
     }
-    clearTimeout(pending);
-    pending = undefined;
-    void persist();
 }
 onBeforeUnmount(flush);
+// The open area's refused write, kept under its key until its next change, which is the retry.
+const draftError = computed((): NoticeModel | undefined => {
+    const written = draft.value === undefined ? undefined : autosaveOf(areaKey(draft.value.original));
+    return written?.state === `failed` ? noticeFrom(written.error, t(`sandbox.sandboxAreas.couldNotSave`)) : undefined;
+});
 
 // Writes the whole area (an upsert), reading from the open draft when there is one so a rename can't clobber a folder
 // picked a moment ago. The edit state is the row's own, inside <InlineRename>; this is only where the name goes.
@@ -229,9 +252,7 @@ const submit = async (): Promise<void> => {
         newName.value = undefined;
         newFolders.value = [];
         // Named it, now say what it is: the new row opens on itself, since making one and describing it are one errand.
-        quietly(() => {
-            draft.value = draftOf(area);
-        });
+        openOn(area);
     } catch (err) {
         saveError.value = noticeFrom(err, t(`sandbox.sandboxAreas.couldNotSave`));
     } finally {
@@ -246,6 +267,8 @@ const confirmRemove = async (): Promise<void> => {
         return;
     }
     pageError.value = undefined;
+    // An edit still waiting would write the area back after it is gone.
+    forgetAutosave(areaKey(area.id));
     try {
         await remove.mutateAsync(area.id);
         if (draft.value?.original === area.id) {
@@ -395,7 +418,7 @@ const assistantsIn = (area: Area): string[] => namesOf([area.id]);
                                 />
                             </div>
 
-                            <Notice v-if="saveError" :of="saveError" />
+                            <Notice v-if="draftError" :of="draftError" />
                         </div>
                     </template>
                 </DisclosureRow>

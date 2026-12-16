@@ -10,6 +10,7 @@ import { providerAccounts, providerRefusals, setAccountUsage } from "../../../mo
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { draftConversation, reveal } from "../../../models/conversations/panel/useChat-reveal";
 import { queryClient } from "../../../lib/queryPersistence";
 import { SANDBOX_BUSY_AFTER_MS } from "../../sandbox/overview/availability";
 import { useLayout } from "../../../workbench/window/useLayout";
@@ -777,6 +778,56 @@ it(`offers the reset in the row when the provider is granting one, and re-runs t
     expect(claimReset).toHaveBeenCalledTimes(1);
     expect(claimReset.mock.calls[0]?.[0]).toBe(`acc-1`);
     expect(resume).toHaveBeenCalledTimes(1);
+});
+
+// The claim is a round trip to the provider, and the reader may switch chats while it is out, which unmounts this
+// pane (panes are keyed by conversation). The continue used to be the strip's emit after the claim, dropped with the
+// strip: the week's one reset spent, and the turn it was claimed for still stopped.
+it(`continues the turn it reset for even when the chat was switched away while the claim was out`, async () => {
+    resetOffer.value = { available: true };
+    let answer: (claim: unknown) => void = () => undefined;
+    claimReset.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    twoAccounts(99, 10);
+    const conversation = limitChat();
+    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    await mountPanel();
+
+    button(`Reset limit now`)?.click();
+    await settle();
+    expect(claimReset).toHaveBeenCalledTimes(1);
+
+    const other = draftConversation();
+    reveal({ verb: `show`, entries: [other], focus: other.conversationId, caret: false });
+    await settle();
+    expect(button(`Reset limit now`)).toBeUndefined();
+
+    answer({ result: `reset` });
+    await settle();
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(resume.mock.calls[0]?.[1]).toEqual({ pickUp: expect.objectContaining({ reason: `limit`, held: { ran: false } }) });
+});
+
+// The answer's write is a round trip too, and what a Move promises (the held turn moved at once) was the control's emit
+// once it landed, dropped with the strip when the chat was switched meanwhile: the pill said Move, the turn waited.
+it(`moves the held turn on a Move picked just before the chat was switched away`, async () => {
+    twoAccounts(100, 10);
+    const conversation = limitChat();
+    conversation.registered.value = true;
+    const moved = jest.spyOn(conversation.turn, `continueOn`).mockResolvedValue(true);
+    let saved: () => void = () => undefined;
+    setBreakPolicy.mockImplementation(() => new Promise<void>((resolve) => (saved = resolve)));
+    await mountPanel();
+
+    answerPill(`Move to`)!.click();
+    await settle();
+    const other = draftConversation();
+    reveal({ verb: `show`, entries: [other], focus: other.conversationId, caret: false });
+    await settle();
+    expect(answerPill(`Move to`)).toBeUndefined();
+
+    saved();
+    await settle();
+    expect(moved.mock.calls).toEqual([[`acc-2`, false, undefined]]);
 });
 
 it(`offers no reset when the provider is not granting one, whatever the meters say`, async () => {

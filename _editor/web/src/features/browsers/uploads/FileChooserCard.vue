@@ -21,12 +21,14 @@ const chooser = computed(() => tools.chooser.value);
 const takes = computed(() => chooser.value?.accept?.join(`, `));
 
 // Opened once per ask, and only while the click that caused it still counts as one: elsewhere the browser refuses a
-// picker nobody pressed for, and the card's own button is the way.
+// picker nobody pressed for, and the card's own button is the way. Never for an ask already answered or being answered
+// (tools.begun, kept in the ledger by window): this card is drawn again whenever the browser view is, mid-upload too,
+// and its own `opened` starts empty each time.
 const opened = ref<string | undefined>();
 const openNow = (asked: BrowserFileChooser | undefined): void => {
     // Absent where the browser does not say (older Safari): there the card's own button is the way, as when it says no.
     const active = `userActivation` in navigator && navigator.userActivation.isActive;
-    if (asked === undefined || opened.value === asked.id || !active) {
+    if (asked === undefined || opened.value === asked.id || tools.begun(asked) || !active) {
         return;
     }
     opened.value = asked.id;

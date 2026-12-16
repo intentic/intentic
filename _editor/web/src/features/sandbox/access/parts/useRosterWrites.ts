@@ -3,11 +3,13 @@ import type { ManageRight, MemberGrant } from "@intentic/sandbox-contract/schema
 import { clipboardOf, type NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, ref, type Ref, watch } from "vue";
+import { sandboxScopeGuard } from "@intentic/extension-api";
+import { computed, type ComputedRef, effectScope, ref, type Ref, watch } from "vue";
 import { grantMember, revokeMember } from "../../../../client/sandbox/useMembers";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../../lib/useApi";
-import { type RunOptions, useOperation } from "../../../../workbench/operations/operations";
+import { autosave, forgetAutosave } from "../../../../workbench/autosave/autosave";
+import { operationRunning, type RunOptions, useOperation } from "../../../../workbench/operations/operations";
 import { type AccessDraft, draftGrant, draftProblem } from "../accessGrant";
 import { useRoleReach } from "../useRoleReach";
 
@@ -83,6 +85,50 @@ export interface RosterWritesDeps {
 }
 
 type Writes = ReturnType<typeof useOperation<RosterWrite, RosterRefusal>>;
+
+// The ledger key every roster write runs under, one at a time.
+const ROSTER_WRITE = `access/members/write`;
+
+/** The key one person's access saves under (workbench/autosave/autosave.ts), which their panel reads its Saved from. */
+export const personWriteKey = (email: string): string => `access/members/${email}`;
+
+// The ledger keeps one roster write going at a time and turns a second away (startOperation answers undefined): right for
+// a press, whose button already says it is held, wrong for a save nobody pressed, which was dropped unheard while its
+// panel said Saved. A save waits for the write ahead of it to end, then goes; one whose sandbox was switched meanwhile
+// gives up rather than writing to the next one.
+const ended = (key: string): Promise<void> => {
+    if (!operationRunning(key)) {
+        return Promise.resolve();
+    }
+    // A scope of its own: the wait can begin inside a closing panel's unmount, whose scope would end it with the panel.
+    const scope = effectScope(true);
+    return new Promise((resolve) => {
+        scope.run(() =>
+            watch(
+                () => operationRunning(key),
+                (running) => {
+                    if (!running) {
+                        scope.stop();
+                        resolve();
+                    }
+                },
+            ),
+        );
+    });
+};
+const inTurn = async <T>(start: () => Promise<T | undefined>): Promise<T | undefined> => {
+    const same = sandboxScopeGuard();
+    for (;;) {
+        await ended(ROSTER_WRITE);
+        if (!same()) {
+            return undefined;
+        }
+        const outcome = await start();
+        if (outcome !== undefined) {
+            return outcome;
+        }
+    }
+};
 
 // What the tab says of its writes: a refusal, or an invite whose link must be carried by hand.
 const rosterNotices = (writes: Writes) => {
@@ -243,22 +289,25 @@ const saveWrite =
             return false;
         }
         const grant = draftGrant(target, draft);
-        const recorded = members.value.find((member) => member.email === target);
-        const outcome = await writes.run({
-            what: t(`sandbox.sandboxAccess.changingAccessOf`, { email: target }),
-            failed: refusedAs(t(`sandbox.sandboxAccess.recordingRoleFailed`)),
-            // Quiet: the panel's own Saved is the answer.
-            quiet: true,
-            task: async () => {
-                // Same split as the invite: only the first of the two writes can be a sandbox that isn't answering.
-                await grantOnDaemon(grant, t(`sandbox.sandboxAccess.couldntChangeRole`));
-                if (recorded?.tier === grant.tier && sameRights(recorded.manages, grant.manages)) {
-                    return {};
-                }
-                const result = await apiClient.invite.setTier({ sandboxId: id, email: target, tier: grant.tier, manages: grant.manages });
-                return { members: result.members };
-            },
-        });
+        const outcome = await inTurn(() =>
+            writes.run({
+                what: t(`sandbox.sandboxAccess.changingAccessOf`, { email: target }),
+                failed: refusedAs(t(`sandbox.sandboxAccess.recordingRoleFailed`)),
+                // Quiet: the panel's own Saved is the answer.
+                quiet: true,
+                task: async () => {
+                    // Read when its turn comes: the write it waited behind may have moved the record.
+                    const recorded = members.value.find((member) => member.email === target);
+                    // Same split as the invite: only the first of the two writes can be a sandbox that isn't answering.
+                    await grantOnDaemon(grant, t(`sandbox.sandboxAccess.couldntChangeRole`));
+                    if (recorded?.tier === grant.tier && sameRights(recorded.manages, grant.manages)) {
+                        return {};
+                    }
+                    const result = await apiClient.invite.setTier({ sandboxId: id, email: target, tier: grant.tier, manages: grant.manages });
+                    return { members: result.members };
+                },
+            }),
+        );
         return outcome?.state === `done`;
     };
 
@@ -270,6 +319,8 @@ const revokeWrite =
         if (id === undefined || writes.busy.value) {
             return;
         }
+        // A change to their access still waiting would grant them again once this has taken it away.
+        forgetAutosave(personWriteKey(target));
         clearNotice();
         // Quiet: the row going away is the answer.
         const outcome = await writes.run({
@@ -291,30 +342,37 @@ const revokeWrite =
         }
     };
 
+// Debounced, since several flips or a few ticks are one intent, not one write each.
+const PERSON_SAVE_DELAY_MS = 600;
+
 export function useRosterWrites(deps: RosterWritesDeps) {
     const sandbox = useSandbox();
     const sandboxId = (): string | undefined => sandbox.activeSandboxId.value;
     // Which assistants a fence hands over: derived from where each card works, never picked per person.
     const { namesOf } = useRoleReach();
-    const writes = useOperation<RosterWrite, RosterRefusal>(`access/members/write`);
+    const writes = useOperation<RosterWrite, RosterRefusal>(ROSTER_WRITE);
     const notices = rosterNotices(writes);
     const context: WriteContext = { ...deps, writes, sandboxId, namesOf, localNotice: notices.localNotice, clearNotice: notices.clearNotice };
     const saveAccess = saveWrite(context);
 
-    // The panel saves as it goes, and a write is one at a time: a change made while one is on its way waits behind it
-    // rather than being dropped, and only the newest change per person is sent once its turn comes.
-    let queue: Promise<unknown> = Promise.resolve();
-    const latest = new Map<string, AccessDraft>();
+    // The panel hands on each change as it is made. The wait that makes a run of clicks one write is the app's, per
+    // person (workbench/autosave/autosave.ts), so it outlives the panel and this tab alike: a change made while that person's
+    // write is on its way waits behind it, only the newest is sent, and what it came to is what their panel says. A
+    // write is one at a time across the roster too (`inTurn`), so a save behind an invite waits for it rather than being
+    // turned away.
     const savePerson = (target: string, draft: AccessDraft): void => {
-        latest.set(target, draft);
-        queue = queue.then(async () => {
-            const next = latest.get(target);
-            if (next === undefined) {
-                return;
-            }
-            latest.delete(target);
-            await saveAccess(target, next);
-        });
+        autosave(
+            personWriteKey(target),
+            draft,
+            async (next) => {
+                // What refused it is said on the panel already (the ledger's failure, or the tab's own notice); the
+                // record has only to hold that it did not land.
+                if (!(await saveAccess(target, next))) {
+                    throw new Error(`access of ${target} not saved`);
+                }
+            },
+            PERSON_SAVE_DELAY_MS,
+        );
     };
 
     return {

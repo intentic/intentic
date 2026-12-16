@@ -18,6 +18,9 @@ import { useComposer } from "./useComposer";
 // the conversation's latest thread; New topic heads the box with a subject line and starts a thread of its own, which the
 // timeline then heads with a topic line. A draft is kept per contact while the page lives, so looking at another conversation does not throw it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
+// The send is the ledger's, not this composer's (useComposer.ts `sendDraft`): looking at another contact while it is out
+// does not stop it, the draft empties once the outbox took it, and a composer opened on the contact meanwhile shows it
+// going, then how it ended.
 
 const props = defineProps<{
     /** The contact it goes to. */
@@ -119,11 +122,16 @@ const closeTopic = (): void => {
     field.value?.focus();
 };
 
-const submit = async (): Promise<void> => {
-    const ended = await send();
+// A send the outbox took closes the topic it started and brings the conversation to it: heard from the run, so a
+// composer opened while the send was out (on coming back to the contact) does it as well as the one that pressed Send.
+watch(result, (ended) => {
     if (ended?.state === `queued`) {
         topical.value = false;
         emit(`sent`);
+    }
+});
+const submit = async (): Promise<void> => {
+    if ((await send())?.state === `queued`) {
         field.value?.focus();
     }
 };
@@ -143,7 +151,7 @@ const hinted = computed(() => focused.value && !mobile.value);
 // What the send ended on, when it did not simply go: refused in words, or held for a person's yes.
 const notice = computed((): NoticeModel | undefined => {
     if (failure.value !== undefined) {
-        return { tone: `danger`, title: t(`sandbox.messages.composer.failed`), detail: failure.value };
+        return failure.value;
     }
     if (problem.value !== undefined) {
         return { tone: `warning`, title: problem.value };

@@ -566,6 +566,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                 :at-reopen="atReopen"
                                 @continue="continueTurn"
                                 @continue-at-reopen="continueAtReopen"
+                                @continued="pin()"
                             />
                         </ChatPaneDock>
                         <!-- A spawned subagent's chat: the bar in the composer's place, whose each press is the parent's, a stop, or the continue that undoes one. -->

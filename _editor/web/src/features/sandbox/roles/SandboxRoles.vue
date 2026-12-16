@@ -27,6 +27,8 @@ import { builtInRoleView, builtInRoleViews } from "../../../models/sandbox/roles
 import { useBrowserAccounts } from "../../extensions/useBrowserAccounts";
 import { omittedNotesOf, roleSlug } from "../../../models/sandbox/roles/roleRules";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
+import { autosave, autosaveOf, flushAutosave, forgetAutosave } from "../../../workbench/autosave/autosave";
+import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 
@@ -82,8 +84,8 @@ const draftOf = (role: Role): RoleDraft => ({
     harnessProfile: role.harnessProfile,
 });
 
-// Marks a draft change as not-an-edit (opening a role, or writing back a committed rename), so the autosave watcher
-// doesn't fire a write nobody asked for.
+// Marks a draft change as not-an-edit (opening a role, following the stored role, or writing back a committed rename),
+// so the autosave watcher doesn't fire a write nobody asked for.
 let settling = false;
 const quietly = (mutate: () => void): void => {
     settling = true;
@@ -95,6 +97,16 @@ const quietly = (mutate: () => void): void => {
 
 const newName = ref<string | undefined>(undefined);
 
+// The stored role the open draft stands on: taken with it, and moved whenever the list brings the role back changed. A
+// field the draft still holds as this had it is one the reader has not touched (workbench/autosave/rebase.ts).
+let base: RoleDraft | undefined;
+const openOn = (role: Role): void => {
+    base = draftOf(role);
+    quietly(() => {
+        draft.value = draftOf(role);
+    });
+};
+
 const isOpen = (role: Role): boolean => draft.value?.original === role.id;
 const toggleOpen = (role: Role): void => {
     saveError.value = undefined;
@@ -104,12 +116,30 @@ const toggleOpen = (role: Role): void => {
         draft.value = undefined;
         return;
     }
-    quietly(() => {
-        draft.value = draftOf(role);
-    });
+    openOn(role);
 };
 
-// Opening a built-in closes any card, whose queued edit the draft watcher below still writes.
+// Every write sends the role whole, from the draft, so a draft left as it was taken would write back, at the reader's
+// next change, whatever a second window, an agent or a hand edit changed meanwhile. When the stored role moves, the
+// fields the reader has not touched move with it, in place and quietly: following the store is no edit, and a write
+// already waiting reads the draft as it is when it goes. Fields they changed keep their value.
+watch(selected, (role) => {
+    const open = draft.value;
+    if (role === undefined || open === undefined || base === undefined || base.original !== role.id) {
+        return;
+    }
+    const stored = draftOf(role);
+    if (sameDraft(stored, base)) {
+        return;
+    }
+    const moved = rebasedDraft(stored, base, open);
+    base = stored;
+    quietly(() => {
+        Object.assign(open, moved);
+    });
+});
+
+// Opening a built-in closes any card, whose queued edit still goes under its own key (the draft watcher below).
 const toggleBuiltIn = (id: BuiltInRoleId): void => {
     saveError.value = undefined;
     newName.value = undefined;
@@ -252,9 +282,7 @@ const submit = async (): Promise<void> => {
         await save.mutateAsync({ id, capabilities: [], ...(label !== id ? { label } : {}) });
         newName.value = undefined;
         // Quietly, like any other open, so the autosave watcher doesn't treat the role it just showed as an edit.
-        quietly(() => {
-            draft.value = draftOf({ id, capabilities: [], ...(label !== id ? { label } : {}) });
-        });
+        openOn({ id, capabilities: [], ...(label !== id ? { label } : {}) });
     } catch (err) {
         saveError.value = noticeFrom(err, t(`sandbox.sandboxRoles.couldntSaveRole`));
     } finally {
@@ -263,41 +291,37 @@ const submit = async (): Promise<void> => {
 };
 
 // Debounced, since several flips or a folder pick are one intent, not one write each; long enough to coalesce a
-// decision, short enough that the spinner has cleared by the time attention moves on.
-let pending: ReturnType<typeof setTimeout> | undefined;
-const persist = async (state: RoleDraft): Promise<void> => {
-    try {
-        await save.mutateAsync(cardFrom(state));
-    } catch (err) {
-        if (draft.value === state) {
-            saveError.value = noticeFrom(err, t(`sandbox.sandboxRoles.couldntSaveRole`));
-        }
-    }
-};
+// decision, short enough that the spinner has cleared by the time attention moves on. The wait is the app's, under the
+// role's own key (workbench/autosave/autosave.ts), not this page's: opening another role or leaving the page sends what
+// waits rather than taking it back, which used to lose a switch flipped a moment before leaving while it still looked
+// flipped. The card is read off the draft when it goes, so a rename committed meanwhile goes with it.
+const ROLE_WRITE_DELAY_MS = 400;
+const roleKey = (id: string): string => `roles/${id}`;
 watch(
     draft,
     (state, previous) => {
-        // Finish a queued edit against its own role before the selection changes.
-        if (state !== previous && pending !== undefined) {
-            clearTimeout(pending);
-            pending = undefined;
-            if (previous !== undefined) {
-                void persist(previous);
-            }
+        // Another role opened, or none: the last one's waiting edit goes now, so opening it again reads it back.
+        if (previous !== undefined && state !== previous) {
+            void flushAutosave(roleKey(previous.original));
         }
         if (settling || state === undefined) {
             return;
         }
-        clearTimeout(pending);
-        saveError.value = undefined;
-        pending = setTimeout(() => {
-            pending = undefined;
-            void persist(state);
-        }, 400);
+        autosave(roleKey(state.original), state, (edited) => save.mutateAsync(cardFrom(edited)), ROLE_WRITE_DELAY_MS);
     },
     { deep: true },
 );
-onBeforeUnmount(() => clearTimeout(pending));
+onBeforeUnmount(() => {
+    if (draft.value !== undefined) {
+        void flushAutosave(roleKey(draft.value.original));
+    }
+});
+// A refused write is kept under its role, so it is said whenever that role is open, this page opened again included;
+// the next edit to it is the retry.
+const autosaveError = computed((): NoticeModel | undefined => {
+    const written = draft.value === undefined ? undefined : autosaveOf(roleKey(draft.value.original));
+    return written?.state === `failed` ? noticeFrom(written.error, t(`sandbox.sandboxRoles.couldntSaveRole`)) : undefined;
+});
 
 // Renaming includes the open draft so it keeps a switch flipped a moment ago.
 const renameOf =
@@ -329,10 +353,8 @@ const confirmRemove = async (): Promise<void> => {
         return;
     }
     const id = removing.value.id;
-    if (draft.value?.original === id) {
-        clearTimeout(pending);
-        pending = undefined;
-    }
+    // An edit still waiting would write the role back after it is gone.
+    forgetAutosave(roleKey(id));
     // A role an automation still wears is refused by the daemon, which names the automations: said here, not lost.
     try {
         await remove.mutateAsync(id);
@@ -446,7 +468,7 @@ const confirmRemove = async (): Promise<void> => {
                             :draft="draft"
                             :accounts="accounts"
                             :connected="connected"
-                            :error="saveError"
+                            :error="autosaveError"
                         />
                     </div>
                 </div>

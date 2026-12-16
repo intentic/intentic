@@ -32,10 +32,12 @@ const props = defineProps<{
     end?: boolean;
     // Among the held line's presses: no "Next", no line after (above).
     inline?: boolean;
+    // Called once the answer is saved, for what only the asker can do about it (start watching for an outage's retry,
+    // move a held turn now). A prop rather than an emit, so the asker's listener still answers when the write lands after
+    // this control is gone (a tab switched mid-save): Vue drops an emit from an unmounted component, and the move the
+    // pill promised would never happen. Read at the press, so it is the asker of that answer that is told.
+    onChosen?: (answer: TurnBreakPolicy) => void;
 }>();
-// Said once the answer is saved, for what only the asker can do about it (start watching for an outage's retry, move
-// a held turn now).
-const emit = defineEmits<{ chosen: [answer: TurnBreakPolicy] }>();
 
 const t = useT();
 const { reachable } = useSandbox();
@@ -75,13 +77,14 @@ const choose = async (next: TurnBreakPolicy): Promise<void> => {
     if (!reachable.value) {
         return;
     }
+    const told = props.onChosen;
     pending.value = next;
     refused.value = undefined;
     try {
         // Writing the sandbox's own answer clears the override instead of freezing a copy of a default this conversation
         // would then quietly stop following.
         await setBreakPolicy(props.conversationId, wall, next === sandboxPolicy(wall, settings.value) ? null : next);
-        emit(`chosen`, next);
+        told?.(next);
     } catch (error) {
         // Left as it stands: a control that moved on a failed write would claim an automation nobody armed. The snap
         // back alone is easy to miss, so the line says why.

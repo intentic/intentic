@@ -1,6 +1,11 @@
+import "@intentic/testing/dom";
+import { resetSandboxScope } from "@intentic/extension-api";
 import { insidePath, page, SANDBOX_PAGES, SANDBOX_SEGMENT } from "@intentic/sandbox-contract/app-routes";
+import { createApp, defineComponent, h, nextTick, watch } from "vue";
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
+import { type ViewScope, workspaceView } from "../../../app/workspaceScope";
 import { queryWithScope, scopeFromQuery } from "./scopeRoute";
+import { useWorkspaceRoute } from "./useWorkspaceRoute";
 
 /* The workspace deep-link route must remain resolvable by Vue Router, at the address the shared table writes for it. */
 
@@ -72,5 +77,35 @@ describe(`the scope the workspace URL carries`, () => {
         const router = makeRouter();
         const href = router.resolve({ path: workspaceAt(), query: queryWithScope({}, { repo: `apps/web`, branch: `feature/a b` }) }).href;
         expect(scopeFromQuery(router.resolve(href).query)).toEqual({ repo: `apps/web`, branch: `feature/a b` });
+    });
+});
+
+describe(`the workspace page following its URL's scope`, () => {
+    // `?agent=` reads as a fresh object on every mount. Written over the equal scope already shown, it told every
+    // watcher of the view that the copy had switched, and the upload queue and the tree's cut/copy started over.
+    it(`leaves an equal scope alone when the page mounts again, and follows the URL to another`, async () => {
+        resetSandboxScope();
+        const router = makeRouter();
+        await router.push({ path: workspaceAt(), query: { agent: `c-1` } });
+        const mountPage = (): void => {
+            const app = createApp(
+                defineComponent({
+                    setup() {
+                        useWorkspaceRoute();
+                        return () => h(`div`);
+                    },
+                }),
+            );
+            app.use(router);
+            app.mount(document.createElement(`div`));
+        };
+        mountPage();
+        const written: ViewScope[] = [];
+        const stop = watch(workspaceView, (scope) => written.push(scope), { flush: `sync` });
+        mountPage();
+        await router.push({ path: workspaceAt(), query: { agent: `c-2` } });
+        await nextTick();
+        stop();
+        expect(written).toEqual([{ agent: `c-2` }]);
     });
 });

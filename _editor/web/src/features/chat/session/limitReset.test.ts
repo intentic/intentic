@@ -1,4 +1,6 @@
-import type { LimitResetStatus } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { LimitResetClaim, LimitResetStatus } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { computed, effectScope, nextTick, ref } from "vue";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
@@ -10,7 +12,11 @@ const answers = jest.fn();
 const claims = jest.fn();
 jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ usage: { limitReset: answers, claimLimitReset: claims } }) }));
 
-const { askLimitReset, claimAndPick, claimLimitReset, limitResetFor, limitResetNote } = await import("./limitReset");
+const { askLimitReset, claimAndPick, claimLimitReset, limitResetFor, limitResetKey, limitResetNote, limitResetRun } = await import("./limitReset");
+const { providerAccounts, setAccountUsage } = await import("../../../models/providers/providerAccounts");
+const { Conversation } = await import("../../../models/conversations/session/conversation");
+const { forgetOperations, operationRunning, startOperation } = await import("../../../workbench/operations/operations");
+const { useScheduledWays } = await import("../panel/pane/scheduledSend");
 
 const AVAILABLE: LimitResetStatus = { available: true };
 
@@ -117,4 +123,107 @@ it(`says which kind of nothing happened, and says nothing at all about a reset t
     expect(limitResetNote({ result: `error`, detail: `The provider answered 503.` })).toBe(`The provider answered 503.`);
     expect(limitResetNote({ result: `unavailable` })).toMatch(/try again/i);
     expect(limitResetNote({ result: `ineligible` })).toBe(`Anthropic didn't grant this account a reset. Its current limit still applies.`);
+});
+
+// Pins the send caret's "reset and send" (useScheduledWays) against the stopped turn's card, which spends the same
+// once-a-week grant: both claim under the account's one ledger key, so neither presses a second while the other's claim
+// is out, and the send it was pressed for is the claim's own work, which goes even once the pane that pressed is gone.
+describe(`the send caret's "reset and send"`, () => {
+    // A fresh account per test: the reset offer is cached per account for the page's life (limitReset.ts).
+    let caretNext = 0;
+
+    // The ways a pane's caret offers over a spent five-hour window, mounted in a scope standing for the pane.
+    const caretOver = () => {
+        caretNext += 1;
+        const id = `spent-${caretNext}`;
+        const account: OauthAccount = { id, label: `Claude`, connectedAt: 1 };
+        providerAccounts.value = { ...providerAccounts.value, claude: [account] };
+        setAccountUsage(`claude`, id, { windows: [{ kind: `five_hour`, utilization: 100, gates: `all` }], measuredAt: Date.now() });
+        const chat = new Conversation(`c-${caretNext}`);
+        const apply = jest.spyOn(chat.selection, `apply`);
+        const submit = jest.fn();
+        const open = ref(true);
+        const pane = effectScope();
+        const ways = pane.run(() =>
+            useScheduledWays({
+                conversation: () => chat,
+                waits: computed(() => true),
+                serving: computed(() => id),
+                accounts: computed(() => [account]),
+                submit,
+                open,
+            }),
+        )!;
+        return { id, ways, submit, open, apply, pane };
+    };
+
+    // A claim held open until the test answers it.
+    const heldClaim = () => {
+        let answer: (claim: LimitResetClaim) => void = () => undefined;
+        claims.mockImplementationOnce(
+            () =>
+                new Promise<LimitResetClaim>((resolve) => {
+                    answer = resolve;
+                }),
+        );
+        return { answer: (claim: LimitResetClaim): void => answer(claim) };
+    };
+
+    beforeEach(() => {
+        answers.mockReset();
+        answers.mockResolvedValue({ available: true });
+        claims.mockReset();
+    });
+
+    afterEach(() => {
+        forgetOperations();
+        providerAccounts.value = { ...providerAccounts.value, claude: [] };
+    });
+
+    it(`claims on the account's ledger key, and sends from inside the claim even once the pane that pressed is gone`, async () => {
+        const { id, ways, submit, apply, pane } = caretOver();
+        const claim = heldClaim();
+
+        const pressed = ways.resetAndSend();
+        await nextTick();
+        expect(claims).toHaveBeenCalledTimes(1);
+        expect(operationRunning(limitResetKey(id))).toBe(true);
+        expect(ways.resetting.value).toBe(true);
+
+        // The reader switches chats: the pane, and everything scoped to it, goes.
+        pane.stop();
+        claim.answer({ result: `reset` });
+        await pressed;
+
+        expect(apply).toHaveBeenCalledWith({ kind: `selectAccount`, account: id });
+        expect(submit.mock.calls).toEqual([[{ now: true }]]);
+    });
+
+    it(`presses no second claim while the stopped turn's card has one out on the same account`, async () => {
+        const { id, ways, submit } = caretOver();
+        const cards = heldClaim();
+        // The card's own claim, as the strip starts it: the same key, the same run.
+        const card = startOperation(limitResetKey(id), limitResetRun(() => claimLimitReset(id)));
+        await nextTick();
+        expect(ways.resetting.value).toBe(true);
+
+        await ways.resetAndSend();
+        expect(claims).toHaveBeenCalledTimes(1);
+        expect(submit).not.toHaveBeenCalled();
+
+        cards.answer({ result: `reset` });
+        await card;
+        expect(ways.resetting.value).toBe(false);
+    });
+
+    it(`says why nothing went when the claim opens nothing, and leaves the menu and the draft`, async () => {
+        const { ways, submit, open } = caretOver();
+        claims.mockResolvedValueOnce({ result: `already_used` });
+
+        await ways.resetAndSend();
+
+        expect(submit).not.toHaveBeenCalled();
+        expect(open.value).toBe(true);
+        expect(ways.note.value).toContain(`already`);
+    });
 });

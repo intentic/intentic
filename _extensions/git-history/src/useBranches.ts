@@ -1,4 +1,3 @@
-import { followCommandRun } from "@intentic/sandbox-contract/policy/command-run";
 import type { GitBranch, GitRemoteBranch } from "@intentic/sandbox-contract/schemas/git/git";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, type Ref } from "vue";
@@ -7,9 +6,6 @@ import { t } from "./i18n.js";
 import { useAsyncAction } from "./useAsyncAction.js";
 import { groupBranches } from "./groupBranches.js";
 import { useRefRefresh } from "./useRefRefresh.js";
-
-// Interval between push-settled reads.
-const PUSH_POLL_MS = 700;
 
 // One repo's branches for the header's branch list; re-keys when `repo` changes. Every write refreshes both the branch
 // list and the log, since both render ref decorations. Nothing here switches the shared checkout: it stays on its main
@@ -49,22 +45,7 @@ export function useBranches(repo: Ref<string>) {
             await invalidateRefs();
         }, t(`useBranches.couldntCreate`));
 
-    // Pushes the named branch, not HEAD; the daemon resolves the remote from its upstream. Followed as a run since the
-    // pre-push hook can take minutes; a refusal is a caught reason, not a throw.
-    const push = (name: string): Promise<void> =>
-        run(async () => {
-            await api.sandbox.rpc.git.push({ repo: repo.value, branch: name });
-            const settled = await followCommandRun(() => api.sandbox.rpc.git.pushState({ repo: repo.value }), {
-                intervalMs: PUSH_POLL_MS,
-                onError: (cause) => console.warn(`git-history: could not read the push's progress, asking again`, cause),
-            });
-            if (settled === undefined || settled.status !== `passed`) {
-                throw new Error(
-                    settled?.reason === undefined ? t(`useBranches.pushRefused`) : t(`useBranches.pushRefusedBecause`, { reason: settled.reason }),
-                );
-            }
-            await invalidateRefs();
-        }, t(`useBranches.couldntPush`));
+    // Pushing is not here: a push outlives the tab that pressed it, so its run and verdict are the module's (usePush.ts).
 
     // git refuses to delete a branch with commits nowhere else; `force` is the caller's deliberate retry after that
     // refusal.
@@ -88,7 +69,6 @@ export function useBranches(repo: Ref<string>) {
         actionError,
         refresh: (): Promise<unknown> => invalidateRefs(),
         create,
-        push,
         remove,
     };
 }

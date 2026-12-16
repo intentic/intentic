@@ -1,11 +1,4 @@
-import type {
-    CheckoutPress,
-    CheckoutPressResult,
-    CheckoutUsage,
-    StorageCategoryId,
-    StorageCleanResult,
-    StorageReport,
-} from "@intentic/sandbox-contract/schemas/metrics";
+import type { CheckoutPress, CheckoutPressResult, CheckoutUsage, StorageCategoryId, StorageReport } from "@intentic/sandbox-contract/schemas/metrics";
 import { t } from "@intentic/ui/i18n";
 import { computed, watch } from "vue";
 import { queryClient } from "../../../../lib/queryPersistence";
@@ -16,7 +9,7 @@ import { useTier } from "../../../../client/sandbox/useTier";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { afterPress } from "./checkoutsView";
-import { storageCategoryLabel } from "./storageCategories";
+import { PRESSING_MANY, useStorageClean } from "./storageClean";
 import { cleanedNotice } from "./storageView";
 
 // The Disk card's data: the daemon's last measurement, a scan that leaves it on screen until the new one lands, and a
@@ -24,9 +17,6 @@ import { cleanedNotice } from "./storageView";
 // is done. The daemon holds the one scan, so a second window joins it. Both runs
 // are the sandbox's, kept in the operations ledger: a clean takes as long as the folder is big, and the card opened
 // again meanwhile holds its buttons and then says what it freed.
-
-// The tag of a run over several checkouts, or several categories, at once: every press waits on it.
-export const PRESSING_MANY = `*`;
 
 // What the operations ledger says while a checkout press runs, and on its receipt.
 const pressingWhat = (press: CheckoutPress, name: string): string => {
@@ -40,15 +30,6 @@ const pressingWhat = (press: CheckoutPress, name: string): string => {
     }
 };
 
-// Each category in turn, the daemon's own clean for each; the first refusal ends the run, and says why.
-const cleanEach = async (categories: readonly StorageCategoryId[]): Promise<StorageCleanResult[]> => {
-    const results: StorageCleanResult[] = [];
-    for (const category of categories) {
-        results.push(await sandboxRpc.system.cleanStorage({ category }, { context: { deadline: false } }));
-    }
-    return results;
-};
-
 export function useSandboxStorage() {
     const { canShip } = useTier();
     // compat(daemon<1.309.0): the system.storage route is absent from older daemons; maintainer-floored at the daemon too.
@@ -56,7 +37,8 @@ export function useSandboxStorage() {
     const read = rpcQuery(`system.storage`, undefined, { unpersisted: true });
     const { query, error, loaded } = useSandboxQuery({ ...read, enabled: available, staleTime: 0 });
     const scanning = useOperation(`sandbox/storage/scan`);
-    const cleaning = useOperation<readonly StorageCleanResult[]>(`sandbox/storage/clean`);
+    // The one clean run, the disk-pressure surfaces' too (storageClean.ts).
+    const { cleaning, clean: cleanCategories } = useStorageClean();
     // Which category is being cleaned, by the run's own tag; PRESSING_MANY while a ticked list goes one after another.
     const cleaningCategory = computed(() => (cleaning.busy.value ? cleaning.operation.value?.tag : undefined));
 
@@ -81,17 +63,9 @@ export function useSandboxStorage() {
 
     // One after another in one run, each the daemon's own clean, then one measurement for all of them.
     const clean = async (categories: readonly StorageCategoryId[]): Promise<void> => {
-        const [first] = categories;
-        if (cleaning.busy.value || first === undefined) {
+        if (!(await cleanCategories(categories))) {
             return;
         }
-        const label = categories.length === 1 ? storageCategoryLabel(first) : t(`sandbox.useSandboxStorage.categories`, { count: categories.length }, categories.length);
-        await cleaning.run({
-            what: t(`sandbox.useSandboxStorage.cleaning`, { category: label }),
-            tag: categories.length === 1 ? first : PRESSING_MANY,
-            failed: t(`sandbox.useSandboxStorage.couldntClean`, { category: label }),
-            task: () => cleanEach(categories),
-        });
         // What the clean freed is only true of the disk once measured again.
         await scan();
     };

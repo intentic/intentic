@@ -190,7 +190,7 @@ const arm = (view: ViewScope, { refuse, report, firing }: ArmTools): void => {
 };
 
 /**
- * The runner, started once for the page (WorkspaceRuntime) and never stopped: fills the box from the queued session's
+ * The runner, started by WorkspaceRuntime and living as long as it does (a signed-in session with a sandbox open): fills the box from the queued session's
  * message as it arrives, and commits with it once it is there, or drops the queue once what it was pressed for is gone.
  * Idle, it reads nothing: the copy's review is read only while a queue stands or its commit runs (`arm`).
  */

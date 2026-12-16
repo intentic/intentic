@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { formatBytes, formatElapsed } from "@intentic/ui";
 import Checkbox from "primevue/checkbox";
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed } from "vue";
 import { useUploadQueue } from "./useUploadQueue";
 import { useT } from "@intentic/ui/i18n";
 
 // Detail under an import's headline: progress bar, per-folder breakdown, failures, dependency offer. Phase and its
-// headline sentence live in notificationSources.ts; retirement timers live here: a clean finish dismisses quickly, one
-// that started an install stays longer, a failure never retires.
+// headline sentence live in notificationSources.ts. It only draws: when the card retires is the queue's to time
+// (uploadRetirement.ts), since retiring restarts the queue and only the queue knows when the next drop has begun.
 
 const t = useT();
 
@@ -21,7 +21,6 @@ const {
     scannedCount,
     scanningName,
     unreadableCount,
-    skippedNotice,
     failedCount,
     groups,
     failures,
@@ -33,7 +32,6 @@ const {
     installQueued,
     installError,
     installSettled,
-    dismiss,
 } = useUploadQueue();
 
 // The host's gap class lands on this component's root, which some phases don't have; bound by hand so Vue never
@@ -65,29 +63,6 @@ const setupSummary = computed(() =>
 // A clean finish leaves nothing under the headline; rendering no element at all is what keeps the card's gap row
 // from being reserved for an empty box.
 const drawn = computed(() => scanLine.value || breakdown.value || setupSummary.value.length > 0);
-
-let timer: ReturnType<typeof setTimeout> | undefined;
-watch(
-    [finished, installSettled],
-    ([isFinished, isSettled]) => {
-        // Holds until install settles, so a clean finish can't vanish before saying what it kicked off.
-        if (isFinished && failedCount.value + unreadableCount.value === 0 && isSettled && installError.value === undefined) {
-            timer = setTimeout(dismiss, installQueued.value.length > 0 ? 6000 : 3000);
-        }
-    },
-    { immediate: true },
-);
-// A "nothing to upload" notice is informational: auto-dismiss it like a clean finish.
-watch(skippedNotice, (notice) => {
-    if (notice !== undefined) {
-        timer = setTimeout(dismiss, 4000);
-    }
-});
-onBeforeUnmount(() => {
-    if (timer !== undefined) {
-        clearTimeout(timer);
-    }
-});
 </script>
 
 <template>

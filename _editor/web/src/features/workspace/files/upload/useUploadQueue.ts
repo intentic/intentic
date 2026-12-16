@@ -16,11 +16,12 @@ import { sandboxRawUpload } from "../../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { rpcPrefix } from "../../../../lib/queryKeys";
-import { scopeFields, workspaceView } from "../../../../app/workspaceScope";
+import { scopeFields, scopeKey, workspaceView } from "../../../../app/workspaceScope";
 import { chunkItems, dedupeByPath } from "../../../../lib/files/uploadChunking";
 import { clearUnsettledUploads, markFailed, markSettled, noteArriving } from "../../../../models/workspace/files/provisionalEntries";
 import { encodingFor, multiplexed } from "./uploadLink";
 import { captureNativeDrop, type NativeDrop, type NativeEvent, type NativeProgress } from "./nativeCopy";
+import { retireWhenSettled } from "./uploadRetirement";
 
 // Workspace upload queue: drops and picks append to a shared queue rather than clobbering an in-flight upload.
 // Per-file transport is a bounded XHR pool; a chunk of many small files goes as one tar archive instead, falling back to
@@ -338,7 +339,8 @@ const restartQueue = (): void => {
     installSettled.value = false;
     pending.value = [];
 };
-watch(workspaceView, restartQueue, { flush: `sync` });
+// By the scope's name: the route hands over a fresh but equal scope whenever the page mounts, which is no switch.
+watch(() => scopeKey(workspaceView.value), restartQueue, { flush: `sync` });
 // Matches a repo's own .git: the directory, anything under it, or the file a worktree/submodule uses instead.
 // Segment-wise, so `src/.gitignore` or `notes/git` don't match.
 const isGitEntry = (path: string): boolean => path.split(`/`).includes(`.git`);
@@ -659,10 +661,13 @@ const settleIfIdle = async (): Promise<void> => {
     }
     publish();
     finished.value = true;
+    const { signal } = controller.value;
     // Every scope's tree, not the focused one: a drop can land files outside that scope, so every variant is stale.
     await queryClient?.invalidateQueries({ queryKey: rpcPrefix(`workspace.tree`) });
     // After the tree refresh, so the install's projects are already listed; a cancelled drop never gets here.
     await runInstall();
+    // The card's countdown, this session's: the next drop's restart ends it (uploadRetirement.ts).
+    retireWhenSettled(signal, restartQueue, { fileCount, failedCount, unreadableCount, skippedNotice, startError, installError, installQueued });
 };
 
 // The card's row for a file: the folder that was dropped, or for loose files the folder they were dropped into ("" for

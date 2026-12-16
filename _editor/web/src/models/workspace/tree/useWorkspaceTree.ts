@@ -41,7 +41,7 @@ import { actionError, busy, run } from "./treeActions";
 import { storeIndex } from "./treeIndex";
 import { useHome } from "../home/useHome";
 import { readExpandedDirs, writeExpandedDirs } from "../tabs/workspaceSnapshot";
-import { isShared, scopeFields, scopeQuery, workspaceView } from "../../../app/workspaceScope";
+import { isShared, scopeFields, scopeKey, scopeQuery, workspaceView } from "../../../app/workspaceScope";
 import { basename, joinPath, parentDir } from "@intentic/ui/path";
 import { rpcPrefix, workingReviewKeys } from "../../../lib/queryKeys";
 import { workspaceTreeKey } from "./workspaceTreeKey";
@@ -75,8 +75,16 @@ watch(expanded, (dirs) => {
 keepUnnamedListings(onScreen);
 // Cut/copy clipboard; module-level so it survives the tree component unmounting on sidebar/search switches.
 const clipboard = sandboxRef<{ readonly mode: "copy" | "cut"; readonly paths: readonly string[] } | undefined>(() => undefined);
+// A cut or copy names paths in one copy of the workspace, so a switch to another drops it. Keyed by the scope's
+// name, not the object: an equal scope written again (the route does, whenever the page mounts) is no switch.
+watch(
+    () => scopeKey(workspaceView.value),
+    () => {
+        clipboard.value = undefined;
+    },
+    { flush: `sync` },
+);
 // Collapses every open directory; no-op when already empty.
-watch(workspaceView, () => { clipboard.value = undefined; }, { flush: "sync" });
 const collapseAll = (): void => {
     expanded.value = new Set();
 };

@@ -3,10 +3,9 @@ import { isTestPath } from "@intentic/sandbox-contract/text/path-refs";
 import type { AgentSpan, AgentSummary, LandConflictReason, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import type { WorkspaceModule, AgentChange, AgentChanges, AgentRepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
-import { sandboxRef } from "@intentic/extension-api";
 import { reviewFileVersion, reviewPassOf } from "../../../models/fleet/board/reviewMarks";
 import type { NoticeModel } from "@intentic/ui/async";
-import { computed, onScopeDispose, watch, type Ref } from "vue";
+import { computed, onScopeDispose, type Ref } from "vue";
 import { queryClient, UNPERSISTED } from "../../../lib/queryPersistence";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
@@ -14,8 +13,6 @@ import { rpcKey, rpcKeyAt } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { type Operation, type RunOptions, useOperations } from "../../../workbench/operations/operations";
 import {
-    agentWork,
-    askAgentToResolve,
     copyAgentIgnored,
     deleteAgentScratch,
     discardAgent,
@@ -24,9 +21,8 @@ import {
     invalidateAgentAction,
     landAgent,
     nothingLanded,
-    type ResolveAsk,
 } from "../../../models/fleet/agentActions";
-import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
+import { askedOf, cancelQueuedFix, fixQueuedOf, inTurnOf, queueFix, resolvePress, reviewWork } from "./queuedFix";
 import { landedAway } from "../fleet/agentStatus-land";
 import { agentBlockers, blockersOf } from "../../../models/conversations/review/conflictResolution";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -110,44 +106,6 @@ const statOf = (subset: readonly AgentReviewFile[]): { files: number; additions:
     additions: subset.reduce((total, file) => total + (file.change.additions ?? 0), 0),
     deletions: subset.reduce((total, file) => total + (file.change.deletions ?? 0), 0),
 });
-
-// Agents whose land conflict the user has handed back to them, from the press until the turn it started is over.
-const askedByAgent = sandboxRef<ReadonlySet<string>>(() => new Set());
-// Agents whose fix was pressed while a turn of theirs ran: asked when that turn ends rather than said into it, since a
-// rebase steered into the middle of other work would derail both. Held in this window, like `askedByAgent`.
-const fixAfterTurn = sandboxRef<ReadonlySet<string>>(() => new Set());
-const without = (set: Ref<ReadonlySet<string>>, id: string): void => {
-    if (!set.value.has(id)) {
-        return;
-    }
-    const next = new Set(set.value);
-    next.delete(id);
-    set.value = next;
-};
-const forgetAsk = (id: string): void => without(askedByAgent, id);
-
-// Hands a land conflict back to the agent, marked asked on the press and unmarked once the press turns out to start no
-// turn; a refusal (e.g. a stale report) is thrown, for the press to keep as its failure like any other.
-// `send`: the press's own way of asking (Keep deleted commits the owner's deletion first).
-const askToResolve = async (id: string, send: () => Promise<ResolveAsk> = () => askAgentToResolve(id)): Promise<void> => {
-    askedByAgent.value = new Set(askedByAgent.value).add(id);
-    let ask: ResolveAsk = { kind: `dropped` };
-    try {
-        ask = await send();
-    } finally {
-        if (ask.kind !== `sent`) {
-            forgetAsk(id);
-        }
-    }
-    // A press that found nothing left and put the card right is not a declined mutation: it takes the same
-    // floating receipt the board gives it, rather than this panel's error line.
-    if (ask.kind === `settled`) {
-        useNotifications().say(ask.why);
-    }
-    if (ask.kind === `refused`) {
-        throw new Error(ask.why);
-    }
-};
 
 // The two presses that end a review's work and tell the reader how, wherever they are: what each says, and the sandbox
 // call it makes. Discard takes the branch and worktree away; settle records work somebody already brought in by hand as
@@ -292,7 +250,7 @@ export function useAgentChanges(
     // agent meanwhile must come back to it still landing, the press still held, and its end. One at a time, as the
     // daemon allows; the card's own `landing` holds them too, which is a land started from the board or another window
     // (the board's provisional claim draws it from the press).
-    const work = useOperations<LandResult | undefined>(() => `${agentWork(agentId.value, reach.value)}/review`);
+    const work = useOperations<LandResult | undefined>(() => reviewWork(agentId.value, reach.value));
     const actionBusy = computed(() => work.busy.value || agent?.value?.status === `landing`);
     // Whether this review is still on screen, for what only its reader is told.
     let present = true;
@@ -322,18 +280,10 @@ export function useAgentChanges(
     });
 
     // Whether the user asked the agent to resolve: exactly as long as the turn it started (drawn from the press), however
-    // often the report is re-read while the agent rebases.
-    const asked = computed(() => askedByAgent.value.has(agentId.value));
-    const inTurn = computed(() => {
-        const card = useAgents().agentById(agentId.value);
-        return card !== undefined && turnInFlight(card);
-    });
-    watch(inTurn, (live, was) => {
-        if (was && !live) {
-            forgetAsk(agentId.value);
-        }
-    });
-    const fixQueued = computed(() => fixAfterTurn.value.has(agentId.value));
+    // often the report is re-read while the agent rebases. The mark comes down with that turn wherever the reader is
+    // (queuedFix's runner), so a review opened after it ended offers Fix and Land again.
+    const asked = computed(() => askedOf(agentId.value));
+    const fixQueued = computed(() => fixQueuedOf(agentId.value));
 
     // True when landedPresence shows landed work missing from the tree (e.g. discarded post-land), so `land` uses
     // `cumulative` rather than an emptied `outstanding`. Not when an agent took it out on purpose (offerReland): a plain
@@ -386,24 +336,15 @@ export function useAgentChanges(
         });
     };
 
-    // Hands the conflict to the agent (askToResolve); a refusal surfaces through actionError like any other.
+    // Hands the conflict to the agent (queuedFix's resolvePress); a refusal surfaces through actionError like any other.
     const askResolve = async (): Promise<void> => {
-        const id = agentId.value;
-        await act(`resolve`, {
-            what: t(`agents.useAgentChanges.askingResolve`, { name: name() }),
-            failed: t(`agents.useAgentChanges.askResolveFailed`),
-            task: () => askToResolve(id),
-        });
+        await act(`resolve`, resolvePress(agentId.value, name()));
     };
 
     // The two answers to a land held by the owner's own deletion (ownerHoldActions), as the board card offers them.
     const keepDeletedFiles = async (owner: OwnerHold, mainBranch: string | undefined): Promise<void> => {
         const id = agentId.value;
-        await act(`resolve`, {
-            what: t(`agents.useAgentChanges.askingResolve`, { name: name() }),
-            failed: t(`agents.useAgentChanges.askResolveFailed`),
-            task: () => askToResolve(id, () => keepDeleted(id, owner, mainBranch)),
-        });
+        await act(`resolve`, resolvePress(id, name(), () => keepDeleted(id, owner, mainBranch)));
     };
     const restoreDeletedFiles = async (owner: OwnerHold): Promise<void> => {
         const id = agentId.value;
@@ -417,27 +358,16 @@ export function useAgentChanges(
         });
     };
 
-    // The header's fix press: asks now, or, while a turn runs, once it has ended.
+    // The header's fix press: asks now, or, while a turn runs, once it has ended. The queued ask is sent by queuedFix's
+    // runner, not by this review, which the reader may have left by the time the turn ends.
     const fixConflicts = (): Promise<void> => {
-        if (!inTurn.value) {
+        if (!inTurnOf(agentId.value)) {
             return askResolve();
         }
-        fixAfterTurn.value = new Set(fixAfterTurn.value).add(agentId.value);
+        queueFix(agentId.value);
         return Promise.resolve();
     };
-    const cancelFix = (): void => without(fixAfterTurn, agentId.value);
-    // Re-read when it fires, since a second review of the same agent may already have taken the queued ask.
-    watch(
-        [inTurn, fixQueued],
-        ([live, queued]) => {
-            const id = agentId.value;
-            if (!live && queued && fixAfterTurn.value.has(id)) {
-                without(fixAfterTurn, id);
-                void askResolve();
-            }
-        },
-        { immediate: true },
-    );
+    const cancelFix = (): void => cancelQueuedFix(agentId.value);
 
     const finish = finisherOf({ agentId, reach, name, act });
 

@@ -346,6 +346,14 @@ flowchart LR
   progress), so a second press while one runs is refused rather than clearing the first one's record, and the press bar's one
   line is picked from every source that wants it by one function (`changes/commit/commitBar.ts`), so a panel opened
   again mid-commit draws the press as it was pressed and says it once.
+  A step promised for later (a commit queued until its message lands, a fix queued until the agent's turn ends) is
+  fired by a runner that lives as long as the session (`startQueuedCommits()`, `startQueuedFixes()`, started by
+  `shell/WorkspaceRuntime.vue`), never by a `watch` in the view that took the press: that watch stops when the view
+  closes, and the promise with it. Nothing a view owes the server runs after an `await` or in an unmount hook either;
+  a view that emits once its work is done hands the work to the ledger and lets the ledger's run finish it. Settings
+  that save as they are typed go through `workbench/autosave/autosave.ts` (one queue per record, flushed when the page
+  hides, failures kept per sandbox), and an editor that writes a whole record back moves its draft onto the stored
+  record as it changes (`workbench/autosave/rebase.ts`), so a field someone else changed meanwhile is not written back.
 - **A sandbox waking is one change on screen.** Opened on a sandbox that is asleep, a page draws what it knows at once
   from the mirrored cache (the pane's frame says how old it is), holds the place of what it does not with that
   region's remembered look, and changes once, when the sandbox answers. Nothing it drew is taken away while it waits:

@@ -42,8 +42,8 @@ export const useDropFiles = (seams: WindowToolsSeams, files: FileTools, input: D
         if (at === undefined) {
             return;
         }
-        void files.handing(async () => {
-            const uploads = await files.send(dropped);
+        // Every drop is a run of its own: one dropped while another is still going up is not refused as a repeat.
+        void files.handing(`drop/${seams.uploadId()}`, dropped, async (uploads) => {
             await seams.browser.dropFiles({ name, pageId: page.id, x: at.x, y: at.y, uploads });
         });
     };

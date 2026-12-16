@@ -139,6 +139,10 @@
     "useOperation": {
         "couldntAbort": "Konnte nicht abgebrochen werden: Versuchen Sie es im Terminal."
     },
+    "usePush": {
+        "pushing": "Push läuft…",
+        "pushingBranch": "{branch} wird gepusht…"
+    },
     "useStashes": {
         "conflict": "Konnte nicht sauber angewendet werden: Lösen Sie den Konflikt im Panel Änderungen. Der Stash bleibt erhalten.",
         "couldntApply": "Dieser Stash konnte nicht angewendet werden.",

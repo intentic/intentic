@@ -108,6 +108,7 @@ const peopleRight = ref(true);
 jest.mock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value }) }));
 
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
+const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");
 
 // No logo, so <BrandMark> falls back to its glyph tier, the same as a site the manifest has no mark for.
 const account = (id: string, platform: string): BrowserAccount => ({ id, platform, site: platform, logo: undefined, icon: `globe` });
@@ -256,6 +257,8 @@ beforeEach(() => {
 afterEach(() => {
     app?.unmount();
     app = undefined;
+    // What the last test left waiting or refused is module state, and would be said in the next.
+    forgetAutosaves();
     document.body.innerHTML = ``;
 });
 
@@ -544,6 +547,44 @@ it(`leaves the creation form when an existing role is picked`, async () => {
     expect(save).not.toHaveBeenCalled();
 });
 
+// Leaving inside the moment the write waits used to take the switch back while it still looked flipped: the page's own
+// timer died with it. The write is the app's now, and leaving sends it.
+it(`sends a switch flipped just before leaving the page rather than dropping it`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] }];
+    const el = mount();
+    await openRole(el, `work`);
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
+    await nextTick();
+    expect(save).not.toHaveBeenCalled();
+
+    app?.unmount();
+    app = undefined;
+    expect(save.mock.calls).toEqual([[{ id: `work`, label: `Work`, capabilities: [`x-company`] }]]);
+});
+
+// The refusal of a write sent on the way out lands after the page has gone; it is kept with the role, said when the role
+// is open again, and the next edit is its retry.
+it(`says a refusal heard after the page closed when the role is opened again`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] }];
+    save.mockRejectedValueOnce(new Error(`Write unavailable`));
+    const first = mount();
+    await openRole(first, `work`);
+    byAriaLabel(first, `Stop speaking through reddit-work`)!.click();
+    await nextTick();
+    app?.unmount();
+    document.body.innerHTML = ``;
+    expect(save).toHaveBeenCalledTimes(1);
+
+    const el = mount();
+    await openRole(el, `work`);
+    await waitFor(() => expect(text(el)).toContain(`Write unavailable`));
+
+    byAriaLabel(el, `Stop speaking through x-company`)!.click();
+    await nextTick();
+    expect(text(el)).not.toContain(`Write unavailable`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+});
+
 it(`removes the selected role without saving its queued edit afterwards`, async () => {
     roles.value = [
         { id: `work`, capabilities: [`reddit-work`] },
@@ -764,6 +805,27 @@ it(`writes nothing when a role is only opened`, async () => {
     await openRole(el, `work`);
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(save).not.toHaveBeenCalled();
+});
+
+// Every write sends the role whole from the open draft, which used to be the role as it was when opened: a change made
+// meanwhile in a second window, by an agent or by hand was taken back by the reader's next change. The draft follows the
+// stored role wherever the reader has not changed it, without writing for it, and the write carries both.
+it(`keeps what changed elsewhere in the open role when the reader's own change saves`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`] }];
+    const el = mount();
+    await openRole(el, `work`);
+
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], brief: `Posts for the company` }];
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(save).not.toHaveBeenCalled();
+
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
+    await nextTick();
+    // And while that change waits to go, one more lands elsewhere.
+    roles.value = [{ ...roles.value[0]!, harnessProfile: `lean` }];
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(save.mock.calls[0]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], brief: `Posts for the company`, harnessProfile: `lean` });
 });
 
 it(`saves no place for a role that opens at the root`, async () => {

@@ -139,6 +139,10 @@
     "useOperation": {
         "couldntAbort": "Impossible d'annuler : essayez dans un terminal."
     },
+    "usePush": {
+        "pushing": "Push en cours…",
+        "pushingBranch": "Push de {branch} en cours…"
+    },
     "useStashes": {
         "conflict": "Application impossible sans conflit : résolvez-le dans le panneau Changements. Le stash est toujours là.",
         "couldntApply": "Impossible d'appliquer ce stash.",

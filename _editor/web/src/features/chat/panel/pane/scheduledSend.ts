@@ -1,13 +1,15 @@
 import { bindingWindow } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { LimitResetClaim } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { computed, type ComputedRef, type Ref, ref, watch } from "vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { effectivePolicy, sandboxPolicy } from "../../../../models/conversations/endings/turnBreak";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { fallbackAccount, fallbackLabel } from "../../session/limitFallback";
-import { askLimitReset, claimAndPick, limitResetFor, limitResetNote } from "../../session/limitReset";
+import { askLimitReset, claimAndPick, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../../session/limitReset";
 import { usageStatusFor } from "../../../../models/providers/usageStatus";
+import { useOperation } from "../../../../workbench/operations/operations";
 
 // The scheduled send's two halves outside the ladder: arming the conversation's limit answer, and the ways to skip the
 // wait altogether (another account with room, the provider's weekly reset of the five-hour window). The same readings
@@ -74,6 +76,9 @@ export interface ScheduledWaysHost {
     readonly open: Ref<boolean>;
 }
 
+// A claim that leaves the window open to send into: reset now, or reopened already.
+const opens = (claim: LimitResetClaim): boolean => claim.result === `reset` || claim.result === `not_limited`;
+
 export const useScheduledWays = (host: ScheduledWaysHost) => {
     const scheduled = host.waits;
     const model = computed(() => {
@@ -103,7 +108,10 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
     const canReset = computed(() => resetAccount.value !== undefined && limitResetFor(resetAccount.value)?.available === true);
 
     const { open } = host;
-    const resetting = ref(false);
+    // The claim runs on the ledger under the account's one key (limitResetKey), the stopped turn's card's too: a claim
+    // either surface has out is seen by the other, and by this caret in another pane, so none presses a second.
+    const reset = useOperation<LimitResetClaim>(() => limitResetKey(resetAccount.value));
+    const resetting = reset.busy;
     // Why the last reset didn't open the window, until the reader tries something else.
     const note = ref<string>();
     watch(scheduled, () => {
@@ -122,24 +130,30 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
     };
 
     // Spends the week's reset, then sends at once; anything short of a reset leaves the draft and says why. `not_limited`
-    // means the window already reopened, which is a reason to send, not to stop.
+    // means the window already reopened, which is a reason to send, not to stop. The send is the claim's own work, inside
+    // the run, so it goes even if the chat is switched away while the claim is out (limitResetRun says why).
     const resetAndSend = async (): Promise<void> => {
         const id = resetAccount.value;
         if (id === undefined || resetting.value) {
             return;
         }
-        resetting.value = true;
         note.value = undefined;
-        try {
-            const claim = await claimAndPick(host.conversation().selection, id, host.conversation().box.value);
-            if (claim.result === `reset` || claim.result === `not_limited`) {
-                open.value = false;
-                host.submit({ now: true });
-                return;
-            }
+        const chat = host.conversation();
+        const ended = await reset.run(
+            limitResetRun(async () => {
+                const claim = await claimAndPick(chat.selection, id, chat.box.value);
+                if (opens(claim)) {
+                    host.submit({ now: true });
+                }
+                return claim;
+            }),
+        );
+        // What is left is this menu's: closed behind a send, or saying why nothing went. A run already out answers nothing.
+        const claim = ended?.state === `done` ? ended.value : undefined;
+        if (claim !== undefined && opens(claim)) {
+            open.value = false;
+        } else if (claim !== undefined) {
             note.value = limitResetNote(claim);
-        } finally {
-            resetting.value = false;
         }
     };
 

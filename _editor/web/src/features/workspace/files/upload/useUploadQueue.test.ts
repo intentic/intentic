@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { waitFor } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { createApp, defineComponent, h } from "vue";
+import { type Component, createApp, defineComponent, h } from "vue";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // Pins which calls a drop makes beside its writes: a sandbox's daemon is asked what is unchanged, takes a big drop as
@@ -27,6 +27,8 @@ jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSand
 
 const { setDaemonRoutes } = await import(`../../../../client/sandbox/useDaemonRoutes`);
 const { useUploadQueue } = await import(`./useUploadQueue`);
+const { default: UploadProgressBody } = await import(`./UploadProgressBody.vue`);
+const { workspaceView } = await import(`../../../../app/workspaceScope`);
 
 // The routes the sidecar's hello names for a folder window (local-files procedures.ts): the write, and no helper.
 const FOLDER_ROUTES = [`POST /workspace/upload`, `GET /workspace/raw`, `workspace.tree`, `workspace.children`, `workspace.move`];
@@ -37,13 +39,14 @@ const PROJECT = [
     ...Array.from({ length: 24 }, (_, index) => ({ path: `shop/f${index}.txt`, file: new File([`f${index}`], `f${index}.txt`) })),
 ];
 
-const mounted = <T>(composable: () => T): T => {
+// `drawn` is what the app shows beside it, such as the import card's body.
+const mounted = <T>(composable: () => T, drawn?: Component): T => {
     let result!: T;
     const app = createApp(
         defineComponent({
             setup() {
                 result = composable();
-                return () => h(`div`);
+                return () => (drawn === undefined ? h(`div`) : h(drawn));
             },
         }),
     );
@@ -129,5 +132,108 @@ describe(`a drop`, () => {
         const unreadable = { path: `broken.txt`, file: undefined as unknown as File };
         await queue.enqueue(``, [unreadable]);
         expect([queue.startError.value !== undefined, queue.fileCount.value, queue.preparing.value, writes()]).toEqual([true, 0, 0, []]);
+    });
+});
+
+// A write that stays in flight until its signal is aborted, failing then as an aborted request does, and says whether
+// it was.
+const heldWrite = () => {
+    let aborted = false;
+    sandboxUpload.mockImplementationOnce(
+        (_path, _body, options) =>
+            new Promise<undefined>((_resolve, reject) => {
+                options?.signal?.addEventListener(`abort`, () => {
+                    aborted = true;
+                    reject(new Error(`aborted`));
+                });
+            }),
+    );
+    return { cut: () => aborted };
+};
+
+const fileAt = (name: string) => ({ path: name, file: new File([name], name) });
+
+// Retiring the card restarts the queue, which aborts whatever is in flight; only the queue knows whether something is.
+describe(`the import card's retirement`, () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        setDaemonRoutes(undefined);
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    it(`takes a clean finish's card away a few seconds after it settles`, async () => {
+        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+        queue.setInstallAfterUpload(false);
+        await queue.enqueue(``, [fileAt(`a.txt`)]);
+        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
+        jest.advanceTimersByTime(2_999);
+        expect([queue.finished.value, queue.fileCount.value]).toEqual([true, 1]);
+        jest.advanceTimersByTime(1);
+        expect([queue.finished.value, queue.fileCount.value]).toEqual([false, 0]);
+    });
+
+    // The card's body used to time this itself, and its countdown outlived the finish it was for.
+    it(`never cuts short a drop made while the last one's card was counting down`, async () => {
+        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+        queue.setInstallAfterUpload(false);
+        await queue.enqueue(``, [fileAt(`a.txt`)]);
+        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
+        jest.advanceTimersByTime(2_000);
+        const second = heldWrite();
+        void queue.enqueue(``, [fileAt(`b.txt`)]);
+        await waitFor(() => expect(writes()).toHaveLength(2));
+        jest.advanceTimersByTime(10_000);
+        expect([second.cut(), queue.finished.value, queue.fileCount.value]).toEqual([false, false, 1]);
+    });
+
+    it(`keeps a card with a failure on it until it is dismissed`, async () => {
+        sandboxUpload.mockImplementation(() => Promise.reject(new Error(`disk full`)));
+        try {
+            const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+            queue.setInstallAfterUpload(false);
+            void queue.enqueue(``, [fileAt(`a.txt`)]);
+            // Each retry backs off on the clock before the file is given up on.
+            await waitFor(async () => {
+                jest.advanceTimersByTime(10_000);
+                await Promise.resolve();
+                expect(queue.finished.value).toBe(true);
+            });
+            jest.advanceTimersByTime(60_000);
+            expect([queue.finished.value, queue.failedCount.value]).toEqual([true, 1]);
+        } finally {
+            sandboxUpload.mockImplementation((path, body, options) => Promise.resolve(void [path, body, options]));
+        }
+    });
+
+    it(`keeps a card that says why a drop never started until it is dismissed`, async () => {
+        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+        const broken = new File([`x`], `broken.txt`);
+        Object.defineProperty(broken, `size`, {
+            get: () => {
+                throw new Error(`unreadable`);
+            },
+        });
+        await queue.enqueue(``, [{ path: `broken.txt`, file: broken }]);
+        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
+        jest.advanceTimersByTime(60_000);
+        expect([queue.finished.value, queue.startError.value !== undefined]).toEqual([true, true]);
+    });
+});
+
+describe(`the copy the upload queue writes into`, () => {
+    // The workspace page writes its URL's scope whenever it mounts, a fresh object for `?agent=` each time.
+    it(`is not switched by the same scope written again, and is by another`, async () => {
+        setDaemonRoutes(undefined);
+        workspaceView.value = { agent: `c-1` };
+        const queue = mounted(() => useUploadQueue());
+        const write = heldWrite();
+        void queue.enqueue(``, [fileAt(`a.txt`)]);
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        workspaceView.value = { agent: `c-1` };
+        expect([write.cut(), queue.fileCount.value]).toEqual([false, 1]);
+        workspaceView.value = { agent: `c-2` };
+        expect([write.cut(), queue.fileCount.value]).toEqual([true, 0]);
     });
 });

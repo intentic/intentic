@@ -4,6 +4,10 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { t } from "@intentic/ui/i18n";
 import type { ComposerSelection } from "../../../models/conversations/session/composerSelection";
+import type { Conversation } from "../../../models/conversations/session/conversation";
+import type { PressedOn } from "../../../models/conversations/endings/pickUp";
+import type { RunOptions } from "../../../workbench/operations/operations";
+import type { NoticeModel } from "@intentic/ui/async";
 
 // Client side of the session-limit reset: the provider can reopen a spent five-hour window once a week per account
 // without touching the weekly allowance. Asked once per account, never on a timer — the endpoint rate-limits hard.
@@ -68,6 +72,40 @@ export const claimAndPick = async (selection: Pick<ComposerSelection, "apply">, 
     const claim = await claimLimitReset(account, at);
     if (claim.result === `reset` || claim.result === `not_limited`) {
         selection.apply({ kind: `selectAccount`, account });
+    }
+    return claim;
+};
+
+/**
+ * The operations-ledger key a claim on `account` runs under. One key per account, whichever surface presses it (the
+ * stopped turn's card, the send caret's "reset and send"), so a press anywhere sees a claim already out and cannot spend
+ * a second: the grant is once a week and the endpoint rate-limits hard.
+ */
+export const limitResetKey = (account: string | undefined): string => `chat/limit-reset/${account ?? ``}`;
+
+// A claim as the ledger runs it, the same words on every surface. `task` is the claim and whatever it was pressed for:
+// that follow-up belongs inside the task, never after the view's own await, since the claim is a round trip to the
+// provider and the chat can be switched away meanwhile (panes are keyed by conversation), which unmounts the view and
+// drops whatever it would still have done: the week's reset spent, and the turn it was claimed for never going.
+export const limitResetRun = (task: () => Promise<LimitResetClaim>): RunOptions<LimitResetClaim, NoticeModel> => ({
+    what: t(`chat.limitReset.resetting`),
+    // A claim answers rather than throws (claimLimitReset); a refusal is its own line, said on the receipt too.
+    failed: t(`chat.limitReset.failed`),
+    done: (claim) => (claim.result === `reset` ? t(`chat.limitReset.resetDone`) : limitResetNote(claim)),
+    task,
+});
+
+/**
+ * The stopped turn's reset press, whole: the claim, then, once the window reopened, the turn continued on the
+ * conversation itself (TurnClient.continueTurn) rather than through the pressing card, which may be gone by then.
+ * `from` is the pick-up the press was made on, taken while the card still showed it. Only a `reset` continues: anything
+ * else is an answer about the account the card says instead.
+ */
+export const claimAndContinue = async (chat: Pick<Conversation, "selection" | "box" | "turn">, account: string, from: PressedOn): Promise<LimitResetClaim> => {
+    const claim = await claimAndPick(chat.selection, account, chat.box.value);
+    if (claim.result === `reset`) {
+        // Not awaited: the continue follows the turn it starts for as long as that runs, and the claim is over now.
+        void chat.turn.continueTurn({}, from);
     }
     return claim;
 };

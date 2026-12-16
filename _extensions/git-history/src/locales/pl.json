@@ -139,6 +139,10 @@
     "useOperation": {
         "couldntAbort": "Nie udało się przerwać: spróbuj w terminalu."
     },
+    "usePush": {
+        "pushing": "Trwa wypychanie…",
+        "pushingBranch": "Wypychanie {branch}…"
+    },
     "useStashes": {
         "conflict": "Nie udało się zastosować bez konfliktu: rozwiąż go w panelu Zmiany. Stash nadal tam jest.",
         "couldntApply": "Nie udało się zastosować tego stasha.",

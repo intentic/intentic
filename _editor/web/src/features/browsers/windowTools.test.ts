@@ -3,6 +3,7 @@ import type { BrowserPage, BrowserSession } from "@intentic/sandbox-contract/sch
 import { unstubbed } from "@intentic/testing";
 import { nextTick, ref } from "vue";
 import { inSetup, provided } from "../../testing/inSetup";
+import { forgetOperations } from "../../workbench/operations/operations";
 import { devtoolsFrameSrc } from "./devtools/devtoolsAddress";
 import { downloadLine, ringPercent } from "./downloads/downloadWords";
 import { siteOf } from "./siteInfo/useSiteInfo";
@@ -61,11 +62,30 @@ const stand = (browser: Partial<WindowToolsSeams[`browser`]>, change: Partial<Om
     };
     const window = ref<BrowserSession | undefined>(windowWith());
     const usable = ref(true);
-    const { result } = inSetup(
-        () => useWindowTools({ window, page: ref(PAGE), usable, stage: ref(null), geometry: () => undefined }),
-        { provides: [provided(WINDOW_TOOLS_SEAMS, () => seams)] },
-    );
-    return { tools: result, calls, handed, window, usable };
+    // Another view of the same window, as LiveBrowser drawn again (the panel popped out and docked back) sets one up.
+    const view = () =>
+        inSetup(() => useWindowTools({ window, page: ref(PAGE), usable, stage: ref(null), geometry: () => undefined }), {
+            provides: [provided(WINDOW_TOOLS_SEAMS, () => seams)],
+        });
+    const { result, stop } = view();
+    return { tools: result, stop, view, calls, handed, window, usable };
+};
+
+// The hand-overs are runs in the operations ledger, which is module state: one left there would follow into the next test.
+afterEach(() => forgetOperations());
+
+// An upload that goes no further than its first progress until the test lets it finish.
+const heldUpload = () => {
+    let release: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const upload: WindowToolsSeams[`upload`] = async (file, _id, onProgress) => {
+        onProgress(0);
+        await done;
+        onProgress(file.size);
+    };
+    return { upload, release };
 };
 
 describe(`downloads`, () => {
@@ -145,6 +165,53 @@ describe(`a page's file chooser`, () => {
             { name: `browser-own`, chooser: `c2`, uploads: [`upload-1`] },
             { name: `browser-own`, chooser: `c2`, uploads: [] },
         ]);
+    });
+
+    test(`a view drawn again mid-upload finds the ask being answered: its progress shows, and a second pick neither uploads nor answers`, async () => {
+        const answered: unknown[] = [];
+        const held = heldUpload();
+        const { tools, stop, view, window } = stand(
+            {
+                answerFileChooser: async (input) => {
+                    answered.push(input);
+                    return { ok: true };
+                },
+            },
+            { upload: held.upload },
+        );
+        const asked = { id: `c4`, pageId: `p1`, multiple: false };
+        window.value = windowWith({ fileChooser: asked });
+        await nextTick();
+        expect(tools.files.begun(asked)).toBe(false);
+        const first = tools.files.pick(asked, [new File([`abc`], `a.txt`)]);
+        // The first view goes (its scope stopped, as an unmount does), and a new one comes up over the same window.
+        stop();
+        const again = view();
+        expect(again.result.files.begun(asked)).toBe(true);
+        expect(again.result.files.sending.value).toEqual([{ name: `a.txt`, size: 3, sent: 0 }]);
+        await again.result.files.pick(asked, [new File([`b`], `b.txt`)]);
+        held.release();
+        await first;
+        expect(answered).toEqual([{ name: `browser-own`, chooser: `c4`, uploads: [`upload-1`] }]);
+        expect(again.result.files.sending.value).toEqual([]);
+    });
+
+    test(`one window's upload is never drawn over another window's ask`, async () => {
+        const held = heldUpload();
+        const { tools, window } = stand({ answerFileChooser: async () => ({ ok: true }) }, { upload: held.upload });
+        const first = { id: `c5`, pageId: `p1`, multiple: false };
+        const second = { id: `c6`, pageId: `p1`, multiple: false };
+        window.value = windowWith({ fileChooser: first });
+        await nextTick();
+        const going = tools.files.pick(first, [new File([`abc`], `a.txt`)]);
+        expect(tools.files.sending.value).toEqual([{ name: `a.txt`, size: 3, sent: 0 }]);
+        window.value = windowWith({ name: `browser-other`, fileChooser: second });
+        await nextTick();
+        expect(tools.files.chooser.value).toEqual(second);
+        expect(tools.files.sending.value).toEqual([]);
+        expect(tools.files.begun(second)).toBe(false);
+        held.release();
+        await going;
     });
 
     test(`is not the person's while an agent has the window`, async () => {

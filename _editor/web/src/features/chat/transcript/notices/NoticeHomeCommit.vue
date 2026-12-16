@@ -10,8 +10,18 @@ import { useAudience } from "../../../../app/useAudience";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import { commitShas, homeCommitOf, landOfRow, type RevertRefusal, revertHomeCommit, reverted } from "../../../../models/home/homeCommits";
+import {
+    commitShas,
+    homeCommitOf,
+    homeRevertKey,
+    homeRevertRun,
+    landOfRow,
+    type RevertRefusal,
+    reverted,
+    useRevertedInHistory,
+} from "../../../../models/home/homeCommits";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
+import { useOperation } from "../../../../workbench/operations/operations";
 
 const { message } = defineProps<{ message: ChatMessage }>();
 
@@ -37,17 +47,28 @@ watchEffect((onCleanup) => {
 });
 const writing = computed(() => commit.value === undefined && !lapsed.value);
 
+// The revert is the land's, kept in the operations ledger rather than here: the chat switched away mid-revert unmounts
+// this row (panes are keyed by conversation), and the row drawn again read idle while the loop of git calls still ran,
+// offering a second revert beside it. Drawn again, it reads the run still going, or what it refused once it ended.
+const revertWork = useOperation<RevertRefusal[]>(() => homeRevertKey(landOfRow(message) ?? ``));
+const reverting = revertWork.busy;
+const refused = computed<readonly RevertRefusal[]>(() => revertWork.value.value ?? []);
+const failed = computed(() => revertWork.failure.value?.title);
+// Taken back by this window's own press, or as the repository's history says, which outlives the page and reaches
+// every window (models/home/homeCommits.ts): asked only where the press could be offered.
+const inHistory = useRevertedInHistory(
+    () => commit.value,
+    () => conversation.value.box.value,
+    () => canShip.value && commit.value !== undefined && !reverted(commit.value),
+);
+const takenBack = computed(() => commit.value !== undefined && (reverted(commit.value) || inHistory.value));
 const confirming = ref(false);
-const reverting = ref(false);
-const refused = ref<readonly RevertRefusal[]>([]);
 const revert = async (): Promise<void> => {
     const landed = commit.value;
     if (reverting.value || landed === undefined) {
         return;
     }
-    reverting.value = true;
-    refused.value = await revertHomeCommit(landed, conversation.value.box.value);
-    reverting.value = false;
+    await revertWork.run(homeRevertRun(landed, conversation.value.box.value));
     confirming.value = false;
 };
 const refusedLine = (refusal: RevertRefusal): string =>
@@ -65,13 +86,21 @@ const count = computed(() => commit.value?.commits.length ?? 0);
                 · <span class="font-mono">{{ commitShas(commit) }}</span></template
             ></span
         >
-        <span v-if="reverted(commit)" class="shrink-0">{{
-            maker ? t(`chat.noticeHomeCommit.plain.undone`) : t(`chat.noticeHomeCommit.reverted`)
-        }}</span>
-        <button v-else-if="canShip" type="button" class="touch-target shrink-0 font-medium text-link hover:underline" @click="confirming = true">
-            {{ maker ? t(`chat.noticeHomeCommit.plain.undo`) : t(`chat.noticeHomeCommit.revert`) }}
+        <span v-if="takenBack" class="shrink-0">{{ maker ? t(`chat.noticeHomeCommit.plain.undone`) : t(`chat.noticeHomeCommit.reverted`) }}</span>
+        <!-- Still going from a press made before this row was drawn again: the press stands, spinning, and takes no second one. -->
+        <button
+            v-else-if="canShip"
+            type="button"
+            class="touch-target inline-flex shrink-0 items-center gap-1 font-medium text-link hover:underline disabled:cursor-default disabled:no-underline"
+            :disabled="reverting"
+            @click="confirming = true"
+        >
+            <Icon v-if="reverting" name="spinner" spin class="text-2xs" />{{
+                maker ? t(`chat.noticeHomeCommit.plain.undo`) : t(`chat.noticeHomeCommit.revert`)
+            }}
         </button>
         <span v-for="refusal in refused" :key="refusal.repo" class="w-full text-warning">{{ refusedLine(refusal) }}</span>
+        <span v-if="failed !== undefined" class="w-full text-warning">{{ failed }}</span>
         <ConfirmDialog
             :open="confirming"
             :header="maker ? t(`chat.noticeHomeCommit.plain.confirmHeader`) : t(`chat.noticeHomeCommit.confirmHeader`, { count }, count)"

@@ -62,6 +62,7 @@ jest.mock(`../../../client/sandbox/useSandboxQuery`, () => {
 });
 
 const { default: SandboxAreas } = await import("./SandboxAreas.vue");
+const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");
 
 let app: App | undefined;
 // Icon is registered app-wide in the real app; a stand-in keeps this off the whole UI plugin.
@@ -136,6 +137,8 @@ beforeEach(() => {
 afterEach(() => {
     app?.unmount();
     app = undefined;
+    // What the last test left waiting or refused is module state, and would be said in the next.
+    forgetAutosaves();
     document.body.innerHTML = ``;
 });
 
@@ -165,6 +168,22 @@ it(`sends what was typed a moment ago when the row closes or the page goes`, asy
     app = undefined;
     expect(save).toHaveBeenCalledTimes(2);
     expect(save.mock.calls[1]![0].brief).toBe(`The help centre`);
+});
+
+// The write sent on the way out is answered after the page has gone: a refusal is kept with the area and said when it
+// is open again, where it used to land in a component nobody would draw again.
+it(`says a refusal of what was sent on the way out when the area is opened again`, async () => {
+    save.mockRejectedValueOnce(new Error(`Write unavailable`));
+    const first = mount();
+    await openRow(first, `Support desk`);
+    await type(first.querySelector<HTMLInputElement>(`input[id="area-brief-support"]`)!, `Tickets and replies`);
+    app?.unmount();
+    document.body.innerHTML = ``;
+    expect(save).toHaveBeenCalledTimes(1);
+
+    const el = mount();
+    await openRow(el, `Support desk`);
+    await waitFor(() => expect(el.textContent).toContain(`Write unavailable`));
 });
 
 it(`holds the write while an area holds no folder, and says what it is waiting for`, async () => {
@@ -198,6 +217,24 @@ it(`keeps a folder picked a moment ago when the name is committed`, async () => 
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1]![0]).toMatchObject({ id: `support`, label: `Help centre`, folders: [`web/support`, `docs`] });
+});
+
+// The write sends the area whole from the open draft, which used to be the area as it was when opened: a line another
+// manager or a second window wrote meanwhile was taken back by the reader's next change. The draft follows the stored
+// area wherever the reader has not changed it, without writing for it, and the write carries both.
+it(`keeps what changed elsewhere in the open area when the reader's own change saves`, async () => {
+    const el = mount();
+    await openRow(el, `Support desk`);
+
+    areas.value = [{ id: `support`, label: `Support desk`, folders: [`web/support`], brief: `Tickets and replies` }];
+    await nextTick();
+    expect(el.querySelector<HTMLInputElement>(`input[id="area-brief-support"]`)!.value).toBe(`Tickets and replies`);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(save).not.toHaveBeenCalled();
+
+    await pickFolder(el, `docs`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0]).toEqual({ id: `support`, label: `Support desk`, brief: `Tickets and replies`, folders: [`web/support`, `docs`] });
 });
 
 it(`refuses to create an area until it has both a name and a folder, then opens it`, async () => {

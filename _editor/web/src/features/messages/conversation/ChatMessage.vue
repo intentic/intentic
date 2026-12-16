@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { attestationText, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
+import { attestationText, type S2sMessageSendOutcome, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { explorerColorClass, iconForEntry, Notice, ui } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBytes, formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -13,9 +13,11 @@ import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { vouchFacts } from "../../../models/messages/attestations";
 import { deliveryMark } from "../../../models/messages/messagesView";
 import { pictureType } from "../../../models/messages/messagePictures";
+import { operationAt } from "../../../workbench/operations/operations";
 import AttestationMessage from "./AttestationMessage.vue";
 import MessagePictures from "./MessagePictures.vue";
 import TakeFiles from "./TakeFiles.vue";
+import { resendKey, resendMessage } from "./useComposer";
 
 // ONE MESSAGE in a conversation: received ones on the reading edge on a plain fill, sent ones tinted on the far edge. A run
 // of messages from one side reads as one block, as chat apps draw them: the corners where its bubbles meet are tight, and
@@ -141,27 +143,38 @@ const bubble = computed(() => {
 });
 
 // Words not delivered go again as a new message in the same thread; the one that failed stays, marked, as it happened.
-const resendable = computed(() => mark.value === `undelivered` && props.canResend && props.message.kind === `message` && props.message.attachments.length === 0);
-const resending = ref(false);
-const resend = async (): Promise<void> => {
-    if (resending.value) {
-        return;
+// The resend is a kept run in the operations ledger (useComposer.ts `resendMessage`), not this bubble's: the bubble is
+// drawn again whenever the conversation is, so a flag of its own forgot a resend still out (Send again lit beside it)
+// and one that went (Send again offered a second time). Once the outbox took the words, or holds them for a person's
+// yes, they are on their way as a message of their own, and this one is not offered again; refused or failed, it is.
+const resendRun = computed(() => operationAt<S2sMessageSendOutcome>(resendKey(props.message.id)));
+const resending = computed(() => resendRun.value?.state === `running`);
+const resent = computed(() => resendRun.value?.state === `done` && resendRun.value.value?.state !== `refused`);
+const resendable = computed(
+    () => !resent.value && mark.value === `undelivered` && props.canResend && props.message.kind === `message` && props.message.attachments.length === 0,
+);
+const resendNotice = computed((): NoticeModel | undefined => {
+    const run = resendRun.value;
+    if (run?.state === `failed`) {
+        return run.failure;
     }
-    resending.value = true;
+    const outcome = run?.state === `done` ? run.value : undefined;
+    if (outcome === undefined || outcome.state === `queued`) {
+        return undefined;
+    }
+    return outcome.state === `refused`
+        ? { tone: `danger`, title: t(`sandbox.messages.composer.refused`), detail: outcome.reason }
+        : { tone: `info`, title: t(`sandbox.messages.composer.asked`), detail: outcome.reason };
+});
+const resend = async (): Promise<void> => {
     notice.value = undefined;
-    try {
-        const outcome = await api.send({ to: props.message.contact, thread: props.message.thread, text: props.message.text, files: [] });
-        if (outcome.state !== `queued`) {
-            notice.value = { tone: `danger`, title: t(`sandbox.messages.composer.refused`), detail: outcome.reason };
-            return;
-        }
+    const run = await resendMessage(api, props.message);
+    if (run?.state === `done` && run.value?.state === `queued`) {
         emit(`resent`);
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.composer.failed`));
-    } finally {
-        resending.value = false;
     }
 };
+// What to say under it: a download that failed, else how a resend ended when it did not simply go.
+const said = computed(() => notice.value ?? resendNotice.value);
 </script>
 
 <template>
@@ -219,6 +232,6 @@ const resend = async (): Promise<void> => {
                 <Icon :name="resending ? `spinner` : `refresh`" :class="resending ? `animate-spin` : ``" />{{ t(`sandbox.messages.chat.resend`) }}
             </button>
         </p>
-        <Notice v-if="notice" :of="notice" class="mt-1" />
+        <Notice v-if="said" :of="said" class="mt-1" />
     </article>
 </template>

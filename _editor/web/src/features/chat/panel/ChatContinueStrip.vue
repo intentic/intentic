@@ -14,7 +14,7 @@ import { modelLabelFor, modelOptionsFor } from "../../../models/providers/provid
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { fallbackAccount, fallbackLabel } from "../session/limitFallback";
-import { askLimitReset, claimAndPick, limitResetFor, limitResetNote } from "../session/limitReset";
+import { askLimitReset, claimAndContinue, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../session/limitReset";
 import { atReopenPhrase, type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pickUpWhen, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
 import type { ReopenPress } from "../composer/composerIntent";
@@ -61,8 +61,8 @@ const props = defineProps<{
 }>();
 // The press, and whether it keeps the provider session across an account change (the menu's carrying variant); and the
 // press that continues at the spent account's reopen instead, which the composer owns, since its time-labelled button and
-// Enter do the same.
-const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continueAtReopen"): void }>();
+// Enter do the same. `continued` is no press: the reset below has continued the turn itself, and the pane only follows it.
+const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void; (event: "continueAtReopen"): void; (event: "continued"): void }>();
 
 const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn } = usePaneView();
 const continuing = computed(() => conversation.value.turn.continuing.value);
@@ -326,9 +326,11 @@ const resetOffer = computed(() => (limitAccount.value === undefined ? undefined 
 // The one control that spends something scarce: a successful claim continues immediately rather than making the
 // user press Continue too. Whether the button survives its own failure is limitReset.ts's call — an answer about
 // the account retires it, a failed request leaves it to retry. The claim is the account's, kept beyond this strip, so
-// a strip drawn again while it is out (the pane closed and reopened, another chat on the same account) cannot press a
-// second one, and the answer is still there to read.
-const reset = useOperation<LimitResetClaim>(() => `chat/limit-reset/${limitAccount.value ?? ``}`);
+// a strip drawn again while it is out (the pane closed and reopened, another chat on the same account, the send caret's
+// own reset) cannot press a second one, and the answer is still there to read. The continue is the claim's own work
+// (claimAndContinue), not an emit after it: switching chats while the claim was out unmounted this strip, the emit went
+// nowhere, and the week's reset was spent on a turn that never went on.
+const reset = useOperation<LimitResetClaim>(() => limitResetKey(limitAccount.value));
 const resetting = reset.busy;
 const resetNote = computed(() => {
     const claim = reset.value.value;
@@ -340,15 +342,13 @@ const useLimitReset = async (): Promise<void> => {
     if (id === undefined || !reachable.value) {
         return;
     }
-    const ended = await reset.run({
-        what: t(`chat.limitReset.resetting`),
-        // A claim answers rather than throws (limitReset.ts); a refusal is its own line, said on the receipt too.
-        failed: t(`chat.limitReset.failed`),
-        done: (claim) => (claim.result === `reset` ? t(`chat.limitReset.resetDone`) : limitResetNote(claim)),
-        task: () => claimAndPick(conversation.value.selection, id, conversation.value.box.value),
-    });
+    // Taken now, while this strip is the chat's: the run outlives it.
+    const chat = conversation.value;
+    const from = { pickUp: pickUp.value };
+    const ended = await reset.run(limitResetRun(() => claimAndContinue(chat, id, from)));
+    // The turn is going again already; what is left is the pane's, keeping it in view, if this strip is still drawn.
     if (ended?.state === `done` && ended.value?.result === `reset`) {
-        emit(`continue`);
+        emit(`continued`);
     }
 };
 

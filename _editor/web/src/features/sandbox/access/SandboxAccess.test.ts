@@ -109,8 +109,16 @@ jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
 const create = jest.fn();
 const list = jest.fn(async (): Promise<{ members: unknown[] }> => ({ members: [] }));
 const setTier = jest.fn();
+const resend = jest.fn();
 jest.mock(`../../../lib/useApi`, () => ({
-    apiClient: { invite: { list: () => list(), create: (...a: unknown[]) => create(...a), setTier: (...a: unknown[]) => setTier(...a) } },
+    apiClient: {
+        invite: {
+            list: () => list(),
+            create: (...a: unknown[]) => create(...a),
+            setTier: (...a: unknown[]) => setTier(...a),
+            resend: (...a: unknown[]) => resend(...a),
+        },
+    },
 }));
 
 jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
@@ -165,7 +173,9 @@ jest.mock(`../ai-literacy/AiLiteracySettings.vue`, () => quietGroup);
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
+const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");
 const { queryClient } = await import("../../../lib/queryPersistence");
+const { SANDBOX_MEMBERS } = await import("../../../lib/queryKeys");
 const { providerAccounts } = await import("../../../models/providers/providerAccounts");
 // A read that fails is shown at once rather than after the retries a browser would give it.
 queryClient.setDefaultOptions({ queries: { ...queryClient.getDefaultOptions().queries, retry: false } });
@@ -283,6 +293,7 @@ afterEach(() => {
     setDaemonRoutes(undefined);
     create.mockReset();
     setTier.mockReset();
+    resend.mockReset();
     daemonMembers.mockReset();
     daemonMembers.mockReturnValue([]);
     list.mockReset();
@@ -295,6 +306,7 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     forgetOperations();
+    forgetAutosaves();
     document.body.innerHTML = ``;
 });
 
@@ -534,6 +546,32 @@ it(`holds a move to chatting until its areas reach an assistant, then saves it`,
         { email: `guest@example.com`, tier: `guest`, emailSignIn: false, agents: `chat`, areas: [`support`], credentials: `all`, aiAccounts: `all`, manages: [] },
     ]);
     expect(setTier).toHaveBeenCalledWith({ sandboxId: `s1`, email: `guest@example.com`, tier: `guest`, manages: [] });
+});
+
+// Every roster write runs one at a time under one ledger key, which turns a second away. A save is no press anybody can
+// make again: it used to be turned away unheard while the panel said Saved. It waits for the write ahead of it now, and
+// the panel says Saving until its own write has landed.
+it(`saves a change made while a resend is on its way once the resend ends, and says Saving until then`, async () => {
+    withMember(`collaborator`);
+    list.mockResolvedValue({ members: [{ ...accepted(`collaborator`), status: `pending` }] });
+    setTier.mockResolvedValue({ members: [{ ...accepted(`writer`), status: `pending` }] });
+    let resent: (answer: unknown) => void = () => undefined;
+    resend.mockImplementation(() => new Promise((resolve) => (resent = resolve)));
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+    await tab(`Off`, part(`Agents`));
+    buttonLabelled(`Resend`)?.click();
+    await autosaved();
+
+    expect(resend).toHaveBeenCalledTimes(1);
+    expect(grantsSent()).toEqual([]);
+    expect(shown()).toContain(`Saving`);
+
+    resent({ members: [{ ...accepted(`collaborator`), status: `pending` }], link: `https://localhost:47145/invite/tok`, delivery: `sent` });
+    await waitFor(() => expect(grantsSent()).toHaveLength(1));
+    expect(grantsSent()[0]).toMatchObject({ email: `guest@example.com`, agents: `off` });
+    await waitFor(() => expect(shown()).toContain(`Saved`));
 });
 
 // The refusal the owner cannot read off the fence itself: an area can name real folders and still hand over nobody.
@@ -918,6 +956,37 @@ it(`changes a person's email sign-in with the rest of their access kept, at the 
         { email: `guest@example.com`, tier: `collaborator`, emailSignIn: true, agents: `run`, areas: [`support`], credentials: `all`, aiAccounts: `all`, manages: [] },
     ]);
     expect(setTier).not.toHaveBeenCalled();
+});
+
+// A grant replaces the row whole, and the panel used to send it from the row as it was when opened: what another manager,
+// a second window or an agent changed meanwhile was taken back by the next change here. The panel follows the roster
+// wherever it has not changed an answer, sending nothing for that, and its own change goes on top of what is stored.
+it(`keeps what another manager changed in an open person's access when this panel's own change saves`, async () => {
+    withMember(`collaborator`, { areas: [`support`] });
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+
+    daemonMembers.mockReturnValue([{ email: `guest@example.com`, tier: `collaborator`, areas: [`support`], credentials: { capabilities: [`github`], secrets: [] } }]);
+    await queryClient.refetchQueries({ queryKey: SANDBOX_MEMBERS.every });
+    await autosaved();
+    expect(grantsSent()).toEqual([]);
+
+    [...(panel()?.querySelectorAll<HTMLInputElement>(`input[role="switch"]`) ?? [])].at(-1)?.click();
+    await autosaved();
+
+    expect(grantsSent()).toEqual([
+        {
+            email: `guest@example.com`,
+            tier: `collaborator`,
+            emailSignIn: true,
+            agents: `run`,
+            areas: [`support`],
+            credentials: { capabilities: [`github`], secrets: [] },
+            aiAccounts: `all`,
+            manages: [],
+        },
+    ]);
 });
 
 /* THE PARTS: People opens first, every other part is a tab and an address, and the links made before the parts had names
