@@ -84,6 +84,7 @@ const { undoStep } = useDeleteUndo();
 const layout = useLayout();
 const { maker } = useAudience();
 const words = useVocabulary();
+const treeStore = useWorkspaceTree();
 const {
     tree,
     barren,
@@ -100,7 +101,7 @@ const {
     busy,
     actionError,
     canWriteAt,
-} = useWorkspaceTree();
+} = treeStore;
 
 // The tree the explorer draws: the whole workspace, or one folder's contents when rooted there (workspaceDir).
 const scopedTree = computed(() => listingOf(workspaceDir.value) ?? []);
@@ -178,8 +179,8 @@ const {
     openToSide,
     collapseSplit,
 } = useWorkspaceTabs();
-// Mirrors the active file into the URL so a reload or shared link reopens it.
-useWorkspaceRoute();
+// Mirrors the active file into the URL so a reload or shared link reopens it; the tree tells a folder's address apart.
+useWorkspaceRoute(treeStore);
 
 // Nothing to draw: the pane shows every way to get code in, and the home has no folder to show. Said only of a tree
 // the sandbox actually sent: before one arrives (a sandbox still waking, or a first read that failed) emptiness is

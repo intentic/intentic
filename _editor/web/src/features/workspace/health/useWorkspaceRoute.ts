@@ -5,15 +5,17 @@ import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTab
 import { setProjectScope, withinScope } from "../../../app/projectScope";
 import { isShared, sameScope, scopeKey, workspaceView } from "../../../app/workspaceScope";
 import { here, page } from "../../../lib/routes/links";
+import { type RouteTree, useFolderRoute } from "./folderRoute";
 import { queryWithScope, scopeFromQuery } from "./scopeRoute";
 
 // Two-way syncs the open file (and the `?agent` / `?repo&branch` scope) between the URL and the tabs singleton, so reload and
 // back/forward work; only file tabs are addressable. `route.params.path` is string[] or "" when bare; writes are the
 // workspace page's address in the reader's own frame (links.ts `here`), its query carried as the route holds it.
-export function useWorkspaceRoute(): void {
+// Given the tree (the desktop), an address naming a folder shows the folder and stays the address (folderRoute.ts).
+export function useWorkspaceRoute(tree?: RouteTree): void {
     const route = useRoute();
     const router = useRouter();
-    const { activeTab, activeId, openFile } = useWorkspaceTabs();
+    const { activeTab, activeId } = useWorkspaceTabs();
 
     // URL <-> scope. workspaceView is the truth and the URL mirrors it: a URL naming a copy wins at mount (a pasted link,
     // a reload, a file opened in an agent's copy), but a bare one, which every "go to the Workspace" link is (the rail's
@@ -46,15 +48,19 @@ export function useWorkspaceRoute(): void {
         return Array.isArray(path) ? path.join(`/`) : (path ?? ``);
     });
     const activeFilePath = computed(() => (activeTab.value?.kind === `file` ? activeTab.value.path : ``));
+    const write = (path: string, how: `push` | `replace`): void => void router[how]({ path: here(page.workspace(path)), query: route.query });
 
     // The deep link wins over the stored project scope as well as over the singleton: a path outside the open project
     // names a file no scoped tree or home can show, so following one widens to the whole workspace, as a clicked
-    // reference does (openFileRef). Called before the tab opens, since the home follows the tab.
-    const reach = (path: string): void => {
-        if (!withinScope(path)) {
-            setProjectScope(undefined);
+    // reference does (openFileRef). Called before the tab opens, since the home follows the tab. True when it widened.
+    const reach = (path: string): boolean => {
+        if (withinScope(path)) {
+            return false;
         }
+        setProjectScope(undefined);
+        return true;
     };
+    const folders = useFolderRoute(tree, { urlPath, activeFilePath, write, reach });
 
     // Reconcile once at mount: a deep link wins; otherwise the singleton's open file is asserted into the URL.
     // Not on a phone, where the URL is the state: a bare workspace address there is the list or its Changes
@@ -67,8 +73,7 @@ export function useWorkspaceRoute(): void {
     const assertsFile = urlPath.value === `` && activeFilePath.value !== `` && !mobile.value;
     if (urlPath.value !== ``) {
         if (urlPath.value !== activeFilePath.value) {
-            reach(urlPath.value);
-            openFile(urlPath.value);
+            folders.follow(urlPath.value);
         }
     } else if (activeFilePath.value !== ``) {
         if (mobile.value) {
@@ -83,15 +88,14 @@ export function useWorkspaceRoute(): void {
 
     // State -> URL: an active-file change reflects into the path; guards against ping-pong with the watcher below.
     watch(activeFilePath, (path) => {
-        if (path === urlPath.value) {
-            return;
+        if (path !== urlPath.value && !folders.absorbs(path)) {
+            write(path, `push`);
         }
-        void router.push({ path: here(page.workspace(path)), query: route.query });
     });
 
     // URL -> state: deep links, back/forward. Empty path deselects a file tab only; a mobile `?diff=` view survives.
     watch(urlPath, (path) => {
-        if (path === activeFilePath.value) {
+        if (folders.leave(path) || path === activeFilePath.value) {
             return;
         }
         if (path === ``) {
@@ -100,7 +104,6 @@ export function useWorkspaceRoute(): void {
             }
             return;
         }
-        reach(path);
-        openFile(path);
+        folders.follow(path);
     });
 }

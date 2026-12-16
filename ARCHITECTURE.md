@@ -14,6 +14,7 @@ flowchart LR
 ```
 
 - [repo.md](docs/architecture/repo.md): the whole repository in pictures, from the parts listed in [repo.json](docs/architecture/repo.json).
+- [repo.html](docs/architecture/repo.html): the same map to click through in the Documentation view, from the promise down to each package and, inside the editor and the sandbox, how their areas use each other. It is drawn from `repo.json` and the generated `index.json`, so only its layout and wording are written by hand.
 - [topology.md](docs/architecture/topology.md): the processes and machines, which way each connection opens, and who can reach what.
 - [platform.md](docs/architecture/platform.md): the hosted account service, its registry and the hosted machines it runs.
 - [app-plane.md](docs/architecture/app-plane.md): what counts as the product, and how one editor release drives daemons of any age.
