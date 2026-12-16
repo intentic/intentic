@@ -1,5 +1,5 @@
 import { STORAGE_CLEANABILITY, type StorageCategoryUsage, type StorageScan } from "@intentic/sandbox-contract/schemas/metrics";
-import { cleanChoices, diskSegments, groupOf, mapTiles, sandboxShare, squarify } from "./diskMap";
+import { cleanChoices, diskSegments, groupOf, mapTiles, squarify } from "./diskMap";
 
 // What the Disk card's map draws from a scan: which stretch of the bar each group takes, which categories get a tile
 // of their own, how the tiles tile the box, and what the clean-up list offers. Pinned where a wrong figure would let
@@ -61,17 +61,11 @@ describe(`diskSegments`, () => {
             [`yours`, 0, 0.9],
             [`own`, 0.9, 0.09999999999999998],
         ]);
-        expect(sandboxShare(segments ?? [])).toBe(1);
-    });
-
-    it(`measures the sandbox's share without the space outside it`, () => {
-        const segments = diskSegments(scanOf([usage({ id: `workspace`, bytes: 250 })], { usedBytes: 900, totalBytes: 1000 })) ?? [];
-        expect(sandboxShare(segments)).toBe(0.25);
     });
 });
 
 describe(`mapTiles`, () => {
-    it(`gives each category of a hundredth or more its own tile, largest first, and folds the rest into one`, () => {
+    it(`gives each category of three hundredths or more its own tile, largest first, and folds the rest into one`, () => {
         const tiles = mapTiles([
             usage({ id: `logs`, bytes: 4 }),
             usage({ id: `workspace`, bytes: 900 }),

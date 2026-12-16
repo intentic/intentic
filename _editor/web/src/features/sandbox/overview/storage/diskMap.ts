@@ -54,18 +54,15 @@ export const diskSegments = (scan: StorageScan): readonly DiskSegment[] | undefi
     return segments;
 };
 
-// The sandbox's own share of the bar, where the treemap under it zooms in from.
-export const sandboxShare = (segments: readonly DiskSegment[]): number =>
-    segments.filter((segment) => segment.key !== `outside`).reduce((end, segment) => Math.max(end, segment.start + segment.size), 0);
-
 // A tile of the map: one category, or the categories too small to name folded into one.
 export type DiskTile =
     | { readonly kind: `category`; readonly id: StorageCategoryId; readonly group: DiskGroup; readonly bytes: number }
     | { readonly kind: `smaller`; readonly ids: readonly StorageCategoryId[]; readonly bytes: number };
 
-// Under this share of what the scan counted a category folds into the one "smaller" tile: below about a hundredth a
-// tile is too small to name, and soon too small to press.
-const SMALL_SHARE = 0.01;
+// Under this share of what the scan counted a category folds into the one "smaller" tile. At a hundredth (until
+// 2026-12-16) a card a column wide drew half its tiles as bare figures with no name, which made the map read as noise;
+// at three hundredths what is left is named, and the folded ones are listed on the "smaller" tile's page.
+const SMALL_SHARE = 0.03;
 
 export const mapTiles = (categories: readonly StorageCategoryUsage[]): readonly DiskTile[] => {
     const counted = categories.reduce((total, category) => total + category.bytes, 0);

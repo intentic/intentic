@@ -1207,8 +1207,8 @@ app's window to another face, or sent the workspace to `/setup`.)_
 
 The sandbox Disk card (`overview/storage/SandboxStorageCard.vue`, redrawn 2026-11-24) draws the disk to scale
 (`DiskMap.vue`, figures in `diskMap.ts`): the whole volume as a bar, split into what can be cleaned, the reader's own
-work, what runs the sandbox, and what the volume holds outside the sandbox, hatched; the sandbox's share opens into a
-treemap whose tiles are as big as what they hold, with categories under a hundredth folded into one tile. A tile opens
+work, what runs the sandbox, and what the volume holds outside the sandbox, hatched; under it a treemap of the
+sandbox's share, tiles as big as what they hold, with categories under three hundredths folded into one tile. A tile opens
 its page in the side panel (`StoragePage.vue` through `shell/side/SideStorage.vue`; a sheet on a phone): why the space
 is held, its largest parts, and its clean, which asks first where the daemon says cleaning costs something.
 "Get space back" (`DiskReclaim.vue`) lists every category cleanable now in one checklist, the safe ones ticked, and

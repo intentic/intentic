@@ -14,7 +14,6 @@ import {
     GROUP_SWATCH,
     groupBytes,
     mapTiles,
-    sandboxShare,
     squarify,
 } from "./diskMap";
 import { diskGroupLabel, storageCategoryLabel } from "./storageCategories";
@@ -22,9 +21,11 @@ import { shareOfCounted } from "./storageView";
 
 // The disk drawn to scale (2026-11-24). The bar is the whole volume: what the sandbox holds, by what the reader can do
 // about it, then what the volume reports used that the sandbox does not hold, hatched, on a track of the free space.
-// Under it the sandbox's own stretch opens into a treemap, every tile as big as what it holds, so the largest things
-// are the first things seen; a press on one opens its page (StoragePage.vue). Categories under a hundredth of the
-// sandbox share one tile (diskMap.ts mapTiles), which opens the list of them.
+// Under it a treemap of the sandbox's own share, every tile as big as what it holds, so the largest things are the
+// first things seen; a press on one opens its page (StoragePage.vue). Categories under three hundredths of the sandbox
+// share one tile (diskMap.ts mapTiles), which opens the list of them. The faint wedge that once joined the bar's
+// sandbox stretch to the map (until 2026-12-16) sat under the figures line, apart from the stretch it widened from,
+// and read as a rendering glitch; the shared colours already tie the two together.
 
 const t = useT();
 const { scan } = defineProps<{ scan: StorageScan }>();
@@ -34,7 +35,6 @@ const hatchId = useId();
 const clipId = useId();
 
 const segments = computed(() => diskSegments(scan));
-const zoomEnd = computed(() => (segments.value === undefined ? undefined : sandboxShare(segments.value)));
 const disk = computed(() => {
     const volume = scan.disk;
     if (volume === undefined || volume.totalBytes <= 0) {
@@ -80,11 +80,25 @@ onMounted(() => {
 });
 onBeforeUnmount(() => observer?.disconnect());
 
-// Each tile a pixel in from its neighbours, so two of one colour still read as two.
-const GAP = 1;
-// Below these a tile drops its name, then its size too: the hover still says both.
-const NAMED = { width: 84, height: 40 };
-const SIZED = { width: 52, height: 24 };
+// Each tile in from its neighbours, so two of one colour still read as two: a 3px seam, wide enough that the rounded
+// corners of two tiles do not pinch it into notches.
+const GAP = 1.5;
+// How a tile says what it is, by the room it has: its name over its size, the name wrapping onto a second line where
+// the tile is tall enough; the two on one line where it is wide but short; its size alone; nothing, the hover still
+// saying both. Heights count the tile's own padding.
+const STACKED = { width: 72, height: 48 };
+const TWO_LINES = 64;
+const INLINE = { width: 112, height: 28 };
+const SIZED = { width: 52, height: 28 };
+type TileText = `stacked` | `inline` | `size` | `none`;
+const tileText = ({ w, h }: { readonly w: number; readonly h: number }): TileText =>
+    w >= STACKED.width && h >= STACKED.height
+        ? `stacked`
+        : w >= INLINE.width && h >= INLINE.height
+          ? `inline`
+          : w >= SIZED.width && h >= SIZED.height
+            ? `size`
+            : `none`;
 
 const tileLabel = (tile: DiskTile): string =>
     tile.kind === `category` ? storageCategoryLabel(tile.id) : t(`sandbox.diskMap.smaller`, { count: tile.ids.length }, tile.ids.length);
@@ -95,8 +109,8 @@ const tiles = computed(() =>
         key: tile.kind === `category` ? tile.id : `smaller`,
         label: tileLabel(tile),
         look: tile.kind === `category` ? TILE[tile.group] : TILE.own,
-        named: tile.w >= NAMED.width && tile.h >= NAMED.height,
-        sized: tile.w >= SIZED.width && tile.h >= SIZED.height,
+        text: tileText(tile),
+        wraps: tile.h >= TWO_LINES,
         style: {
             left: `${tile.x + GAP}px`,
             top: `${tile.y + GAP}px`,
@@ -117,8 +131,14 @@ const tiles = computed(() =>
 <template>
     <div class="flex flex-col">
         <template v-if="disk && segments">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-xs tabular-nums">
+                <p :class="disk.near ? `text-warning` : `text-content`">
+                    {{ t(`sandbox.sandboxStorageCard.diskUsed`, { used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) }) }}
+                </p>
+                <p class="text-muted">{{ t(`sandbox.sandboxStorageCard.diskFree`, { bytes: formatBytes(disk.freeBytes) }) }}</p>
+            </div>
             <svg
-                class="h-2.5 w-full"
+                class="mt-2 h-2 w-full"
                 role="img"
                 :aria-label="t(`sandbox.sandboxStorageCard.diskUsed`, { used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) })"
             >
@@ -126,7 +146,7 @@ const tiles = computed(() =>
                     <pattern :id="hatchId" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
                         <rect width="1.5" height="4" class="fill-content/35" />
                     </pattern>
-                    <clipPath :id="clipId"><rect width="100%" height="100%" rx="5" /></clipPath>
+                    <clipPath :id="clipId"><rect width="100%" height="100%" rx="4" /></clipPath>
                 </defs>
                 <g :clip-path="`url(#${clipId})`">
                     <rect width="100%" height="100%" class="fill-content/6" />
@@ -142,37 +162,35 @@ const tiles = computed(() =>
                     />
                 </g>
             </svg>
-            <div class="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-xs tabular-nums">
-                <p :class="disk.near ? `text-warning` : `text-content`">
-                    {{ t(`sandbox.sandboxStorageCard.diskUsed`, { used: formatBytes(disk.usedBytes), total: formatBytes(disk.totalBytes) }) }}
-                </p>
-                <p class="text-muted">{{ t(`sandbox.sandboxStorageCard.diskFree`, { bytes: formatBytes(disk.freeBytes) }) }}</p>
-            </div>
-            <!-- The sandbox's stretch of the bar, opened out to the map's whole width. -->
-            <svg v-if="zoomEnd !== undefined && zoomEnd > 0" class="h-3 w-full" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">
-                <polygon :points="`0,0 ${zoomEnd * 100},0 100,12 0,12`" class="fill-content/5" />
-            </svg>
         </template>
 
-        <div ref="box" class="relative h-48" role="group" :aria-label="t(`sandbox.diskMap.label`)">
+        <div ref="box" class="relative h-48" :class="disk && segments ? `mt-4` : ``" role="group" :aria-label="t(`sandbox.diskMap.label`)">
             <button
                 v-for="entry in tiles"
                 :key="entry.key"
                 type="button"
-                class="absolute flex cursor-pointer flex-col items-start gap-0.5 overflow-hidden rounded-md px-2 py-1.5 text-left outline-none hover:ring-2 hover:ring-content/25 hover:ring-inset focus-visible:ring-2 focus-visible:ring-primary-500/60"
-                :class="entry.look"
+                class="absolute flex cursor-pointer overflow-hidden rounded-md text-left outline-none hover:ring-2 hover:ring-content/25 hover:ring-inset focus-visible:ring-2 focus-visible:ring-primary-500/60"
+                :class="[entry.look, entry.text === `inline` ? `flex-row items-center gap-1.5 px-2.5` : `flex-col items-start gap-0.5 px-2.5 py-2`]"
                 :style="entry.style"
                 :data-disk-tile="entry.key"
                 :aria-label="`${entry.label}, ${formatBytes(entry.tile.bytes)}`"
                 v-tooltip.top="entry.tip"
                 @click="emit(`open`, entry.tile)"
             >
-                <span v-if="entry.named" class="w-full truncate text-xs font-medium" aria-hidden="true">{{ entry.label }}</span>
-                <span v-if="entry.sized" class="whitespace-nowrap text-2xs tabular-nums opacity-80" aria-hidden="true">{{ formatBytes(entry.tile.bytes) }}</span>
+                <span
+                    v-if="entry.text === `stacked` || entry.text === `inline`"
+                    class="min-w-0 text-xs leading-4 font-medium"
+                    :class="entry.text === `inline` ? `truncate` : entry.wraps ? `line-clamp-2 w-full shrink-0` : `w-full shrink-0 truncate`"
+                    aria-hidden="true"
+                    >{{ entry.label }}</span
+                >
+                <span v-if="entry.text !== `none`" class="shrink-0 whitespace-nowrap text-2xs tabular-nums opacity-80" aria-hidden="true">{{
+                    formatBytes(entry.tile.bytes)
+                }}</span>
             </button>
         </div>
 
-        <ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted">
+        <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-2xs text-muted">
             <li v-for="entry in legend" :key="entry.key" class="flex items-center gap-1.5 tabular-nums">
                 <svg v-if="entry.key === `outside`" class="size-2.5 shrink-0 rounded-xs" aria-hidden="true">
                     <rect width="100%" height="100%" class="fill-content/6" />
