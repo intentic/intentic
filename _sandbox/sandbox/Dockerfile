@@ -206,7 +206,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # with a preferred answer. Debian's own `yq` package is a DIFFERENT program (a Python wrapper around jq) whose
 # write syntax is not the one every model has learned, so this is upstream's Go binary — pinned and
 # version-checked like cloudflared, same rationale.
-ARG YQ_VERSION=4.54.3
+ARG YQ_VERSION=4.55.1
 RUN arch="$(dpkg --print-architecture)" \
     && curl -fsSL --retry 5 --retry-all-errors "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${arch}" -o /usr/local/bin/yq \
     && chmod +x /usr/local/bin/yq \
@@ -217,11 +217,11 @@ RUN arch="$(dpkg --print-architecture)" \
 # it at 2.46.0 (March 2024, still the version in unstable), and gh is a client for an API that keeps moving under it.
 # A static Go binary, sha256-checked per architecture like ripgrep and jq; the tool bumper
 # (_tools/scripts/tools/bump-tools.mjs) moves the version and both checksums together.
-ARG GH_VERSION=2.106.1
+ARG GH_VERSION=2.107.0
 RUN set -eu; arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
-      amd64) gh_sha=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d ;; \
-      arm64) gh_sha=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024 ;; \
+      amd64) gh_sha=3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270 ;; \
+      arm64) gh_sha=2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f ;; \
       *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
     esac; \
     curl -fsSL --retry 5 --retry-all-errors "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" -o /tmp/gh.tar.gz; \
