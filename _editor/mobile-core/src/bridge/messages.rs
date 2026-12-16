@@ -929,8 +929,8 @@ pub enum SandboxLogo {
     /// An uploaded picture: the file's bytes in base64, for the platform's own image decoder. WebP since the web's
     /// cropper (2026-12-03), PNG, JPEG or GIF before it.
     Picture { data: String },
-    /// A logo made with the editor's Stylize logo: one of the web's icons (`LOGO_ICONS` in its `presets.ts`), by its
-    /// name there, drawn in `color` (`#rrggbb`).
+    /// A logo made with the editor's Stylize logo: one of its glyphs (`LOGO_ICONS` in ui `logoGlyphs.ts`, or one it offered
+    /// before), by its name there, drawn in `color` (`#rrggbb`).
     Glyph { icon: String, color: String },
 }
 

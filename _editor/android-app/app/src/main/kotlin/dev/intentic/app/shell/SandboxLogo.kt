@@ -156,5 +156,6 @@ internal object Pictures {
 // The mock's 14 px letter on a 30 px tile, 9 round: the same proportions at any size.
 private const val LETTER = 14f / 30f
 private const val RADIUS = 9f / 30f
-// A styled logo's icon: the web's SVG draws its 24-unit glyph scaled to 40 of 64 units (`presets.ts`).
-private const val GLYPH = 40f / 64f
+// A styled logo's icon fills the tile: each drawable is the web's whole 64-unit picture, its margin included (ui
+// `logoStyle.ts`, LogoGlyphs.kt).
+private const val GLYPH = 1f

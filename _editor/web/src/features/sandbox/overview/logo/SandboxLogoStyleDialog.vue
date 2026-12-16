@@ -1,13 +1,25 @@
 <script setup lang="ts">
-import { Button, ColorPicker, DEFAULT_SWATCH, Modal, nearestSwatch, SandboxLogo, ui } from "@intentic/ui";
+import {
+    Button,
+    ColorPicker,
+    DEFAULT_SWATCH,
+    LOGO_ICONS,
+    type LogoStyle,
+    logoStyleImage,
+    Modal,
+    nearestSwatch,
+    readLogoStyle,
+    SandboxLogo,
+    ui,
+} from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { LOGO_ICONS, logoStyleImage, readLogoStyle, type LogoStyle } from "./presets";
 
 // Mounted for one sandbox and one editing session. Only Save writes; cancelling drops the draft. The glyph's colour is
 // the logo's own, read back from a preset logo being restyled (on its nearest swatch, so the picker can say which one is
-// worn), Ember for a first one.
+// worn), Ember for a first one, which starts on Personal: the sandbox most people make first is their own. Each choice
+// is drawn as the logo it would save, at the rail's 26 px, so the grid previews the rail.
 const { name, image, write } = defineProps<{
     name: string;
     image: string | null;
@@ -16,9 +28,11 @@ const { name, image, write } = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 const t = useT();
 const saved = readLogoStyle(image);
-const style = ref<LogoStyle>(saved === undefined ? { icon: `box`, color: DEFAULT_SWATCH } : { icon: saved.icon, color: nearestSwatch(saved.color) });
+const style = ref<LogoStyle>(saved === undefined ? { icon: `home`, color: DEFAULT_SWATCH } : { icon: saved.icon, color: nearestSwatch(saved.color) });
 const preview = computed(() => logoStyleImage(style.value));
-const icons = computed(() => LOGO_ICONS.map((icon) => ({ icon, label: t(`sandbox.logoStyle.icons.${icon}`) })));
+const icons = computed(() =>
+    LOGO_ICONS.map((icon) => ({ icon, label: t(`sandbox.logoStyle.icons.${icon}`), image: logoStyleImage({ icon, color: style.value.color }) })),
+);
 const saving = ref(false);
 const error = ref<string>();
 
@@ -67,10 +81,9 @@ const save = async (): Promise<void> => {
                         :aria-pressed="style.icon === entry.icon"
                         v-tooltip.bottom="entry.label"
                         :class="[ui.iconButton({ size: `xl`, on: style.icon === entry.icon }), style.icon === entry.icon ? `ring-1 ring-accent` : ``]"
-                        :style="{ color: style.color }"
                         @click="style.icon = entry.icon"
                     >
-                        <Icon :name="entry.icon" class="text-xl" />
+                        <img :src="entry.image" alt="" class="h-[1.625rem] w-[1.625rem]" draggable="false" />
                     </button>
                 </div>
             </fieldset>

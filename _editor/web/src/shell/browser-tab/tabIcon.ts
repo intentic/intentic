@@ -1,6 +1,4 @@
-import { glyphBody } from "@intentic/ui/glyph";
-import { ICONS } from "@intentic/ui/icons";
-import { type LogoStyle, readLogoStyle } from "../../features/sandbox/overview/logo/presets";
+import { type LogoStyle, logoSilhouette, readLogoStyle } from "@intentic/ui";
 import type { MarkPlate, TabMark } from "./tabSignal";
 
 // The tab's icon for a mark: the open sandbox's logo, or the lotus (public/favicon.svg, the same paths) where it has
@@ -50,11 +48,11 @@ export interface LogoCrop {
 // "not connected" rather than as a grey logo.
 const GREY = `<filter id="grey"><feColorMatrix type="saturate" values="0"/></filter>`;
 
-// A preset (logo/presets.ts) is its glyph on a faint plate with a wide margin, sized for a tile in the rail; at 16
-// pixels the plate is invisible and the margin shrinks the glyph to half the icon. The tab draws the glyph alone and
-// full size instead, as tight as the lotus it replaces.
+// A preset (ui logoStyle.ts) is its glyph glazed and casting a shadow, with a margin for the shadow; at 16 pixels the
+// light and the shadow blur and the margin shrinks the glyph. The tab draws the flat silhouette alone and full size
+// instead, as tight as the lotus it replaces.
 const presetArt = ({ icon, color }: LogoStyle, offline: boolean): string =>
-    `<g transform="scale(${32 / 24})" color="${offline ? LOTUS_OFFLINE : color}">${glyphBody(ICONS[icon])}</g>`;
+    `<g transform="translate(-2 -2) scale(${36 / 64})">${logoSilhouette({ icon, color: offline ? LOTUS_OFFLINE : color })}</g>`;
 
 // An upload is a square with its picture fitted inside (imageDataUrl.ts, `contain`), so a wide logo or one drawn
 // with a margin arrives with a transparent border; the crop, where the page could measure one, trims it.

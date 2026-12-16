@@ -6,9 +6,9 @@
 // composer's model press as the web's ProviderLogo does: each provider's brand mark (_tools/constants
 // provider-logos.ts, filled with the rule the web fills it with), the glyphs that stand in for a provider with none
 // (providerGlyph), and conversation/ProviderMarks.kt, which finds the drawable for the mark the core names. And the
-// icons a sandbox logo made with the web's Stylize logo wears (LOGO_ICONS in its presets.ts), with shell/LogoGlyphs.kt,
-// which finds the drawable for the icon the core reads off the logo. With `--check` it writes nothing and fails when
-// any of them is stale.
+// glyphs a sandbox logo made with the web's Stylize logo wears (_editor/ui/src/icons/logoGlyphs.ts), each the whole
+// 64-unit picture the web draws, with shell/LogoGlyphs.kt, which finds the drawable for the icon the core reads off the
+// logo. With `--check` it writes nothing and fails when any of them is stale.
 //
 //   node _editor/android-app/scripts/glyphs.mjs [--check]
 import { existsSync, readFileSync } from "node:fs";
@@ -23,10 +23,13 @@ const app = resolve(import.meta.dirname, `..`);
 const TABLE = `_editor/mobile-core/src/conversation/row.rs`;
 const ICONS = `_editor/ui/src/icons/iconSets.ts`;
 const LOGOS = `_tools/constants/src/provider-logos.ts`;
-const PRESETS = `_editor/web/src/features/sandbox/overview/logo/presets.ts`;
+const LOGO_SET = `_editor/ui/src/icons/logoGlyphs.ts`;
 // The web's stand-ins for a provider with no brand (providerCatalog.ts providerGlyph): the trial, a model running in the
 // sandbox, a server it was pointed at, an installed agent.
 const STAND_INS = [`gift`, `cpu`, `server`, `sparkles`];
+// The Stylize logo's glyphs before its Glaze set (2026-12-16) that did not carry over. A logo saved with one keeps its
+// saved picture on the web (ui SandboxLogo.vue), so the app keeps drawing it too, from the icon pack's line glyph.
+const RETIRED_LOGO_ICONS = [`terminal`, `book`, `folder`, `cloud`, `database`, `star`, `sun`, `moon`, `palette`, `gift`];
 
 // The icon pack is TypeScript importing its siblings by their built names (`./statusGlyphs.js`): read from source.
 registerHooks({
@@ -42,13 +45,7 @@ registerHooks({
 });
 const { ICONS: icons } = await import(pathToFileURL(join(root, ICONS)).href);
 const { PROVIDER_BRAND_PATHS: brands, providerFillRule } = await import(pathToFileURL(join(root, LOGOS)).href);
-
-// The Stylize logo's icons, read from the web's list rather than imported: presets.ts imports the UI package by name.
-const presetList = /export const LOGO_ICONS = \[([^\]]*)\]/u.exec(readFileSync(join(root, PRESETS), `utf8`))?.[1] ?? ``;
-const LOGO_ICONS = [...presetList.matchAll(/`([a-z0-9-]+)`/gu)].map(([, name]) => name);
-if (LOGO_ICONS.length === 0) {
-    throw new Error(`${PRESETS} lists no LOGO_ICONS`);
-}
+const { LOGO_ICONS, LOGO_GLYPHS } = await import(pathToFileURL(join(root, LOGO_SET)).href);
 
 const table = [...readFileSync(join(root, TABLE), `utf8`).matchAll(/^\s+([A-Z_]+) = (\d+) => "([a-z0-9-]+)",$/gmu)].map(
     ([, constant, id, name]) => ({ constant, id: Number(id), name }),
@@ -141,6 +138,56 @@ const drawable = ({ name, picked = false }) => {
     ].join(`\n`);
 };
 
+const logoResource = (name) => `logo_${name.replaceAll(`-`, `_`)}`;
+
+// A logo's glyph as the web draws it, on the 64-unit box: a Glaze glyph's silhouette filled even-odd (the app tints it
+// in the logo's colour; the web's light and shadow are the web's own), or a retired line glyph where the web drew it,
+// its 24-unit box scaled to 40 units in the middle.
+const logoDrawable = (name) => {
+    const glaze = LOGO_GLYPHS[name];
+    const line = glaze === undefined ? icons[name] : undefined;
+    if (glaze === undefined && line === undefined) {
+        throw new Error(`neither ${LOGO_SET} nor the web's icon pack has "${name}"`);
+    }
+    const strokes = (indent, glyph) => [
+        ...(glyph.outline
+            ? [
+                  `${indent}<path`,
+                  `${indent}    android:pathData="${glyph.outline}"`,
+                  `${indent}    android:strokeColor="#FF000000"`,
+                  `${indent}    android:strokeWidth="2"`,
+                  `${indent}    android:strokeLineCap="square"`,
+                  `${indent}    android:strokeLineJoin="miter"`,
+                  `${indent}    android:strokeMiterLimit="2" />`,
+              ]
+            : []),
+        ...(glyph.solid ? [`${indent}<path`, `${indent}    android:pathData="${glyph.solid}"`, `${indent}    android:fillColor="#FF000000" />`] : []),
+    ];
+    return [
+        `<?xml version="1.0" encoding="utf-8"?>`,
+        banner(`glyphs.mjs`, glaze === undefined ? ICONS : LOGO_SET),
+        `<vector xmlns:android="http://schemas.android.com/apk/res/android"`,
+        `    android:width="64dp"`,
+        `    android:height="64dp"`,
+        `    android:viewportWidth="64"`,
+        `    android:viewportHeight="64">`,
+        ...(glaze === undefined
+            ? [
+                  `    <group`,
+                  `        android:translateX="12"`,
+                  `        android:translateY="12"`,
+                  `        android:scaleX="1.666667"`,
+                  `        android:scaleY="1.666667">`,
+                  ...strokes(`        `, line),
+                  `    </group>`,
+              ]
+            : [`    <path`, `        android:pathData="${glaze.body}"`, `        android:fillType="evenOdd"`, `        android:fillColor="#FF000000" />`]),
+        `</vector>`,
+        ``,
+    ].join(`\n`);
+};
+const logoNames = [...LOGO_ICONS, ...RETIRED_LOGO_ICONS];
+
 // A brand's mark: one filled path in the 24-unit box, even-odd where its source draws it so.
 const mark = (brand) =>
     [
@@ -159,7 +206,7 @@ const mark = (brand) =>
         ``,
     ].join(`\n`);
 
-const glyphs = [...new Set([...table.map(({ name }) => name), ...STAND_INS, ...LOGO_ICONS])];
+const glyphs = [...new Set([...table.map(({ name }) => name), ...STAND_INS])];
 
 const marks = [
     `// GENERATED by _editor/android-app/scripts/glyphs.mjs from ${LOGOS} and ${ICONS}: do not edit.`,
@@ -203,18 +250,21 @@ const kotlin = [
 ].join(`\n`);
 
 const logoGlyphs = [
-    `// GENERATED by _editor/android-app/scripts/glyphs.mjs from ${PRESETS}: do not edit.`,
+    `// GENERATED by _editor/android-app/scripts/glyphs.mjs from ${LOGO_SET}: do not edit.`,
     `// Run \`node _editor/android-app/scripts/glyphs.mjs\`.`,
     `package dev.intentic.app.shell`,
     ``,
     `import dev.intentic.app.R`,
     ``,
-    `/** The icons a sandbox logo made with the web's Stylize logo wears (its \`LOGO_ICONS\`), by their names there. */`,
+    `/**`,
+    ` * The glyphs a sandbox logo made with the web's Stylize logo wears (its \`LOGO_ICONS\`, and the ones it offered before`,
+    ` * that a saved logo may still name), by their names there, each the web's whole 64-unit picture.`,
+    ` */`,
     `object LogoGlyphs {`,
     `    /** The drawable for [icon], as \`SandboxLogo.Glyph\` names it; 0 for one this build does not know. */`,
     `    fun drawable(icon: String): Int =`,
     `        when (icon) {`,
-    ...LOGO_ICONS.map((name) => `            "${name}" -> R.drawable.${resource(name)}`),
+    ...logoNames.map((name) => `            "${name}" -> R.drawable.${logoResource(name)}`),
     `            else -> 0`,
     `        }`,
     `}`,
@@ -227,6 +277,7 @@ process.exitCode = emit(
         ...glyphs.map((name) => [join(res, `${resource(name)}.xml`), drawable({ name })]),
         ...PICKED.map((name) => [join(res, `${resource(name)}_picked.xml`), drawable({ name, picked: true })]),
         ...Object.keys(brands).map((brand) => [join(res, `${brandResource(brand)}.xml`), mark(brand)]),
+        ...logoNames.map((name) => [join(res, `${logoResource(name)}.xml`), logoDrawable(name)]),
         [join(app, `app/src/main/kotlin/dev/intentic/app/conversation/Glyphs.kt`), kotlin],
         [join(app, `app/src/main/kotlin/dev/intentic/app/conversation/ProviderMarks.kt`), marks],
         [join(app, `app/src/main/kotlin/dev/intentic/app/shell/LogoGlyphs.kt`), logoGlyphs],

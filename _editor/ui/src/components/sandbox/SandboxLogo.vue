@@ -3,6 +3,7 @@
 import { computed } from "vue";
 import { basePx } from "../../composables/useTextSize.js";
 import Icon from "../primitives/Icon.vue";
+import { logoStyleImage, readLogoStyle } from "./logoStyle.js";
 
 const { size, image, name } = defineProps<{
     /** Pixels; omit to stretch to the container's box (rail tile, list row). */
@@ -11,13 +12,19 @@ const { size, image, name } = defineProps<{
     name?: string;
 }>();
 
-// A logo made by the editor's Stylize logo (marked data-intentic-logo) used to paint a tinted square behind its glyph.
-// The square is gone from new logos; saved ones still carry it, so it's dropped here. Uploaded images pass untouched.
+// A logo made by the editor's Stylize logo (marked data-intentic-logo) is drawn from its marker in the current look,
+// whatever look it was saved in, so the logos on one rail match and match the phone, which draws every one from its
+// marker. One whose glyph has left the picker keeps its saved picture, minus the tinted square early ones painted
+// behind the glyph, which read as the rail tile's own tint. Uploaded images pass untouched.
 const STYLED_PREFIX = `data:image/svg+xml,`;
 const STYLED_BACKING = /<rect width="64" height="64" rx="14" fill="#[0-9a-f]{6}" fill-opacity="\.14"\/>/i;
 const src = computed(() => {
     if (!image?.startsWith(STYLED_PREFIX)) {
         return image;
+    }
+    const preset = readLogoStyle(image);
+    if (preset !== undefined) {
+        return logoStyleImage(preset);
     }
     let svg: string;
     try {

@@ -120,10 +120,12 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   awake, pulsing while agents work, grey starting, red not answering, none asleep). The open one stands raised, an
   unfinished setup is faded with its name in the warning's ink, and Add heads it. Where a sandbox runs is More's to say.
   A list of addresses read as a wall of `sandbox-….sbx.intentic.dev`, and thirteen tiles fit one screen. A logo (`shell/SandboxLogo.kt`) stands on the mock's raised tile: an uploaded picture
-  fills it, and one made with the web's Stylize logo is that icon in its colour. A sandbox with neither shows its name's first letter.
+  fills it, and one made with the web's Stylize logo is that glyph's silhouette in its colour, filling the tile as the
+  web's does. A sandbox with neither shows its name's first letter.
   The core turns the platform's data URL into one of those (`SandboxRow.logo`, `mobile-core/src/client/logo.rs`).
-  Android cannot decode SVG, and a styled logo is saved as one, so the app draws the icon named in its
-  `data-intentic-logo` marker from its own copy of the icon pack (`scripts/glyphs.mjs` reads the web's `LOGO_ICONS`).
+  Android cannot decode SVG, and a styled logo is saved as one, so the app draws the glyph named in its
+  `data-intentic-logo` marker from its own copy (`scripts/glyphs.mjs` reads the web's glyphs, `_editor/ui/src/icons/logoGlyphs.ts`,
+  and keeps the line glyphs the picker offered before 2026-12-16 for logos saved with one).
   An SVG uploaded before the web's cropper keeps the letter. (2026-12-16) Before, every sandbox showed its letter.
   The avatar (`shell/Avatar.kt`, the web's `Avatar.vue`) is the account's picture, which the core reads from the
   platform's `user.image` and says with the session (`mobile-core/src/client/picture.rs`), or the user glyph while

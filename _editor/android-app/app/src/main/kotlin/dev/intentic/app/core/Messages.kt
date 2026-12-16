@@ -618,8 +618,8 @@ sealed class SandboxLogo {
 	@Serializable
 	@SerialName("Picture")
 	data class Picture(val content: SandboxLogoPictureInner): SandboxLogo()
-	/// A logo made with the editor's Stylize logo: one of the web's icons (`LOGO_ICONS` in its `presets.ts`), by its
-	/// name there, drawn in `color` (`#rrggbb`).
+	/// A logo made with the editor's Stylize logo: one of its glyphs (`LOGO_ICONS` in ui `logoGlyphs.ts`, or one it offered
+	/// before), by its name there, drawn in `color` (`#rrggbb`).
 	@Serializable
 	@SerialName("Glyph")
 	data class Glyph(val content: SandboxLogoGlyphInner): SandboxLogo()

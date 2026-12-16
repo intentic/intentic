@@ -1,4 +1,4 @@
-import { logoStyleImage } from "../../features/sandbox/overview/logo/presets";
+import { logoStyleImage } from "@intentic/ui";
 import { iconKey, iconSvg, monogramOf, overlaySvg, visibleSquare } from "./tabIcon";
 
 describe(`the tab's icon`, () => {
@@ -71,12 +71,13 @@ describe(`the tab's icon over the sandbox's logo`, () => {
         expect(svg).toContain(`filter="url(#grey)"`);
     });
 
-    it(`draws a preset's glyph across the whole icon, without its plate and margin`, () => {
+    it(`draws a preset's flat silhouette across the whole icon, without its light, shadow and margin`, () => {
         const preset = logoStyleImage({ icon: `robot`, color: `#3d8bf2` });
         const svg = iconSvg(undefined, preset);
         expect(svg).not.toContain(`<image`);
-        expect(svg).toContain(`<g transform="scale(${32 / 24})" color="#3d8bf2">`);
-        expect(iconSvg({ kind: `offline` }, preset)).toContain(`color="#8f8a84"`);
+        expect(svg).toContain(`<g transform="translate(-2 -2) scale(${36 / 64})"><path d="`);
+        expect(svg).toContain(`fill="#3d8bf2" fill-rule="evenodd"`);
+        expect(iconSvg({ kind: `offline` }, preset)).toContain(`fill="#8f8a84"`);
     });
 
     it(`crops an upload to the square its visible pixels need`, () => {

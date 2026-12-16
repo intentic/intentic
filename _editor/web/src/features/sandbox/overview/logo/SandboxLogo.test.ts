@@ -1,8 +1,7 @@
 import "@intentic/testing/dom";
-import { SandboxLogo } from "@intentic/ui";
+import { SandboxLogo, logoStyleImage } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, h, nextTick } from "vue";
-import { logoStyleImage } from "./presets";
 
 let app: App | undefined;
 
@@ -22,14 +21,24 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`drops the tinted square a stylized logo saved before it was removed still carries`, async () => {
-    const current = logoStyleImage({ icon: `box`, color: `#2b8fd9` });
-    const old = current.replace(
-        encodeURIComponent(`data-intentic-logo="box:#2b8fd9">`),
-        encodeURIComponent(`data-intentic-logo="box:#2b8fd9">\n        <rect width="64" height="64" rx="14" fill="#2b8fd9" fill-opacity=".14"/>`),
-    );
-    expect(old).not.toBe(current);
-    expect(decodeURIComponent(await drawn(old))).not.toContain(`<rect`);
+// A preset as the picker saved it before the Glaze look (2026-12-16): the line glyph, with the tinted square the
+// earliest ones painted behind it.
+const savedBefore = (icon: string, color: string): string =>
+    `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" data-intentic-logo="${icon}:${color}">
+        <rect width="64" height="64" rx="14" fill="${color}" fill-opacity=".14"/>
+        <g transform="translate(12 12) scale(1.666667)" color="${color}"><path d="M3 3h18v18H3z" stroke="currentColor"/></g>
+    </svg>`,
+    )}`;
+
+it(`redraws a preset saved in an earlier look in the current one, from its marker`, async () => {
+    expect(await drawn(savedBefore(`box`, `#2b8fd9`))).toBe(logoStyleImage({ icon: `box`, color: `#2b8fd9` }));
+});
+
+it(`keeps the saved picture of a preset whose glyph has left the picker, minus its tinted square`, async () => {
+    const drawnSvg = decodeURIComponent(await drawn(savedBefore(`moon`, `#2b8fd9`)));
+    expect(drawnSvg).toContain(`data-intentic-logo="moon:#2b8fd9"`);
+    expect(drawnSvg).not.toContain(`<rect`);
 });
 
 it(`leaves an uploaded image as it is`, async () => {
