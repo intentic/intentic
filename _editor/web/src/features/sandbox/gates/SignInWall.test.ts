@@ -296,6 +296,38 @@ describe(`the way out of the wall`, () => {
     });
 });
 
+// 2026-12-16, rog: New sandbox's Connect in the desktop app raised this wall for the Google proof its probe carries. At
+// z-50 the wall stood behind PrimeVue's modal masks, and that dialog cannot be put away while its press is out: nothing
+// on screen could settle the wait, and the whole window was stuck.
+describe(`over the dialog whose press raised it`, () => {
+    // PrimeVue's `config.zIndex.modal`: each open dialog's mask takes the next number above it.
+    const MODAL_BASE = 1100;
+    const wall = (): HTMLElement | null => document.querySelector(`[data-testid="sign-in-wall"]`);
+
+    it(`paints above the masks of dialogs ten deep`, async () => {
+        await mount();
+
+        const tier = /\bz-\[(\d+)\]/u.exec(wall()?.className ?? ``)?.[1];
+        expect(Number(tier)).toBeGreaterThan(MODAL_BASE + 10);
+    });
+
+    it(`keeps Esc to itself, so the dialog under it is not closed along with it`, async () => {
+        activeSandbox.value = { ...SANDBOX, tier: `owner`, lastSeenAt: `2026-09-28T08:44:00Z`, removedAt: null };
+        const underneath = jest.fn();
+        document.addEventListener(`keydown`, underneath);
+        try {
+            await mount();
+            wall()?.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape`, bubbles: true }));
+            await settle();
+
+            expect(cancelSignIn).toHaveBeenCalledTimes(1);
+            expect(underneath).not.toHaveBeenCalled();
+        } finally {
+            document.removeEventListener(`keydown`, underneath);
+        }
+    });
+});
+
 // The desktop window used to stay exactly as it was while the sign-in ran in the browser.
 it(`shows one browser instruction after handoff, with a quiet browser link and one way out`, async () => {
     desktopVersion.mockReturnValue(`1.2.3`);

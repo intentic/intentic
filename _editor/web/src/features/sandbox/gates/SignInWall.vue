@@ -276,11 +276,16 @@ const backToSetup = async (): Promise<void> => {
 <template>
     <!-- A dialog drawn by hand, because it owns a centred sign-in layout and its tests read it where it mounts: the
          same scrim and box as every <Modal> (dialog.css), the same semantics, a trapped Tab, and Esc for "Not now"
-         wherever that is the way out (never for Back to setup, which leaves the page). -->
+         wherever that is the way out (never for Back to setup, which leaves the page). Over every <Modal>, on the tier
+         SignInDialog.vue takes: the press that raised it is often a dialog's own, and that dialog cannot be put away
+         while its press is out. (2026-12-16) At z-50 it stood behind PrimeVue's masks (1101 and up): New sandbox's
+         Connect in the desktop app waited on a sign-in nobody could see or press, and the whole window was stuck. Esc
+         stops here, so a dialog under it is not closed along with it. -->
     <div
         v-if="visible"
-        class="ui-scrim fixed inset-0 z-50 flex items-center justify-center p-6"
-        @keydown.esc="working || !isOwner ? notNow() : undefined"
+        class="ui-scrim fixed inset-0 z-[1150] flex items-center justify-center p-6"
+        data-testid="sign-in-wall"
+        @keydown.esc.stop="working || !isOwner ? notNow() : undefined"
     >
         <div
             v-focustrap
