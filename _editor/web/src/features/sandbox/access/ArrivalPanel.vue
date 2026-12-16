@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ArrivalHost, ArrivalPlan, ArrivalReport, AssistantSource } from "@intentic/sandbox-contract/state/arrival";
-import { Button, Code, NoticeStack, Row, RowGroup, StatusBadge, ui, vAction } from "@intentic/ui";
+import { Button, Code, NoticeStack, Row, RowNote, StatusBadge, ui, vAction } from "@intentic/ui";
 import Checkbox from "primevue/checkbox";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref, watch } from "vue";
@@ -56,7 +56,8 @@ watch(
     () => {
         const parsed = plan.value;
         // Starts ticked at the adapter's own recommendation; a row advising against itself says so.
-        ticked.value = parsed === undefined ? {} : Object.fromEntries(parsed.items.filter((item) => item.applicable).map((item) => [item.id, item.recommended]));
+        ticked.value =
+            parsed === undefined ? {} : Object.fromEntries(parsed.items.filter((item) => item.applicable).map((item) => [item.id, item.recommended]));
         withSecrets.value = false;
     },
     { immediate: true },
@@ -107,9 +108,7 @@ const readPlan = async (failed: string, read: () => Promise<ArrivalPlan>): Promi
 
 // The zero-packing path: the daemon walks the machine's own folder over the socket it already holds.
 const readFromHost = (host: ArrivalHost): Promise<void> =>
-    readPlan(t(`sandbox.arrivalPanel.couldntReadSetupFromDevice`), () =>
-        sandboxRaw(`POST /arrivals/scan`, { input: { host: host.id } }),
-    );
+    readPlan(t(`sandbox.arrivalPanel.couldntReadSetupFromDevice`), () => sandboxRaw(`POST /arrivals/scan`, { input: { host: host.id } }));
 
 const chooseFile = ref<HTMLInputElement>();
 const readFile = async (event: Event): Promise<void> => {
@@ -196,210 +195,216 @@ const cancel = async (): Promise<void> => {
 </script>
 
 <template>
-    <div class="flex flex-col gap-4">
-        <template v-if="plan === undefined">
-            <!-- Connected devices go first, since a connected machine needs no archive or file dialog. -->
-            <RowGroup v-if="hosts.length > 0" :label="t(`sandbox.words.devices`)">
-                <Row
-                    v-for="host in hosts"
-                    :key="host.id"
-                    :icon="host.found === undefined ? `desktop` : `check`"
-                    :tone="host.found === undefined ? `default` : `success`"
-                >
-                    <template #title
-                        ><span class="text-xs">{{
-                            host.found === undefined
-                                ? host.id
-                                : t(`sandbox.arrivalPanel.foundSetupOn`, { kind: host.found === `hermes` ? `Hermes` : `OpenClaw`, host: host.id })
-                        }}</span></template
-                    >
-                    <template v-if="host.found === undefined" #description>{{ host.detail }}</template>
-                    <template #control>
-                        <Button
-                            tier="boring"
-                            v-if="host.found !== undefined"
-                            :label="t(`sandbox.arrivalPanel.bringItIn`)"
-                            size="small"
-                            :loading="planning"
-                            @click="readFromHost(host)"
-                        />
-                        <button
-                            v-else
-                            type="button"
-                            :class="ui.iconButton()"
-                            :aria-label="t(`sandbox.arrivalPanel.checkDeviceAgain`)"
-                            v-tooltip.top="t(`ui.action.checkAgain`)"
-                            v-action="recheck"
-                        >
-                            <Icon name="refresh" :spin="probing" class="text-sm" />
-                        </button>
-                    </template>
-                </Row>
-            </RowGroup>
-
-            <!-- One picker, no format question: the daemon tells the formats apart. -->
-            <div class="flex flex-wrap items-center gap-2">
+    <!-- Rows of <ImportCard>'s group, not a group of their own: a group laid in a block of another group's card drew its
+         hairlines inset by the block's padding and stacked that padding over the rows' own (2026-12-16). Each list is the
+         card's rows; what is not a row (the picker, a list's label, the buttons) is a <RowNote> between them. -->
+    <template v-if="plan === undefined">
+        <!-- Connected devices go first, since a connected machine needs no archive or file dialog. -->
+        <Row
+            v-for="host in hosts"
+            :key="host.id"
+            :icon="host.found === undefined ? `desktop` : `check`"
+            :tone="host.found === undefined ? `default` : `success`"
+        >
+            <template #title
+                ><span class="text-xs">{{
+                    host.found === undefined
+                        ? host.id
+                        : t(`sandbox.arrivalPanel.foundSetupOn`, { kind: host.found === `hermes` ? `Hermes` : `OpenClaw`, host: host.id })
+                }}</span></template
+            >
+            <template v-if="host.found === undefined" #description>{{ host.detail }}</template>
+            <template #control>
                 <Button
-                    :tier="ready.length
-                    >
-                    0
-                    ?
-                    `boring`
-                    :
-                    `accent`"
-                    :label="ready.length > 0 ? t(`sandbox.arrivalPanel.chooseFile`) : t(`sandbox.arrivalPanel.chooseFile2`)"
+                    tier="boring"
+                    v-if="host.found !== undefined"
+                    :label="t(`sandbox.arrivalPanel.bringItIn`)"
                     size="small"
                     :loading="planning"
-                    @click="chooseFile?.click()"
-                >
-                    <template #icon><Icon name="upload" /></template>
-                </Button>
-                <input
-                    ref="chooseFile"
-                    type="file"
-                    accept=".toml,.gz,.tgz,text/plain,application/toml,application/gzip"
-                    class="hidden"
-                    @change="readFile"
+                    @click="readFromHost(host)"
                 />
-                <template v-if="picked === undefined">
-                    <p class="text-2xs text-subtle">{{ t(`sandbox.arrivalPanel.pack`) }}</p>
-                    <Button :label="t(`sandbox.arrivalPanel.hermes`)" size="small" tier="quiet" @click="picked = `hermes`" />
-                    <Button :label="t(`sandbox.arrivalPanel.openclaw`)" size="small" tier="quiet" @click="picked = `openclaw`" />
-                </template>
-            </div>
-            <ProgressMeter v-if="planWait" :progress="planWait" :what="t(`sandbox.arrivalPanel.readingNote`)" :details="planOp.lines.value" />
+                <button
+                    v-else
+                    type="button"
+                    :class="ui.iconButton()"
+                    :aria-label="t(`sandbox.arrivalPanel.checkDeviceAgain`)"
+                    v-tooltip.top="t(`ui.action.checkAgain`)"
+                    v-action="recheck"
+                >
+                    <Icon name="refresh" :spin="probing" class="text-sm" />
+                </button>
+            </template>
+        </Row>
 
-            <!-- One command only: the reader already named which assistant is theirs. -->
-            <div v-if="guide" class="flex flex-col gap-3">
-                <div class="flex items-center justify-between gap-2">
-                    <p class="text-xs text-content">{{ t(`sandbox.arrivalPanel.runOn`, { label: guide.label }) }}</p>
-                    <button
-                        type="button"
-                        :class="ui.iconButton()"
-                        :aria-label="t(`sandbox.arrivalPanel.chooseDifferentAssistant`)"
-                        @click="picked = undefined"
+        <RowNote variant="block">
+            <div class="flex flex-col gap-4">
+                <!-- One picker, no format question: the daemon tells the formats apart. -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                        :tier="ready.length > 0 ? `boring` : `accent`"
+                        :label="ready.length > 0 ? t(`sandbox.arrivalPanel.chooseFile`) : t(`sandbox.arrivalPanel.chooseFile2`)"
+                        size="small"
+                        :loading="planning"
+                        @click="chooseFile?.click()"
                     >
-                        <Icon name="times" class="text-sm" />
+                        <template #icon><Icon name="upload" /></template>
+                    </Button>
+                    <input
+                        ref="chooseFile"
+                        type="file"
+                        accept=".toml,.gz,.tgz,text/plain,application/toml,application/gzip"
+                        class="hidden"
+                        @change="readFile"
+                    />
+                    <template v-if="picked === undefined">
+                        <p class="text-2xs text-subtle">{{ t(`sandbox.arrivalPanel.pack`) }}</p>
+                        <Button :label="t(`sandbox.arrivalPanel.hermes`)" size="small" tier="quiet" @click="picked = `hermes`" />
+                        <Button :label="t(`sandbox.arrivalPanel.openclaw`)" size="small" tier="quiet" @click="picked = `openclaw`" />
+                    </template>
+                </div>
+                <ProgressMeter v-if="planWait" :progress="planWait" :what="t(`sandbox.arrivalPanel.readingNote`)" :details="planOp.lines.value" />
+
+                <!-- One command only: the reader already named which assistant is theirs. -->
+                <div v-if="guide" class="flex flex-col gap-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs text-content">{{ t(`sandbox.arrivalPanel.runOn`, { label: guide.label }) }}</p>
+                        <button
+                            type="button"
+                            :class="ui.iconButton()"
+                            :aria-label="t(`sandbox.arrivalPanel.chooseDifferentAssistant`)"
+                            @click="picked = undefined"
+                        >
+                            <Icon name="times" class="text-sm" />
+                        </button>
+                    </div>
+                    <Code :code="guide.command" lang="bash" :wrap="true" :copyable="true" />
+
+                    <!-- Folded shut by default, so a reader whose command just works never reads past it. -->
+                    <div class="flex flex-col gap-1">
+                        <details v-for="topic in help" :key="topic.title" class="text-2xs">
+                            <summary class="cursor-pointer text-subtle">{{ topic.title }}</summary>
+                            <div class="mt-1 flex flex-col gap-1 pb-1">
+                                <p class="text-subtle">{{ topic.body }}</p>
+                                <Code v-if="topic.command" :code="topic.command" lang="bash" :wrap="true" :copyable="true" />
+                            </div>
+                        </details>
+                        <details v-if="guide.fallbackCommand" class="text-2xs">
+                            <summary class="cursor-pointer text-subtle">{{ t(`sandbox.arrivalPanel.commandIsntAvailable`) }}</summary>
+                            <div class="mt-1 flex flex-col gap-1 pb-1">
+                                <p class="text-subtle">{{ guide.fallbackNote }}</p>
+                                <Code :code="guide.fallbackCommand" lang="bash" :wrap="true" :copyable="true" />
+                            </div>
+                        </details>
+                    </div>
+                </div>
+            </div>
+        </RowNote>
+    </template>
+
+    <!-- Same checklist regardless of source; nothing below writes until Apply. -->
+    <template v-else>
+        <RowNote>
+            <span class="flex items-center gap-2">
+                <StatusBadge variant="info" :label="plan.name ?? sourceLabel(plan.source)" />
+                {{ t(`sandbox.arrivalPanel.whatWouldLand`) }}
+            </span>
+        </RowNote>
+        <Row
+            v-for="item in plan.items"
+            :key="item.id"
+            :as="item.applicable ? `label` : `div`"
+            :class="item.applicable ? `cursor-pointer` : `opacity-60`"
+        >
+            <template #title
+                ><span class="text-xs">{{ item.label }}</span></template
+            >
+            <template #description>{{ item.applicable ? item.detail : item.reason }}</template>
+            <template #meta>
+                <StatusBadge v-if="!item.applicable" variant="info" :label="t(`sandbox.arrivalPanel.alreadyHere`)" />
+                <StatusBadge v-else-if="item.secrets.length > 0" variant="warning" :label="t(`shared.secret`)" />
+                <StatusBadge v-else-if="!item.recommended" variant="info" :label="t(`sandbox.arrivalPanel.checkFirst`)" />
+            </template>
+            <template #control>
+                <Checkbox v-if="item.applicable" v-model="ticked[item.id]" binary />
+            </template>
+        </Row>
+
+        <!-- Asked only when the plan actually carries secret values, not just names. -->
+        <Row
+            v-if="plan.carriesSecrets"
+            as="label"
+            :icon="withSecrets ? `unlock` : `lock`"
+            :tone="withSecrets ? `warning` : `default`"
+            :title="t(`sandbox.arrivalPanel.takeSecretValuesToo`)"
+            class="cursor-pointer"
+        >
+            <template #control>
+                <ToggleSwitch v-model="withSecrets" />
+            </template>
+        </Row>
+
+        <template v-if="plan.needsAction.length > 0">
+            <RowNote icon="exclamation" tone="warning">{{ t(`sandbox.arrivalPanel.wontHappenByItself`) }}</RowNote>
+            <Row v-for="action in plan.needsAction" :key="action.subject" :title="action.subject" :description="action.detail" />
+        </template>
+
+        <RowNote variant="block">
+            <div class="flex flex-col gap-4">
+                <details v-if="plan.refused.length > 0" class="text-2xs text-subtle">
+                    <summary class="cursor-pointer">
+                        {{ t(`sandbox.arrivalPanel.staysBehind`, { count: plan.refused.length }, plan.refused.length) }}
+                    </summary>
+                    <ul class="mt-1 flex list-disc flex-col gap-0.5 pl-4">
+                        <li v-for="line in plan.refused" :key="line">{{ line }}</li>
+                    </ul>
+                </details>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                        tier="accent"
+                        :label="t(`sandbox.arrivalPanel.bringIn`, { count: tickedCount }, tickedCount)"
+                        size="small"
+                        :loading="applying"
+                        :disabled="tickedCount === 0"
+                        @click="apply"
+                    />
+                    <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="cancel" />
+                </div>
+                <ProgressMeter v-if="applyWait" :progress="applyWait" :what="t(`sandbox.arrivalPanel.applyingNote`)" :details="applyOp.lines.value" />
+            </div>
+        </RowNote>
+    </template>
+
+    <!-- One shared report for all four sources. -->
+    <template v-if="report">
+        <RowNote variant="block">
+            <div class="flex flex-col gap-2">
+                <div class="flex items-center gap-2">
+                    <StatusBadge variant="success" :label="t(`sandbox.arrivalPanel.arrived`)" dot />
+                    <p class="text-2xs text-subtle">
+                        {{ t(`sandbox.arrivalPanel.itemsApplied`, { count: report.applied.length }, report.applied.length) }}
+                    </p>
+                    <!-- Kept until put away: what did not land and what is left to do is said nowhere else. -->
+                    <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `ml-auto`)" @click="applyOp.dismiss()">
+                        {{ t(`ui.action.dismiss`) }}
                     </button>
                 </div>
-                <Code :code="guide.command" lang="bash" :wrap="true" :copyable="true" />
-
-                <!-- Folded shut by default, so a reader whose command just works never reads past it. -->
-                <div class="flex flex-col gap-1">
-                    <details v-for="topic in help" :key="topic.title" class="text-2xs">
-                        <summary class="cursor-pointer text-subtle">{{ topic.title }}</summary>
-                        <div class="mt-1 flex flex-col gap-1 pb-1">
-                            <p class="text-subtle">{{ topic.body }}</p>
-                            <Code v-if="topic.command" :code="topic.command" lang="bash" :wrap="true" :copyable="true" />
-                        </div>
-                    </details>
-                    <details v-if="guide.fallbackCommand" class="text-2xs">
-                        <summary class="cursor-pointer text-subtle">{{ t(`sandbox.arrivalPanel.commandIsntAvailable`) }}</summary>
-                        <div class="mt-1 flex flex-col gap-1 pb-1">
-                            <p class="text-subtle">{{ guide.fallbackNote }}</p>
-                            <Code :code="guide.fallbackCommand" lang="bash" :wrap="true" :copyable="true" />
-                        </div>
-                    </details>
-                </div>
-            </div>
-        </template>
-
-        <!-- Same checklist regardless of source; nothing below writes until Apply. -->
-        <template v-else>
-            <div class="flex items-center gap-2">
-                <StatusBadge variant="info" :label="plan.name ?? sourceLabel(plan.source)" />
-            </div>
-            <RowGroup :label="t(`sandbox.arrivalPanel.whatWouldLand`)">
-                <Row
-                    v-for="item in plan.items"
-                    :key="item.id"
-                    :as="item.applicable ? `label` : `div`"
-                    :class="item.applicable ? `cursor-pointer` : `opacity-60`"
-                >
-                    <template #title
-                        ><span class="text-xs">{{ item.label }}</span></template
-                    >
-                    <template #description>{{ item.applicable ? item.detail : item.reason }}</template>
-                    <template #meta>
-                        <StatusBadge v-if="!item.applicable" variant="info" :label="t(`sandbox.arrivalPanel.alreadyHere`)" />
-                        <StatusBadge v-else-if="item.secrets.length > 0" variant="warning" :label="t(`shared.secret`)" />
-                        <StatusBadge v-else-if="!item.recommended" variant="info" :label="t(`sandbox.arrivalPanel.checkFirst`)" />
-                    </template>
-                    <template #control>
-                        <Checkbox v-if="item.applicable" v-model="ticked[item.id]" binary />
-                    </template>
-                </Row>
-            </RowGroup>
-
-            <!-- Asked only when the plan actually carries secret values, not just names. -->
-            <div v-if="plan.carriesSecrets" class="overflow-hidden rounded-lg border border-line">
-                <Row
-                    flush
-                    as="label"
-                    density="compact"
-                    :icon="withSecrets ? `unlock` : `lock`"
-                    :tone="withSecrets ? `warning` : `default`"
-                    :title="t(`sandbox.arrivalPanel.takeSecretValuesToo`)"
-                    class="cursor-pointer px-3.5 py-3"
-                >
-                    <template #control>
-                        <ToggleSwitch v-model="withSecrets" />
-                    </template>
-                </Row>
-            </div>
-
-            <RowGroup v-if="plan.needsAction.length > 0" :label="t(`sandbox.arrivalPanel.wontHappenByItself`)">
-                <Row v-for="action in plan.needsAction" :key="action.subject" :title="action.subject" :description="action.detail" />
-            </RowGroup>
-
-            <details v-if="plan.refused.length > 0" class="text-2xs text-subtle">
-                <summary class="cursor-pointer">
-                    {{ t(`sandbox.arrivalPanel.staysBehind`, { count: plan.refused.length }, plan.refused.length) }}
-                </summary>
-                <ul class="mt-1 flex list-disc flex-col gap-0.5 pl-4">
-                    <li v-for="line in plan.refused" :key="line">{{ line }}</li>
-                </ul>
-            </details>
-
-            <div class="flex flex-wrap items-center gap-2">
-                <Button
-                    tier="accent"
-                    :label="t(`sandbox.arrivalPanel.bringIn`, { count: tickedCount }, tickedCount)"
-                    size="small"
-                    :loading="applying"
-                    :disabled="tickedCount === 0"
-                    @click="apply"
-                />
-                <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="cancel" />
-            </div>
-            <ProgressMeter v-if="applyWait" :progress="applyWait" :what="t(`sandbox.arrivalPanel.applyingNote`)" :details="applyOp.lines.value" />
-        </template>
-
-        <!-- One shared report for all four sources. -->
-        <template v-if="report">
-            <div class="flex items-center gap-2">
-                <StatusBadge variant="success" :label="t(`sandbox.arrivalPanel.arrived`)" dot />
-                <p class="text-2xs text-subtle">
-                    {{ t(`sandbox.arrivalPanel.itemsApplied`, { count: report.applied.length }, report.applied.length) }}
+                <!-- Taking the source's name and logo renames what the owner is looking at, so it is said, never silent. -->
+                <p v-if="adopted" class="text-2xs text-subtle">{{ adopted }}</p>
+                <p v-if="report.refused.length > 0" class="text-2xs text-warning">
+                    {{ t(`sandbox.arrivalPanel.refused`, { count: report.refused.length }) }}
                 </p>
-                <!-- Kept until put away: what did not land and what is left to do is said nowhere else. -->
-                <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `ml-auto`)" @click="applyOp.dismiss()">
-                    {{ t(`ui.action.dismiss`) }}
-                </button>
             </div>
-            <!-- Taking the source's name and logo renames what the owner is looking at, so it is said, never silent. -->
-            <p v-if="adopted" class="text-2xs text-subtle">{{ adopted }}</p>
-            <RowGroup v-if="report.failed.length > 0" :label="t(`sandbox.arrivalPanel.didntLand`)" tone="danger">
-                <Row v-for="failure in report.failed" :key="failure.id" :title="failure.label" :description="failure.error" />
-            </RowGroup>
-            <RowGroup v-if="report.needsAction.length > 0" :label="t(`sandbox.arrivalPanel.finishArrival`)">
-                <Row v-for="action in report.needsAction" :key="action.subject" :title="action.subject" :description="action.detail" />
-            </RowGroup>
-            <p v-if="report.refused.length > 0" class="text-2xs text-warning">
-                {{ t(`sandbox.arrivalPanel.refused`, { count: report.refused.length }) }}
-            </p>
+        </RowNote>
+        <template v-if="report.failed.length > 0">
+            <RowNote icon="times" tone="danger">{{ t(`sandbox.arrivalPanel.didntLand`) }}</RowNote>
+            <Row v-for="failure in report.failed" :key="failure.id" :title="failure.label" :description="failure.error" />
         </template>
+        <template v-if="report.needsAction.length > 0">
+            <RowNote icon="exclamation" tone="warning">{{ t(`sandbox.arrivalPanel.finishArrival`) }}</RowNote>
+            <Row v-for="action in report.needsAction" :key="action.subject" :title="action.subject" :description="action.detail" />
+        </template>
+    </template>
 
-        <NoticeStack :of="[planError, applyError]" />
-    </div>
+    <RowNote v-if="planError !== undefined || applyError !== undefined" variant="block"><NoticeStack :of="[planError, applyError]" /></RowNote>
 </template>

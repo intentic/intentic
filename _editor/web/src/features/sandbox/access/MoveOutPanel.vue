@@ -1,19 +1,7 @@
 <script setup lang="ts">
 import type { BundleExport } from "@intentic/sandbox-contract/schemas/environment";
 import type { DefinitionDiff, DefinitionExport, WorkspaceRemote } from "@intentic/sandbox-contract/state/definition";
-import {
-    Button,
-    CopyButton,
-    formatBytes,
-    formatDateTime,
-    type NoticeModel,
-    NoticeStack,
-    Row,
-    RowGroup,
-    StatusBadge,
-    ui,
-    vAction,
-} from "@intentic/ui";
+import { Button, CopyButton, formatBytes, formatDateTime, type NoticeModel, NoticeStack, Row, RowNote, StatusBadge, ui, vAction } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -199,83 +187,137 @@ const compare = async (event: Event): Promise<void> => {
         task: async () => await sandboxRaw(`POST /definition/diff`, { input: await file.text() }),
     });
 };
+
+// Every refusal and failure in one block at the card's foot; the block is drawn only while one of them stands.
+const notices = computed(() => [startError.value, deriveError.value, diffError.value, workspaceError.value, publishError.value, listNotice.value]);
 </script>
 
 <template>
-    <div class="flex flex-col gap-4">
-        <!-- Publishing controls wait until the repository state is known. -->
-        <RowGroup v-if="workspace !== undefined">
-            <Row v-if="published !== undefined" :icon="published.icon">
-                <template #title
-                    ><span class="block truncate font-mono text-2xs">{{ published.project }}</span></template
+    <!-- Rows of <ExportCard>'s group, not a group of their own: a group laid in a block of another group's card drew its
+         hairlines inset by the block's padding and stacked that padding over the rows' own (2026-12-16). Each list is the
+         card's rows; what is not a row (the buttons, a report's label, a refusal) is a <RowNote> between them. -->
+    <!-- Publishing controls wait until the repository state is known. -->
+    <template v-if="workspace !== undefined">
+        <Row v-if="published !== undefined" :icon="published.icon">
+            <template #title
+                ><span class="block truncate font-mono text-2xs">{{ published.project }}</span></template
+            >
+            <template v-if="workspace?.branch !== undefined" #meta>
+                <span class="inline-flex items-center gap-1"><Icon name="fork" />{{ workspace.branch }}</span>
+            </template>
+            <template #control>
+                <a
+                    v-if="published.browseUrl !== undefined"
+                    :href="published.browseUrl"
+                    target="_blank"
+                    rel="noopener"
+                    :class="ui.iconButton()"
+                    :aria-label="t(`sandbox.moveOutPanel.openWorkspaceRepository`)"
+                    v-tooltip.top="t(`sandbox.moveOutPanel.openRepository`)"
                 >
-                <template v-if="workspace?.branch !== undefined" #meta>
-                    <span class="inline-flex items-center gap-1"><Icon name="fork" />{{ workspace.branch }}</span>
-                </template>
-                <template #control>
-                    <a
-                        v-if="published.browseUrl !== undefined"
-                        :href="published.browseUrl"
-                        target="_blank"
-                        rel="noopener"
-                        :class="ui.iconButton()"
-                        :aria-label="t(`sandbox.moveOutPanel.openWorkspaceRepository`)"
-                        v-tooltip.top="t(`sandbox.moveOutPanel.openRepository`)"
+                    <Icon name="external-link" class="text-sm" />
+                </a>
+                <CopyButton
+                    :text="workspace?.remote ?? ``"
+                    :aria-label="t(`sandbox.moveOutPanel.copyCloneUrl`)"
+                    v-tooltip.top="t(`sandbox.moveOutPanel.copyUrl`)"
+                />
+            </template>
+        </Row>
+
+        <!-- The description is what blocks the button, so a greyed-out control never needs a press to explain itself. -->
+        <!-- The anchor "No repository to push this work to" lands on; without an account the way to one is linked here. -->
+        <Row v-else :id="PUBLISH_ANCHOR" icon="cloud-upload" :title="t(`sandbox.moveOutPanel.notPublished`)">
+            <template #description>
+                <i18n-t v-if="host === undefined" keypath="sandbox.moveOutPanel.connectGithubGitlabAccount" tag="span" scope="global">
+                    <template #github
+                        ><RouterLink :to="here(page.capabilities(`github`))" :class="ui.textButton({ size: `xs`, flush: true }, `inline`)"
+                            >GitHub</RouterLink
+                        ></template
                     >
-                        <Icon name="external-link" class="text-sm" />
-                    </a>
-                    <CopyButton
-                        :text="workspace?.remote ?? ``"
-                        :aria-label="t(`sandbox.moveOutPanel.copyCloneUrl`)"
-                        v-tooltip.top="t(`sandbox.moveOutPanel.copyUrl`)"
-                    />
+                    <template #gitlab
+                        ><RouterLink :to="here(page.capabilities(`gitlab`))" :class="ui.textButton({ size: `xs`, flush: true }, `inline`)"
+                            >GitLab</RouterLink
+                        ></template
+                    >
+                </i18n-t>
+                <template v-else>{{ t(`ui.action.publish`) }} <span class="font-mono">/work</span>.</template>
+            </template>
+            <template #control>
+                <Button
+                    v-if="!confirmingPublish"
+                    :label="t(`ui.action.publish`)"
+                    size="small"
+                    tier="boring"
+                    :disabled="host === undefined"
+                    :loading="publishing"
+                    @click="confirmingPublish = true"
+                />
+                <template v-else>
+                    <Button tier="accent" :label="t(`ui.action.publish`)" size="small" :loading="publishing" @click="publish" />
+                    <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="confirmingPublish = false" />
                 </template>
-            </Row>
+            </template>
+            <!-- Shown only at the confirm moment, not as standing prose; once pressed, how long the push has run. -->
+            <template v-if="confirmingPublish || publishWait" #below>
+                <ProgressMeter
+                    v-if="publishWait"
+                    :progress="publishWait"
+                    :what="t(`sandbox.moveOutPanel.publishingNote`)"
+                    :details="publishOp.lines.value"
+                />
+                <i18n-t v-else keypath="sandbox.moveOutPanel.createsPrivateRepository" tag="p" class="text-2xs text-subtle" scope="global">
+                    <template #host>{{ host }}</template>
+                    <template #work><span class="font-mono">/work</span></template>
+                    <template #env><span class="font-mono">.env</span></template>
+                </i18n-t>
+            </template>
+        </Row>
+        <!-- Its group is <ExportCard>'s, one component up, which row-tiers.mjs cannot see from here: the tier said once. -->
+        <SyncCopyRow :status="syncStatus" density="compact" />
+    </template>
 
-            <!-- The description is what blocks the button, so a greyed-out control never needs a press to explain itself. -->
-            <!-- The anchor "No repository to push this work to" lands on; without an account the way to one is linked here. -->
-            <Row v-else :id="PUBLISH_ANCHOR" icon="cloud-upload" :title="t(`sandbox.moveOutPanel.notPublished`)">
-                <template #description>
-                    <i18n-t v-if="host === undefined" keypath="sandbox.moveOutPanel.connectGithubGitlabAccount" tag="span" scope="global">
-                        <template #github><RouterLink :to="here(page.capabilities(`github`))" :class="ui.textButton({ size: `xs`, flush: true }, `inline`)">GitHub</RouterLink></template>
-                        <template #gitlab><RouterLink :to="here(page.capabilities(`gitlab`))" :class="ui.textButton({ size: `xs`, flush: true }, `inline`)">GitLab</RouterLink></template>
-                    </i18n-t>
-                    <template v-else>{{ t(`ui.action.publish`) }} <span class="font-mono">/work</span>.</template>
-                </template>
-                <template #control>
-                    <Button
-                        v-if="!confirmingPublish"
-                        :label="t(`ui.action.publish`)"
-                        size="small"
-                        tier="boring"
-                        :disabled="host === undefined"
-                        :loading="publishing"
-                        @click="confirmingPublish = true"
-                    />
-                    <template v-else>
-                        <Button tier="accent" :label="t(`ui.action.publish`)" size="small" :loading="publishing" @click="publish" />
-                        <Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="confirmingPublish = false" />
-                    </template>
-                </template>
-                <!-- Shown only at the confirm moment, not as standing prose; once pressed, how long the push has run. -->
-                <template v-if="confirmingPublish || publishWait" #below>
-                    <ProgressMeter
-                        v-if="publishWait"
-                        :progress="publishWait"
-                        :what="t(`sandbox.moveOutPanel.publishingNote`)"
-                        :details="publishOp.lines.value"
-                    />
-                    <i18n-t v-else keypath="sandbox.moveOutPanel.createsPrivateRepository" tag="p" class="text-2xs text-subtle" scope="global">
-                        <template #host>{{ host }}</template>
-                        <template #work><span class="font-mono">/work</span></template>
-                        <template #env><span class="font-mono">.env</span></template>
-                    </i18n-t>
-                </template>
-            </Row>
-            <SyncCopyRow :status="syncStatus" />
-        </RowGroup>
+    <!-- The bundles already packed, beside the other copies of this sandbox; download and delete share one compact icon. -->
+    <Row v-for="entry in exports" :key="entry.name" icon="box">
+        <template #title
+            ><span class="block truncate font-mono text-2xs">{{ entry.name }}</span></template
+        >
+        <template #description>
+            <template v-if="entry.status === 'packing'">{{ t(`sandbox.moveOutPanel.packingFar`, { bytes: formatBytes(entry.bytes) }) }}</template>
+            <template v-else-if="entry.status === 'failed'">{{ entry.error ?? t(`sandbox.moveOutPanel.exportFailed`) }}</template>
+            <template v-else>{{ formatBytes(entry.bytes) }} · {{ formatDateTime(entry.createdAt) }}</template>
+        </template>
+        <template #meta>
+            <StatusBadge v-if="entry.secrets && entry.status === 'ready'" variant="warning" :label="t(`sandbox.moveOutPanel.secrets`)" />
+            <StatusBadge v-if="entry.status === 'packing'" variant="info" :label="t(`sandbox.moveOutPanel.packing`)" dot />
+            <StatusBadge v-else-if="entry.status === 'failed'" variant="danger" :label="t(`sandbox.moveOutPanel.failed`)" dot />
+        </template>
+        <template #control>
+            <button
+                v-if="entry.status === 'ready'"
+                type="button"
+                :class="ui.iconButton()"
+                :aria-label="t(`sandbox.moveOutPanel.downloadExport`)"
+                v-tooltip.top="t(`ui.action.download`)"
+                v-action="() => download(entry)"
+            >
+                <Icon name="download" class="text-sm" />
+            </button>
+            <button
+                v-if="entry.status !== 'packing'"
+                type="button"
+                :class="ui.iconButton({ tone: `danger` })"
+                :aria-label="t(`sandbox.moveOutPanel.deleteExport`)"
+                v-tooltip.top="t(`ui.action.delete`)"
+                @click="remove(entry.name)"
+            >
+                <Icon name="trash" class="text-sm" />
+            </button>
+        </template>
+    </Row>
 
-        <!-- Publishable and private export choices remain visible together. -->
+    <!-- Publishable and private export choices remain visible together. -->
+    <RowNote variant="block">
         <div class="flex flex-wrap items-center gap-2">
             <Button tier="boring" :label="t(`sandbox.moveOutPanel.downloadSandboxToml`)" size="small" :loading="deriving" @click="downloadDefinition">
                 <template #icon><Icon name="download" /></template>
@@ -299,72 +341,30 @@ const compare = async (event: Event): Promise<void> => {
             />
             <input ref="chooseCompare" type="file" accept=".toml,text/plain,application/toml" class="hidden" @change="compare" />
         </div>
-
         <ExportBundleDialog :open="exporting" :busy="starting" @cancel="exporting = false" @confirm="startExport" />
+    </RowNote>
 
-        <!-- What the export could not express, said beside the file it just handed over. -->
-        <RowGroup v-if="derived !== undefined && derived.omitted.length > 0" :label="t(`sandbox.moveOutPanel.notInDocument`)">
-            <Row v-for="entry in derived.omitted" :key="entry.subject" :title="entry.subject" :description="entry.detail" />
-        </RowGroup>
+    <!-- What the export could not express, said beside the file it just handed over. -->
+    <template v-if="derived !== undefined && derived.omitted.length > 0">
+        <RowNote icon="file">{{ t(`sandbox.moveOutPanel.notInDocument`) }}</RowNote>
+        <Row v-for="entry in derived.omitted" :key="entry.subject" :title="entry.subject" :description="entry.detail" />
+    </template>
 
-        <!-- Download and delete use the same compact icon affordance. -->
-        <RowGroup v-if="exports.length > 0" :label="t(`sandbox.words.exports`)">
-            <Row v-for="entry in exports" :key="entry.name">
-                <template #title
-                    ><span class="block truncate font-mono text-2xs">{{ entry.name }}</span></template
-                >
-                <template #description>
-                    <template v-if="entry.status === 'packing'">{{
-                        t(`sandbox.moveOutPanel.packingFar`, { bytes: formatBytes(entry.bytes) })
-                    }}</template>
-                    <template v-else-if="entry.status === 'failed'">{{ entry.error ?? t(`sandbox.moveOutPanel.exportFailed`) }}</template>
-                    <template v-else>{{ formatBytes(entry.bytes) }} · {{ formatDateTime(entry.createdAt) }}</template>
-                </template>
-                <template #meta>
-                    <StatusBadge v-if="entry.secrets && entry.status === 'ready'" variant="warning" :label="t(`sandbox.moveOutPanel.secrets`)" />
-                    <StatusBadge v-if="entry.status === 'packing'" variant="info" :label="t(`sandbox.moveOutPanel.packing`)" dot />
-                    <StatusBadge v-else-if="entry.status === 'failed'" variant="danger" :label="t(`sandbox.moveOutPanel.failed`)" dot />
-                </template>
-                <template #control>
-                    <button
-                        v-if="entry.status === 'ready'"
-                        type="button"
-                        :class="ui.iconButton()"
-                        :aria-label="t(`sandbox.moveOutPanel.downloadExport`)"
-                        v-tooltip.top="t(`ui.action.download`)"
-                        v-action="() => download(entry)"
-                    >
-                        <Icon name="download" class="text-sm" />
-                    </button>
-                    <button
-                        v-if="entry.status !== 'packing'"
-                        type="button"
-                        :class="ui.iconButton({ tone: `danger` })"
-                        :aria-label="t(`sandbox.moveOutPanel.deleteExport`)"
-                        v-tooltip.top="t(`ui.action.delete`)"
-                        @click="remove(entry.name)"
-                    >
-                        <Icon name="trash" class="text-sm" />
-                    </button>
-                </template>
-            </Row>
-        </RowGroup>
-
-        <!-- Agreement gets a sentence, not an empty box: "no differences" is itself the answer this check exists to give. -->
-        <template v-if="diff !== undefined">
-            <div v-if="diff.differences.length === 0" class="flex items-center gap-2">
-                <StatusBadge variant="success" :label="t(`sandbox.moveOutPanel.inAgreement`)" dot />
-            </div>
-            <RowGroup v-else :label="t(`sandbox.moveOutPanel.differences`)">
-                <Row
-                    v-for="difference in diff.differences"
-                    :key="difference.subject + difference.detail"
-                    :title="difference.subject"
-                    :description="difference.detail"
-                />
-            </RowGroup>
+    <!-- Agreement gets a sentence, not an empty box: "no differences" is itself the answer this check exists to give. -->
+    <template v-if="diff !== undefined">
+        <RowNote v-if="diff.differences.length === 0" variant="block">
+            <StatusBadge variant="success" :label="t(`sandbox.moveOutPanel.inAgreement`)" dot />
+        </RowNote>
+        <template v-else>
+            <RowNote icon="diff">{{ t(`sandbox.moveOutPanel.differences`) }}</RowNote>
+            <Row
+                v-for="difference in diff.differences"
+                :key="difference.subject + difference.detail"
+                :title="difference.subject"
+                :description="difference.detail"
+            />
         </template>
+    </template>
 
-        <NoticeStack :of="[startError, deriveError, diffError, workspaceError, publishError, listNotice]" />
-    </div>
+    <RowNote v-if="notices.some((notice) => notice !== undefined)" variant="block"><NoticeStack :of="notices" /></RowNote>
 </template>

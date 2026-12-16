@@ -6,8 +6,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 
-// Card chrome and the role check for the inbound direction; the panel draws only its own rows. RowNote variant="block"
-// takes the group's own padding (ROW_BLOCK_PAD) — don't add p-5 by hand.
+// Card chrome and the role check for the inbound direction. The panel's rows and notes are this group's own, laid
+// straight on its card: wrapped in a RowNote block they became a group in a group, hairlines inset and padding doubled.
 
 const t = useT();
 
@@ -18,7 +18,7 @@ const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maint
 
 <template>
     <RowGroup data-setting="environment-import" :label="t(`sandbox.importCard.import`)">
-        <RowNote v-if="canOperate" variant="block"><ArrivalPanel /></RowNote>
+        <ArrivalPanel v-if="canOperate" />
         <RowNote v-else icon="lock">{{ maintainersOnly }}</RowNote>
     </RowGroup>
 </template>
