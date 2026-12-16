@@ -80,11 +80,21 @@ const figureLabel = computed(() =>
 // The figure's width in ems, read off its characters, so its size follows its length: the column is 15rem wide beside
 // the chart, and a six-digit cost has to fit it whole instead of ending in an ellipsis. Widths are Public Sans
 // semibold, tabular and tracked tight (0.675em a digit, 0.275em a separator, 0.3em the half-size "≥"), rounded up.
+const emsOf = (text: string, floored: boolean): number => {
+    const narrow = text.replace(/[^.,\s]/gu, ``).length;
+    return (text.length - narrow) * 0.69 + narrow * 0.29 + (floored ? 0.32 : 0);
+};
 const figureText = computed(() => formatMeasure(figure.value, measure));
-const figureEms = computed(() => {
-    const narrow = figureText.value.replace(/[^.,\s]/gu, ``).length;
-    return (figureText.value.length - narrow) * 0.69 + narrow * 0.29 + (floor.value ? 0.32 : 0);
-});
+// Sized for the widest figure the block can show (the window's total or any one period), not the one shown now: a
+// size that followed the pointer would change the block's height under it, and move the chart the pointer is on.
+const figureEms = computed(() =>
+    Math.max(
+        emsOf(formatMeasure(measureOf(totals.value, measure), measure), measure === `cost` && !totals.value.costKnown),
+        ...series.value.map((bucket) =>
+            emsOf(formatMeasure(measureOf(bucket.totals, measure), measure), measure === `cost` && !bucket.totals.costKnown),
+        ),
+    ),
+);
 
 const delta = computed(() => (previousTotals.value === undefined ? undefined : deltaPercent(figure.value, measureOf(previousTotals.value, measure))));
 // Arrowed, never colour alone; up is `warning` where it costs money, `danger` stays for real breakage.
@@ -193,22 +203,26 @@ const pin = (index: number | undefined): void => {
                             <span v-if="floor" class="mr-[0.1em] align-top text-[0.5em] font-medium text-muted">≥</span>{{ figureText }}
                         </div>
                     </div>
-                    <div class="flex min-h-4 flex-wrap items-baseline gap-x-1.5 text-2xs">
+                    <!-- One line in every state (no wrap), and the note under it keeps its line while a period is read:
+                         the block holds its height, so the chart never moves under the pointer reading it. -->
+                    <div class="flex h-4 min-w-0 items-baseline gap-x-1.5 whitespace-nowrap text-2xs">
                         <template v-if="active !== undefined">
-                            <span class="text-muted">{{
+                            <span class="shrink-0 text-muted">{{
                                 t(`sandbox.usageOverview.turnsCount`, { count: formatCompact(active.totals.turns) }, active.totals.turns)
                             }}</span>
-                            <span v-if="active.totals.durationMs > 0" class="text-subtle">· {{ time(active.totals.durationMs) }}</span>
+                            <span v-if="active.totals.durationMs > 0" class="truncate text-subtle">· {{ time(active.totals.durationMs) }}</span>
                         </template>
                         <template v-else-if="formatDelta(delta) !== undefined">
-                            <span class="tabular-nums" :class="deltaTone(delta, measure === `cost`)">{{ formatDelta(delta) }}</span>
-                            <span class="text-subtle">{{ comparedTo }}</span>
+                            <span class="shrink-0 tabular-nums" :class="deltaTone(delta, measure === `cost`)">{{ formatDelta(delta) }}</span>
+                            <span class="truncate text-subtle">{{ comparedTo }}</span>
                         </template>
-                        <span v-else class="text-subtle">{{
+                        <span v-else class="truncate text-subtle">{{
                             comparedTo === undefined ? t(`sandbox.words.allTime`) : t(`sandbox.usageOverview.nothingBefore`)
                         }}</span>
                     </div>
-                    <p v-if="measure === `cost` && active === undefined" class="text-2xs text-subtle">{{ t(`sandbox.usageOverview.notBilled`) }}</p>
+                    <p v-if="measure === `cost`" class="text-2xs text-subtle" :class="active !== undefined ? `invisible` : ``">
+                        {{ t(`sandbox.usageOverview.notBilled`) }}
+                    </p>
                 </div>
 
                 <!-- The legend is the split: swatch, name, figure and share together, nothing carried by colour alone. -->
