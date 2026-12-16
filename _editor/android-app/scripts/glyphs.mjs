@@ -80,6 +80,12 @@ const CHROME = [
     `moon`,
     `moon-fill`,
 ];
+// The dock's tabs (shell/Dock.kt), each drawn a second way for the picked one: the outline's closed shapes filled at a
+// quarter of the ink under the same strokes, as `glyph_<name>_picked`. The web's pack has no filled set; this is the
+// outline's own shape, so the two never differ but in the fill.
+const PICKED = [`robot`, `folder`, `users`, `play`, `ellipsis`];
+const PICKED_FILL = `0.24`;
+
 for (const name of CHROME) {
     if (!table.some((glyph) => glyph.name === name)) {
         table.push({ constant: undefined, id: undefined, name });
@@ -89,7 +95,15 @@ for (const name of CHROME) {
 const resource = (name) => `glyph_${name.replaceAll(`-`, `_`)}`;
 const brandResource = (brand) => `provider_${brand}`;
 
-const drawable = ({ name }) => {
+// An outline's subpaths that close (`…Z`): split where an absolute move starts one, as the pack writes them.
+const closedShapes = (outline) =>
+    outline
+        .split(/(?=M)/)
+        .map((part) => part.trim())
+        .filter((part) => /z$/i.test(part))
+        .join(` `);
+
+const drawable = ({ name, picked = false }) => {
     const glyph = icons[name];
     if (glyph === undefined) {
         throw new Error(`the web's icon pack has no "${name}" (${TABLE})`);
@@ -102,6 +116,14 @@ const drawable = ({ name }) => {
         `    android:height="24dp"`,
         `    android:viewportWidth="24"`,
         `    android:viewportHeight="24">`,
+        ...(picked && glyph.outline && closedShapes(glyph.outline)
+            ? [
+                  `    <path`,
+                  `        android:pathData="${closedShapes(glyph.outline)}"`,
+                  `        android:fillColor="#FF000000"`,
+                  `        android:fillAlpha="${PICKED_FILL}" />`,
+              ]
+            : []),
         ...(glyph.outline
             ? [
                   `    <path`,
@@ -203,6 +225,7 @@ const res = join(app, `app/src/main/res/drawable`);
 process.exitCode = emit(
     new Map([
         ...glyphs.map((name) => [join(res, `${resource(name)}.xml`), drawable({ name })]),
+        ...PICKED.map((name) => [join(res, `${resource(name)}_picked.xml`), drawable({ name, picked: true })]),
         ...Object.keys(brands).map((brand) => [join(res, `${brandResource(brand)}.xml`), mark(brand)]),
         [join(app, `app/src/main/kotlin/dev/intentic/app/conversation/Glyphs.kt`), kotlin],
         [join(app, `app/src/main/kotlin/dev/intentic/app/conversation/ProviderMarks.kt`), marks],

@@ -45,7 +45,7 @@ import dev.intentic.app.web.WebActivity
  * night's moon; the account), the link's banner when it is not simply live, and the board's lanes, what waits in other sandboxes at the
  * head of Attention; or, behind the Finished lane's door, the archive in their place. A card's long press is its menu,
  * and a swipe left files it away (or brings it back) with an Undo along the foot. Pulling down asks the platform for the
- * sandboxes again. The shell (MainActivity) holds it under the bottom bar and owns the sheets the bar opens.
+ * sandboxes again. The shell holds it under the dock and owns the sheets its top bar opens.
  *
  * A waiting card carries its fastest answer ([CardAsk], worked out per board event as an [AskForm]); a press there is
  * held for an Undo along the foot, then sent. The answer sheet ([AnswerSheet]) walks every waiting ask, read ahead with
@@ -111,9 +111,9 @@ class BoardView(
     private val list = RecyclerView(activity).apply {
         layoutManager = LinearLayoutManager(activity)
         adapter = cards
+        // The cards run on under the dock's glass; the list's end is padded by the dock and New agent ([dock]).
         clipToPadding = false
-        // Room under the last card for New agent, which floats over the list's foot.
-        setPadding(0, ui.dp(4), 0, ui.dp(88))
+        setPadding(0, ui.dp(4), 0, ui.dp(FAB_ROOM))
         // The tick rebinds rows in place; the default animator would cross-fade every card once a second.
         itemAnimator = null
         // A card's face casts its drop below and beside it (Ui.cardFace), past its own bounds.
@@ -164,6 +164,12 @@ class BoardView(
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val hideReceipt = Runnable { receipt.visibility = View.GONE }
+
+    /** Told each scroll of the list, by how far (positive toward its end) and whether it stands at either end: the dock's. */
+    var scrolled: (dy: Int, atStart: Boolean, atEnd: Boolean) -> Unit = { _, _, _ -> }
+    // What the dock keeps of the foot, and what is left of it once the dock slides away (the system's bars).
+    private var footprint = 0
+    private var floor = 0
     private val search = Runnable { searchDaemon() }
     private val ticking = Runnable { tick() }
     // Back shuts the archive, then puts the search away, before it leaves the board; only while the board shows.
@@ -177,16 +183,16 @@ class BoardView(
         orientation = VERTICAL
         addView(header)
         addView(banner)
-        // The bottom bar under the board pads itself by the gesture area; New agent floats just above it.
+        // New agent and the receipts float just above the dock, and follow it down as it slides away.
         val above = FrameLayout(activity).apply {
             // The receipt and New agent cast their drops past their bounds.
             clipChildren = false
             clipToPadding = false
             addView(receipt, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(84))
+                setMargins(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(FAB_ROOM))
             })
             addView(start, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
+                setMargins(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(FAB_GAP))
             })
             // The layer itself takes no touch: only its receipt and button do.
             isClickable = false
@@ -197,6 +203,41 @@ class BoardView(
             addView(above)
         }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         ItemTouchHelper(Swipe()).attachToRecyclerView(list)
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+                scrolled(dy, !view.canScrollVertically(-1), !view.canScrollVertically(1))
+            }
+        })
+    }
+
+    /**
+     * The dock keeps [footprint] px of the window's foot, over [floor] px of the system's own bars: the list's end is
+     * padded so its last card clears the dock and New agent, which stand above it.
+     */
+    fun dock(footprint: Int, floor: Int) {
+        if (footprint == this.footprint && floor == this.floor) return
+        this.footprint = footprint
+        this.floor = floor
+        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, footprint + ui.dp(FAB_ROOM))
+        (start.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_GAP)
+        (receipt.layoutParams as FrameLayout.LayoutParams).bottomMargin = footprint + ui.dp(FAB_ROOM)
+        start.requestLayout()
+        receipt.requestLayout()
+    }
+
+    /** The dock slid [away] of its way off (0 to 1): New agent and the receipt drop with it, to just above the bars. */
+    fun docked(away: Float) {
+        val drop = away * (footprint + ui.dp(FAB_GAP) - floor - ui.dp(FAB_FLOOR)).coerceAtLeast(0)
+        start.translationY = drop
+        receipt.translationY = drop
+    }
+
+    /** Back to the board's first card, as a press on the picked Agents tab asks. */
+    fun toTop() {
+        val first = (list.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
+        // From far down, jumped most of the way first: a smooth scroll over hundreds of cards takes seconds.
+        if (first > NEAR_TOP) list.scrollToPosition(NEAR_TOP)
+        list.smoothScrollToPosition(0)
     }
 
     fun render(next: Snapshot) {
@@ -221,6 +262,7 @@ class BoardView(
             header.closeSearch()
         }
         header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), next.openSandbox?.logo)
+        header.picture(dev.intentic.app.shell.pictureOf(next.session))
         if (sandboxChanged) {
             hold.release()?.let(::send)
             answered.clear()
@@ -766,6 +808,14 @@ class BoardView(
 
     private companion object {
         const val FAB_FADE = 150L
+        /** Between the dock's top and New agent's foot. */
+        const val FAB_GAP = 12
+        /** Under New agent while the dock is away, over the system's bars. */
+        const val FAB_FLOOR = 16
+        /** New agent's height and the gaps either side of it: room the list's end keeps over the dock, a receipt's foot. */
+        const val FAB_ROOM = 76
+        /** How far from the top a press on Agents jumps before it scrolls the rest. */
+        const val NEAR_TOP = 12
         const val SEARCH_PAUSE = 150L
         const val RECEIPT = 4_000L
         const val RECEIPT_WITH_UNDO = 8_000L

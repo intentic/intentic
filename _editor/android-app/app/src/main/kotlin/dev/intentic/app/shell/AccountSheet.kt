@@ -7,7 +7,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import dev.intentic.app.R
 import dev.intentic.app.board.Sheet
-import dev.intentic.app.board.avatarFace
 import dev.intentic.app.ui.Ui
 
 /**
@@ -24,29 +23,32 @@ class AccountSheet(
     private val sheet = Sheet(activity)
     private val ui = sheet.ui
     private var email: String? = null
-    private var drawn: Pair<String?, Int>? = null
+    private var picture: String? = null
+    private var drawn: Triple<String?, String?, Int>? = null
 
     init {
         places.observe(::fill)
     }
 
-    fun prepare(email: String?) {
+    fun prepare(email: String?, picture: String?) {
         this.email = email
+        this.picture = picture
         fill()
         sheet.prepare()
         places.count()
     }
 
     // The count is asked each time it comes up, as the web's panel asks.
-    fun show(email: String?) {
+    fun show(email: String?, picture: String?) {
         this.email = email
+        this.picture = picture
         fill()
         sheet.show()
         places.count()
     }
 
     private fun fill() {
-        val next = email to places.deleted
+        val next = Triple(email, picture, places.deleted)
         if (next == drawn) return
         drawn = next
         sheet.clear()
@@ -69,7 +71,8 @@ class AccountSheet(
     // Whose account: the avatar and the address, as words rather than a press (the panel's first row).
     private fun who(): View {
         val face = ImageView(activity).apply {
-            setImageDrawable(avatarFace(ui))
+            setImageDrawable(AvatarFace(ui).apply { picture(this@AccountSheet.picture) })
+            scaleType = ImageView.ScaleType.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams = LinearLayout.LayoutParams(ui.dp(30), ui.dp(30)).apply { marginEnd = ui.dp(12) }
         }

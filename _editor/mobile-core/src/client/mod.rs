@@ -16,6 +16,7 @@ mod logo;
 mod notify;
 mod passkey;
 mod pickers;
+mod picture;
 mod push;
 mod title;
 mod waiting;
@@ -115,6 +116,8 @@ fn session_key(sandbox: &str) -> String {
 #[derive(Default)]
 struct State {
     platform: Option<SignedInAs>,
+    /// The account's picture, in base64 (picture.rs).
+    picture: Option<String>,
     sandboxes: Vec<SandboxSummary>,
     open: Option<String>,
     link: Option<JoinHandle<()>>,
@@ -345,11 +348,16 @@ impl Client {
             .unwrap_or_default();
         let open: Option<String> = self.stored(|store| store.get(OPEN));
         let signed_in = match (cookie, email) {
-            (Some(cookie), Some(email)) => Some(SignedInAs { cookie, email }),
+            (Some(cookie), Some(email)) => Some(SignedInAs {
+                cookie,
+                email,
+                image: None,
+            }),
             _ => None,
         };
         {
             let mut state = self.state.lock().await;
+            state.picture = signed_in.as_ref().and_then(|_| self.kept_picture());
             state.platform = signed_in.clone();
             state.sandboxes = sandboxes;
             state.open = open.clone();
@@ -367,7 +375,10 @@ impl Client {
             return;
         };
         match self.platform().me(&signed_in.cookie).await {
-            Ok(Some(_)) => self.after_sign_in().await,
+            Ok(Some(user)) => {
+                tokio::spawn(self.account_picture(user.image));
+                self.after_sign_in().await;
+            }
             // The platform's own word that the session ended (`Platform::me` says which answers are).
             Ok(None) => self.forget_everything().await,
             // Offline: keep showing what was kept; the link retries on its own once it runs.
@@ -679,11 +690,13 @@ impl Client {
             store.put_secret(PLATFORM, &signed_in.cookie)?;
             store.put(EMAIL, &signed_in.email)
         });
+        let image = signed_in.image.clone();
         {
             let mut state = self.state.lock().await;
             state.platform = Some(signed_in);
             self.say_session(&state);
         }
+        tokio::spawn(self.account_picture(image));
         self.after_sign_in().await;
         Ok(())
     }
@@ -820,6 +833,7 @@ impl Client {
         let state = match &state.platform {
             Some(platform) => SessionState::SignedIn {
                 email: platform.email.clone(),
+                picture: state.picture.clone(),
             },
             None => SessionState::SignedOut,
         };

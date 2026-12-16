@@ -1,7 +1,6 @@
 package dev.intentic.app.board
 
 import android.annotation.SuppressLint
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.text.Editable
 import android.text.InputType
@@ -20,6 +19,7 @@ import android.widget.TextView
 import dev.intentic.app.R
 import dev.intentic.app.core.NightHours
 import dev.intentic.app.core.SandboxLogo
+import dev.intentic.app.shell.AvatarFace
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
@@ -73,8 +73,9 @@ class BoardHeader(
     private val searchButton = ui.iconButton(R.drawable.glyph_search, context.getString(R.string.ui_search_bar_search)) { openSearch() }.apply {
         setImageDrawable(sized(R.drawable.glyph_search, 20, R.color.muted))
     }
+    private val face = AvatarFace(ui)
     private val avatar = ui.iconButton(R.drawable.glyph_user, context.getString(R.string.shell_words_account)) { account() }.apply {
-        setImageDrawable(avatarFace(ui))
+        setImageDrawable(face)
     }
 
     // Redesign area 3b: the moon, its glyph and, while lit, the morning ("until 07:00").
@@ -208,6 +209,9 @@ class BoardHeader(
         logo.show(title, image)
         sandbox.contentDescription = "$title, ${context.getString(R.string.sandbox_sandbox_switcher_sandboxes)}"
     }
+
+    /** The account's picture on the avatar (base64, as the core says it), or its glyph for none. */
+    fun picture(data: String?) = face.picture(data)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // The name as wide as itself, but never into the buttons' room, which a long name measured first would take; the
@@ -386,19 +390,5 @@ class BoardHeader(
         const val NAME_ROOM = 190
         // A turn of the night is drawn just after it, never a moment early.
         const val TURN_SLACK = 1_000L
-    }
-}
-
-/** The account's avatar with no picture (the web's `AccountPanel.vue` trigger): the user glyph in a ringed circle, 30 dp. */
-fun avatarFace(ui: Ui): LayerDrawable {
-    val ring = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setStroke(ui.dp(1), ui.color(R.color.line_strong))
-    }
-    return LayerDrawable(arrayOf(ring, ui.icon(R.drawable.glyph_user, R.color.muted))).apply {
-        setLayerSize(0, ui.dp(30), ui.dp(30))
-        setLayerGravity(0, Gravity.CENTER)
-        setLayerSize(1, ui.dp(16), ui.dp(16))
-        setLayerGravity(1, Gravity.CENTER)
     }
 }

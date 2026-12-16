@@ -124,8 +124,11 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   The core turns the platform's data URL into one of those (`SandboxRow.logo`, `mobile-core/src/client/logo.rs`).
   Android cannot decode SVG, and a styled logo is saved as one, so the app draws the icon named in its
   `data-intentic-logo` marker from its own copy of the icon pack (`scripts/glyphs.mjs` reads the web's `LOGO_ICONS`).
-  An SVG uploaded before the web's cropper keeps the letter. (2026-12-16) Before, every sandbox showed its letter. The avatar's sheet (`shell/AccountSheet.kt`) is the web's account panel: the address,
-  the account's places (`shell/AccountPlaces.kt`: Settings, Recently deleted while a deleted sandbox can come back, the
+  An SVG uploaded before the web's cropper keeps the letter. (2026-12-16) Before, every sandbox showed its letter.
+  The avatar (`shell/Avatar.kt`, the web's `Avatar.vue`) is the account's picture, which the core reads from the
+  platform's `user.image` and says with the session (`mobile-core/src/client/picture.rs`), or the user glyph while
+  there is none. (2026-12-16) Before, the session carried only the address, and every avatar was the glyph. The
+  avatar's sheet (`shell/AccountSheet.kt`) is the web's account panel: the address, the account's places (`shell/AccountPlaces.kt`: Settings, Recently deleted while a deleted sandbox can come back, the
   community), and Sign out.
 - **The moon is the web board's night begun by hand** (`board/Night.kt`, `NightSheet.kt`; `BoardNight.vue`). It shows
   to a maintainer once the core has read the sandbox's night hours: bare at rest, filled in the accent with the morning
@@ -152,17 +155,33 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   sheet closes. Its window and first page are built after the board's first frame. The asks come from `PendingAsks`
   (`AskReads`), read ahead one at a time for the first waiting cards and for the sheet's neighbours. A question the card
   can answer needs no read at all.
-- **One activity, a bottom bar.** Signed in, `MainActivity` holds the shell (`shell/Shell.kt`): Agents, Workspace,
-  Messages, Run and More along the foot (`shell/BottomBar.kt`), the web phone's rail turned on its side, in the rail's
-  default order (the reader's pins live in the page's own storage, which the app does not read). The picked tile is
-  raised on the hatched plate, and each carries the core's count for it (`Event.Counts`), Run a turning mark while
-  something runs. A new count redraws its own tile and lays nothing out. Workspace, Messages and Run are the one
+- **One activity, a floating dock.** Signed in, `MainActivity` holds the shell (`shell/Shell.kt`): Agents, Workspace,
+  Messages, Run and More in a capsule of frosted glass floating over the foot (`shell/Dock.kt`), the web phone's rail
+  turned on its side, in the rail's default order (the reader's pins live in the page's own storage, which the app
+  does not read). Each tile is its glyph over its name; the picked one stands on the raised, hatched bead, inked in
+  the link's colour with its glyph's shapes filled (`glyph_<name>_picked`, which `scripts/glyphs.mjs` draws from the
+  web's outline). The bead slides to a new tab with its leading edge ahead, and the tiles light as it passes. Names
+  share one size, the largest at which each fits, down to 9.5 sp, past which a name gives up all but its first word
+  ("Espacio de trabajo" is "Espacio"). Each tile carries the core's count for it (`Event.Counts`), Run a turning mark
+  while something runs; a new count redraws its own tile and lays nothing out. The screens run to the window's foot:
+  the board and More scroll under the glass and pad their ends by what the dock keeps, and a page stops above it.
+  Under the glass a native screen shows blurred and a little more saturated (API 31+): the capsule replays the
+  screen's display lists into a `RenderNode` with a `RenderEffect`, rather than copying pixels, and never a WebView's.
+  Before API 31 the glass is the card's colour over the canvas. The dock slides away as the reader scrolls on through
+  the board or More and comes back on any scroll back, at either end, on a tab's press, and never while TalkBack
+  explores by touch; New agent and the board's receipts drop with it to just above the system's bars. A press on the
+  picked Agents or More goes to its top. The shell fades its screens into the canvas from the dock's top to the
+  window's foot, in place of the system's scrim over its buttons, which cut a hard band across the cards. Idle on the
+  board's fixture the window drew 64 frames in 5 s, the Run mark's 12 a second and the clocks' tick: the glass draws
+  nothing at rest. The blur replays the screen at a quarter of its size: at full size it cost a fling 4 ms a frame at
+  the median on the emulator's software GPU, at a quarter nothing measurable. (2026-12-16) Before, the bar was an
+  opaque slab across the foot, its tiles glyphs alone. Workspace, Messages and Run are the one
   WebView, kept in this activity: a tab's press swaps visibility and moves the page's route, with no activity started
   and no reload, the board's list alive under it. More (`shell/MoreView.kt`) is the web phone's Menu page, native:
   Needs you in the web's sentences (`BarCounts.needs`), the open sandbox's other places (Terminal, Devices with how
   many computers are live, Browsers, Capabilities, Sandbox settings), This phone's Notifications (below), and the
   Account: the avatar's sheet's own places, drawn from the same list, the community marked as leaving the app. A place,
-  or a page a sheet opens, shows in the same WebView with the page's title over it, the bar still under it (its tab picked, a tile's press
+  or a page a sheet opens, shows in the same WebView with the page's title over it, the dock still under it (its tab picked, a tile's press
   going there). Back steps back through
   a web page, then returns to Agents (from a place, to the tab it was opened over), and leaves the app from Agents; the
   leaving pane follows the predictive back gesture. The sheets, More and the WebView are built once the board's first
@@ -219,7 +238,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **Preview builds.** Every build but `release` carries `src/preview` (`debug`, `bench`, and the Baseline Profile
   plugin's own builds). It holds the board filled from a fixture, the conversation over the spike's fixture (the core
   opens and streams it itself, `OpenFixture`), the core's specimen of every kind of row (`--ez specimen true`), a web
-  screen against a local demo of the editor, and the app's own look. The board's fixture fills the bottom bar's counts
+  screen against a local demo of the editor, and the app's own look. The board's fixture signs in with a picture and fills the dock's counts
   (Agents counted from its Attention lane as the core counts it, again after each answer), More's Needs you, live
   computers and Recently deleted, the moon's hours (`--ez night true` lights it) and what waits in other sandboxes too.
   `--es web <demo>` points its web tabs at the demo, and `--es link live` drops the reconnecting banner it shows by
@@ -237,7 +256,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **The faces share their GPU programs.** Each kind of drawing is a program the GPU compiles the first time it is
   drawn: a gradient of two stops or of three, opaque or translucent, the hatch's repeating one, a path, an arc, a tinted
   bitmap. The board's first frame compiled 18 (19 by night), where the board before the redesign compiled 2. It now
-  compiles 8 (9 by night), with the same look. A drop, a plate's lip, a ring's ticks and the bar's shade are bitmaps
+  compiles 8 (9 by night), with the same look. A drop, a plate's lip, a ring's ticks and the dock's drop are bitmaps
   baked once and drawn with one paint (`ui/Faces.kt`'s `Baked`), so they share one program. A plate whose fill only it
   would draw (a gradient of three colours, a translucent one, the hatch, mixed corners) is baked whole per size and
   drawn the same way. A fill that falls from a sheen to its plain colour is cut to the two-stop gradient a card uses.
@@ -342,7 +361,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   the core's state as the screens read it.
 - [app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt](app/src/main/kotlin/dev/intentic/app/ui/MainActivity.kt) —
   sign-in or the shell, where the browser's sign-in comes back, and where shares and shortcuts arrive.
-  [shell/Shell.kt](app/src/main/kotlin/dev/intentic/app/shell/Shell.kt) is the shell: the bottom bar's tabs, the web
+  [shell/Shell.kt](app/src/main/kotlin/dev/intentic/app/shell/Shell.kt) is the shell: the dock's tabs, the web
   tabs and places in the one WebView, and Back.
 - [app/src/main/kotlin/dev/intentic/app/ui/Ui.kt](app/src/main/kotlin/dev/intentic/app/ui/Ui.kt) — the Views-in-code
   builder: type styles, button tiers and faces. [ui/Faces.kt](app/src/main/kotlin/dev/intentic/app/ui/Faces.kt) draws

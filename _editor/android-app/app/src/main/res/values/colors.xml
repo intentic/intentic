@@ -75,8 +75,9 @@
     <color name="scrim">#57261E16</color>
     <color name="room_light">#00000000</color>
     <color name="room_light_far">#00000000</color>
-    <color name="bar">#FFEBE2DB</color>
-    <color name="bar_edge">#144A381E</color>
+    <color name="dock">#A3FDF9F6</color>
+    <color name="dock_edge">#1F4A381E</color>
+    <color name="dock_lip">#E6FFFFFF</color>
     <color name="badge">#FFC25600</color>
     <color name="badge_content">#FFFFFFFF</color>
     <color name="logo">#FFFFFFFF</color>

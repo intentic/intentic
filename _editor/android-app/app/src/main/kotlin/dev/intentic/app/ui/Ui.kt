@@ -384,7 +384,7 @@ class Ui(val context: Context) {
 
     /**
      * A picked thing, raised out of its tray (the web's "a picked thing is raised"): the raised gradient with the fine
-     * hatch on it, a hairline round it, a lip and a small drop. The bottom bar's picked tile, a picked choice, the open
+     * hatch on it, a hairline round it, a lip and a small drop. The dock's picked tile (drawn live there), a picked choice, the open
      * sandbox. Over an opaque ground only: the plate itself is translucent, as the web's is. Hatched, it is baked whole
      * per size ([Plate]).
      */

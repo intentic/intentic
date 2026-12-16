@@ -31,14 +31,15 @@ import dev.intentic.app.web.WebHost
 import dev.intentic.app.web.WebScreen
 
 /**
- * The signed-in app (redesign area 3): the root screens over the bottom bar, in the one activity. Agents is the board;
+ * The signed-in app (redesign area 3): the root screens under the [Dock], in the one activity. Agents is the board;
  * Workspace, Messages and Run are the one warm WebView ([WebHost]) kept here, a tab's press a visibility swap and a
  * route change inside the page (no activity, no reload, the board's list alive under it); More is native. A web place
  * opened from More or a sheet (Terminal, Settings, Add sandbox) shows in the same WebView with the page's title over it,
- * the bar still under it with the tab it was opened over picked; its Back steps back through the page, then returns to
- * the tab it came from, and a tile's press goes to that tab. Back on a tab steps back
- * through its page, then returns to Agents; on Agents it is the system's, which leaves the app. Leaving a tab or a place
- * is shown as the predictive back gesture runs.
+ * the dock still under it with the tab it was opened over picked; its Back steps back through the page, then returns to
+ * the tab it came from, and a tile's press goes to that tab. The screens run to the window's foot under the dock: a
+ * native one scrolls under its glass and pads its end by what the dock keeps; a page stops above it. Back on a tab steps
+ * back through its page, then returns to Agents; on Agents it is the system's, which leaves the app. Leaving a tab or a
+ * place is shown as the predictive back gesture runs.
  */
 @SuppressLint("ViewConstructor")
 class Shell(
@@ -49,7 +50,7 @@ class Shell(
     signOut: () -> Unit,
     // Redesign area 6: the New agent sheet, built as the first of the pieces made once the board is up.
     private val prepareNewAgent: () -> Unit = {},
-) : LinearLayout(activity) {
+) : FrameLayout(activity) {
     private val ui = Ui(activity)
     private var snapshot = Snapshot()
     // Each a Dialog with its own window: made after the first frame (in [prepare]), not before it.
@@ -60,20 +61,33 @@ class Shell(
     private var nightSheet: NightSheet? = null
     private val board = BoardView(activity, openAgent, newAgent, ::showSandboxes, ::showAccount, ::showNight)
     private var more: MoreView? = null
-    private val bar = BottomBar(ui, ::select)
+    private val dock = Dock(ui, ::select)
+    // The scroll's edge (redesign of the foot): the screens fade into the canvas from the dock's top to the window's
+    // foot, so a card meets the glass and the system's buttons softly. As tall as what the dock keeps; once it slides
+    // away, only the system's bars stay faded.
+    private val foot = View(activity).apply {
+        val canvas = ui.color(R.color.canvas)
+        background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            FOOT_FADE.map { androidx.core.graphics.ColorUtils.setAlphaComponent(canvas, (it * 255).toInt()) }.toIntArray(),
+        )
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    // What the dock keeps of the window's foot: a page stops above it, a native screen pads its end by it.
+    private var footprint = 0
 
     // The web pane: the place's bar (its Back and the page's title, on a place only) over the WebView's holder.
     private val placeTitle = ui.barTitle("")
     private val placeBar = ui.row(
         ui.iconButton(R.drawable.ic_back, activity.getString(R.string.ui_action_back)) { back.handleOnBackPressed() },
-        placeTitle.apply { layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(4) } },
+        placeTitle.apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(4) } },
     ).apply {
         setPadding(ui.dp(4), ui.dp(4), ui.dp(16), ui.dp(4))
         visibility = GONE
     }
     private val webHolder = FrameLayout(activity)
     private val webPane = ui.column(placeBar).apply {
-        addView(webHolder, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(webHolder, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         visibility = INVISIBLE
     }
     private var bars = androidx.core.graphics.Insets.NONE
@@ -122,13 +136,27 @@ class Shell(
     }
 
     init {
-        orientation = VERTICAL
-        // The bar's soft edge falls above it, over the stage.
+        // The dock's drop falls past its own bounds.
         clipChildren = false
-        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        bar.picked(tab)
-        // The web pane under the status bar and inside the sides; the bar under it takes the foot.
+        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, 0, android.view.Gravity.BOTTOM))
+        addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM))
+        dock.backdrop = stage
+        dock.placed = { kept, floor, away ->
+            if (kept != footprint) {
+                footprint = kept
+                padWeb()
+                more?.dock(kept)
+                foot.layoutParams = foot.layoutParams.apply { height = kept }
+            }
+            foot.translationY = away * (kept - floor)
+            board.dock(kept, floor)
+            board.docked(away)
+        }
+        board.scrolled = dock::scrolled
+        dock.picked(tab)
+        dock.frosted(true)
+        // The web pane under the status bar and inside the sides; the dock under it takes the foot.
         ViewCompat.setOnApplyWindowInsetsListener(webPane) { _, insets ->
             bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             padWeb()
@@ -160,8 +188,8 @@ class Shell(
             if (place == null && tab.web) showWeb(root(tab))
         }
         val tabs = tabsFor(next)
-        bar.shown(tabs)
-        bar.counts(next.barCounts)
+        dock.shown(tabs)
+        dock.counts(next.barCounts)
         board.render(next)
         more?.render(next)
         nightSheet?.refresh(next.barCounts?.night)
@@ -221,8 +249,13 @@ class Shell(
             return
         }
         if (next == tab) {
-            // The picked tab again: a web tab goes back to its root, as the web's rail tile does.
-            if (next.web) showWeb(root(next).also { routes.remove(next) })
+            // The picked tab again: a web tab goes back to its root, as the web's rail tile does; a native one to its top.
+            when (next) {
+                Tab.AGENTS -> board.toTop()
+                Tab.MORE -> more?.toTop()
+                else -> showWeb(root(next).also { routes.remove(next) })
+            }
+            dock.reveal()
             return
         }
         tab = next
@@ -279,7 +312,10 @@ class Shell(
         val moreShown = place == null && tab == Tab.MORE
         if (moreShown) moreView().visibility = VISIBLE else more?.visibility = INVISIBLE
         if (place == null && tab.web) showWeb(routes[tab] ?: root(tab))
-        bar.picked(tab)
+        dock.picked(tab)
+        // The glass blurs a native screen under it; a page stops above it, and is never replayed into the blur.
+        dock.frosted(!web)
+        dock.reveal()
         padWeb()
         back.isEnabled = place != null || tab != Tab.AGENTS
         watch()
@@ -308,10 +344,12 @@ class Shell(
             more = view
             view.visibility = INVISIBLE
             view.render(snapshot)
+            view.dock(footprint)
+            view.scrolled = dock::scrolled
             stage.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
 
-    private fun padWeb() = webPane.setPadding(bars.left, bars.top, bars.right, 0)
+    private fun padWeb() = webPane.setPadding(bars.left, bars.top, bars.right, footprint)
 
     private fun leaving(): Boolean = !canGoBack || (place == null && !tab.web)
 
@@ -338,7 +376,7 @@ class Shell(
         // The New agent sheet first: the board's own press, and what a share or a shortcut opens.
         pieces.add(prepareNewAgent)
         pieces.add { sandboxSheet.prepare(snapshot) }
-        pieces.add { accountSheet.prepare(email()) }
+        pieces.add { accountSheet.prepare(email(), pictureOf(snapshot.session)) }
         pieces.add { nightSheet() }
         pieces.add { moreView() }
         // The shared WebView: making one loads the browser engine, a cost no start should wait for. Its page loads the
@@ -393,7 +431,7 @@ class Shell(
 
     private fun showSandboxes() = sandboxSheet.show(snapshot)
 
-    private fun showAccount() = accountSheet.show(email())
+    private fun showAccount() = accountSheet.show(email(), pictureOf(snapshot.session))
 
     // The moon's sheet (redesign area 3b): made after the first frame, as the others are.
     private fun nightSheet(): NightSheet = nightSheet ?: NightSheet(activity, ::openPlace).also {
@@ -419,5 +457,7 @@ class Shell(
         private const val HOME = "/home"
         private const val PEEK = 24f
         private const val FADE = 0.2f
+        // The foot's fade, top to bottom: clear at the dock's top, nearly the canvas along the system's bars.
+        private val FOOT_FADE = floatArrayOf(0f, 0.32f, 0.7f, 0.9f)
     }
 }

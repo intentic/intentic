@@ -154,11 +154,12 @@ const codeFaces = (day, night, chat) => [
 
 // Redesign area 3 (shell): the bottom bar, a tile's count and a sandbox's logo, each `[name, day, night]`.
 const shellFaces = (day, night) => [
-    // THE BOTTOM BAR, the web phone's rail turned along the foot: the approved mock's `--bar` and the hairline over it
-    // (`--bar-edge`), a shade under the canvas by day and under the stone by night, since the web's phone has no bar
-    // along its foot to read them from.
-    [`bar`, day.colour(`#ebe2db`), night.colour(`#171411`)],
-    [`bar_edge`, day.colour(`rgba(74, 56, 30, 0.08)`), night.colour(`rgba(255, 240, 210, 0.05)`)],
+    // THE DOCK, the web phone's rail turned along the foot and floated as a pane of frosted glass (shell/Dock.kt): the
+    // card's own colour laid over what scrolls under it, which shows through blurred (API 31+); its hairline, darker than
+    // the old bar's since it now stands on content; and the lit lip along its top, the kit's `inset 0 1px 0`.
+    [`dock`, day.colour(`color-mix(in srgb, var(--color-card) 64%, transparent)`), night.colour(`color-mix(in srgb, var(--color-card) 74%, transparent)`)],
+    [`dock_edge`, day.colour(`rgba(74, 56, 30, 0.12)`), night.colour(`rgba(255, 240, 210, 0.09)`)],
+    [`dock_lip`, day.colour(`rgba(255, 255, 255, 0.9)`), night.colour(`rgba(255, 246, 228, 0.1)`)],
     // A TILE'S COUNT: the fill's plate with its ink by day; by night the mock's pale gold (`--badge`), which the
     // stone's gold fill read too dark against, with limestone's ink.
     [`badge`, day.colour(`var(--color-primary-fill)`), night.colour(`#dcc48f`)],

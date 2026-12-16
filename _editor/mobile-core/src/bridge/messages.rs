@@ -877,7 +877,13 @@ pub struct WebDaemonSession {
 #[serde(tag = "type", content = "content")]
 pub enum SessionState {
     SignedOut,
-    SignedIn { email: String },
+    SignedIn {
+        email: String,
+        /// The account's picture (the platform's `user.image`): its bytes in base64, for the platform's own image
+        /// decoder. Absent while the account has none, and until one is first read (`client/picture.rs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<String>,
+    },
 }
 
 #[typeshare]

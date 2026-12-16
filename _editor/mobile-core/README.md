@@ -24,6 +24,11 @@ The native mobile client's Rust core: everything the app does that is not drawin
   session, sandboxes and board as the core starts, then refreshes them and follows the open sandbox's `/events`
   stream, on the daemon's presence roster as a web tab is, so the sandbox stays awake while the app is in sight on it.
   `tests/flow.rs` runs the whole path against a fake platform and daemon.
+- **The account's picture rides the session** ([picture.rs](src/client/picture.rs)). `SessionState::SignedIn` carries
+  it as base64 bytes, from the platform's `user.image`: a data URL the web's cropper saved is decoded here, and a
+  Google photo's address is fetched with no credential, as the web's `<img referrerpolicy="no-referrer">` does. It is
+  read at each sign-in and each start (`/rpc/me`), kept with where it came from so a start shows it before the network
+  answers, and an address seen before is not fetched again. An address that does not answer leaves the last picture.
 - **A lost link comes back the way the web's does** ([link.rs](src/client/link.rs), `tests/link.rs`). It retries
   after 1, 2, 4, then 5 s, starts that ladder again once the link has been live, and reconnects at once after a stream
   that ran 10 s. It also asks the platform to wake the sandbox, whether hosted or asleep on one of the owner's

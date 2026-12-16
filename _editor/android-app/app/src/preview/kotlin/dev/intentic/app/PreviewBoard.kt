@@ -193,7 +193,7 @@ class PreviewBoard : Activity() {
         AccountPlaces.ask = { answered -> answered(DELETED) }
         val waiting = listOf(SandboxWaiting(sandbox = "sb2", needsYou = 2u, working = 0u, asleep = true), SandboxWaiting(sandbox = "sb4", needsYou = 0u, asleep = false))
         listOf(
-            Event.Session(EventSessionInner(SessionState.SignedIn(SessionStateSignedInInner("preview@example.com")))),
+            Event.Session(EventSessionInner(SessionState.SignedIn(SessionStateSignedInInner("preview@example.com", accountPicture())))),
             Event.Board(EventBoardInner(sandbox = "demo", cards = cards)),
             Event.Sandboxes(EventSandboxesInner(sandboxes = sandboxes, open = "demo")),
             Event.Link(EventLinkInner(sandbox = "demo", state = link(intent.getStringExtra("link")))),
@@ -262,6 +262,26 @@ class PreviewBoard : Activity() {
         return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     }
 
+    // The account's picture as the web's cropper saves one, 128 px: a head and shoulders on a dusk ground, so the avatar
+    // reads as a photo rather than the glyph it falls back to.
+    private fun accountPicture(): String {
+        val side = AVATAR_SIDE.toFloat()
+        val bitmap = createBitmap(AVATAR_SIDE, AVATAR_SIDE)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, side, side, 0xFF3E6D8E.toInt(), 0xFF7A4E7E.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, side, side, paint)
+        paint.shader = null
+        paint.color = 0xFF2B2A33.toInt()
+        canvas.drawOval(side * 0.14f, side * 0.66f, side * 0.86f, side * 1.3f, paint)
+        paint.color = 0xFFE9B99A.toInt()
+        canvas.drawOval(side * 0.33f, side * 0.2f, side * 0.67f, side * 0.62f, paint)
+        paint.color = 0xFF3A2A22.toInt()
+        canvas.drawArc(side * 0.31f, side * 0.15f, side * 0.69f, side * 0.5f, 180f, 180f, true, paint)
+        val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
     // A phone screenshot as the mock's thumbnail draws one: a pale page, three grey lines and one in the accent, written
     // where the composer's FileProvider serves from.
     private fun picture(name: String): android.net.Uri {
@@ -323,6 +343,7 @@ class PreviewBoard : Activity() {
         const val WAITING_AGAIN = 2_000L
         const val PICTURE_W = 540
         const val LOGO_SIDE = 256
+        const val AVATAR_SIDE = 128
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
         val drafts = HashMap<String?, String>()

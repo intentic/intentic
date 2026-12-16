@@ -2045,7 +2045,10 @@ sealed class RowChange {
 /// Generated type representing the anonymous struct variant `SignedIn` of the `SessionState` Rust enum
 @Serializable
 data class SessionStateSignedInInner (
-	val email: String
+	val email: String,
+	/// The account's picture (the platform's `user.image`): its bytes in base64, for the platform's own image
+	/// decoder. Absent while the account has none, and until one is first read (`client/picture.rs`).
+	val picture: String? = null
 )
 
 @Serializable

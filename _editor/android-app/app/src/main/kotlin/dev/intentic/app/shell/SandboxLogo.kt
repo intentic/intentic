@@ -121,11 +121,12 @@ class LogoTile internal constructor(private val ui: Ui, private val size: Int) :
 fun letterOf(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase().orEmpty()
 
 /**
- * Uploaded logos, decoded once per size they are drawn at. A logo is at most 150 kB of base64 (the api-contract's
- * `ImageDataUrlSchema`), up to 512 px square from the web's cropper; it is decoded at the smallest power-of-two step
- * still as large as the tile, so a 30 dp tile holds a 128 px bitmap rather than a 1 MB one.
+ * Uploaded logos and the account's picture ([AvatarFace]), decoded once per size they are drawn at. A logo is at most
+ * 150 kB of base64 (the api-contract's `ImageDataUrlSchema`), up to 512 px square from the web's cropper; it is decoded
+ * at the smallest power-of-two step still as large as the tile, so a 30 dp tile holds a 128 px bitmap rather than a 1 MB
+ * one.
  */
-private object Pictures {
+internal object Pictures {
     private data class Key(val data: String, val px: Int)
 
     private val decoded = object : LruCache<Key, Bitmap>(4 * 1024 * 1024) {

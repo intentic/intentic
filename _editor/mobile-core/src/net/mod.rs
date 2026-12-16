@@ -123,6 +123,47 @@ impl Http {
         })
     }
 
+    /// Reads a picture at a public address, with no credential: its bytes, refused past `most` bytes or when the answer
+    /// says it is not an image.
+    pub async fn picture(&self, url: &str, most: usize) -> Result<Vec<u8>, HttpError> {
+        let response = self
+            .request(reqwest::Method::GET, url, Auth::None, &[])
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(HttpError::Status {
+                status: status.as_u16(),
+                body: String::new(),
+            });
+        }
+        let kind = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if !kind.is_empty() && !kind.starts_with("image/") {
+            return Err(HttpError::Decode(format!("not a picture: {kind}")));
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > most as u64)
+        {
+            return Err(HttpError::Decode("a picture too large".into()));
+        }
+        let mut bytes = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            bytes.extend_from_slice(&chunk?);
+            if bytes.len() > most {
+                return Err(HttpError::Decode("a picture too large".into()));
+            }
+        }
+        Ok(bytes)
+    }
+
     /// Posts `body` as raw bytes (a file into a workspace) and reads the answer as JSON. Given minutes rather than
     /// seconds, since a phone's upload of a photo or a recording is slow where a JSON call is not.
     pub async fn bytes<O: DeserializeOwned>(
@@ -285,5 +326,42 @@ mod tests {
         }
         // A field the caller does not take is not its server's word.
         assert!(!refusal_names(r#"{"error":"Forbidden"}"#, &["code"]));
+    }
+
+    #[tokio::test]
+    async fn a_picture_is_its_bytes_and_nothing_else_is() {
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let answer = |kind: &str, body: Vec<u8>| {
+            ResponseTemplate::new(200)
+                .insert_header("content-type", kind)
+                .set_body_bytes(body)
+        };
+        Mock::given(path("/photo"))
+            .respond_with(answer("image/jpeg", vec![0xFF, 0xD8, 0xFF]))
+            .mount(&server)
+            .await;
+        Mock::given(path("/page"))
+            .respond_with(answer("text/html", b"<html>".to_vec()))
+            .mount(&server)
+            .await;
+        Mock::given(path("/large"))
+            .respond_with(answer("image/png", vec![0; 64]))
+            .mount(&server)
+            .await;
+        Mock::given(path("/gone"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+        let http = Http::new();
+        let at = |route: &str| format!("{}{route}", server.uri());
+        assert_eq!(
+            http.picture(&at("/photo"), 32).await.unwrap(),
+            vec![0xFF, 0xD8, 0xFF]
+        );
+        assert!(http.picture(&at("/page"), 32).await.is_err());
+        assert!(http.picture(&at("/large"), 32).await.is_err());
+        assert!(http.picture(&at("/gone"), 32).await.is_err());
     }
 }

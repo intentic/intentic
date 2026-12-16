@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -42,7 +43,7 @@ import java.io.File
 
 /**
  * The app's one launcher activity: the sign-in screen while the core says nobody is signed in, the [Shell] once someone
- * is (the board, the web tabs and More over the bottom bar, redesign area 3). It is the [WebScreen] of the shell's web
+ * is (the board, the web tabs and More under the dock, redesign area 3). It is the [WebScreen] of the shell's web
  * tabs and places. It is also where the browser's `intentic://auth` link comes back to (singleTask, so the link lands
  * here and the browser tab above it closes), and where a new agent starts (redesign area 6): the New agent sheet over
  * the board ([NewAgentSheet]), from the board's button, a conversation's fork, the launcher's shortcuts, and another
@@ -86,6 +87,9 @@ class MainActivity : ComponentActivity(), WebScreen, NewAgentSheet.Host {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
+        // The shell fades its screens out under the dock and the system's buttons itself (Shell's foot): the system's own
+        // scrim over the buttons cut a hard band across the cards scrolling under them.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
         madeIn = Looks.generation
         saved = savedInstanceState

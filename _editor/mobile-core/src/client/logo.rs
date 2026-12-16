@@ -27,6 +27,23 @@ pub(super) fn logo(image: Option<&str>) -> Option<SandboxLogo> {
         };
         return glyph(&String::from_utf8_lossy(&svg));
     }
+    raster(&mime, base64, data).map(|data| SandboxLogo::Picture { data })
+}
+
+/// The bytes, in base64, of a data URL holding a picture the platform's image decoder reads (anything but SVG): an
+/// account's uploaded picture, which the web's cropper saves as WebP.
+pub(super) fn picture(image: &str) -> Option<String> {
+    let (header, data) = image.trim().strip_prefix("data:")?.split_once(',')?;
+    let mut params = header.split(';');
+    let mime = params.next()?.trim().to_ascii_lowercase();
+    let base64 = params.any(|param| param.trim().eq_ignore_ascii_case("base64"));
+    if mime == SVG {
+        return None;
+    }
+    raster(&mime, base64, data)
+}
+
+fn raster(mime: &str, base64: bool, data: &str) -> Option<String> {
     if !mime.starts_with("image/") || !base64 {
         return None;
     }
@@ -34,7 +51,7 @@ pub(super) fn logo(image: Option<&str>) -> Option<SandboxLogo> {
     // `ImageDataUrlSchema`), decoded in well under a millisecond.
     let data = clean(data);
     STANDARD.decode(&data).ok()?;
-    Some(SandboxLogo::Picture { data })
+    Some(data)
 }
 
 /// The icon and colour a styled logo's marker names. The web reads the same marker to reopen its picker

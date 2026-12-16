@@ -45,6 +45,9 @@ pub enum SessionError {
 pub struct SignedInAs {
     pub cookie: String,
     pub email: String,
+    /// The account's picture as the platform keeps it (`user.image`): an address, or a data URL. Known on a sign-in
+    /// only; a session kept from before reads it with [`Platform::me`].
+    pub image: Option<String>,
 }
 
 /// What a daemon session is minted from.
@@ -154,6 +157,7 @@ impl Platform<'_> {
         Ok(SignedInAs {
             cookie: session_cookie(&cookies).ok_or(SessionError::NoCookie)?,
             email: answer.user.email,
+            image: answer.user.image,
         })
     }
 
@@ -200,6 +204,7 @@ impl Platform<'_> {
         Ok(SignedInAs {
             cookie: session_cookie(&cookies).ok_or(SessionError::NoCookie)?,
             email: verified.user.email,
+            image: verified.user.image,
         })
     }
 

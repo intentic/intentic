@@ -19,7 +19,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.intentic.app.R
 import dev.intentic.app.board.SandboxSheet
-import dev.intentic.app.board.avatarFace
 import dev.intentic.app.core.NeedsKind
 import dev.intentic.app.core.NeedsRow
 import dev.intentic.app.core.SandboxRow
@@ -58,6 +57,11 @@ class MoreView(
     private var sandbox: SandboxRow? = null
     // Redesign area 3b: the Account group, and the Devices row's count of live computers.
     private val accountGroup = group()
+    private val face = AvatarFace(ui)
+    private val scroller = ScrollView(activity)
+
+    /** Told each scroll, by how far (positive toward the end) and whether it stands at either end: the dock's. */
+    var scrolled: (dy: Int, atStart: Boolean, atEnd: Boolean) -> Unit = { _, _, _ -> }
     private var live: UInt? = null
     private var devicesRow: View? = null
     private var devicesValue: TextView? = null
@@ -76,7 +80,7 @@ class MoreView(
             setPadding(ui.dp(6), 0, 0, 0)
         }
         val avatar = ui.iconButton(R.drawable.glyph_user, activity.getString(R.string.shell_words_account)) { account() }.apply {
-            setImageDrawable(avatarFace(ui))
+            setImageDrawable(face)
         }
         addView(
             ui.row(title, avatar).apply {
@@ -109,17 +113,28 @@ class MoreView(
             clipToPadding = false
         }
         addView(
-            ScrollView(activity).apply {
+            scroller.apply {
+                // The groups run on under the dock's glass; the end is padded by what the dock keeps ([dock]).
                 clipToPadding = false
                 isVerticalScrollBarEnabled = false
                 addView(column)
+                setOnScrollChangeListener { view, _, y, _, before -> scrolled(y - before, !view.canScrollVertically(-1), !view.canScrollVertically(1)) }
             },
             LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
         )
     }
 
+    /** The dock keeps [footprint] px of the window's foot: the last group clears it. */
+    fun dock(footprint: Int) {
+        if (scroller.paddingBottom != footprint) scroller.setPadding(0, 0, 0, footprint)
+    }
+
+    /** Back to the first group, as a press on the picked More tab asks. */
+    fun toTop() = scroller.smoothScrollTo(0, 0)
+
     /** Redraws only the group whose words moved: Needs you on a new count, the places on another sandbox or tier. */
     fun render(snapshot: Snapshot) {
+        face.picture(pictureOf(snapshot.session))
         val nextNeeds = snapshot.barCounts?.needs.orEmpty()
         if (nextNeeds != needs) {
             needs = nextNeeds

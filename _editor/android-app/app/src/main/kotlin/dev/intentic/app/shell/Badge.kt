@@ -7,7 +7,7 @@ import dev.intentic.app.ui.Ui
 
 /**
  * A count in the badge's pill, standing in a row rather than on a tile (the mock's `.badge.static`): 18 dp tall, its
- * figure at 10.5, the bottom bar's badge colours. Redesign area 3.
+ * figure at 10.5, the dock's badge colours. Redesign area 3.
  */
 fun countBadge(ui: Ui, count: Int): TextView =
     ui.text(badgeFigure(count), BADGE_TYPE, R.color.badge_content).apply {
