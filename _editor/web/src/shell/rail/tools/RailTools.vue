@@ -9,12 +9,15 @@ import { computed, inject } from "vue";
 import { here } from "../../../lib/routes/links";
 import { LIVE_METRICS_KEY } from "../../../models/sandbox/liveMetrics";
 import ListeningTile from "./ListeningTile.vue";
+import { osShell } from "../../os/osShell";
 import MetricsAlertTile from "./MetricsAlertTile.vue";
 import type { RuntimeChip } from "./runtimeChips";
 import ToolTile from "./ToolTile.vue";
 import { useRuntimeChips } from "./useRuntimeChips";
 
 const { chips, toggleTerminal, reachable } = useRuntimeChips();
+// On Intentic OS's screen the sensing light is the system bar's, beside its clock (os/OsBar.vue).
+const os = osShell();
 // The shell's one reading of the geek metrics (ShellDesktop.vue), undefined while they are off.
 const metrics = inject(LIVE_METRICS_KEY, undefined);
 const FIXED = new Set([`terminal`, `browsers`]);
@@ -27,7 +30,7 @@ const dotOf = (chip: RuntimeChip): `live` | `busy` | `warning` | `success` | und
 </script>
 
 <template>
-    <ListeningTile />
+    <ListeningTile v-if="!os" />
     <MetricsAlertTile v-if="metrics !== undefined" :metrics="metrics" />
     <ToolTile
         v-for="chip in ordered"

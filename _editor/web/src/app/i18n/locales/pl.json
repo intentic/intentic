@@ -15126,6 +15126,20 @@
                 "notYours": "{name} jest Ci udostępniony, więc linki otwierają się tutaj: jego przeglądarka należy do właściciela",
                 "noBrowser": "W {name} nie ma zainstalowanej przeglądarki, więc linki otwierają się tutaj",
                 "noDock": "Umieść sandbox w docku, żeby otwierać linki w jego przeglądarce"
+            },
+            "openSandbox": "Otwarty teraz: {name}",
+            "more": {
+                "label": "Jeszcze {count} sandbox | Jeszcze {count} sandboxy | Jeszcze {count} sandboxów",
+                "find": "Znajdź sandbox",
+                "placeWaiting": "{name}, {count} czeka na ciebie | {name}, {count} czekają na ciebie | {name}, {count} czeka na ciebie",
+                "none": "Żaden sandbox nie ma takiej nazwy"
+            },
+            "inbox": {
+                "label": "{day}, {time}",
+                "labelWaiting": "{day}, {time}. {count} czeka na ciebie | {day}, {time}. {count} czekają na ciebie | {day}, {time}. {count} czeka na ciebie",
+                "waiting": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
+                "working": "{count} pracuje | {count} pracują | {count} pracuje",
+                "none": "Nic na ciebie nie czeka"
             }
         }
     },

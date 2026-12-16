@@ -15850,6 +15850,20 @@
                 "notYours": "{name} ist mit dir geteilt, deshalb gehen Links hier auf: sein Browser gehört seinem Besitzer",
                 "noBrowser": "In {name} ist kein Browser installiert, deshalb gehen Links hier auf",
                 "noDock": "Leg eine Sandbox ins Dock, um Links in ihrem Browser zu öffnen"
+            },
+            "openSandbox": "Jetzt offen: {name}",
+            "more": {
+                "label": "{count} weitere Sandbox | {count} weitere Sandboxes",
+                "find": "Sandbox finden",
+                "placeWaiting": "{name}, {count} braucht dich | {name}, {count} brauchen dich",
+                "none": "Keine Sandbox mit diesem Namen"
+            },
+            "inbox": {
+                "label": "{day}, {time}",
+                "labelWaiting": "{day}, {time}. {count} braucht dich | {day}, {time}. {count} brauchen dich",
+                "waiting": "{count} braucht dich | {count} brauchen dich",
+                "working": "{count} arbeitet | {count} arbeiten",
+                "none": "Nichts wartet auf dich"
             }
         }
     },

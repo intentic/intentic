@@ -6,9 +6,14 @@
      with its Stop (features/sandbox/audio/ListeningPanel.vue, features/sandbox/camera/WatchingPanel.vue). Live from the
      sandbox's `audio.watch` and `camera.watch` streams (listeningWatch.ts, watchingWatch.ts), never on a clock. Standing
      state of this one sandbox, so it flies into the bookmark with the other tools when the rail unrolls. No words on the
-     rail itself: they are the hover card's. -->
+     rail itself: they are the hover card's.
+     ON INTENTIC OS'S SCREEN it stands in the system bar instead, beside the clock and the name of the place the screen is
+     in (`place="bar"`, shell/os/OsBar.vue), where a computer shows a microphone or a camera in use: the screen's own
+     privacy light, where the eye goes without deciding to (2026-12-16, the owner agreeing to the audit of the bar). The
+     same glyph in the light's red, the same hover card, and its panel under it. -->
 <script setup lang="ts">
-import { ResponsiveOverlay, type Tip } from "@intentic/ui";
+import { ResponsiveOverlay, type Tip, ui } from "@intentic/ui";
+import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import ListeningPanel from "../../../features/sandbox/audio/ListeningPanel.vue";
@@ -19,6 +24,8 @@ import { ownPreviews } from "../../../models/sandbox/camera/cameraPreview";
 import { seeingName, seeingsOf } from "../../../models/sandbox/camera/seeing";
 import { useWatching } from "../../../models/sandbox/camera/watchingWatch";
 import ToolTile from "./ToolTile.vue";
+
+const { place = `rail` } = defineProps<{ place?: `rail` | `bar` }>();
 
 const t = useT();
 const heard = useListening();
@@ -47,12 +54,34 @@ const aria = computed(() => t(`sandbox.sensing.aria`, { title: title.value, what
 
 const open = ref(false);
 const tile = ref<{ $el?: unknown }>();
-const anchor = computed(() => (tile.value?.$el instanceof HTMLElement ? tile.value.$el : undefined));
+const sign = ref<HTMLButtonElement | null>(null);
+const anchor = computed(() => (place === `bar` ? (sign.value ?? undefined) : tile.value?.$el instanceof HTMLElement ? tile.value.$el : undefined));
 </script>
 
 <template>
     <template v-if="hearings.length > 0 || seeings.length > 0">
+        <button
+            v-if="place === `bar`"
+            ref="sign"
+            type="button"
+            :class="
+                ui.textButton(
+                    { tone: `danger`, flush: true },
+                    `h-(--icon-rail-tile-size) shrink-0 rounded-md px-1.5 hover:bg-overlay`,
+                    open && `bg-overlay`,
+                )
+            "
+            :aria-label="aria"
+            :aria-expanded="open"
+            aria-haspopup="dialog"
+            v-tooltip.bottom="!open && tip"
+            data-os-sensing
+            @click="open = !open"
+        >
+            <Icon :name="hearings.length > 0 ? `waveform` : `camera`" class="text-sm" aria-hidden="true" />
+        </button>
         <ToolTile
+            v-else
             ref="tile"
             section="listening"
             :icon="hearings.length > 0 ? `waveform` : `camera`"
@@ -64,7 +93,15 @@ const anchor = computed(() => (tile.value?.$el instanceof HTMLElement ? tile.val
             rail-into="sections"
             @press="open = !open"
         />
-        <ResponsiveOverlay v-model="open" :anchor="anchor" side="right" cross="end" :header="title" titled panel-class="w-[28rem] max-w-[calc(100vw-2rem)] p-2">
+        <ResponsiveOverlay
+            v-model="open"
+            :anchor="anchor"
+            :side="place === `bar` ? `bottom` : `right`"
+            :cross="place === `bar` ? `center` : `end`"
+            :header="title"
+            titled
+            panel-class="w-[28rem] max-w-[calc(100vw-2rem)] p-2"
+        >
             <div class="flex flex-col gap-3">
                 <ListeningPanel v-if="hearings.length > 0" :hearings="hearings" :label="both ? t(`sandbox.listening.title`) : undefined" @leave="open = false" />
                 <WatchingPanel v-if="seeings.length > 0" :seeings="seeings" :label="both ? t(`sandbox.watching.title`) : undefined" @leave="open = false" />

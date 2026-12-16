@@ -15850,6 +15850,20 @@
                 "notYours": "{name} is shared with you, so links open here: its browser is its owner's",
                 "noBrowser": "{name} has no browser installed, so links open here",
                 "noDock": "Keep a sandbox in the dock to open links in its browser"
+            },
+            "openSandbox": "Open now: {name}",
+            "more": {
+                "label": "{count} more sandbox | {count} more sandboxes",
+                "find": "Find a sandbox",
+                "placeWaiting": "{name}, {count} needs you | {name}, {count} need you",
+                "none": "No sandbox by that name"
+            },
+            "inbox": {
+                "label": "{day}, {time}",
+                "labelWaiting": "{day}, {time}. {count} needs you | {day}, {time}. {count} need you",
+                "waiting": "{count} needs you | {count} need you",
+                "working": "{count} working | {count} working",
+                "none": "Nothing waits for you"
             }
         }
     },

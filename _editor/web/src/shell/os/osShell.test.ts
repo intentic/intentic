@@ -10,6 +10,7 @@ import {
     panelShownOf,
     sandboxSpotQuery,
     thisComputerLink,
+    whereOf,
 } from "./osShell";
 
 const words: OsSignWords = {
@@ -128,6 +129,21 @@ describe(`whose window has the keyboard`, () => {
         expect(focusedOwnerOf({ slug: `lab`, id: null, trusted: false }, boxes)).toEqual({ name: `lab`, image: null, trusted: false });
         expect(focusedOwnerOf({ slug: `old`, id: `box-gone`, trusted: false }, boxes)).toEqual({ name: `old`, image: null, trusted: false });
         expect(focusedOwnerOf(null, boxes)).toBeUndefined();
+    });
+
+    it(`says where the screen is beside the clock: the window with the keyboard's owner first, else the sandbox gone into`, () => {
+        const boxes = [
+            { id: `box-a`, name: `Personal`, image: `logo.png` },
+            { id: `box-b`, name: `lab`, image: null },
+        ];
+        expect(whereOf(undefined, boxes, `box-a`)).toEqual({ name: `Personal`, image: `logo.png`, trusted: true, typing: false });
+        expect(whereOf({ name: `lab`, image: null, trusted: false }, boxes, `box-a`)).toEqual({
+            name: `lab`,
+            image: null,
+            trusted: false,
+            typing: true,
+        });
+        expect(whereOf(undefined, boxes, undefined)).toBeUndefined();
     });
 });
 

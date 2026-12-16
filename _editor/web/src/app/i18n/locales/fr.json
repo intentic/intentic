@@ -15850,6 +15850,20 @@
                 "notYours": "{name} est partagé avec vous, les liens s’ouvrent donc ici : son navigateur appartient à son propriétaire",
                 "noBrowser": "{name} n’a aucun navigateur installé, les liens s’ouvrent donc ici",
                 "noDock": "Gardez une sandbox dans le dock pour ouvrir les liens dans son navigateur"
+            },
+            "openSandbox": "Ouvert : {name}",
+            "more": {
+                "label": "{count} autre sandbox | {count} autres sandboxes",
+                "find": "Trouver une sandbox",
+                "placeWaiting": "{name}, {count} vous attend | {name}, {count} vous attendent",
+                "none": "Aucune sandbox de ce nom"
+            },
+            "inbox": {
+                "label": "{day}, {time}",
+                "labelWaiting": "{day}, {time}. {count} vous attend | {day}, {time}. {count} vous attendent",
+                "waiting": "{count} vous attend | {count} vous attendent",
+                "working": "{count} au travail | {count} au travail",
+                "none": "Rien ne vous attend"
             }
         }
     },

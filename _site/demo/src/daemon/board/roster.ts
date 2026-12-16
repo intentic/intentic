@@ -12,6 +12,7 @@ import { accessWallCard, repeatedFailureCard, specimenCard, workspaceBrokenCard 
 import { homeAgent } from "../../fixture/home/recording";
 import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { homeCardOf } from "./homeCards";
+import { crowdAttention } from "../../osScreen";
 import { framedForCaller } from "../seal/sealWorld";
 import { demoMode, demoQuiet, deskEdition, freshEdition, homeRecording, photographed } from "../../mode";
 
@@ -108,5 +109,7 @@ export const homeDoors = {
         agent: homeRecording ? roster.agents.find((agent) => agent.id === homeConversationId(DEMO_USER.email)) : undefined,
         lands: `itself` as const,
     }),
-    attentionMine: () => fleetAttention(boardAgents().filter((agent) => agent.owner === undefined || agent.owner.email === DEMO_USER.email), []),
+    // One of Intentic OS's crowd (osScreen.ts `?os=crowd`) answers its own counts; any other address is this sandbox.
+    attentionMine: (_input: unknown, call: { readonly url: URL }) =>
+        crowdAttention(call.url) ?? fleetAttention(boardAgents().filter((agent) => agent.owner === undefined || agent.owner.email === DEMO_USER.email), []),
 };

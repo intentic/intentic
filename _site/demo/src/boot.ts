@@ -23,6 +23,7 @@ import { withPreviewSites } from "./daemon/workspace/previewSites";
 import { coverage } from "./unserved";
 import { showRailHint } from "./railHint";
 import { deviceTerminalSocket } from "./deviceTerminal";
+import { crowdRows, installOsScreen } from "./osScreen";
 
 // Everything that must be true before the real app's entry runs. Transports and credentials must be in place first,
 // hence the dynamic import at the bottom. Credentials are seeded into the real localStorage `sandboxSession` reads,
@@ -34,7 +35,7 @@ const CHAT_TABS_KEY = `intentic.chatTabs.${DEMO_SANDBOX.id}`;
 
 const seedCredentials = (): void => {
     localStorage.setItem(ACTIVE_SANDBOX_KEY, DEMO_SANDBOX.id);
-    for (const sandbox of DEMO_SANDBOXES) {
+    for (const sandbox of [...DEMO_SANDBOXES, ...crowdRows(DEMO_SANDBOX)]) {
         localStorage.setItem(`intentic.session.${sandbox.id}`, JSON.stringify({ token: `demo-session`, expiresAt: Date.now() + 30 * 24 * 3_600_000, email: DEMO_USER.email }));
         // Declines the local-shortcut offer for every sandbox the rail switches to: no real sandbox here for it to
         // reach faster, and the card would otherwise open on the first switch.
@@ -83,6 +84,7 @@ installMediaWorker(deviceScreenSocket);
 installElementAddresses();
 // Google, as the demo's world has it: the visitor is signed in as the demo account (world/identity.ts).
 installIdentity();
+installOsScreen();
 seedCredentials();
 seedOpenChats();
 openOnFleet();

@@ -12,7 +12,10 @@
      computer there, which stays first among the places.)
      On the left, the places the screen can go into: This computer (Super+0), then the reader's sandboxes, one logo each,
      in their own order, which is the order Super+1–9 counts (the roster the app keeps is this order: desktopRoster.ts),
-     then the way to add one. Going into one from the desktop or a Space opens nothing in it yet: its rail stands under
+     then the way to add one. As many as fit, and the rest behind one press after them (OsMorePlaces.vue), chosen by what
+     the reader needs rather than by place: the one open, any that waits on the reader, the first nine, any working
+     (osPlaces.ts; 2026-12-16, the strip had scrolled with no sign it did, so a laptop hid sandboxes with questions in
+     them). Going into one from the desktop or a Space opens nothing in it yet: its rail stands under
      the bar, over the wallpaper, and the reader picks what to open from it (2026-12-04, the owner: "should not
      immediately show us any view"). Going into one from a view of another keeps that view, the board on its board
      (2026-12-07, router/shellGates.ts `openNamedSandbox`). Marks
@@ -30,16 +33,19 @@
      is kept at hand and this computer. This computer's own window pins nothing, so its tiles carry nothing.
      Each carries what waits for its reader there as a small count in its tile's upper right corner, and whether it is
      awake as a dot in its lower right (components/rail/SandboxPresenceDot.vue: green awake, pulsing while its agents work,
-     nothing asleep), both never dimmed and inside the tile: the strip scrolls, so it clips whatever stands out of a tile,
+     nothing asleep), both never dimmed and inside the tile: the strip clips whatever stands out of a tile,
      above or below. The logo's strength says where the screen is, so being awake had to be said another way, and it is
      said as the app's rail says it, in the same corners (2026-12-07; the count was in the lower right until then). One
      that cannot be reached now (not answering, or asleep on a computer that is off) is drawn faded further and grey, as
      everywhere sandboxes are listed (client/sandbox/wake/sandboxPresence.ts `fadedPresence`). The rail draws no logo on
      this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
-     In the middle the day and the time, and before them, while a sandbox's window has the keyboard, that sandbox's logo
-     and name, as the compositor attests it: a sandbox the owner trusts with their own apps draws windows with no frame
-     and no title, so the bar says whose window is being typed into (2026-12-07); an ordinary sandbox's in its frame's
-     amber. Ctrl+Alt+Delete brings this bar back over any window. On the right first the pinned sandbox (OsDock.vue),
+     In the middle the day and the time, a press opening what waits across every sandbox (OsInbox.vue), and before them
+     where the screen is, the sandbox open by its logo and name, since nothing else on this screen names it (2026-12-16),
+     or, while a sandbox's window has the keyboard, that sandbox's, as the compositor attests it: a sandbox the owner
+     trusts with their own apps draws windows with no frame and no title, so the bar says whose window is being typed into
+     (2026-12-07); an ordinary sandbox's in its frame's amber. Before those, in the light's red, a microphone, speakers or
+     a camera of the owner's in use by the sandbox open (ListeningTile.vue), shown on the rail before. Ctrl+Alt+Delete
+     brings this bar back over any window. On the right first the pinned sandbox (OsDock.vue),
      then, quiet, what this computer is doing (an update ready, the network, the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
      opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
      the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
@@ -54,7 +60,6 @@
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import type { TooltipValue } from "@intentic/ui";
 import { ContextMenu, SandboxLogo, ui } from "@intentic/ui";
-import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { type IntenticOsPanel, IntenticOsPanelSchema } from "@intentic/sandbox-contract/schemas/intentic-os";
@@ -62,6 +67,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { computed, onBeforeMount, onScopeDispose, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
+import { here, page } from "../../lib/routes/links";
 import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { fadedPresence, presenceOf, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
@@ -81,6 +87,10 @@ import AccountPanel from "../AccountPanel.vue";
 import { provideOsBarPanels } from "./osBarPanels";
 import { dockCarry, pressToDock } from "./osDock";
 import OsDock from "./OsDock.vue";
+import OsInbox, { type InboxPlace } from "./OsInbox.vue";
+import OsMorePlaces, { type MorePlace } from "./OsMorePlaces.vue";
+import { placesFit, usePlacesRoom } from "./osPlaces";
+import ListeningTile from "../rail/tools/ListeningTile.vue";
 import {
     OS_SIGN_CARD,
     openDesktopSpace,
@@ -93,6 +103,7 @@ import {
     type OsSignWords,
     type PanelAnchor,
     focusedOwnerOf,
+    whereOf,
     osSignsOf,
     useFocusedSandbox,
     useMinuteClock,
@@ -149,7 +160,40 @@ const current = computed(() => (onTheDesktop.value ? undefined : open.value));
 
 const own = local ? undefined : useSandboxAttention().badge;
 const waitingFor = (id: string): number => (id === open.value ? (own?.value?.count ?? 0) : (readings?.value.get(id)?.needsYou ?? 0));
+const workingFor = (id: string): number => readings?.value.get(id)?.working ?? 0;
+const agentsWaiting = (id: string): number => readings?.value.get(id)?.needsYou ?? waitingFor(id);
 const badgeOf = (id: string) => (id === open.value ? own?.value : waitingFor(id) > 0 ? { count: waitingFor(id) } : undefined);
+
+// AS MANY AS FIT, THE REST BEHIND ONE PRESS (osPlaces.ts, OsMorePlaces.vue): the left column measured in the bar's tiles.
+const places = ref<HTMLElement | null>(null);
+const thisComputerTile = ref<HTMLElement | null>(null);
+const room = usePlacesRoom(places, thisComputerTile);
+const fit = computed(() =>
+    placesFit(
+        boxes.value.map((box) => ({ id: box.id, waiting: waitingFor(box.id), working: workingFor(box.id) })),
+        room.value.all,
+        room.value.withMore,
+        open.value,
+    ),
+);
+// Each kept with its place in the roster, which Super+1–9 counts whatever is hidden.
+const shownBoxes = computed(() => {
+    const shown = new Set(fit.value.shown);
+    return boxes.value.flatMap((box, index) => (shown.has(box.id) ? [{ box, index }] : []));
+});
+// Every sandbox as the launcher and the inbox read it, counting what waits in its agents' Attention lane.
+const placeFacts = computed<(MorePlace & InboxPlace)[]>(() => {
+    const hidden = new Set(fit.value.hidden);
+    return boxes.value.map((box) => ({ ...box, waiting: agentsWaiting(box.id), working: workingFor(box.id), hidden: hidden.has(box.id) }));
+});
+// The clock's inbox (OsInbox.vue): a press goes to that sandbox's agents, in place for the one open, else in its Space.
+const pressInbox = (id: string): void => {
+    if (id === current.value) {
+        void router.push(here(page.agents()));
+        return;
+    }
+    openSandboxSpace(id, `agents`);
+};
 
 const desktopTip = computed<TooltipValue>(() => ({ title: t(`shell.os.desktop`), note: t(`shell.os.desktopShortcut`) }));
 const thisComputerTip = computed<TooltipValue>(() => ({
@@ -210,12 +254,12 @@ const labelOf = (box: BarBox): string => {
         .filter((part) => part !== undefined)
         .join(` · `);
 };
-const press = (box: BarBox): void => {
-    if (box.id === current.value) {
+const press = (id: string): void => {
+    if (id === current.value) {
         openSandboxSettings(router, sandbox.active.value);
         return;
     }
-    openSandboxSpace(box.id);
+    openSandboxSpace(id);
 };
 
 // Made from the desktop, its dialog stands over the desktop, and putting it away leaves the reader there. In This
@@ -237,9 +281,6 @@ const add = (): void => {
 const addLabel = computed(() => (place?.signedOut.value === true ? t(`local.placeSwitcher.putAgentsToWork`) : t(`sandbox.words.addSandbox`)));
 
 const now = useMinuteClock();
-const day = computed(() => formatWeekdayDayMonth(now.value));
-const time = computed(() => formatClock(now.value));
-const dateTime = computed(() => new Date(now.value).toISOString());
 
 // The sandbox whose window has the keyboard (osShell.ts `useFocusedSandbox`), by the account's name for it.
 const focused = useFocusedSandbox();
@@ -247,6 +288,8 @@ const owner = computed(() => focusedOwnerOf(focused.value, boxes.value));
 const ownerTip = computed<TooltipValue | undefined>(() =>
     owner.value === undefined ? undefined : { title: owner.value.name, note: t(`shell.os.hasKeyboard`) },
 );
+// Where the screen is, in words beside the clock (osShell.ts `whereOf`).
+const where = computed(() => whereOf(owner.value, boxes.value, current.value));
 
 const status = useOsStatus();
 const words = computed<OsSignWords>(() => ({
@@ -323,7 +366,7 @@ if (panels) {
 </script>
 
 <template>
-    <header ref="bar" class="os-bar bg-card" data-area="bar">
+    <header ref="bar" class="os-bar @container bg-card" data-area="bar">
         <!-- The desktop: the screen's top-left corner, the square where the bar meets the rail, the whole of it a press, so a
              pointer thrown into the corner cannot overshoot it. Empty, as the frame's own corner, until the pointer is on it.
              Out of the grid, over the bar's own padding. -->
@@ -337,15 +380,18 @@ if (panels) {
             data-os-desktop-press
             @click="openDesktopSpace()"
         ></button>
-        <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. -->
+        <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. Its
+             whole column, measured for how many fit (osPlaces.ts). -->
         <nav
-            class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto"
+            ref="places"
+            class="flex min-w-0 items-center gap-0.5 self-stretch justify-self-stretch overflow-hidden"
             :aria-label="t(`shared.sandboxes`)"
         >
             <!-- This computer, the first of the places, its glyph in the link's ink as its logo on the rail is
                  (SandboxSwitcher.vue), set a little apart from the sandboxes after it. In its own window a press opens its
                  own page, Devices, in place: the app's link would go into it again, onto its rail over the wallpaper. -->
             <button
+                ref="thisComputerTile"
                 type="button"
                 class="os-bar-tile group relative me-1 flex shrink-0 items-center justify-center rounded-md text-link"
                 :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
@@ -362,7 +408,7 @@ if (panels) {
                 </span>
             </button>
             <button
-                v-for="(box, index) in boxes"
+                v-for="{ box, index } in shownBoxes"
                 :key="box.id"
                 type="button"
                 class="os-bar-tile group relative flex shrink-0 items-center justify-center rounded-md"
@@ -370,7 +416,7 @@ if (panels) {
                 :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="dockCarry === undefined && tipOf(box, index)"
                 @pointerdown="docks && pressToDock($event, box.id)"
-                @click="press(box)"
+                @click="press(box.id)"
                 @contextmenu="openTileMenu($event, box.id)"
                 @keydown.shift.f10="openTileMenu($event, box.id)"
             >
@@ -390,6 +436,8 @@ if (panels) {
                 <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark os-bar-mark pointer-events-none absolute" aria-hidden="true" />
                 <SandboxPresenceDot :presence="box.presence" class="os-bar-presence" />
             </button>
+            <!-- Those that do not fit, behind one press: how many, and what waits in them. -->
+            <OsMorePlaces :places="placeFacts" :current="current" @press="press" />
             <button
                 type="button"
                 class="icon-rail-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content"
@@ -403,31 +451,32 @@ if (panels) {
                 <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
             </button>
         </nav>
-        <div class="flex min-w-0 items-center gap-3 justify-self-center">
-            <!-- Whose window has the keyboard, said, not pressed. -->
+        <div class="flex min-w-0 items-center gap-1.5 justify-self-center">
+            <!-- One of this computer's microphones, speakers or cameras in use by the sandbox open, in the light's red. -->
+            <ListeningTile v-if="!local" place="bar" />
+            <!-- Where the screen is, or whose window has the keyboard: said, not pressed; narrow, its mark alone. -->
             <span
-                v-if="owner"
+                v-if="where"
                 class="flex min-w-0 items-center gap-1.5 text-xs"
-                :class="owner.trusted ? `text-muted` : `text-warning`"
-                role="status"
-                :aria-label="t(`shell.os.windowOwner`, { name: owner.name })"
-                v-tooltip.bottom="ownerTip"
-                data-os-window-owner
+                :class="where.trusted ? `text-muted` : `text-warning`"
+                :role="where.typing ? `status` : undefined"
+                :aria-label="where.typing ? t(`shell.os.windowOwner`, { name: where.name }) : t(`shell.os.openSandbox`, { name: where.name })"
+                v-tooltip.bottom="where.typing ? ownerTip : where.name"
+                :data-os-window-owner="where.typing ? `` : undefined"
+                data-os-where
             >
                 <span class="icon-rail-picture flex shrink-0 items-center justify-center overflow-hidden rounded" aria-hidden="true">
-                    <SandboxLogo :image="owner.image" :name="owner.name" />
+                    <SandboxLogo :image="where.image" :name="where.name" />
                 </span>
-                <span class="max-w-40 truncate" aria-hidden="true">{{ owner.name }}</span>
+                <!-- allow(tailwind): the bar's chrome does not grow with the text size, so its folds are pixels, not rems. -->
+                <span class="max-w-40 truncate @max-[1100px]:hidden" aria-hidden="true">{{ where.name }}</span>
             </span>
-            <!-- The day and the time, said, not pressed: nothing on this screen is a calendar. -->
-            <time class="flex items-baseline gap-2 whitespace-nowrap text-xs" :datetime="dateTime">
-                <span class="text-muted">{{ day }}</span>
-                <span class="font-medium tabular-nums">{{ time }}</span>
-            </time>
+            <!-- The day and the time, and what waits across every sandbox: a press opens it. -->
+            <OsInbox :places="placeFacts" :now="now" @press="pressInbox" />
         </div>
         <div class="flex min-w-0 items-center gap-1 self-stretch justify-self-end">
-            <!-- The pinned sandbox, and where a carried sandbox is let go. -->
-            <OsDock v-if="docks" />
+            <!-- The pinned sandbox, and where a carried sandbox is let go; a step apart from this computer's signs. -->
+            <OsDock v-if="docks" class="me-2" />
             <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
                  is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">

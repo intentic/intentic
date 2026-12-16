@@ -292,6 +292,21 @@ export const focusedOwnerOf = (
     return { name: box?.name.trim() || focus.slug, image: box?.image ?? null, trusted: focus.trusted };
 };
 
+/** WHERE THE SCREEN IS, said in words beside the clock (2026-12-16): the bar's tiles are marks only and the rail draws no
+ *  logo on this screen, so nothing else names the sandbox gone into. The owner of the window with the keyboard instead
+ *  while there is one (`typing`), untrusted in amber; nothing on the desktop. Pure. */
+export const whereOf = (
+    owner: ReturnType<typeof focusedOwnerOf>,
+    boxes: readonly { readonly id: string; readonly name: string; readonly image: string | null }[],
+    current: string | undefined,
+): { readonly name: string; readonly image: string | null; readonly trusted: boolean; readonly typing: boolean } | undefined => {
+    if (owner !== undefined) {
+        return { ...owner, typing: true };
+    }
+    const open = boxes.find((box) => box.id === current);
+    return open === undefined ? undefined : { name: open.name, image: open.image, trusted: true, typing: false };
+};
+
 /** The sandbox whose window has the keyboard, as the app last said, for as long as the calling scope lives. */
 export function useFocusedSandbox(): Readonly<ShallowRef<OsFocusedSandbox | null>> {
     const focused = shallowRef<OsFocusedSandbox | null>(null);
