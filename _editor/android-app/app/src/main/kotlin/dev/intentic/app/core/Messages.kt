@@ -217,7 +217,7 @@ data class BoardAsk (
 	val options: List<CardOption>,
 	/// The card can answer it in place: one single-select question of at most three short choices.
 	val inline: Boolean,
-	/// A plan's first three steps, as plain lines.
+	/// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
 	val steps: List<String>,
 	/// A permission's command, whole.
 	val program: String? = null,

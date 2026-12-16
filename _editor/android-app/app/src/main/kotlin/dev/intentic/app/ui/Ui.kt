@@ -12,7 +12,12 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.BackgroundColorSpan
+import android.text.style.MetricAffectingSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -185,6 +190,38 @@ class Ui(val context: Context) {
     // TypefaceCompat picks a weight out of a font family on API 26-27 too, where Typeface.create(family, weight) is
     // missing. Public Sans is one variable file, and public_sans.xml names a point on its weight axis for each weight.
     fun face(@FontRes font: Int, weight: Int): Typeface = TypefaceCompat.create(context, ResourcesCompat.getFont(context, font), weight, false)
+
+    private val codeFace: Typeface by lazy(LazyThreadSafetyMode.NONE) { face(R.font.jetbrains_mono, weight(400)) }
+
+    /**
+     * [text]'s `code` runs, as the web sets them in a label or a list item (the mock's `li code`): the code face at 0.92 of
+     * the words around it, on the boring tier's wash, the backticks gone. Text with none comes back as it is.
+     */
+    fun coded(text: String): CharSequence {
+        if ('`' !in text) return text
+        val built = SpannableStringBuilder()
+        text.split('`').forEachIndexed { index, part ->
+            val start = built.length
+            built.append(part)
+            if (index % 2 == 1 && part.isNotEmpty()) {
+                built.setSpan(Code(codeFace), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                built.setSpan(RelativeSizeSpan(CODE_SIZE), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                built.setSpan(BackgroundColorSpan(color(R.color.button_boring)), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return built
+    }
+
+    // The code face on a run of words: TypefaceSpan takes a Typeface only from API 28.
+    private class Code(private val face: Typeface) : MetricAffectingSpan() {
+        override fun updateMeasureState(paint: TextPaint) {
+            paint.typeface = face
+        }
+
+        override fun updateDrawState(paint: TextPaint) {
+            paint.typeface = face
+        }
+    }
 
     // --- Buttons ----------------------------------------------------------------------------------------------------
 
@@ -471,6 +508,9 @@ class Ui(val context: Context) {
         }
 
     companion object {
+        /** A code run's size in the words around it (the mock's `code`, 0.92em). */
+        const val CODE_SIZE = 0.92f
+
         /** A board card's corner and its padding (the web's 20px and 0.75rem). */
         const val CARD_RADIUS = 20f
         const val CARD_PADDING = 13

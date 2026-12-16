@@ -64,6 +64,7 @@ import dev.intentic.app.core.Standing
 import dev.intentic.app.newagent.NewAgent
 import dev.intentic.app.shell.AccountPlaces
 import dev.intentic.app.state.AppState
+import dev.intentic.app.ui.Looks
 import dev.intentic.app.ui.MainActivity
 import dev.intentic.app.web.WebHost
 import java.io.File
@@ -76,7 +77,9 @@ import java.util.UUID
  * the network, and the next real Session event puts the app back where the core says it is. `--es link passkey` (or
  * `addPasskey`) shows the banner of a sandbox that asks for a passkey, `--es link live` no banner at all.
  * `--es web http://127.0.0.1:47148/demo` points the shell's web tabs at a demo copy of the web editor, as PreviewWeb
- * does. `--ez night true` lights the board's moon: a night begun by hand an hour ago (redesign area 3b).
+ * does. `--ez night true` lights the board's moon: a night begun by hand an hour ago (redesign area 3b). `--es theme
+ * light` (or `dark`, `system`) wears that look for this process, as PreviewLook does, so a cold start can be timed in
+ * either look whatever the phone's own setting.
  *
  * The Attention lane holds a waiting card of each kind with its answer (redesign area 5): a question whose choices fit,
  * a plan, work ready to land, a failure, a permission, a question that does not fit and an offer. The board's answers
@@ -91,6 +94,7 @@ import java.util.UUID
 class PreviewBoard : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("theme")?.let { Looks.choose(it, null) }
         intent.getStringExtra("web")?.let {
             WebHost.base = it
             WebHost.sessionless = true
@@ -388,7 +392,7 @@ object FixtureAsks : AskSource {
             listOf(AskCard(index = 0u, card = row(CardRowKind.Question, "q1-ask", listOf(checkout)), label = checkout.question, alwaysAsks = false)),
         ),
         "p1" to Waiting(
-            BoardAsk(kind = CardRowKind.Plan, requestId = "p1-ask", title = "Soft deletes for users", options = emptyList(), inline = false, steps = plan.map { it.replace("`", "") }),
+            BoardAsk(kind = CardRowKind.Plan, requestId = "p1-ask", title = "Soft deletes for users", options = emptyList(), inline = false, steps = plan),
             listOf(
                 AskCard(
                     index = 0u,

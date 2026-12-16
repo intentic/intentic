@@ -3,10 +3,12 @@ package dev.intentic.app.web
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -45,6 +47,12 @@ object WebHost {
     private val main = Handler(Looper.getMainLooper())
     private var view: WebView? = null
     private var wrapper: MutableContextWrapper? = null
+
+    // The app's context in the app's theme, the page's context while no screen shows it. The WebView tells the page the
+    // light it is in (`prefers-color-scheme`) from its context's theme (`isLightTheme`), and the application context
+    // alone wears Android's default theme, which is light by night too: under the System look, a dark phone's web tabs
+    // opened light.
+    private var themed: Context? = null
     private var loaded = false
     private var ready = false
     private val whenReady = ArrayList<() -> Unit>()
@@ -78,10 +86,13 @@ object WebHost {
         if (on) page.onResume() else page.onPause()
     }
 
-    /** Makes the WebView ahead of the first web screen and, when someone is signed in, loads the page into it. */
+    /**
+     * Makes the WebView ahead of the first web screen and, when someone is signed in, loads the page into it, in the look
+     * [context] wears (an activity's, over the phone's).
+     */
     fun warm(context: Context, path: String) {
         if (view != null) return
-        view = make(context.applicationContext)
+        view = make(context.applicationContext).also { light(it, context) }
         load(path)
     }
 
@@ -89,6 +100,7 @@ object WebHost {
         val activity = screen.activity
         val page = view ?: make(activity.applicationContext).also { view = it }
         wrapper?.baseContext = activity
+        light(page, activity)
         (page.parent as? ViewGroup)?.removeView(page)
         this.screen = screen
         return page
@@ -98,8 +110,22 @@ object WebHost {
         if (this.screen !== screen) return
         shown(false)
         (view?.parent as? ViewGroup)?.removeView(view)
-        wrapper?.baseContext = screen.activity.applicationContext
+        wrapper?.baseContext = themed ?: screen.activity.applicationContext
         this.screen = null
+    }
+
+    // The page's ground and light are the activity's, which wears the app's look over the phone's: what shows before the
+    // page's first paint is the canvas of the look, and a WebView older than Android 13's rules (`isLightTheme`, 105 and
+    // later) is told the light by force dark instead, darkening nothing but what the page's own dark styles say.
+    @Suppress("DEPRECATION")
+    private fun light(page: WebView, activity: Context) {
+        page.setBackgroundColor(activity.getColor(R.color.canvas))
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) return
+        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        WebSettingsCompat.setForceDark(page.settings, if (night) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+            WebSettingsCompat.setForceDarkStrategy(page.settings, WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY)
+        }
     }
 
     /** Shows [path]: the first load, or a move inside the page once it is up. */
@@ -227,7 +253,8 @@ object WebHost {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun make(app: Context): WebView {
-        val wrap = MutableContextWrapper(app)
+        val theme = themed ?: ContextThemeWrapper(app, R.style.Theme_Intentic).also { themed = it }
+        val wrap = MutableContextWrapper(theme)
         wrapper = wrap
         return WebView(wrap).apply {
             with(settings) {
@@ -242,7 +269,7 @@ object WebHost {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
             }
-            setBackgroundColor(app.getColor(R.color.canvas))
+            setBackgroundColor(theme.getColor(R.color.canvas))
             webViewClient = WebClient(origin)
             webChromeClient = WebChrome()
             setDownloadListener(Downloads(this))

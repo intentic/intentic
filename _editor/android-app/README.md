@@ -128,20 +128,22 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   the web's own page. Whether it is night is worked out here from the core's `NightHours` with the phone's zone data
   (`java.util.TimeZone`, which starts cheaper than `java.time`'s rules), as the web works it out with the browser's:
   the core carries no zone database.
-- **A waiting card carries its fastest answer** (`board/CardAsk.kt`, `AskForm.kt`). Under its meta row: a question
-  whose choices fit one row of the card as buttons (the recommended one the accent) and Other…, a plan's first three
-  steps with Review plan and Approve, a permission's words and command with Deny and Allow once (Deny is the web's Skip:
-  that one call refused, the turn left to go on, as the notification's Deny), or the ask's words with Answer. The core marks a question `inline` by its characters; the board then measures the buttons against the
-  card's width, once per board event rather than per bind. A press takes the ask off the card at once and holds the
-  answer for 5 s under an Undo along the foot, as the archive's Undo does; it goes when the Undo does, or at once when
-  the board is left. Answer on a hand-off, an offer or a page opens the conversation, whose deck answers it. Review
-  plan, Other… and a question too wide for the card open the answer sheet (`board/AnswerSheet.kt`). It walks every waiting
-  ask on the board in lane order, with the agent's ring and title, "1 of 4", ‹ ›, and a sideways swipe. Each ask is
-  the conversation's own card body (`AskCardView`), with the question at 16 and the recommended choice picked; a plan
-  shows whole. Open chat is at the foot. Once one is answered the next slides in, and after the last the sheet closes.
-  Its window and first page are built after the board's first frame. The asks come from `PendingAsks` (`AskReads`),
-  read ahead one at a time for the first waiting cards and for the sheet's neighbours. A question the card can answer
-  needs no read at all.
+- **A waiting card carries its fastest answer** (`board/CardAsk.kt`, `AskForm.kt`). Under its meta row: a question whose
+  choices fit one row of the card as buttons (the recommended one the accent) and Other…, a plan's first three steps
+  with Review plan and Approve, a permission's words and command with Deny and Allow once (Deny is the web's Skip: that
+  one call refused, the turn left to go on, as the notification's Deny), or the ask's words with Answer. A step keeps
+  its `code` runs (the core leaves their backticks in), set in the code face on the boring tier's wash as a question's
+  label is (`Ui.coded`). The core marks a question `inline` by its characters; the board then measures the buttons
+  against the card's width, once per board event rather than per bind. A press takes the ask off the card at once and
+  holds the answer for 5 s under an Undo along the foot, as the archive's Undo does; it goes when the Undo does, or at
+  once when the board is left. Answer on a hand-off, an offer or a page opens the conversation, whose deck answers it.
+  Review plan, Other… and a question too wide for the card open the answer sheet (`board/AnswerSheet.kt`). It walks
+  every waiting ask on the board in lane order, with the agent's ring and title, "1 of 4", ‹ ›, and a sideways swipe.
+  Each ask is the conversation's own card body (`AskCardView`), with the question at 16 and the recommended choice
+  picked; a plan shows whole. Open chat is at the foot. Once one is answered the next slides in, and after the last the
+  sheet closes. Its window and first page are built after the board's first frame. The asks come from `PendingAsks`
+  (`AskReads`), read ahead one at a time for the first waiting cards and for the sheet's neighbours. A question the card
+  can answer needs no read at all.
 - **One activity, a bottom bar.** Signed in, `MainActivity` holds the shell (`shell/Shell.kt`): Agents, Workspace,
   Messages, Run and More along the foot (`shell/BottomBar.kt`), the web phone's rail turned on its side, in the rail's
   default order (the reader's pins live in the page's own storage, which the app does not read). The picked tile is
@@ -163,7 +165,11 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   conversation (Changes, a page, a link). Only the first of them loads a page. While no screen shows it the WebView is
   paused (`WebView.onPause`, `WebHost.shown`): warmed and left running out of sight, the page asked the main thread for
   a frame every vsync, 300 in 5 s on an idle board where the board itself drew 5. The page runs in `?embed=native` mode
-  (`_editor/web`: `app/environments/nativeApp.ts`, and `router/nativeHandoff.ts` for `intenticEmbed`). It hands back
+  (`_editor/web`: `app/environments/nativeApp.ts`, and `router/nativeHandoff.ts` for `intenticEmbed`), told the app's
+  look in its address. Under the System look it follows the light the WebView reports (`prefers-color-scheme`), which
+  a WebView takes from its context's theme (`isLightTheme`), so it is made in the app's theme rather than the
+  application context's default, light by night as by day; an older WebView is told by force dark, limited to the
+  page's own dark styles. Its ground before the first paint is the canvas of the activity showing it. It hands back
   routes the app draws, and it talks to the app through a message listener that only its own origin can reach. The core
   lends the WebView its sessions: the platform cookie, and a daemon session per sandbox.
 - **A notification answers where it shows** (`push/`). The relay's message carries no words. The core fetches them
@@ -181,7 +187,10 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
 - **A press is answered by a receiver, not a screen** (`AnswerReceiver.kt`, a `BroadcastReceiver` under `goAsync`).
   It waits for the core the app's start began, makes one request for the sandbox and agent the notification names
   (`Answering.kt`), and draws what became of it (`Shade.kt`): "Answered: Hosted page" for 2.5 s, then gone; an ask
-  someone answered first, gone at once; a failure, why, with Open kept. No activity starts and no View is inflated.
+  someone answered first, gone at once; a failure, why, with Open kept. The 2.5 s is the receiver's own timer, which
+  takes the answered one away only if nothing newer was drawn under its tag. Android's timeout on a post
+  (`setTimeoutAfter`) outlives a cancel on Android 12 to 14 and took a new ask from the same agent, drawn inside those
+  2.5 s, with it. No activity starts and no View is inflated.
   Every pending intent is immutable but Reply's. A waiting notification also goes when the daemon withdraws it (its
   tag again, no longer waiting), when the asks read as it arrives no longer hold it, and when the open sandbox's live
   board says its agent no longer waits (`Settle.kt`). On the emulator (Android 12, x86_64, `bench` build) a press took
@@ -237,15 +246,18 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   [PackageManagerService.java](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/services/core/java/com/android/server/pm/PackageManagerService.java)),
   and the cache drops its programs when the GPU driver's version changes (`validateCache` against `GL_VERSION`,
   [RenderThread.cpp](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/libs/hwui/renderthread/RenderThread.cpp)).
-  So on a phone the cost falls mostly on the first start after an install or update. A plate with one radius all round
-  draws as round rects rather than paths.
-- **At rest the board draws once a second.** Its main thread draws a frame per second, for the cards' clocks, and
-  nothing else: 5 frames in 5 s idle with a run going, against 300 before, when the hidden WebView asked for one every
-  vsync (it is paused now, above). The Run tile's mark is an animated vector, which turns on the RenderThread, so the
-  frames it draws (about 60 a second, `gfxinfo` counts them) cost the main thread nothing. Flinging the board on the
-  emulator, P50/P90/P99 frame times were 21/25/38 and 21/24/36 ms over two runs with 12 and 7% janky frames, against
-  22/34/48 and 21/29/40 ms with 21 and 19% before. A 2000-row conversation was within noise of before: 18/21/23 and
-  11/21/28 ms against 14/23/28 and 18/21/24.
+  So on a phone the cost falls mostly on the first start after an install or update. On a Galaxy S25 Ultra (Android
+  17, `bench` builds compiled with their profile, 10 cold starts per build and look) the board's first frame came 110
+  to 117 ms after the process started, by day and by night alike, against 100 ms for the board before the redesign
+  (medians). A plate with one radius all round draws as round rects rather than paths.
+- **At rest the board draws a frame a second, 13 while something runs.** The one a second is for the cards' clocks;
+  the hidden WebView used to ask for one every vsync (it is paused now, above). While anything runs, the Run tile's
+  mark turns a twelfth of a turn 12 times a second, by its view's rotation, and only while the tile is on screen. On a
+  Galaxy S25 Ultra the board drew 65 and 66 frames in 5 s at rest with a run going, against 305 with the mark as an
+  animated vector turning smoothly on the RenderThread. Flinging the board on the emulator, P50/P90/P99 frame times
+  were 21/25/38 and 21/24/36 ms over two runs with 12 and 7% janky frames, against 22/34/48 and 21/29/40 ms with 21 and
+  19% before. A 2000-row conversation was within noise of before: 18/21/23 and 11/21/28 ms against 14/23/28 and
+  18/21/24.
 - **Colours, strings and glyphs come from the web, not by hand.** `scripts/theme.mjs` evaluates every semantic role in
   `_editor/ui`'s `semantic-colors.css` (oklch and `color-mix()`, as a browser would) into `values/` and `values-night/`
   `colors.xml`. Night is Sanctum: the dark scheme with `_editor/web`'s `skins/sanctum.css` applied over it, so the web's
@@ -296,8 +308,10 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   the `bench` build on a phone with Macrobenchmark, each test with only the JIT and with the profile. On a Galaxy S10
   (Android 12), with the profile as it was before that recording, the two were within noise of each other. A cold start
   to the first frame with rows took 271 ms without the profile and 272 ms with it (median of 10). Frame CPU time at P50
-  was 5.9 and 5.8 ms flinging through rows, and 12.8 and 12.6 ms while rows streamed in. The app's own code is a small
-  part of either: the framework is compiled ahead of time already, and the core is native.
+  was 5.9 and 5.8 ms flinging through rows, and 12.8 and 12.6 ms while rows streamed in. On a Galaxy S25 Ultra (Android
+  17) with the profile as recorded now, the cold start was within noise too: the conversation's first frame came at 158
+  and 159 ms, and its first frame with rows at 179 ms either way (medians of 10). The app's own code is a small part
+  of either: the framework is compiled ahead of time already, and the core is native.
 - **Bundled type.** Public Sans and JetBrains Mono ship as one variable TTF each, under the SIL Open Font License
   (`app/src/main/assets/licenses`). They add about 200 KB to the APK compressed. Every text is one of `Ui.Type`'s
   styles, the web's sizes at phone width, where its rem is 17.6 px and a CSS px is a dp: 13.2 for a card's title and

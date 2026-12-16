@@ -149,9 +149,10 @@ fn board_ask(ask: &AskCard, row: &TranscriptRow) -> Option<BoardAsk> {
     Some(board)
 }
 
-/// A plan's first steps as plain lines: its list items, else its lines of prose, headings left out.
+/// A plan's first steps as plain lines, each `code` run kept in its backticks for the card to set in the code face: its
+/// list items, else its lines of prose, headings left out.
 fn plan_steps(text: &str) -> Vec<String> {
-    let plain = |line: &str| crate::render::markdown(line).text.trim().to_owned();
+    let plain = |line: &str| coded(&crate::render::markdown(line)).trim().to_owned();
     let item = |line: &str| -> Option<String> {
         let line = line.trim_start();
         let rest = line
@@ -183,6 +184,38 @@ fn plan_steps(text: &str) -> Vec<String> {
             .collect();
     }
     steps
+}
+
+/// Rendered markdown as plain text with its inline code back in backticks, as a question's label carries it.
+fn coded(rendered: &crate::render::Rendered) -> String {
+    let (quads, _) = rendered.spans.as_chunks::<4>();
+    let runs: Vec<(usize, usize)> = quads
+        .iter()
+        .filter(|quad| quad[2] == crate::render::SPAN_CODE && quad[1] > quad[0])
+        .map(|quad| (quad[0] as usize, quad[1] as usize))
+        .collect();
+    if runs.is_empty() {
+        return rendered.text.clone();
+    }
+    let mut out = String::with_capacity(rendered.text.len() + runs.len() * 2);
+    let mut unit = 0;
+    let marks = |out: &mut String, at: usize| {
+        for &(start, end) in &runs {
+            if end == at {
+                out.push('`');
+            }
+            if start == at {
+                out.push('`');
+            }
+        }
+    };
+    for ch in rendered.text.chars() {
+        marks(&mut out, unit);
+        out.push(ch);
+        unit += ch.len_utf16();
+    }
+    marks(&mut out, unit);
+    out
 }
 
 /// The ask a card leads with: a plan, else a question, else a permission, the oldest of its kind not answered here.
@@ -909,6 +942,15 @@ mod tests {
     }
 
     #[test]
+    fn a_step_keeps_its_code_runs_in_backticks() {
+        assert_eq!(
+            plan_steps("- Run `pnpm test` then **ship** `v2`\n- Name it `📦box``x`"),
+            ["Run `pnpm test` then ship `v2`", "Name it `📦box``x`"]
+        );
+        assert_eq!(plan_steps("1. No code here"), ["No code here"]);
+    }
+
+    #[test]
     fn a_plan_shows_its_first_steps_and_a_permission_the_rosters_ask() {
         let plan = row(
             serde_json::json!({"role": "assistant", "text": "", "plan": {"requestId": "p1", "status": "pending",
@@ -928,7 +970,7 @@ mod tests {
         assert_eq!(
             ask.steps,
             [
-                "Add deletedAt to the users table",
+                "Add `deletedAt` to the users table",
                 "Filter deleted users out of every query",
                 "Restore button on the admin page"
             ]

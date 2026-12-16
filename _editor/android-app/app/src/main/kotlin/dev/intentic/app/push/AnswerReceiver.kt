@@ -31,17 +31,29 @@ class AnswerReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val main = Handler(Looper.getMainLooper())
         val answering = Answering(send = sender, later = { delay, work -> main.postDelayed(work, delay) })
-        answering.run(press) { settled ->
+        answering.run(press) run@{ settled ->
             // A settled press's words were made when the notification was drawn: a choice's own, in the reader's language.
             val said = if (settled is Settled.Answered && press.act.move != Move.REPLY) intent.getStringExtra(SETTLED)?.let { Settled.Answered(Words(text = it)) } ?: settled else settled
-            shade.settled(press.notice, said)
+            val mark = shade.settled(press.notice, said)
             val outcome = when (settled) {
                 is Settled.Answered -> "answered"
                 is Settled.Failed -> "failed"
                 Settled.Gone -> "gone"
             }
             Log.i(TAG, "${press.act.move} $outcome in ${SystemClock.elapsedRealtime() - began} ms")
-            pending.finish()
+            if (mark == null) {
+                pending.finish()
+                return@run
+            }
+            // "Answered" goes a moment later by this timer (Shade.settled says why not Android's). The broadcast holds
+            // the process for it while its ten seconds allow; past them the timer runs in a process Android has not
+            // reclaimed yet, and one it has leaves only the answered words behind, which a swipe or the board clears.
+            val hold = SystemClock.elapsedRealtime() - began + Shade.ANSWERED_MS < HOLD_MS
+            main.postDelayed({
+                shade.leave(press.notice, mark)
+                if (hold) pending.finish()
+            }, Shade.ANSWERED_MS)
+            if (!hold) pending.finish()
         }
     }
 
@@ -50,6 +62,8 @@ class AnswerReceiver : BroadcastReceiver() {
         const val REPLY = "dev.intentic.app.notify.reply"
 
         private const val TAG = "IntenticNotify"
+        /** How long a press may hold its broadcast, under the ten seconds before Android calls the app unresponsive. */
+        private const val HOLD_MS = 9_500L
         private const val TAG_KEY = "tag"
         private const val SANDBOX = "sandbox"
         private const val TITLE = "title"

@@ -3,16 +3,12 @@ package dev.intentic.app.conversation
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.text.style.BackgroundColorSpan
-import android.text.TextPaint
-import android.text.style.MetricAffectingSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -88,7 +84,7 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
         // A picked choice's drop falls a little outside it.
         clipChildren = false
         clipToPadding = false
-        addView(ui.text(label(ask.label), if (callbacks.sheet) Ui.Type.QUESTION else Ui.Type.ITEM).apply { ViewCompat.setAccessibilityHeading(this, true) })
+        addView(ui.text(ui.coded(ask.label), if (callbacks.sheet) Ui.Type.QUESTION else Ui.Type.ITEM).apply { ViewCompat.setAccessibilityHeading(this, true) })
         ask.body?.takeIf(String::isNotBlank)?.let { body ->
             addView(ui.spaced(ui.text(body, Ui.Type.BODY, R.color.muted).apply {
                 maxLines = if (callbacks.sheet) Int.MAX_VALUE else BODY_LINES
@@ -338,32 +334,6 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
             row.addView(view, spaced)
         }
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-
-    // A label's `code` runs, as the web sets them: the code face on the boring tier's wash.
-    private fun label(text: String): CharSequence {
-        if ('`' !in text) return text
-        val built = SpannableStringBuilder()
-        text.split('`').forEachIndexed { index, part ->
-            val start = built.length
-            built.append(part)
-            if (index % 2 == 1 && part.isNotEmpty()) {
-                built.setSpan(Code(ui.face(R.font.jetbrains_mono, ui.weight(400))), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                built.setSpan(BackgroundColorSpan(ui.color(R.color.button_boring)), start, built.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-        return built
-    }
-
-    // The code face on a run of a label: TypefaceSpan takes a Typeface only from API 28.
-    private class Code(private val face: Typeface) : MetricAffectingSpan() {
-        override fun updateMeasureState(paint: TextPaint) {
-            paint.typeface = face
-        }
-
-        override fun updateDrawState(paint: TextPaint) {
-            paint.typeface = face
-        }
     }
 
     /** One option of a question: a ring or a box, its label and its description, one TalkBack stop said as checked or not. */

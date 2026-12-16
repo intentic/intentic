@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -44,18 +45,28 @@ class Shade(private val context: Context) {
         if (notice.waiting) Settle.posted(notice)
     }
 
-    /** What became of a press: its words for a moment then gone, gone at once, or why not with Open kept. */
-    fun settled(notice: Notice, settled: Settled) {
+    /**
+     * What became of a press: its words for a moment then gone, gone at once, or why not with Open kept. Answered, it
+     * says the mark [leave] takes [ANSWERED_MS] later.
+     *
+     * The moment is the caller's timer, not Android's timeout on the post (`setTimeoutAfter`): Android 12 to 14 leave
+     * that timeout running when the notification is cancelled or drawn over (the cancel looks the alarm up by an intent
+     * that differs from the one it was set with, fixed in 15), so a new ask from the same agent inside those 2.5 s went
+     * with it, and its summary too.
+     */
+    fun settled(notice: Notice, settled: Settled): Long? {
         when (settled) {
             is Settled.Gone -> cancel(notice)
             is Settled.Answered -> {
                 val words = say(settled.words)
+                val mark = SystemClock.elapsedRealtimeNanos()
                 val builder = base(notice, notice.title, words)
                     .setSilent(true)
                     .setOngoing(false)
-                    .setTimeoutAfter(ANSWERED_MS)
+                    .addExtras(Bundle().apply { putLong(EXTRA_GOING, mark) })
                 show(notice, builder.build(), going = true)
                 Settle.gone(notice.tag)
+                return mark
             }
             is Settled.Failed -> {
                 val why = say(settled.why)
@@ -67,6 +78,12 @@ class Shade(private val context: Context) {
                 show(notice, builder.build())
             }
         }
+        return null
+    }
+
+    /** Takes the answered [notice] [settled] marked away, unless something newer was drawn under its tag since. */
+    fun leave(notice: Notice, mark: Long) {
+        if (active().any { it.id == ID && it.tag == notice.tag && it.notification.extras.getLong(EXTRA_GOING) == mark }) cancel(notice)
     }
 
     /** Takes [notice] away, and its sandbox's summary with the last of them. */
@@ -124,8 +141,8 @@ class Shade(private val context: Context) {
 
     // The sandbox's summary, posted with each of its notifications: Android bundles a group of two or more under it, and
     // draws a group of one as that one alone. The system's list may not hold a notification posted a moment ago, so the
-    // one just drawn is counted by hand. One that is going (answered) takes the summary with it when nothing else is
-    // left, as a summary would otherwise outlive its last child alone.
+    // one just drawn is counted by hand. One that is going (answered) is left out of its lines; when [leave] takes it,
+    // [cancel] takes the summary too if nothing else is left, as a summary would otherwise outlive its last child alone.
     @SuppressLint("MissingPermission")
     private fun summarize(notice: Notice, going: Boolean) {
         val others = children(notice.sandbox, except = notice.tag)
@@ -148,7 +165,6 @@ class Shade(private val context: Context) {
             .setAutoCancel(true)
             .setSilent(true)
             .setContentIntent(opening(notice.copy(url = null), review = false))
-        if (going && others.isEmpty()) summary.setTimeoutAfter(ANSWERED_MS)
         manager.notify(summaryTag(notice.sandbox), ID, summary.build())
     }
 
@@ -243,6 +259,7 @@ class Shade(private val context: Context) {
         private const val EXTRA_AGENT = "dev.intentic.app.notify.agent"
         private const val EXTRA_ASKED = "dev.intentic.app.notify.asked"
         private const val EXTRA_WAITING = "dev.intentic.app.notify.waiting"
+        private const val EXTRA_GOING = "dev.intentic.app.notify.going"
 
         /** The launcher icon's orange, which the mock's shade shows the app's notifications in. */
         private const val BRAND = 0xFFC25600.toInt()

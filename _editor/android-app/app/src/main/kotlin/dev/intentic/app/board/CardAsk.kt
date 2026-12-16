@@ -109,7 +109,7 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
             is AskForm.Plan -> {
                 steps.text = numbered(form.steps)
                 steps.visibility = if (form.steps.isEmpty()) GONE else VISIBLE
-                spoken = form.steps.joinToString(", ").takeIf(String::isNotEmpty)
+                spoken = form.steps.joinToString(", ") { it.replace("`", "") }.takeIf(String::isNotEmpty)
                 presses.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 show(review) { acts.sheet(card) }
                 show(approve) { acts.answer(card, form.request, Answers.approve(form.request), R.string.chat_card_status_approved) }
@@ -148,14 +148,15 @@ class CardAsk(private val ui: Ui, private val acts: CardActs) : LinearLayout(ui.
         view.setOnClickListener { onClick() }
     }
 
-    // "1. Add deletedAt to the users table", each step its own paragraph, wrapped under its words.
+    // "1. Add `deletedAt` to the users table", each step its own paragraph, wrapped under its words, its code runs set as
+    // the mock's `li code`.
     private fun numbered(steps: List<String>): CharSequence {
         val text = SpannableStringBuilder()
         val indent = ui.dp(STEP_INDENT)
         steps.forEachIndexed { index, step ->
             if (index > 0) text.append('\n')
             val start = text.length
-            text.append("${index + 1}.").append(' ').append(step)
+            text.append("${index + 1}.").append(' ').append(ui.coded(step))
             text.setSpan(LeadingMarginSpan.Standard(ui.dp(4), indent), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return text

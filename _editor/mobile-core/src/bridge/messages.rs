@@ -1019,7 +1019,7 @@ pub struct BoardAsk {
     pub options: Vec<CardOption>,
     /// The card can answer it in place: one single-select question of at most three short choices.
     pub inline: bool,
-    /// A plan's first three steps, as plain lines.
+    /// A plan's first three steps, as plain lines, each `code` run kept in its backticks.
     pub steps: Vec<String>,
     /// A permission's command, whole.
     pub program: Option<String>,

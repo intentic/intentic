@@ -361,7 +361,7 @@ class Shell(
         next()
     }
 
-    private fun warmWeb() = WebHost.warm(activity.applicationContext, root(Tab.WORKSPACE))
+    private fun warmWeb() = WebHost.warm(activity, root(Tab.WORKSPACE))
 
     // --- Redesign area 6: the New agent sheet over the shell -----------------------------------------------------------
 

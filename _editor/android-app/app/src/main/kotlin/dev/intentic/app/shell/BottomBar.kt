@@ -7,7 +7,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.AnimatedVectorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.ShapeDrawable
@@ -132,8 +131,8 @@ class BottomBar(private val ui: Ui, private val pick: (Tab) -> Unit) : LinearLay
 
 /**
  * One tile: its glyph, on the raised and hatched plate while picked, its count in a pill at the plate's corner, and for
- * Run a turning mark at its foot. Glyph, plate and count are drawn here, so a new count is one invalidate; the mark is an
- * animated vector, which turns on the RenderThread, shown or hidden without a layout.
+ * Run a turning mark at its foot. Glyph, plate and count are drawn here, so a new count is one invalidate; the mark is
+ * its own view, shown or hidden without a layout and turned by its rotation, which redraws nothing but the window.
  */
 @SuppressLint("ViewConstructor")
 private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(ui.context) {
@@ -187,6 +186,20 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
             turn()
             describe()
         }
+
+    // Whether the tile is on screen: the bar shown, the window too.
+    private var seen = false
+    private var turning = false
+
+    // A twelfth of a turn at a time, a turn a second: 12 frames a second where a smooth turn drew 60 to 67 for as long as
+    // anything ran, which is most of a working day. The mark is 11 dp, where a step of 30 degrees reads as turning.
+    private val step = object : Runnable {
+        override fun run() {
+            val mark = mark ?: return
+            mark.rotation = (mark.rotation + STEP_DEGREES) % 360f
+            postDelayed(this, STEP_MS)
+        }
+    }
 
     init {
         setWillNotDraw(false)
@@ -250,13 +263,18 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
+        seen = isVisible
         turn()
     }
 
-    // The mark turns only while it shows and the bar is on screen.
+    // The mark turns only while something runs and the tile is on screen.
     private fun turn() {
-        val spinner = mark?.drawable as? AnimatedVectorDrawable ?: return
-        if (running && isShown) spinner.start() else spinner.stop()
+        if (mark == null) return
+        val on = running && seen
+        if (on == turning) return
+        turning = on
+        removeCallbacks(step)
+        if (on) postDelayed(step, STEP_MS)
     }
 
     private fun describe() {
@@ -273,6 +291,8 @@ private class TileView(private val ui: Ui, private val tab: Tab) : FrameLayout(u
         const val MARK = 11
         const val MARK_RIGHT = 9f
         const val MARK_BOTTOM = 5f
+        const val STEP_DEGREES = 30f
+        const val STEP_MS = 1000L / 12
     }
 }
 
