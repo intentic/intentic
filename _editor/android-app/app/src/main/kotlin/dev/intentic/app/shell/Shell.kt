@@ -337,7 +337,7 @@ class Shell(
         val pieces = ArrayDeque<() -> Unit>()
         // The New agent sheet first: the board's own press, and what a share or a shortcut opens.
         pieces.add(prepareNewAgent)
-        pieces.add { sandboxSheet.prepare(snapshot.sandboxes, snapshot.open, snapshot.waiting) }
+        pieces.add { sandboxSheet.prepare(snapshot) }
         pieces.add { accountSheet.prepare(email()) }
         pieces.add { nightSheet() }
         pieces.add { moreView() }
@@ -391,7 +391,7 @@ class Shell(
         state.getString(PLACE_PATH)?.let { showPlace(it, state.getString(PLACE_TITLE).orEmpty()) }
     }
 
-    private fun showSandboxes() = sandboxSheet.show(snapshot.sandboxes, snapshot.open, snapshot.waiting)
+    private fun showSandboxes() = sandboxSheet.show(snapshot)
 
     private fun showAccount() = accountSheet.show(email())
 

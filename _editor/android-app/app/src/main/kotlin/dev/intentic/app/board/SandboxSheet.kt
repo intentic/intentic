@@ -1,26 +1,35 @@
 package dev.intentic.app.board
 
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.intentic.app.R
+import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.Placement
 import dev.intentic.app.core.SandboxRow
-import dev.intentic.app.core.SandboxWaiting
 import dev.intentic.app.shell.countBadge
 import dev.intentic.app.shell.sandboxLogo
+import dev.intentic.app.state.Snapshot
 import dev.intentic.app.ui.Ui
 
 /**
- * The sandbox sheet (redesign area 3, the mock's Sandboxes sheet): every sandbox the account can open, each its logo,
- * its name with Shared on one shared with the reader, and one line of where it runs (asleep while it sleeps); at its end
- * what waits there for the reader, or the open one's tick, it raised out of the sheet. A setup left unfinished says so in
- * the warning's ink and opens Home, which finishes it. Add, at the top, is the web's own Add sandbox dialog. The shell
- * keeps one and [prepare]s it while the app is idle; a showing with nothing changed builds no row.
+ * The sandbox sheet: every sandbox the account can open as a grid of tiles, as the web's rail and a phone's home screen
+ * draw them. A tile is the sandbox's logo over its name, what waits there for the reader in the logo's upper right, and
+ * whether it is awake in its lower right (the web's `SandboxPresenceDot.vue`): green awake, green pulsing while its agents
+ * work, grey while it starts, red while it does not answer, nothing while it sleeps. One that cannot be reached now is
+ * faded. The open one stands on a raised plate. A setup left unfinished is faded with its name in the warning's ink and
+ * opens Home, which finishes it. Add, at the top, is the web's own Add sandbox dialog. Where each one runs is not here:
+ * More says it for the open one. The shell keeps one and [prepare]s it while the app is idle; a showing with nothing
+ * changed builds no tile.
  */
 class SandboxSheet(
     private val activity: Activity,
@@ -29,38 +38,45 @@ class SandboxSheet(
 ) {
     private val sheet = Sheet(activity)
     private val ui = sheet.ui
-    private var drawn: Triple<List<SandboxRow>, String?, List<SandboxWaiting>>? = null
+    private var drawn: List<Tile>? = null
 
-    /** Built ahead, for the first press: its window, and its rows as they stand. */
-    fun prepare(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
-        fill(sandboxes, open, waiting)
+    /** Built ahead, for the first press: its window, and its tiles as they stand. */
+    fun prepare(snapshot: Snapshot) {
+        fill(snapshot)
         sheet.prepare()
     }
 
-    fun show(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
-        fill(sandboxes, open, waiting)
+    fun show(snapshot: Snapshot) {
+        fill(snapshot)
         sheet.show()
     }
 
     fun dismiss() = sheet.dismiss()
 
-    private fun fill(sandboxes: List<SandboxRow>, open: String?, waiting: List<SandboxWaiting>) {
-        val next = Triple(sandboxes, open, waiting)
-        if (next == drawn) return
-        drawn = next
+    // What one tile shows: a showing whose tiles all read the same builds nothing.
+    private data class Tile(val sandbox: SandboxRow, val open: Boolean, val waiting: Int, val presence: Presence, val working: Int)
+
+    private fun fill(snapshot: Snapshot) {
+        val tiles = snapshot.sandboxes.map { sandbox ->
+            val open = sandbox.id == snapshot.open
+            val waits = snapshot.waiting.firstOrNull { it.sandbox == sandbox.id }
+            val working = if (open) snapshot.board.orEmpty().count { it.working } else waits?.working?.toInt() ?: 0
+            Tile(sandbox, open, if (open) 0 else waits?.needsYou?.toInt() ?: 0, presenceOf(sandbox, open, snapshot, working), working)
+        }
+        if (tiles == drawn) return
+        drawn = tiles
         sheet.clear()
         sheet.title(activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), addButton())
-        val needs = waiting.associate { it.sandbox to (it.needsYou?.toInt() ?: 0) }
-        for (sandbox in sandboxes) {
-            val isOpen = sandbox.id == open
-            val row = row(sandbox, isOpen, needs[sandbox.id] ?: 0)
-            sheet.add(row, selected = isOpen) {
-                when {
-                    sandbox.unfinished -> place("/home", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
-                    !isOpen -> pick(sandbox)
-                }
+        val grid = ui.column().apply { setPadding(ui.dp(GUTTER), ui.dp(4), ui.dp(GUTTER), 0) }
+        for (line in tiles.chunked(COLUMNS)) {
+            val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+            for (index in 0 until COLUMNS) {
+                val cell = line.getOrNull(index)?.let(::tile) ?: View(activity)
+                row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
+            grid.addView(row)
         }
+        sheet.body.addView(grid)
     }
 
     // The mock's `boring sm` Add: the boring plate 28 tall inside a finger's 48, its plus before its word.
@@ -78,86 +94,155 @@ class SandboxSheet(
         }
     }
 
-    private fun row(sandbox: SandboxRow, isOpen: Boolean, waiting: Int): View {
-        val name = ui.text(sandbox.name, Ui.Type.ITEM).apply {
+    private fun tile(tile: Tile): View {
+        val sandbox = tile.sandbox
+        val faded = sandbox.unfinished || tile.presence == Presence.FAULT
+        val logo = sandboxLogo(ui, sandbox.name, sandbox.logo, LOGO).apply {
+            alpha = if (faded) FADED else 1f
+            layoutParams = FrameLayout.LayoutParams(ui.dp(LOGO), ui.dp(LOGO), Gravity.CENTER)
+        }
+        // The logo with its two corners: the count up and right, the dot down and right, each a little outside it.
+        val face = FrameLayout(activity).apply {
+            clipChildren = false
+            addView(logo)
+            if (tile.waiting > 0) {
+                addView(
+                    countBadge(ui, tile.waiting),
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, ui.dp(18), Gravity.TOP or Gravity.END),
+                )
+            }
+            if (tile.presence != Presence.NONE) {
+                addView(PresenceDot(ui, tile.presence), FrameLayout.LayoutParams(ui.dp(DOT), ui.dp(DOT), Gravity.BOTTOM or Gravity.END))
+            }
+            layoutParams = LinearLayout.LayoutParams(ui.dp(LOGO + 2 * CORNER), ui.dp(LOGO + 2 * CORNER)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        }
+        val ink = if (sandbox.unfinished) R.color.warning else if (tile.open) R.color.content else R.color.muted
+        val name = ui.text(sandbox.name, if (tile.open) NAME.weighted(600) else NAME, ink).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            // One line, as a launcher writes an app's name: a long one shrinks a little before it is cut. Two lines broke
+            // `shinobi-society` inside its last word.
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(2) }
         }
-        val top = ui.row(name).apply { if (sandbox.shared) addView(tag(activity.getString(R.string.shared_shared))) }
-        val line = if (sandbox.unfinished) {
-            ui.text(activity.getString(R.string.shared_unfinished_setup), Ui.Type.META, R.color.warning)
-        } else {
-            ui.text(where(activity, sandbox), Ui.Type.META, R.color.muted).apply {
-                val glyph = if (sandbox.placement == Placement.Cloud) R.drawable.glyph_cloud else R.drawable.glyph_desktop
-                setCompoundDrawablesRelative(ui.icon(glyph, R.color.muted).apply { setBounds(0, 0, ui.dp(12), ui.dp(12)) }, null, null, null)
-                compoundDrawablePadding = ui.dp(5)
-            }
-        }
-        line.maxLines = 1
-        line.ellipsize = TextUtils.TruncateAt.END
-        val texts = ui.column(top, line).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ui.dp(12) }
-        }
-        val end: View? = when {
-            isOpen -> glyph(R.drawable.glyph_check, R.color.accent, 18)
-            sandbox.unfinished -> glyph(R.drawable.glyph_chevron_right, R.color.faint, 16)
-            waiting > 0 -> countBadge(ui, waiting).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ui.dp(18)).apply { marginStart = ui.dp(8) }
-            }
-            else -> null
-        }
-        return ui.row(sandboxLogo(ui, sandbox.name, sandbox.logo), texts).apply {
-            end?.let(::addView)
-            minimumHeight = ui.dp(56)
-            setPadding(ui.dp(18), ui.dp(8), ui.dp(20), ui.dp(8))
+        val cell = ui.column(face, name).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(10))
+            background = if (tile.open) ui.press(ui.raisedFace(16f), 16f, insetX = 2, insetY = 2) else ui.press(null, 16f, insetX = 2, insetY = 2)
+            isClickable = true
+            isFocusable = true
+            isSelected = tile.open
             contentDescription = listOfNotNull(
                 sandbox.name,
                 activity.getString(R.string.shared_shared).takeIf { sandbox.shared },
-                line.text,
-                waiting.takeIf { it > 0 && !isOpen }?.let { activity.resources.getQuantityString(R.plurals.agents_agents_view_waiting_in_sandbox, it, it.toString(), sandbox.name) },
+                if (sandbox.unfinished) activity.getString(R.string.shared_unfinished_setup) else note(tile),
+                tile.waiting.takeIf { it > 0 }?.let { activity.resources.getQuantityString(R.plurals.agents_agents_view_waiting_in_sandbox, it, it.toString(), sandbox.name) },
             ).joinToString(", ")
+            setOnClickListener {
+                sheet.dismiss()
+                when {
+                    sandbox.unfinished -> place("/home", activity.getString(R.string.sandbox_words_finish_setting_up, sandbox.name))
+                    !tile.open -> pick(sandbox)
+                }
+            }
+        }
+        return cell
+    }
+
+    // What the dot says, for TalkBack, which does not see it (the web's `presenceNote`).
+    private fun note(tile: Tile): String? =
+        when (tile.presence) {
+            Presence.WORKING -> activity.resources.getQuantityString(R.plurals.sandbox_sandbox_switcher_agents_working, tile.working, tile.working.toString())
+            Presence.AWAKE -> activity.getString(R.string.sandbox_sandbox_switcher_awake)
+            Presence.STARTING -> activity.getString(R.string.sandbox_sandbox_switcher_starting)
+            Presence.FAULT -> activity.getString(R.string.sandbox_sandbox_switcher_not_answering)
+            Presence.NONE -> activity.getString(R.string.sandbox_sandbox_switcher_asleep_short).takeIf { tile.sandbox.asleep }
+        }
+
+    /** Whether a sandbox is awake, as its tile's dot says it (the web's `sandboxPresence.ts`). */
+    enum class Presence { WORKING, AWAKE, STARTING, FAULT, NONE }
+
+    /** The dot in a tile's lower right, ringed in the sheet's ground; pulsing while agents work, unless motion is off. */
+    @SuppressLint("ViewConstructor")
+    private class PresenceDot(ui: Ui, private val presence: Presence) : View(ui.context) {
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ui.color(
+                when (presence) {
+                    Presence.WORKING, Presence.AWAKE -> R.color.success
+                    Presence.STARTING -> R.color.subtle
+                    else -> R.color.danger
+                },
+            )
+        }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ui.color(R.color.overlay) }
+        private var pulse: ValueAnimator? = null
+
+        init {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val r = minOf(width, height) / 2f
+            canvas.drawCircle(width / 2f, height / 2f, r, ring)
+            canvas.drawCircle(width / 2f, height / 2f, r * 0.72f, ink)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (presence != Presence.WORKING || !ValueAnimator.areAnimatorsEnabled()) return
+            pulse = ValueAnimator.ofFloat(1f, 0.35f).apply {
+                duration = PULSE_MS
+                repeatMode = ValueAnimator.REVERSE
+                repeatCount = ValueAnimator.INFINITE
+                addUpdateListener { ink.alpha = ((it.animatedValue as Float) * 255).toInt(); invalidate() }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            pulse?.cancel()
+            pulse = null
+            super.onDetachedFromWindow()
         }
     }
 
-    // The mock's `.tag`: a word in a ringed pill beside the name.
-    private fun tag(text: String): TextView =
-        ui.text(text, TAG, R.color.muted).apply {
-            setPadding(ui.dp(7), ui.dp(1), ui.dp(7), ui.dp(1))
-            background = ui.surface(R.color.overlay, radius = 999, stroke = R.color.line_strong)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) }
-        }
-
-    private fun glyph(drawable: Int, tint: Int, size: Int): View =
-        ImageView(activity).apply {
-            setImageDrawable(ui.icon(drawable, tint))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)).apply { marginStart = ui.dp(8) }
-        }
-
     companion object {
-        private val TAG = Ui.Type(11f, 500, 1.3f)
+        private const val COLUMNS = 4
+        private const val LOGO = 48
+        private const val CORNER = 4
+        private const val DOT = 14
+        private const val GUTTER = 10
+        private const val FADED = 0.4f
+        private const val PULSE_MS = 1000L
+        private val NAME = Ui.Type(12.1f, 500, 1.3f)
 
         /**
-         * The row's one line: where it runs (the machine's name first for one of the reader's own), and whether it is
-         * asleep, starting or not answering.
+         * A sandbox's presence. The open one says it by its link (and by its own board for its agents at work); the
+         * others by the last read of what waits there, which leaves out one that sleeps or did not answer.
          */
-        fun where(context: Context, sandbox: SandboxRow): String =
-            listOfNotNull(
-                sandbox.placementDetail.takeIf { sandbox.placement == Placement.Own },
-                context.getString(
-                    when (sandbox.placement) {
-                        Placement.Cloud -> R.string.sandbox_placement_cloud_label
-                        Placement.Own -> R.string.sandbox_placement_own_label
-                        Placement.Shared -> R.string.sandbox_placement_shared_label
-                    },
-                ),
-                when {
-                    sandbox.asleep -> context.getString(R.string.sandbox_sandbox_switcher_asleep_short)
-                    sandbox.hostedState == "starting" -> context.getString(R.string.sandbox_sandbox_switcher_starting)
-                    sandbox.hostedState == "down" -> context.getString(R.string.sandbox_sandbox_switcher_not_answering)
-                    else -> null
-                },
-            ).joinToString(" · ")
+        fun presenceOf(sandbox: SandboxRow, open: Boolean, snapshot: Snapshot, working: Int): Presence {
+            if (sandbox.unfinished) return Presence.NONE
+            when (sandbox.hostedState) {
+                "down" -> return Presence.FAULT
+                "starting" -> return Presence.STARTING
+            }
+            if (open) {
+                return when (snapshot.links[sandbox.id]) {
+                    LinkState.Live -> if (working > 0) Presence.WORKING else Presence.AWAKE
+                    LinkState.Waking -> Presence.STARTING
+                    is LinkState.Reconnecting -> if (sandbox.asleep) Presence.NONE else Presence.FAULT
+                    else -> Presence.NONE
+                }
+            }
+            if (sandbox.asleep) return Presence.NONE
+            val read = snapshot.waiting.firstOrNull { it.sandbox == sandbox.id } ?: return Presence.NONE
+            return when {
+                read.asleep || read.working == null -> Presence.NONE
+                working > 0 -> Presence.WORKING
+                else -> Presence.AWAKE
+            }
+        }
 
         /** Where it runs, in the placement's long words (`placement.ts`), for More's open sandbox. */
         fun placement(context: Context, sandbox: SandboxRow): String {

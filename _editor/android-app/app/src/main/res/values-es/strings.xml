@@ -31,6 +31,12 @@
     <string name="sandbox_use_sandbox_liveness_no_sandbox_selected">No hay ningún sandbox seleccionado.</string>
     <string name="sandbox_sandbox_switcher_sandboxes">Sandboxes</string>
     <string name="sandbox_sandbox_switcher_asleep_short">dormida</string>
+    <string name="sandbox_sandbox_switcher_awake">activo</string>
+    <plurals name="sandbox_sandbox_switcher_agents_working">
+        <item quantity="one">%1$s agente trabajando</item>
+        <item quantity="many">%1$s agentes trabajando</item>
+        <item quantity="other">%1$s agentes trabajando</item>
+    </plurals>
     <string name="shared_menu">Menú</string>
     <string name="shell_words_sign_out">Cerrar sesión</string>
     <string name="sandbox_connection_notice_connecting_to">Conectando con «%1$s»…</string>
@@ -226,9 +232,6 @@
     <string name="sandbox_words_add_sandbox">Añadir un sandbox</string>
     <string name="shared_unfinished_setup">Configuración sin terminar</string>
     <string name="sandbox_words_finish_setting_up">Terminar de configurar %1$s</string>
-    <string name="sandbox_placement_cloud_label">Nube de Intentic</string>
-    <string name="sandbox_placement_own_label">Tu propia máquina</string>
-    <string name="sandbox_placement_shared_label">Máquina de otra persona</string>
     <string name="sandbox_placement_cloud_detail_region">Se ejecuta en la nube de Intentic, en %1$s</string>
     <string name="sandbox_placement_cloud_detail">Se ejecuta en la nube de Intentic</string>
     <string name="sandbox_placement_own_detail_host">Se ejecuta en una máquina tuya, accesible en %1$s</string>

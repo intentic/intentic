@@ -114,9 +114,12 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   heading is its name alone, as the web's; TalkBack hears its count with it. The Finished lane carries Clear and the
   archive's door. While another sandbox has something waiting for the reader, a line heads the Attention lane
   ("2 waiting in website · Show") as the next line under its name, from the core's watch of the other sandboxes, which
-  runs only while the board is on screen; Show opens the sandbox sheet. That sheet (`board/SandboxSheet.kt`) lists each
-  sandbox with its logo, Shared, where it runs and whether it sleeps, what waits there as a badge, an unfinished setup
-  in the warning's ink, and Add. A logo (`shell/SandboxLogo.kt`) stands on the mock's raised tile: an uploaded picture
+  runs only while the board is on screen; Show opens the sandbox sheet. That sheet (`board/SandboxSheet.kt`) is a grid
+  of tiles, four to a row, as the web's rail and a launcher draw them: the logo over its name on one line, what waits
+  there in the logo's upper right, and its presence dot in the lower right (the web's `SandboxPresenceDot.vue`: green
+  awake, pulsing while agents work, grey starting, red not answering, none asleep). The open one stands raised, an
+  unfinished setup is faded with its name in the warning's ink, and Add heads it. Where a sandbox runs is More's to say.
+  A list of addresses read as a wall of `sandbox-….sbx.intentic.dev`, and thirteen tiles fit one screen. A logo (`shell/SandboxLogo.kt`) stands on the mock's raised tile: an uploaded picture
   fills it, and one made with the web's Stylize logo is that icon in its colour. A sandbox with neither shows its name's first letter.
   The core turns the platform's data URL into one of those (`SandboxRow.logo`, `mobile-core/src/client/logo.rs`).
   Android cannot decode SVG, and a styled logo is saved as one, so the app draws the icon named in its

@@ -35,6 +35,8 @@ agents.agentsView.noAgentsWorkingStart
 sandbox.useSandboxLiveness.noSandboxSelected
 sandbox.sandboxSwitcher.sandboxes
 sandbox.sandboxSwitcher.asleepShort
+sandbox.sandboxSwitcher.awake
+sandbox.sandboxSwitcher.agentsWorking
 shared.menu
 shell.words.signOut
 sandbox.connectionNotice.connectingTo
@@ -210,9 +212,6 @@ shared.shared
 sandbox.words.addSandbox
 shared.unfinishedSetup
 sandbox.words.finishSettingUp
-sandbox.placement.cloudLabel
-sandbox.placement.ownLabel
-sandbox.placement.sharedLabel
 sandbox.placement.cloudDetailRegion
 sandbox.placement.cloudDetail
 sandbox.placement.ownDetailHost
