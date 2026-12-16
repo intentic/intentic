@@ -1,7 +1,13 @@
 ---
 /* THE KIT'S SPECIMEN SHEET (DESIGN.md, "The kit"): every token and every component in its variants, for judging both
-   skins side by side. It exists only under `astro dev`: production asks this route for its paths and is given none,
-   so no build ever writes it. Its copy is sample copy (components/kit/samples.ts). */
+   skins. Production asks this route for its paths and is given none. */
+import { productPage } from "@intentic/site-content/product";
+import { DEMO_PATH } from "@intentic/site-content/site";
+import { HALF_COLUMN_SIZES } from "../../lib/shots";
+import ProductShot from "../../components/ProductShot.astro";
+import AccessMapFigure from "../../components/figures/AccessMapFigure.astro";
+import AutomateFigure from "../../components/figures/AutomateFigure.astro";
+import { automateCard } from "../../components/figures/automate-flow";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
@@ -14,7 +20,6 @@ import Stat from "../../components/kit/Stat.astro";
 import TileGrid from "../../components/kit/TileGrid.astro";
 import Tip from "../../components/kit/Tip.astro";
 import {
-    compactFlowSample,
     flowSamples,
     groundSamples,
     headSamples,
@@ -32,9 +37,14 @@ export function getStaticPaths() {
     return import.meta.env.DEV ? [{ params: { kit: undefined } }] : [];
 }
 
+const automationShot = productPage("automate")?.menuShot;
+if (automationShot === undefined) {
+    throw new Error("The design kit needs the Automations menu capture.");
+}
+
 const TYPE_STEPS = [
     { token: "--text-display-1", sample: "Agents that ship.", class: "display text-display-1" },
-    { token: "--text-display-2", sample: "Share the agents, not the keys.", class: "display text-display-2" },
+    { token: "--text-display-2", sample: "Share agents with your team.", class: "display text-display-2" },
     { token: "--text-display-3", sample: "5,869 of 6,120", class: "display text-display-3 tabular-nums" },
     { token: "--text-title", sample: "Agent workspace", class: "font-mark text-title font-semibold text-content" },
     { token: "--text-lede", sample: "One sentence under a heading, in the muted ink.", class: "text-lede text-muted" },
@@ -58,8 +68,41 @@ const budgets = Object.entries(COPY_BUDGETS);
             <div class="wall" aria-hidden="true"></div>
             <div class="below-bar relative mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-12">
                 <SectionHead level={1} eyebrow={kitPage.eyebrow} heading={kitPage.heading} lede={kitPage.lede} tip={kitPage.tip} />
+                <nav aria-label="Design kit sections" class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                    {Object.entries(sections).map(([id, section]) => <a class="link" href={`#kit-${id}`}>{section.eyebrow}</a>)}
+                    <a class="link" href={`${DEMO_PATH}kit`}>Editor kit</a>
+                </nav>
             </div>
         </section>
+
+        <Band ground="plain" labelledby="kit-automations">
+            <SectionHead slot="head" id="kit-automations" {...sections.automations} />
+            <div class="grid gap-8 lg:grid-cols-2">
+                <div class="flex flex-col gap-4">
+                    <a class="link self-start" href="/features/">Feature index</a>
+                    <div class="flex flex-1 items-center">
+                        <Flow {...automateCard} size="sm" />
+                    </div>
+                </div>
+                <div class="grid gap-4">
+                    <h3 class="text-base">Editor</h3>
+                    <ProductShot {...automationShot} sizes={HALF_COLUMN_SIZES} class="aspect-16/10 w-full object-cover object-top" />
+                </div>
+                <div class="grid gap-4 lg:col-span-2">
+                    <a class="link justify-self-start" href="/features/automate/">Feature detail</a>
+                    <AutomateFigure />
+                </div>
+            </div>
+        </Band>
+
+        <Band ground="plain" labelledby="kit-access">
+            <SectionHead slot="head" id="kit-access" {...sections.access} />
+            <div class="mb-5 flex flex-wrap gap-5">
+                <a class="link" href="/#access">Homepage map</a>
+                <a class="link" href={`${DEMO_PATH}s/demo/settings/map?mode=full`}>Editor map</a>
+            </div>
+            <AccessMapFigure />
+        </Band>
 
         {/* ── Tokens ────────────────────────────────────────────────────────────────────────────────────────── */}
         <Band ground="plain" labelledby="kit-tokens">
@@ -98,7 +141,7 @@ const budgets = Object.entries(COPY_BUDGETS);
                     </div>
                     <div>
                         <p class="eyebrow eyebrow-bare">Gold and ember</p>
-                        <ul class="mt-4 grid grid-cols-3 gap-3">
+                        <ul class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
                             {
                                 METALS.map((token) => (
                                     <li class="flex items-center gap-3">
@@ -139,7 +182,7 @@ const budgets = Object.entries(COPY_BUDGETS);
                     </div>
                     <div>
                         <p class="eyebrow eyebrow-bare">Materials, back to front</p>
-                        <div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                        <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
                             <div class="kit-material border border-line bg-(image:--wash-panel)"><span>Stone</span></div>
                             <div class="kit-material frame"><span>Frame</span></div>
                             <div class="kit-material kit-lacquer"><span>Lacquer</span></div>
@@ -221,11 +264,11 @@ const budgets = Object.entries(COPY_BUDGETS);
         {/* ── Glyph ─────────────────────────────────────────────────────────────────────────────────────────── */}
         <Band ground="wall" labelledby="kit-glyphs">
             <SectionHead slot="head" id="kit-glyphs" {...sections.glyphs} />
-            <ul class="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-5">
+            <ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-x-4 gap-y-8">
                 {
                     GLYPH_NAMES.map((name) => (
                         <li class="grid justify-items-start gap-3">
-                            <span class="flex items-end gap-3">
+                            <span class="flex items-end gap-1">
                                 <Glyph name={name} size="sm" />
                                 <Glyph name={name} size="md" />
                                 <Glyph name={name} size="lg" />
@@ -325,14 +368,6 @@ const budgets = Object.entries(COPY_BUDGETS);
             <div class="grid gap-16">
                 <Flow {...flowSamples} />
                 <Flow {...longFlowSample} />
-                <div class="grid gap-6 sm:grid-cols-2">
-                    <div class="window">
-                        <div class="flex aspect-16/10 items-center justify-center border-b border-line bg-canvas p-6 max-sm:aspect-auto">
-                            <Flow {...compactFlowSample} size="sm" captionHidden />
-                        </div>
-                        <div class="p-6 font-mark text-content">{kitPage.sample}</div>
-                    </div>
-                </div>
             </div>
         </Band>
     </main>
@@ -353,6 +388,9 @@ const budgets = Object.entries(COPY_BUDGETS);
 </BaseLayout>
 
 <style>
+    main :global(h2[id]) {
+        scroll-margin-top: 6rem;
+    }
     .kit-swatch {
         display: block;
         flex: none;
@@ -425,6 +463,11 @@ const budgets = Object.entries(COPY_BUDGETS);
     .kit-motion:hover .kit-motion-run,
     .kit-motion-track:focus-visible .kit-motion-run {
         transform: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .kit-motion-run {
+            transition: none;
+        }
     }
     .kit-table {
         width: 100%;

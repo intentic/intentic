@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { dev } from "astro";
+
+// Only dev renders /kit/. Astro can stream a 200 before a later component rejects its copy.
+const sections = ["automations", "access", "tokens", "budgets", "glyphs", "tips", "heads", "grounds", "tiles", "stats", "flows"];
+const server = await dev({ root: resolve(import.meta.dirname, ".."), logLevel: "error", server: { port: 0 } });
+const render = async (path) => {
+    const response = await fetch(`http://localhost:${server.address.port}${path}`, { signal: AbortSignal.timeout(30_000) });
+    assert.equal(response.status, 200, `${path} did not load`);
+    return response.text();
+};
+
+try {
+    const [html, features, home] = await Promise.all([render("/kit/"), render("/features/"), render("/")]);
+    for (const section of sections) {
+        assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
+    }
+    const examples = html.slice(html.indexOf('id="kit-automations"'), html.indexOf('id="kit-tokens"'));
+    const compactFlow = /<figure\b[^>]*data-kit-flow[^>]*data-size="sm"/;
+    const fullFlow = /<figure class="am"/;
+    const accessMap = /<figure\b[^>]*\bdata-rm\b/;
+    assert.match(features, compactFlow);
+    assert.match(home, fullFlow);
+    assert.match(home, accessMap);
+    assert.match(examples, compactFlow);
+    assert.match(examples, fullFlow);
+    assert.match(examples, accessMap);
+    assert.match(examples, /<img\b[^>]*shot-dark/);
+    assert.match(examples, /<img\b[^>]*shot-light/);
+    const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));
+    assert.match(lastSection, /<figure\b[^>]*\bdata-kit-flow\b/, "/kit/ is missing its final Flow examples");
+    assert.ok(html.includes("</main>") && html.includes("</html>"), "/kit/ stopped before the end of the page");
+    console.log(`Design kit rendered all ${sections.length} sections.`);
+} finally {
+    await server.stop();
+}

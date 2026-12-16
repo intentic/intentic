@@ -1,5 +1,4 @@
 ---
-import { automateFlow } from "@intentic/site-content/automate";
 import { productHref, productPages } from "@intentic/site-content/product";
 import { APP_URL, HOSTED_START_LABEL, DEMO_PATH } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -10,12 +9,7 @@ import Window from "../../components/Window.astro";
 import { shotAsset } from "../../lib/shots";
 import ProductShot from "../../components/ProductShot.astro";
 import Flow from "../../components/kit/Flow.astro";
-import type { FlowNode } from "../../components/kit/kit";
-
-/* The automation card's figure: the same machine as the Automate page's, at a glance. Its glyphs are the kit's; its
-   words are automate.ts's. */
-const AUTOMATE_GLYPHS = ["branch", "command", "agents"] as const;
-const automateNodes: FlowNode[] = automateFlow.nodes.map((node, index) => ({ ...node, glyph: AUTOMATE_GLYPHS[index] ?? "automations" }));
+import { automateCard } from "../../components/figures/automate-flow";
 
 /* The features index: every verb as a card, in the order the menu lists them. */
 ---
@@ -56,7 +50,7 @@ const automateNodes: FlowNode[] = automateFlow.nodes.map((node, index) => ({ ...
                                     </div>
                                 ) : (
                                     <div class="flex items-center justify-center border-b border-line bg-canvas p-6 sm:aspect-16/10">
-                                        <Flow nodes={automateNodes} caption={automateFlow.caption} size="sm" captionHidden />
+                                        <Flow {...automateCard} size="sm" captionHidden />
                                     </div>
                                 )}
                                 <div class="p-6">

@@ -1,30 +1,30 @@
-// SAMPLE COPY for the /kit/ specimen page (pages/kit/[...kit].astro), which exists only under `astro dev`. None of it
-// is a claim the site makes: it is here to fill every slot near its budget, so a component is judged at the size it
-// will really carry. Real copy lives in @intentic/site-content.
-
+// Dev-only copy exercises the slots in the site kit. The live figures and the feature card use production content.
+import { automateCard } from "../figures/automate-flow";
 import type { FlowNode, TipContent } from "./kit";
 
 export const kitPage = {
     eyebrow: "Dev only",
-    heading: "The design kit, in both skins.",
-    lede: "Every token and component DESIGN.md names, on one page. Switch your system theme to see each look. All copy here is sample copy.",
+    heading: "Site design kit",
+    lede: "Compare the site with the editor, then switch your system theme to check the other look.",
     tip: {
-        title: "Not shipped",
-        body: "This page is built only by astro dev: its route returns no paths in production, and it is marked noindex.",
+        title: "Preview only",
+        body: "Only the development server renders this page.",
     } satisfies TipContent,
     sample: "Sample copy",
 };
 
 export const sections = {
+    automations: { eyebrow: "Automations", heading: "From a trigger to a session" },
+    access: { eyebrow: "Access map", heading: "Who can reach each resource?" },
     tokens: { eyebrow: "Tokens", heading: "What every component reads.", lede: "Type, inks, metals, series, materials, grounds, rhythm and motion, from system.css and global.css." },
-    budgets: { eyebrow: "Words", heading: "The copy budgets, as code.", lede: "Read from COPY_BUDGETS: a string over its ceiling fails the render." },
-    glyphs: { eyebrow: "Glyph", heading: "The registry, in both renderings.", lede: "Gilt in a niche for a subject; a 1em line inside a control." },
-    tips: { eyebrow: "Tip", heading: "Detail on demand.", lede: "Point at a term, an (i) or a whole tile; tab to one; tap one on a phone." },
+    budgets: { eyebrow: "Words", heading: "The copy budgets, as code.", lede: "Copy that exceeds a slot’s word limit in COPY_BUDGETS fails the render." },
+    glyphs: { eyebrow: "Glyph", heading: "The registry, in both renderings.", lede: "Use a line icon for product UI and reserve gilt for featured artwork." },
+    tips: { eyebrow: "Tip", heading: "Detail on demand.", lede: "Hover, focus or tap a term, a tile or an info button." },
     heads: { eyebrow: "SectionHead", heading: "Heads, start and centre.", lede: "Eyebrow, display-2 heading, one sentence, the (i), one action." },
     grounds: { eyebrow: "Band", heading: "The four grounds a band may choose.", lede: "The plate stays with a page's first screen and the closing band." },
-    tiles: { eyebrow: "FeatureTile", heading: "Tiles in a grid of two, three or four.", lede: "Stone, a niche, a title, one line; the rest in the tile's Tip." },
-    stats: { eyebrow: "Stat", heading: "Numbers that arrive.", lede: "Counted up once a third is in view; the final value is in the HTML." },
-    flows: { eyebrow: "Flow", heading: "Work moving from step to step.", lede: "Wires draw, then a pulse lights each node in turn; off screen it rests." },
+    tiles: { eyebrow: "FeatureTile", heading: "Tiles in a grid of two, three or four.", lede: "Each tile has a glyph, a title, one line and optional detail." },
+    stats: { eyebrow: "Stat", heading: "Numbers that arrive.", lede: "The HTML holds the final value before the count starts on screen." },
+    flows: { eyebrow: "Flow", heading: "Work moving from step to step.", lede: "A pulse follows the path between steps and pauses off screen." },
 };
 
 const sampleTip: TipContent = {
@@ -47,7 +47,7 @@ export const tipSamples = {
 export const headSamples = {
     start: {
         eyebrow: "Automate",
-        heading: "Start an agent from an event, not a prompt.",
+        heading: "Start an agent from an event.",
         lede: "A push, an alert or a schedule wakes a fresh session that works on its own branch.",
         terms: { "fresh session": { title: "A fresh session", body: "A new agent with an empty context, its own transcript and its own checkout." } },
         tip: sampleTip,
@@ -62,7 +62,7 @@ export const headSamples = {
 };
 
 export const groundSamples = {
-    wall: { eyebrow: "Wall", heading: "The default ground of a band.", lede: "An 84px gold hairline grid fading from the top." },
+    wall: { eyebrow: "Wall", heading: "A light grid behind a short section.", lede: "An 84px gold hairline grid fading from the top." },
     lamp: { eyebrow: "Lamp", heading: "A band whose exhibit is the point.", lede: "A warm pool of light behind the exhibit, never two bands running." },
     plinth: { label: "A strip on the plinth" },
     plain: { eyebrow: "Plain", heading: "Text-dense bands stand on the canvas.", lede: "An FAQ, a ledger, a legal page." },
@@ -108,13 +108,15 @@ export const statSamples = {
     glyph: { value: 42, label: "extensions in the registry", glyph: "extensions" as const },
 };
 
+const flowTips: TipContent[] = [
+    { title: "What wakes it", body: "A push, an alert, a payment, an email, a message or a schedule." },
+    { title: "Your command", body: "The optional check reads the event first. Exit 0 starts a session and any other exit skips the run." },
+    { title: "The run", body: "It opens on your board with its own transcript, branch and checkout." },
+];
+
 export const flowSamples = {
-    caption: "An event wakes your check, and a pass starts a fresh session.",
-    nodes: [
-        { glyph: "branch", title: "A push", label: "GitHub · GitLab", tip: { title: "What wakes it", body: "A push, an alert, a payment, an email, a message or a schedule." } },
-        { glyph: "command", title: "Your check", label: "exit 0", tip: { title: "Your command", body: "One line of yours reads the event first. Exit 0 wakes an agent; anything else is skipped and costs nothing." } },
-        { glyph: "agents", title: "A fresh agent session", label: "its own branch", tip: { title: "The run", body: "It opens on your board with its own transcript, branch and checkout." } },
-    ] satisfies FlowNode[],
+    caption: automateCard.caption,
+    nodes: automateCard.nodes.map((node, index) => ({ ...node, tip: flowTips[index] })),
 };
 
 export const longFlowSample = {
@@ -125,14 +127,5 @@ export const longFlowSample = {
         { glyph: "agents", title: "An agent works", label: "agent/fix-ci" },
         { glyph: "approvals", title: "You approve", label: "the diff" },
         { glyph: "branch", title: "It lands", label: "main" },
-    ] satisfies FlowNode[],
-};
-
-export const compactFlowSample = {
-    caption: "An event wakes your check, and a pass starts a fresh session.",
-    nodes: [
-        { glyph: "branch", title: "A push", label: "GitHub · GitLab" },
-        { glyph: "command", title: "Your check", label: "exit 0" },
-        { glyph: "agents", title: "A fresh agent session", label: "its own branch" },
     ] satisfies FlowNode[],
 };

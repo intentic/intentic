@@ -10,7 +10,7 @@
         "preview": "astro preview",
         "astro:check": "astro check",
         "typecheck": "astro check && bun check -p tsconfig.test.json",
-        "test": "node scripts/check-desk-palette.mjs && node scripts/check-alignment.mjs && bun test src/lib",
+        "test": "node scripts/check-desk-palette.mjs && node scripts/check-kit.mjs && node scripts/check-alignment.mjs && bun test src/lib",
         "test:compare": "bun --conditions=@intentic/src scripts/check-comparisons.mjs",
         "astro": "astro",
         "sync:registry": "node scripts/sync-registry.mjs",
