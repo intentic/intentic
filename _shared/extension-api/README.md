@@ -254,6 +254,54 @@ it; waking is a power of its own on the route.
   about to sleep and resolves with how many answered ready, `boot` is what `api.sleep.boot()` answers, and `heard` is what
   `api.sleep.heard()` hands over next, once.
 
+## Work that outlives its view
+
+(2026-12-16, 2.76.0) A view closes whenever the reader moves on; a push, a registration or a save does not stop with it.
+Three members hand an extension the editor's own session tools, where it used to keep its own copies in module state.
+Their types, the pure helpers and the fake are in [src/session](src/session).
+
+- `api.operations` runs work in the editor's operations ledger. A key is made with `operationKey<Value, Failure?,
+  Progress?>()(path)`, which types the run's value, failure and progress. `start(key, options)` runs `options.task`
+  under it and answers when it ends: `ran`, `joined` or `refused`. A start while a run under the key still goes is
+  refused unless `busy` says `queue` (wait its turn) or `coalesce` (join it, or replace the start already waiting). A
+  run ends `done` with the task's value or `failed` with `failed`'s answer, a sentence or a function of the error
+  (`giveUpMs` aborts the task's signal and fails it). `use(key)` is one key's run for a view, and `watch(scope)` every
+  key under a prefix. A run that ends with nothing watching raises a receipt, worded from `done` or `failed`, whose Show
+  returns to the route it was started on, and stays until the next view has shown it and closed (`keep` holds it until
+  `dismiss`). The host files an extension's keys under `ext/<its id>/`, so it reaches neither another extension's runs
+  nor the editor's; runs are kept per sandbox. A run kept by the window alone ends with the page.
+- (2026-12-16, 2.77.0) `record: { leaseMs? }` in a start's options has the sandbox keep a record of the run too. The
+  start claims its key there first, so a reload, another browser or another computer is handed the run as running,
+  with its progress and lines, and its start of the same key meets it as busy instead of running beside it. The record
+  settles with the run's end. If the window that ran it stops renewing the claim for `leaseMs`, the sandbox lets it go
+  as abandoned and the key is free again. `OPERATION_RECORD_LEASE_MS` gives the default lease (30 s) and the bounds
+  (5 s to 30 min). The value and progress must be plain JSON. A run handed over this way fails with the notice its
+  starter's failure carried. `fakeSessionApi({ records: fakeRecords() })` lets two sessions share one store, so a test
+  can stand the second for the reload or the other computer; `records.lapse(key)` is a lease running out. Runner
+  registration in the pipelines extension is the first run backed this way.
+- (2026-12-16, 2.79.0) When a backed run's work is one sandbox request, the task names the record on that request:
+  `api.sandbox.rpc.system.registerDeviceCiRunner(input, recordedCall(report.undertaking))`. A route that serves records
+  then holds the record while the request runs and settles it with the answer, or with the refusal worded under
+  `record.failed` (the run's `failed` sentence unless said, the refusal's message as the detail). A page reloaded
+  meanwhile reads how the work ended instead of "not known", and the lease can stay at its default. The page's own
+  end (a dropped connection included) changes nothing meanwhile, and the call waits for its answer however long the
+  work takes. A route that serves no records leaves the name unread, and with no record `recordedCall` adds nothing.
+  In tests, `records.serve(report.undertaking, work)` stands for the sandbox serving the request and
+  `session.unload()` for the page that made it being gone.
+- `api.autosave` sends saves the host holds: `save(key, value, write, delayMs)` keeps the newest value per record and
+  writes it after the delay, one write at a time, and leaving the page (`pagehide`) sends what waits. `of(key)` says
+  `waiting`, `saving` or `failed` with the error, kept per sandbox until the next change. Keys are namespaced as
+  operations' are.
+- `api.notify` is the app's receipts: `report` shows one now, `queue` waits behind the one showing.
+- `rebasedDraft`, `sameDraft` and `sameValue` carry a form's unsaved edits onto a record that changed under it: a field
+  the reader edited keeps their value, every other field takes the record's.
+- `./session-testing` holds `fakeSessionApi()`: the three members as an extension's tests need them, with the host's
+  busy modes, receipts and sandbox scoping, its `receipts` and a `pagehide()`. `fakeRecords()` is the sandbox's record
+  store for sessions made over it (`fake-records.ts`). It loads Vue, unlike `./testing`.
+- The members are required on `IntenticApi`, so an extension that uses them declares `engines.intentic: "^2.76.0"`; an
+  older host refuses to load it rather than handing it an api without them. The pipelines extension's runner presses and
+  the git-history tab's push and commit actions are the first on them.
+
 ## Key files
 
 - [src/api.ts](src/api.ts) — `IntenticApi`, `ExtensionContext` and the module shape a bundle exports.
@@ -264,6 +312,8 @@ it; waking is a power of its own on the route.
 - [src/surface.json](src/surface.json) — the recorded public surface, the UI kit's names included, per version.
 - [src/scope.ts](src/scope.ts) — module state that belongs to one sandbox.
 - [src/background.ts](src/background.ts) — `sandboxPoll` and `sandboxLedger` for work done off screen.
+- [src/session](src/session) — `api.operations`, `api.autosave` and `api.notify`'s types, `operationKey`, the draft
+  rebase, and `fakeSessionApi` (`fake-session.ts`), those members under test.
 
 ## Commands
 

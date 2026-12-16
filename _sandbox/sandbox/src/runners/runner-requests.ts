@@ -9,6 +9,7 @@ import { inlineFiles } from "./files/runner-files.js";
 // eviction).
 
 interface RemoteRequest {
+    readonly question?: boolean;
     readonly runnerId: string;
     readonly conversationId: string;
 }

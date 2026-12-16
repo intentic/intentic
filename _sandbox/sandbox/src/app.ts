@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HttpBindings } from "@hono/node-server";
-import { CONNECT_TOKEN_HEADER, REQUEST_ID_HEADER } from "@intentic/sandbox-contract/protocol/headers";
+import { CONNECT_TOKEN_HEADER, REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { PUBLIC_DOOR_POW_CALLER_HEADER, PUBLIC_DOOR_POW_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import type { RouteMeta } from "@intentic/sandbox-contract/protocol/route-meta";
 import { sandboxRouteFor } from "@intentic/sandbox-contract";
@@ -185,6 +185,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 CONNECT_TOKEN_HEADER,
                 "x-intentic-base-hash",
                 REQUEST_ID_HEADER,
+                UNDERTAKING_HEADER,
                 PUBLIC_DOOR_POW_HEADER,
                 PUBLIC_DOOR_POW_CALLER_HEADER,
             ],

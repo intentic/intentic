@@ -21,7 +21,7 @@ import { formatElapsed } from "@intentic/ui/format";
 
 // THE RUNS THAT END IN A RESTART, FOLLOWED FROM THE ROOT. Everything here was already followed — by the Environment
 // card, by the hub — and that was the whole problem: a build takes minutes, and the reader spends them somewhere
-// else, so the one screen watching it was the one screen nobody was on. Mounted with the session (WorkspaceRuntime),
+// else, so the one screen watching it was the one screen nobody was on. A runner of the session (shell/editorRunners.ts),
 // this keeps the following alive wherever they went: the ledger armed while the work runs, so the lane and the gate
 // can name the silence at the end of it, and the outcome delivered to wherever they are when it lands.
 

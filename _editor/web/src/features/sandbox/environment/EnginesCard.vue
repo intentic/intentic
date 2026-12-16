@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import type { EngineRow } from "@intentic/sandbox-contract/schemas/engines";
 import { Await, BrandMark, Button, Notice, Picker, type PickerOption, Row, RowGroup, StatusBadge, ui } from "@intentic/ui";
 import EnginesOutline from "./EnginesOutline.vue";
 import { useEngines } from "./useEngines";
 import { useTier } from "../../../client/sandbox/useTier";
-import { useHubWork } from "../../../workbench/hub/hubWork";
 import { engineVisual } from "./engineVisual";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -20,6 +18,8 @@ const { canShip: canOperate } = useTier();
 // Below maintainer the card is read: where each engine gets its version stays as words, and nothing offers to change it.
 const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maintainer` }).short);
 const channelLabel = (kind: string): string | undefined => CHANNELS.value.find((option) => option.value === kind)?.label;
+// A version swap is a download and an install, and runs in the operations ledger (useEngines.ts): the row holding this
+// card keeps its mark while the reader is off reading something else, and an install that ends unwatched leaves a receipt.
 const {
     engines,
     updatable,
@@ -37,15 +37,6 @@ const {
     revert,
     updateAll,
 } = useEngines();
-
-// A version swap is a download and an install, not a settings write, so it is reported to the row holding this card
-// and keeps its mark while the reader is off reading something else.
-const hubWork = useHubWork();
-const runUpdate = (engine: EngineRow): Promise<void> =>
-    hubWork.track(t(`sandbox.enginesCard.updatingEngine`, { label: engine.label }), () => update(engine));
-const runRevert = (engine: EngineRow): Promise<void> =>
-    hubWork.track(t(`sandbox.enginesCard.revertingEngine`, { label: engine.label }), () => revert(engine));
-const runUpdateAll = (): Promise<void> => hubWork.track(t(`sandbox.enginesCard.updatingAgentEngines`), () => updateAll());
 
 const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinned` | `image`>[] => [
     {
@@ -97,7 +88,7 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                         :loading="updatingAll"
                         :disabled="isAnyBusy"
                         :label="t(`sandbox.enginesCard.updateAll`)"
-                        @click="runUpdateAll"
+                        @click="updateAll()"
                     />
                     <StatusBadge
                         v-if="updatable.length"
@@ -167,7 +158,7 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                         :loading="isEngineUpdating(engine)"
                         :disabled="isEngineBusy(engine)"
                         :label="t(`sandbox.enginesCard.updateTo`, { version: engine.offered.version })"
-                        @click="runUpdate(engine)"
+                        @click="update(engine)"
                     />
                     <Button
                         v-if="canOperate && (engine.previous || engine.running.source === `store`)"
@@ -180,7 +171,7 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                                 ? t(`sandbox.enginesCard.backTo`, { previous: engine.previous })
                                 : t(`sandbox.enginesCard.backToImagesCopy`)
                         "
-                        @click="runRevert(engine)"
+                        @click="revert(engine)"
                     />
                 </template>
                 <template v-if="engine.quarantined.length > 0" #below>

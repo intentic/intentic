@@ -61,7 +61,8 @@ const askedFor = computed(() =>
 
 const titleOf = (id: string): string => useAgents().fleet.value.find((agent) => agent.id === id)?.title ?? t(`workspace.draftingReceipts.anAgent`);
 
-// Started once and never stopped; a workspace report belongs to the session, not to whichever component is mounted.
+// A runner of the session's (shell/editorRunners.ts), started again for each sandbox brought on screen: a workspace
+// report belongs to the session, not to whichever component is mounted, and to the sandbox whose roster it reads.
 export const startDraftingReceipts = (): void => {
     const { say, report } = useNotifications();
     startDraftPace();

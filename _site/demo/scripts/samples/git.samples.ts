@@ -10,7 +10,7 @@ import { seedSha } from "../../src/daemon/git/gitSha.ts";
 const web = (seed: string): string => seedSha(`web`, seed);
 const api = (seed: string): string => seedSha(`api`, seed);
 
-const GIT_SAMPLES: Samples[`git`] = {
+const GIT_SAMPLES: Omit<Samples[`git`], `queueCommit` | `queuedCommits` | `dropQueuedCommit`> = {
     repos: undefined,
     changes: undefined,
     viewChanges: { view: { repo: `api`, branch: `feature/rate-limits` } },
@@ -52,6 +52,7 @@ const GIT_SAMPLES: Samples[`git`] = {
     push: { repo: `api`, branch: `feature/rate-limits` },
     pushState: { repo: `api` },
     pushCancel: { repo: `api` },
+    pushes: {},
     backup: undefined,
     backupNow: { repo: `web` },
     backupAllow: { repo: `web`, through: web(`w8`) },
@@ -63,4 +64,11 @@ const GIT_SAMPLES: Samples[`git`] = {
     stashDrop: { repo: `web`, ref: `stash@{0}` },
 };
 
-export const gitSamples: GroupSamples<`git`> = () => GIT_SAMPLES;
+// A commit queued on the soft-deletes conversation's landed message, which no demo card is writing, so it is withdrawn
+// at once; then its ending put away.
+export const gitSamples: GroupSamples<`git`> = ({ fleet }) => ({
+    ...GIT_SAMPLES,
+    queueCommit: { origin: fleet.REVIEW_AGENT_ID, repos: [`web`] },
+    queuedCommits: {},
+    dropQueuedCommit: { id: `demo-queued-commit-1` },
+});

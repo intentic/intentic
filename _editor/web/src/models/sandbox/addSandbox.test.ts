@@ -3,8 +3,13 @@ import { LINK_HOST } from "../../app/environments/localHost";
 import {
     ADD_SANDBOX_HOME_PATH,
     addSandboxAsked,
+    addSandboxGeneration,
+    addSandboxKept,
     addsOnHome,
+    askAddSandbox,
     closeAddSandbox,
+    endAddSandbox,
+    keepAddSandbox,
     closeNewSandbox,
     homeAskPath,
     newSandboxAsked,
@@ -96,4 +101,18 @@ describe(`a link to a new sandbox`, () => {
         };
         expect([newSandboxLink(), newSandboxLink(`hosted`)]).toEqual([`/sandbox-new`, { path: `/sandbox-new`, query: { on: `hosted` } }]);
     });
+});
+
+// The dialog closed mid-run on a phone: the shell still holds its run (WorkspaceShell.vue mounts it while asked or kept),
+// so opening it again shows the run, and only the run's end lets the next ask start a fresh one.
+it(`keeps the dialog's run past its close, until the run ends`, () => {
+    askAddSandbox();
+    keepAddSandbox();
+    closeAddSandbox();
+    expect({ asked: addSandboxAsked.value, kept: addSandboxKept.value }).toEqual({ asked: false, kept: true });
+    const run = addSandboxGeneration.value;
+    askAddSandbox();
+    expect(addSandboxGeneration.value).toBe(run);
+    endAddSandbox();
+    expect({ kept: addSandboxKept.value, fresh: addSandboxGeneration.value === run + 1 }).toEqual({ kept: false, fresh: true });
 });

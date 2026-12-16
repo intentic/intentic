@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { errorMessage } from "@intentic/base/errors";
-import type { DeviceSandboxOp } from "@intentic/sandbox-contract/schemas/devices";
 import {
     Button,
     ui,
@@ -8,28 +6,23 @@ import {
     DeviceRunLog,
     type IconName,
     Notice,
-    type NoticeModel,
     type CommandOs,
 } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
-import { computed, onBeforeUnmount, ref, shallowRef, type VNode, watch } from "vue";
-import { type DeviceSandboxPayload, swapServingSandbox, useHostRunning } from "../../../../models/sandbox/devices/useDevices";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
+import { computed, ref, type VNode, watch } from "vue";
+import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
+import { useHostRunning } from "../../../../models/sandbox/devices/useDevices";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import type { SwapVerdict } from "@intentic/sandbox-contract/state/sandbox-build";
-import { type Answered, answering, olderAnswer, swapStanding } from "./swapLanding";
-import { followSwap, type SwapEnd, SwapGaveUp, type SwapProgress } from "./swapFollow";
+import { isAction, SWAP, swapRequest } from "./sandboxSwap";
 import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
 import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import ComposeUpdateHint from "../../../../parts/sandbox/ComposeUpdateHint.vue";
 import { desktopVersion } from "../../../../app/environments/desktop";
 import AppRecreateButton from "./AppRecreateButton.vue";
 import RecreateConfirmBody from "./RecreateConfirmBody.vue";
-import { quietOf, type RecreateAction, verbOf, workingWords } from "./recreateWords";
+import { quietOf, type RecreateAction, verbOf } from "./recreateWords";
 import { DESKTOP_DOWNLOADS } from "../../../../app/environments/desktopDownloads";
 import { bashCommand, oneLiner, psCommand } from "../../../../app/environments/scriptCommand";
 import RunCommand from "../../../../components/RunCommand.vue";
@@ -39,8 +32,8 @@ import { useT } from "@intentic/ui/i18n";
 // Recreating needs the host machine (the daemon has no host Docker socket for its own container), so this renders
 // across four surfaces: a button on a connected device or the desktop app, else a copyable per-OS command. Mode
 // rides the argument shape (a hash rebuilds that pinned overlay, no hash pulls :stable), not a flag. Downloading an
-// update ahead of its restart is not a button here: the machine does it by itself (the update card's
-// useBackgroundDownload, and the machine agent's timer).
+// update ahead of its restart is not a button here: the machine does it by itself (asked by the session as soon as an
+// update is on offer, overview/version/backgroundDownload.ts, and by the machine agent's timer).
 //
 // Every caller hands it the slug of the sandbox serving this page (read off its own /environment), so every swap run
 // from here is relayed by the very daemon it replaces: the stream dies at the cutover. That is the swap happening, not
@@ -92,12 +85,10 @@ defineSlots<{
     beside?: () => VNode[];
 }>();
 
-const { activeSandboxId, reachable } = useSandbox();
 const desktop = computed(() => desktopVersion() !== undefined);
 
 // The machine, when it is one this sandbox can ask directly.
 const hostId = useHostRunning(() => props.slug);
-const OP: Record<Action, DeviceSandboxOp> = { Update: `update`, Rebuild: `rebuild`, "Roll back": `rollback` };
 
 // The action as a reader sees it (recreateWords.ts).
 const verb = computed(() => verbOf(props.action));
@@ -125,14 +116,13 @@ const cost = computed(() => {
     return props.keepsSaid === true ? t(`capabilities.hostRecreate.costBuildThenRestartShort`) : t(`capabilities.hostRecreate.costBuildThenRestart`);
 });
 
-const isAction = (tag: string | undefined): tag is Action => tag !== undefined && Object.hasOwn(OP, tag);
 
 // THE SWAP IS THE SANDBOX'S, NOT THIS BUTTON'S. Environment's Rebuild, the update card's Update and the version panel's
 // Roll back all replace the one container serving this page, so they share one run: pressed on any of them, it is read
 // on all three and holds all three buttons. Its log, where it stands (still building, or waiting out the cutover) and
 // how it ended live in the operations ledger, so a reader who leaves mid-build comes back to it still running, and one
 // who comes back after it ended finds how it went.
-const swap = useOperation<SwapEnd, NoticeModel, SwapProgress>(() => `sandbox/${props.slug}/swap`);
+const swap = useOperation(() => SWAP(props.slug));
 const busy = swap.busy;
 // Which of the three is running, by the run's own word: an update pressed on Overview reads as an update here too.
 const runningAction = computed<Action>(() => {
@@ -164,6 +154,7 @@ watch(landed, (now) => {
 // held, so nothing afterwards can run it again with one press (agent.resume answers NOT_FOUND); instead the owner says so
 // here, before the restart, and the sandbox resumes what it cut on its next boot (resumeTurns). A rebuild can also wait
 // for them instead: the sandbox holds it until nobody is mid-turn (useRebuildWhenIdle).
+const scope = useSandboxScope();
 const agents = useAgents();
 const { fleet } = agents;
 const { settings } = useSandboxSettings();
@@ -199,10 +190,10 @@ const waitForIdle = async (): Promise<void> => {
         return;
     }
     swap.dismiss();
-    idleFailure.value = undefined;
     await changeWhen(() => idle.ask(id, hash));
 };
 const stopWaiting = async (): Promise<void> => {
+    swap.dismiss();
     await changeWhen(() => idle.cancel());
 };
 
@@ -223,52 +214,12 @@ const confirmHeader = computed(() =>
         : t(`capabilities.hostRecreate.actionHeader`, { action: verb.value }),
 );
 
-// What answers now: its build and boot, or what a daemon older than `running` says instead (swapLanding.ts).
-const answered = async (overlay: string | undefined): Promise<Answered> => {
-    const running = await answering();
-    // compat(daemon<1.346.0): `running` on /info
-    return running === undefined ? await olderAnswer(overlay) : { running };
-};
-// What answered when a follow began, read in the background: the build and boot, or the version, a swap is told against.
-// Unread, a rebuild is still told by its overlay, and anything else by the sandbox answering again after going quiet.
-const pressedOn = (): (() => Answered | undefined) => {
-    let from: Answered | undefined;
-    void answered(undefined)
-        .then((read) => {
-            from = read;
-        })
-        // allow(silent-catch): unread, the landing is told as swapStanding says for a sandbox that said nothing
-        .catch(() => undefined);
-    return () => from;
-};
-// Where a swap aimed at `overlay` (a rebuild) or away from what answered at the press stands, asked of what answers now.
-const standing =
-    (overlay: string | undefined, pressed: () => Answered | undefined) =>
-    async (now: SwapProgress): Promise<SwapVerdict> =>
-        swapStanding({ from: pressed(), overlay }, await answered(overlay), now);
-
-// A REBUILD THE SANDBOX STARTED BY ITSELF once its agents were idle. Nobody pressed anything here and the sandbox reports
-// it (`rebuilding` on /environment, read again on every mount), so it is followed for as long as this card is open,
-// exactly as a press's swap is, with its restart handed to the sandbox's own return so every other surface reads the
-// silence to come by it.
-const idleFollow = shallowRef<SwapProgress>();
-const idleFailure = ref<NoticeModel>();
-let stopIdleFollow: (() => void) | undefined;
-// The record that follow holds; untilAnswered, so the sandbox coming back ends it wherever the reader is by then.
-let idleClaim: (() => void) | undefined;
-const letIdleGo = (): void => {
-    stopIdleFollow?.();
-    stopIdleFollow = undefined;
-    idleFollow.value = undefined;
-};
-onBeforeUnmount(letIdleGo);
-
 // The spinner line is the cutover's, not the build's before it: once the stream has ended or the sandbox gone quiet.
 const awaiting = computed(() => {
-    const now = busy.value ? swap.progress.value : idleFollow.value;
+    const now = busy.value ? swap.progress.value : undefined;
     return now !== undefined && (now.severed || now.wentDown);
 });
-const failure = computed(() => swap.failure.value ?? whenIdle.failure.value ?? idleFailure.value);
+const failure = computed(() => (idleWait.value?.phase === `failed` ? undefined : swap.failure.value) ?? whenIdle.failure.value);
 
 // What the lines under a waiting button say: the restart this is, and that the page picks it up by itself.
 const comingBack = computed(() => t(`capabilities.hostRecreate.comingBack`, { what: quietOf(runningAction.value).title }));
@@ -281,128 +232,11 @@ const execute = async (): Promise<void> => {
     }
     // Read at the press: the run outlives this card, and its props with it.
     const { action, hash, slug } = props;
-    const sandbox = activeSandboxId.value;
-    const what = workingWords(action);
-    const quiet = quietOf(action);
-    const didnt = t(`capabilities.hostRecreate.didntGoThrough`, { action: verbOf(action) });
     const resumeTurns = offerResume.value && resumeAfter.value;
-    // Now, not later: a rebuild the sandbox was holding for idle agents is withdrawn first, or it would run again.
-    const withdraw = idleWait.value !== undefined && idleWait.value.phase !== `rebuilding`;
-    // A rebuild the sandbox started by itself is this press's to follow from here.
-    letIdleGo();
-    idleClaim?.();
-    idleClaim = undefined;
-    idleFailure.value = undefined;
+    const withdraw = idleWait.value !== undefined && idleWait.value.phase !== `rebuilding` ? idle.cancel : undefined;
     whenIdle.dismiss();
-    await swap.run({
-        what,
-        tag: action,
-        progress: { streaming: true, severed: false, wentDown: false },
-        failed: (error) => (error instanceof SwapGaveUp ? { tone: `warning`, title: error.message } : noticeFrom(error, didnt)),
-        // The device's own words when it answered; a swap that landed is said in the hub row's words.
-        done: (end) => (`said` in end ? end.said : undefined),
-        task: async (report) => {
-            // What this press is made on, read before the swap can move it.
-            const follow = followSwap({
-                reachable: () => reachable.value,
-                here: () => activeSandboxId.value === sandbox,
-                verdict: standing(hash, pressedOn()),
-                streaming: true,
-                progress: report.progress,
-            });
-            // Armed for the whole op, not just its restart: the machine gives no sign of which minute the swap falls in,
-            // and an expectation costs nothing while the sandbox is still answering.
-            const working = sandbox === undefined ? undefined : expectRestart({ sandbox, id: `recreate`, what, quiet });
-            try {
-                if (withdraw) {
-                    // allow(silent-catch): a wait that could not be withdrawn is one this rebuild replaces anyway; its restart ends it
-                    await idle.cancel().catch(() => undefined);
-                }
-                const payload: DeviceSandboxPayload = {
-                    ...(hash === undefined ? {} : { hash }),
-                    onLine: (line) => {
-                        report.line(line);
-                        follow.heard();
-                    },
-                };
-                if (resumeTurns) {
-                    payload.resumeTurns = true;
-                }
-                // The swap's own promise races the follow's, so a stream that never ends lets go once the swap has landed.
-                const first = await Promise.race([
-                    swapServingSandbox(id, slug, OP[action], payload).then((said): SwapEnd | undefined => (said === undefined ? undefined : { said })),
-                    follow.landed.then((): SwapEnd => ({ landed: true })),
-                ]);
-                if (first !== undefined && `said` in first) {
-                    return first;
-                }
-                if (first === undefined) {
-                    // The stream died with no answer, which may be the cutover. Handed to the sandbox's own return: nothing
-                    // here sees the container come up, and that record is what every other surface reads the silence by
-                    // until it does.
-                    working?.();
-                    if (sandbox !== undefined) {
-                        expectRestart({ sandbox, id: `recreate`, what, quiet, untilAnswered: true });
-                    }
-                    follow.streamDied();
-                    await follow.landed;
-                }
-                // The open page kept drawing the turns the restart stopped as running: the fleet as the new daemon has it.
-                void agents.refresh();
-                return { landed: true };
-            } finally {
-                follow.stop();
-                working?.();
-            }
-        },
-    });
+    await swap.run(swapRequest({ scope, id, slug, action, hash, resumeTurns, withdraw, refresh: agents.refresh }));
 };
-
-// The sandbox started the rebuild it was holding: followed here exactly as a press's swap is.
-watch(
-    () => idleWait.value?.phase,
-    (phase) => {
-        if (phase !== `rebuilding`) {
-            // Over without this page seeing the sandbox go quiet: the device refused it, failed, or answered in words.
-            // Nothing restarted, so the follow and its record end here rather than polling on and naming a restart
-            // everywhere until the next reconnect. A restart that did happen goes quiet first, which the follow sees.
-            if (idleClaim !== undefined && idleFollow.value !== undefined && !idleFollow.value.wentDown) {
-                idleClaim();
-                idleClaim = undefined;
-                letIdleGo();
-            }
-            return;
-        }
-        const sandbox = activeSandboxId.value;
-        if (idleFollow.value !== undefined || busy.value || sandbox === undefined) {
-            return;
-        }
-        const hash = props.hash;
-        const follow = followSwap({
-            reachable: () => reachable.value,
-            here: () => activeSandboxId.value === sandbox,
-            verdict: standing(hash, pressedOn()),
-            streaming: false,
-            progress: (now) => {
-                idleFollow.value = now;
-            },
-        });
-        stopIdleFollow = follow.stop;
-        follow.landed.then(
-            () => {
-                letIdleGo();
-                emit(`back`);
-                void agents.refresh();
-            },
-            (error: unknown) => {
-                letIdleGo();
-                idleFailure.value = { tone: `warning`, title: errorMessage(error) };
-            },
-        );
-        idleClaim = expectRestart({ sandbox, id: `recreate`, what: workingWords(`Rebuild`), quiet: quietOf(`Rebuild`), untilAnswered: true });
-    },
-    { immediate: true },
-);
 
 // One verb per mode, each the same recreate script underneath: rollback, rebuild onto a hash, or update. An argument no
 // one-liner can carry (an odd hash) keeps the script's older spelling.
@@ -422,7 +256,8 @@ const command = (os: CommandOs): string => {
         return psCommand(props.hash === undefined ? `updatePs1` : `rebuildPs1`, ``, flags);
     }
     return bashCommand(key, ``, rollback ? `${props.slug} --rollback` : props.hash === undefined ? props.slug : `${props.slug} ${props.hash}`);
-};</script>
+};
+</script>
 
 <template>
     <div :class="gilded ? `flex flex-col gap-3` : bare ? undefined : `flex flex-col gap-2`">

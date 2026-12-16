@@ -546,7 +546,7 @@
     "_editor/web/src/workbench/operations/operations.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/workbench/presence/usePresence.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/workbench/push/usePushNotifications.ts": {
-        "count": 10,
+        "count": 2,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
     "_editor/web/src/workbench/side/sideTabs.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",

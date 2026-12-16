@@ -25,6 +25,24 @@ const slot = `import { hostSlot } from "@intentic/extension-api";
 // activate silently takes over.
 export const { bindHost, host } = hostSlot(\`ext-incidents\`);`;
 
+const operation = `import { operationKey } from "@intentic/extension-api";
+import { host } from "./host.js";
+
+// One run per repository: a second press while it runs is refused.
+const PUSH = operationKey<void>()((repo: string) => \`push/\${repo}\`);
+
+export const push = (repo: string, branch: string) =>
+    host().operations.start(PUSH(repo), {
+        what: \`Pushing \${branch}\`,
+        done: () => \`Pushed \${branch}\`,
+        failed: \`The push of \${branch} failed\`,
+        task: () => host().sandbox.rpc.git.push({ repo, branch }).then(() => undefined),
+    });
+
+// In the view: the run while it goes, and its failure until the view has shown it and closed.
+const view = host().operations.use(() => PUSH(repo.value));
+// view.busy, view.failure, view.lines, view.progress`;
+
 const rpc = `import { useQuery } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { host } from "./host.js";
@@ -305,6 +323,39 @@ const packages = [
     </table>
     <p>
         A view's own route space is the query, not the path: <code>/ext/:ext/:key?</code> is the whole route and <code>:key</code> already means "which activation". A view with internal navigation puts state such as an open document or selected run in the query, which is what lets a reload keep it and a link carry it. Derive from the URL rather than mirroring it into a ref, and back and forward work for free.
+    </p>
+
+    <h2>api.operations, api.autosave and api.notify: work that outlives its view</h2>
+    <p>
+        A view closes whenever the reader moves on, and a push, a registration or a save does not stop with it. These are the
+        editor's own session tools, since 2.76.0: set <code>engines.intentic</code> to <code>^2.76.0</code> to use them.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>operations.start(key, options)</code></td>
+                <td>
+                    Runs <code>options.task</code> under <code>key</code> in the window, not the view, and answers when it ends:
+                    <code>ran</code>, <code>joined</code> or <code>refused</code>. A start while a run under the key still goes is
+                    refused, waits its turn (<code>busy: "queue"</code>) or joins it (<code>busy: "coalesce"</code>). A run that ends
+                    with no view watching raises a receipt from <code>done</code> or <code>failed</code>, whose Show returns to where it
+                    was started, and waits for the next view.
+                </td>
+            </tr>
+            <tr><td><code>operations.use(key)</code></td><td>One key's run for a view: <code>run</code>, <code>busy</code>, <code>lines</code>, <code>progress</code>, <code>failure</code>, <code>value</code>, <code>start</code>, <code>dismiss</code>. The view watches the key while it lives.</td></tr>
+            <tr><td><code>operations.watch(scope)</code></td><td>Watches every key under a prefix, for a view that lists runs. <code>under(scope)</code> lists them, <code>running(scope)</code> says whether any goes, <code>at(key)</code> reads one, <code>dismiss(key)</code> puts an ended one away.</td></tr>
+            <tr><td><code>autosave.save(key, value, write, delayMs)</code></td><td>Keeps the newest value for a record and sends it after <code>delayMs</code>, one write at a time. Leaving the page sends what waits. <code>of(key)</code> is <code>waiting</code>, <code>saving</code> or <code>failed</code> with the error, until the next change.</td></tr>
+            <tr><td><code>notify.report(receipt)</code>, <code>queue(receipt)</code></td><td>The app's receipts: a toast now, or in line behind the one showing.</td></tr>
+        </tbody>
+    </table>
+    <DocsCodeBlock code={operation} lang="typescript" title="A push that outlives its tab" />
+    <p>
+        Keys are your own. The host files them under <code>ext/&lt;your id&gt;/</code>, so nothing you start can read or stop
+        another extension's runs or the editor's, and they are kept per sandbox. In tests, <code>fakeSessionApi()</code> from
+        <code>@intentic/extension-api/session-testing</code> stands in for all three.
     </p>
 
     <h2 id="backend">The backend half: activateServer()</h2>

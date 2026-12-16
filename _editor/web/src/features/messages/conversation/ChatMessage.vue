@@ -5,7 +5,7 @@ import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui } from "
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBytes, formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import type { ByLine } from "../../../models/messages/conversations";
@@ -166,13 +166,15 @@ const resendNotice = computed((): NoticeModel | undefined => {
         ? { tone: `danger`, title: t(`sandbox.messages.composer.refused`), detail: outcome.reason }
         : { tone: `info`, title: t(`sandbox.messages.composer.asked`), detail: outcome.reason };
 });
-const resend = async (): Promise<void> => {
+const resend = (): void => {
     notice.value = undefined;
-    const run = await resendMessage(api, props.message);
-    if (run?.state === `done` && run.value?.state === `queued`) {
+    void resendMessage(api, props.message);
+};
+watch(() => resendRun.value?.value?.state, (state) => {
+    if (state === `queued`) {
         emit(`resent`);
     }
-};
+});
 // What to say under it: a download that failed, else how a resend ended when it did not simply go.
 const said = computed(() => notice.value ?? resendNotice.value);
 </script>

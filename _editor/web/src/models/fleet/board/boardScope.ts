@@ -2,7 +2,7 @@ import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/auto
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { t } from "@intentic/ui/i18n";
-import { computed, type Ref, watch } from "vue";
+import { computed, type Ref } from "vue";
 import { projectScope } from "../../../app/projectScope";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
 import type { FleetLane } from "../../agent-status/agentStatus-lanes";
@@ -88,8 +88,10 @@ export interface ScopeHost {
 export const useBoardScope = (host: ScopeHost) => {
     const { agents, roles } = host;
     const fleet = agents.fleet;
+    // Membership can change with the board closed. Never apply a filter whose control is unavailable.
+    const owner = computed(() => (host.sharedAccess.value ? ownerFilter.value : undefined));
     const scopedFleet = computed(() =>
-        scopeFleet(fleet.value, { project: projectScope.value, owner: ownerFilter.value, me: host.me.value, roles: roles.value }),
+        scopeFleet(fleet.value, { project: projectScope.value, owner: owner.value, me: host.me.value, roles: roles.value }),
     );
     // Held wakes and runs narrow by the project's evidence alone, since nobody owns them yet.
     const scopedHeld = computed<readonly AutomationApproval[]>(() => {
@@ -125,7 +127,7 @@ export const useBoardScope = (host: ScopeHost) => {
     );
     // The store's own grouping while nothing narrows the board.
     const scopedLanes = computed<Record<FleetLane, FleetAgent[]>>(() =>
-        projectScope.value !== undefined || ownerFilter.value !== undefined
+        projectScope.value !== undefined || owner.value !== undefined
             ? laneGroups(scopedFleet.value)
             : agents.lanes.value,
     );
@@ -137,17 +139,12 @@ export const useBoardScope = (host: ScopeHost) => {
     const boardHosts = computed(() => folded.value.hosts);
     const boardCalls = computed(() => folded.value.calls);
     const boardFamilies = computed(() => folded.value.families);
-    watch(host.sharedAccess, (shared) => {
-        if (!shared) {
-            ownerFilter.value = undefined;
-        }
-    });
     // The board's own roster, not the sandbox's member list: a colleague with nothing here has nothing to filter to.
     const ownerOptions = computed(() =>
-        ownerSegments(host.me.value, boardOwners(fleet.value, host.me.value, presenceOthers.value, ownerFilter.value)),
+        ownerSegments(host.me.value, boardOwners(fleet.value, host.me.value, presenceOthers.value, owner.value)),
     );
     const ownerScope = computed<string>({
-        get: () => ownerFilter.value ?? EVERYONE,
+        get: () => owner.value ?? EVERYONE,
         set: (value) => {
             ownerFilter.value = value === EVERYONE ? undefined : value;
         },

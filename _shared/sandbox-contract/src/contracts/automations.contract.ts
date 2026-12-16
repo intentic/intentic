@@ -5,13 +5,14 @@ import {
     AutomationCatalogSchema,
     AutomationEnabledInputSchema,
     AutomationIdParamSchema,
-    AutomationSchema,
     AutomationsListSchema,
     SendersProviderParamSchema,
     SendersRosterSchema,
     WatchCheckInputSchema,
     WatchCheckResultSchema,
 } from "../schemas/automations.js";
+import { AutomationConflictSchema, AutomationWriteSchema } from "../schemas/automation-revisions.js";
+import { SavedSchema } from "../schemas/revisions.js";
 import { DoorTokenSchema, OkSchema } from "../schemas/shared.js";
 
 // Automations manifest (scheduled agent wake-ups); `pending*` is the owner's approval queue for wakes a
@@ -53,15 +54,18 @@ export const automationsContract = {
                 "Every trigger this sandbox understands and every template worth starting from, the daemon's own merged with each installed extension's. Writing an automation is checked against this same list, so a screen and the daemon can never disagree about what is allowed.",
         })
         .output(AutomationCatalogSchema),
+    // CONFLICT when the automation moved past the `revision` named.
     upsert: procedure
         .route({
             method: "POST",
             path: "/automations",
             summary: "Create or edit an automation",
-            description: "Writes an automation by id. Nothing needs provisioning: the scheduler picks it up on its next sweep.",
+            description:
+                "Writes an automation by id. Nothing needs provisioning: the scheduler picks it up on its next sweep. Name the revision you read it at, and one changed since (another window's edit, the sandbox switching it off) is refused with how it now stands instead of being written over.",
         })
-        .input(AutomationSchema)
-        .output(OkSchema),
+        .input(AutomationWriteSchema)
+        .output(SavedSchema)
+        .errors({ CONFLICT: { status: 409, message: "this automation changed since it was read", data: AutomationConflictSchema } }),
     setEnabled: procedure
         .route({
             method: "POST",

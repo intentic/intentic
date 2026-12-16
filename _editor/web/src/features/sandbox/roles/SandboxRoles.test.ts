@@ -3,7 +3,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import "@intentic/testing/dom";
 import type { AccessProfile, AccessProfileEntry } from "@intentic/sandbox-contract/schemas/access-profiles";
-import { type Role, TURN_BRIEFING_FIXTURES, TURN_BRIEFING_NOTES } from "@intentic/sandbox-contract/schemas/roles";
+import { type Role, type RolesList, type RoleWrite, TURN_BRIEFING_FIXTURES, TURN_BRIEFING_NOTES } from "@intentic/sandbox-contract/schemas/roles";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
 import { waitFor } from "@intentic/testing/bun";
@@ -12,18 +12,19 @@ import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 (() => {
     // jsdom has no ResizeObserver; AnchoredOverlay throws on open without one, as an unhandled rejection off the
     // assertion path.
 })();
 
-const roles = ref<Role[]>([]);
+const roles = ref<RolesList[`roles`]>([]);
 const connected = ref<string[]>([]);
 const isLoading = ref(false);
 // Upserts like the real route; creating a role opens it immediately, so a mock that didn't add the role would leave
 // creation tests asserting against a page that never redrew.
-const save = jest.fn<(role: Role) => Promise<unknown>>().mockImplementation(async (role) => {
+const save = jest.fn<(role: RoleWrite) => Promise<unknown>>().mockImplementation(async (role) => {
     roles.value = [...roles.value.filter((entry) => entry.id !== role.id), role];
     return { ok: true };
 });
@@ -826,6 +827,68 @@ it(`keeps what changed elsewhere in the open role when the reader's own change s
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
     expect(save.mock.calls[0]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], brief: `Posts for the company`, harnessProfile: `lean` });
+});
+
+// Each save names the revision of the role its draft stands on. One the daemon refuses as made from a copy since replaced
+// is moved onto the role it hands back, as a refetch would have moved it, and saved once more naming that one: the
+// change made elsewhere stays, and nothing is said of it, since the reader never touched that field.
+const staleRole = (current: Role & { revision: string }): SandboxHttpError =>
+    new SandboxHttpError(409, `this role changed since it was read`, {}, { reason: `stale`, current });
+const storedAt = (revision: string) => async (role: Role) => {
+    roles.value = [...roles.value.filter((entry) => entry.id !== role.id), { ...role, revision }];
+    return { ok: true, revision };
+};
+
+it(`moves a save refused as stale onto the role as stored, and saves it once more`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r1` }];
+    save.mockRejectedValueOnce(staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], brief: `Posts for the company`, revision: `r2` }));
+    save.mockImplementationOnce(storedAt(`r3`));
+    const el = mount();
+    await openRole(el, `work`);
+
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(save.mock.calls[0]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], revision: `r1` });
+    expect(save.mock.calls[1]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], brief: `Posts for the company`, revision: `r2` });
+    await waitFor(() => expect(el.querySelector<HTMLTextAreaElement>(`#role-brief`)?.value).toBe(`Posts for the company`));
+    expect(text(el)).not.toContain(`changed elsewhere`);
+
+    // The next change names the revision that save left.
+    byAriaLabel(el, `Stop speaking through x-company`)!.click();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3), { timeout: 2000 });
+    expect(save.mock.calls[2]![0]).toMatchObject({ capabilities: [], brief: `Posts for the company`, revision: `r3` });
+});
+
+// A field the reader changed that was changed elsewhere too keeps the reader's value, and that is the one thing said.
+it(`says which of the reader's changes replaced one made elsewhere`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r1` }];
+    save.mockRejectedValueOnce(staleRole({ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`, `reddit-personal`], revision: `r2` }));
+    save.mockImplementationOnce(storedAt(`r3`));
+    const el = mount();
+    await openRole(el, `work`);
+
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(save.mock.calls[1]![0]).toEqual({ id: `work`, label: `Work`, capabilities: [`x-company`], revision: `r2` });
+    await waitFor(() => expect(text(el)).toContain(`Also changed elsewhere: Speaks through. Your version was saved.`));
+
+    // Said until the next change.
+    byAriaLabel(el, `Stop speaking through x-company`)!.click();
+    await nextTick();
+    expect(text(el)).not.toContain(`Also changed elsewhere`);
+});
+
+// Moved and refused again, it is the write's failure like any other, said, and the next change is its retry.
+it(`says a save refused as stale a second time as not saved`, async () => {
+    roles.value = [{ id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r1` }];
+    const current = { id: `work`, label: `Work`, capabilities: [`reddit-work`, `x-company`], revision: `r2` };
+    save.mockRejectedValueOnce(staleRole(current)).mockRejectedValueOnce(staleRole({ ...current, revision: `r3` }));
+    const el = mount();
+    await openRole(el, `work`);
+
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
+    await waitFor(() => expect(text(el)).toContain(`Could not save this role.`), { timeout: 2000 });
+    expect(save).toHaveBeenCalledTimes(2);
 });
 
 it(`saves no place for a role that opens at the root`, async () => {

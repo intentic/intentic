@@ -5,10 +5,9 @@
 <script setup lang="ts">
 import type { SealOpen } from "@intentic/sandbox-contract/schemas/seal";
 import { Button, formatDayMonthTime, toneFill } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
+import { useSealPress } from "../../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
-import { ref } from "vue";
 import { answerOpening } from "../../../../models/fleet/presses/sealPresses";
 import { fullName, openingStanding } from "../../../../models/agent-status/sealView";
 
@@ -21,19 +20,11 @@ const { conversationId, opens, canApprove = false } = defineProps<{
     canApprove?: boolean;
 }>();
 
-const busy = ref<string>();
-const failure = ref<string>();
-const answer = async (open: SealOpen, agree: boolean): Promise<void> => {
-    busy.value = open.id;
-    failure.value = undefined;
-    try {
-        await answerOpening(conversationId, open.id, agree);
-    } catch (error) {
-        failure.value = messageOr(error, t(`chat.seal.openings.answerFailed`));
-    } finally {
-        busy.value = undefined;
-    }
-};
+const { busy, failure, progress, press } = useSealPress(() => conversationId);
+const answering = (open: SealOpen, agree: boolean): boolean =>
+    busy.value && progress.value?.kind === `approve` && progress.value.row === open.id && progress.value.agree === agree;
+const answer = (open: SealOpen, agree: boolean) =>
+    press({ kind: `approve`, row: open.id, agree }, t(`chat.seal.openings.answerFailed`), () => answerOpening(conversationId, open.id, agree));
 
 // How long it reads for, said as a plan for a future instant and as a date once it has passed.
 const untilLine = (open: SealOpen): string =>
@@ -63,12 +54,12 @@ const untilLine = (open: SealOpen): string =>
                 {{ untilLine(open) }}<template v-if="open.approvedBy !== undefined"> · {{ t(`chat.seal.openings.agreedBy`, { name: fullName(open.approvedBy) }) }}</template>
             </p>
             <div v-else-if="openingStanding(open) === `pending` && canApprove" class="flex flex-wrap items-center gap-1.5 pt-1">
-                <Button size="small" tier="accent" :loading="busy === open.id" :disabled="busy !== undefined" @click="answer(open, true)">{{
+                <Button size="small" tier="accent" :loading="answering(open, true)" :disabled="busy" @click="answer(open, true)">{{
                     t(`chat.seal.openings.approve`)
                 }}</Button>
-                <Button size="small" tier="boring" :disabled="busy !== undefined" @click="answer(open, false)">{{ t(`chat.seal.openings.refuse`) }}</Button>
+                <Button size="small" tier="boring" :disabled="busy" :loading="answering(open, false)" @click="answer(open, false)">{{ t(`chat.seal.openings.refuse`) }}</Button>
             </div>
         </div>
-        <p v-if="failure !== undefined" role="alert" class="px-1 text-2xs text-danger">{{ failure }}</p>
+        <p v-if="failure !== undefined && progress?.kind === `approve`" role="alert" class="px-1 text-2xs text-danger">{{ failure }}</p>
     </div>
 </template>

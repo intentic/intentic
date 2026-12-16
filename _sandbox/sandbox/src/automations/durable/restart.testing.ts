@@ -109,6 +109,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         list: () => alive("list", () => store.list()),
         get: (id) => alive("get", () => store.get(id)),
         upsert: (automation) => alive("upsert", () => store.upsert(automation)),
+        upsertAt: (automation, base) => alive("upsertAt", () => store.upsertAt(automation, base)),
         setEnabled: (id, enabled) => alive("setEnabled", () => store.setEnabled(id, enabled)),
         remove: (id) => alive("remove", () => store.remove(id)),
         recordRun: (id, run) => alive("recordRun", () => store.recordRun(id, run)),

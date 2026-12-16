@@ -4,13 +4,14 @@ import { fileBody, fileDiff, REMOTE_REPOS, REPOS } from "../../fixture/workspace
 import { graphOf } from "./gitGraph";
 import { commit, dirtyPaths, discard, gitChanges, indexRunState, stage, startIndexRun, stopTracking, unstage } from "./gitIndex";
 import { pendingDiff } from "./gitPending";
-import { cancelPush, fetch, publishFile, pull, pushState, pushTag, startPush } from "./gitPush";
+import { cancelPush, everyPush, fetch, publishFile, pull, pushState, pushTag, startPush } from "./gitPush";
 import { branchList, commitDiff, commitFileDiff, gitLog, stashDiff, stashList, undoableOf } from "./gitReads";
 import { abort, checkout, createBranch, createBranchAt, createTag, deleteBranch, deleteTag, operation, returnToMainLine, stashApply, stashDrop } from "./gitRefs";
 import { cherryPick, drop, merge, rebase, reset, revert, undo } from "./gitRewrite";
-import type { Doors } from "../doors";
+import { type Doors, okAfter } from "../doors";
 import { branchLandings } from "./branchLandings";
 import { backupNow, backupStatus } from "./backup";
+import { dropQueuedCommit, queueCommit, queuedCommits } from "./queuedCommits";
 
 // Every repo's git, simulated for the page load over one commit graph per repo (daemon/gitGraph.ts): the index moves and
 // commits of the Changes panel, the log, branches, tags, stash and undo of the history view, and fetch, pull and push
@@ -72,6 +73,12 @@ export const gitDoors = {
     push: ({ view, repo, branch }) => inGitView(view, () => startPush(repo, branch)),
     pushState: ({ view, repo }) => inGitView(view, () => pushState(repo)),
     pushCancel: ({ view, repo }) => inGitView(view, () => cancelPush(repo)),
+    // Every copy's last push of each repository, as the daemon answers a page that reloaded mid-push (gitPush.ts).
+    pushes: () => everyPush(),
+    // A Commit pressed while its message is still being written, kept here rather than in the page (queuedCommits.ts).
+    queueCommit: ({ view, origin, repos }) => queueCommit(view, origin, repos),
+    queuedCommits: () => queuedCommits(),
+    dropQueuedCommit: ({ id }) => okAfter(() => dropQueuedCommit(id)),
     // Where each repo lives online, matched against the registry for the publish path picker.
     remoteRepos: () => ({ repos: [...REMOTE_REPOS] }),
     publishFile: ({ repo, path, content, message }) => publishFile(repo, path, content, message),

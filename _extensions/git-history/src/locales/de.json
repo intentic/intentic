@@ -140,6 +140,8 @@
         "couldntAbort": "Konnte nicht abgebrochen werden: Versuchen Sie es im Terminal."
     },
     "usePush": {
+        "pushFinished": "Push abgeschlossen",
+        "pushed": "{branch} gepusht",
         "pushing": "Push läuft…",
         "pushingBranch": "{branch} wird gepusht…"
     },

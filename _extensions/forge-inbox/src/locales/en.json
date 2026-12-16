@@ -82,7 +82,9 @@
             "header": "Merge {ref}?",
             "description": "Merges it into {base} on {host}, as the connected account.",
             "confirm": "Merge",
-            "done": "Merged {ref}."
+            "done": "Merged {ref}.",
+            "what": "Merging {ref}",
+            "failed": "Couldn't merge {ref}."
         },
         "close": {
             "header": "Close {ref}?",
@@ -90,19 +92,25 @@
             "confirm": "Close without comment",
             "withComment": "Comment and close",
             "fixedIn": "Fixed in {sha}.",
-            "done": "Closed {ref}."
+            "done": "Closed {ref}.",
+            "what": "Closing {ref}",
+            "failed": "Couldn't close {ref}."
         },
         "comment": {
             "header": "Comment on {ref}",
             "description": "Posted on {host} as the connected account, where everyone who can read the project sees it.",
             "confirm": "Post comment",
-            "done": "Commented on {ref}."
+            "done": "Commented on {ref}.",
+            "what": "Commenting on {ref}",
+            "failed": "Couldn't comment on {ref}."
         },
         "reopen": {
             "header": "Reopen {ref}?",
             "description": "Reopens it on {host}, as the connected account.",
             "confirm": "Reopen",
-            "done": "Reopened {ref}."
+            "done": "Reopened {ref}.",
+            "what": "Reopening {ref}",
+            "failed": "Couldn't reopen {ref}."
         }
     },
     "evidence": {

@@ -258,9 +258,9 @@ export interface OsDock {
     readonly failure: ReturnType<typeof useOsLauncher>[`failure`];
     /** Asks its daemon for its apps again, unless it answered a moment ago. */
     readonly askAgain: () => void;
-    /** Starts one of its apps: where the reader is in an app that keeps it there, else on its Space (`current` the
-     *  sandbox whose Space is on screen). */
-    readonly start: (entry: LauncherApp, current: string | undefined) => Promise<boolean>;
+    /** Starts one of its apps: where the reader is in an app that keeps it there, else on its Space (`current` reads the
+     *  sandbox whose Space is on screen, at the press and at the end; osLauncher.ts). */
+    readonly start: (entry: LauncherApp, current: () => string | undefined) => Promise<boolean>;
     /** Where its sandbox runs once the dock has found out, for a few seconds at most (still `finding` after them). */
     readonly placeKnown: () => Promise<DockPlace | undefined>;
     /** Its apps as it last said them, while that was a moment ago, else asked again; rejects when it cannot be asked,
@@ -412,8 +412,8 @@ export function useOsDock(calls: DockBrowserCalls = dockBrowserCalls): OsDock {
 
     // An app from before moves the sandbox's windows to its Space, so a start follows them there.
     const staysHere = desktopApp()?.osDock === true;
-    const start = (entry: LauncherApp, current: string | undefined): Promise<boolean> =>
-        launcher.launch(entry, staysHere ? entry.sandbox.id : current);
+    const start = (entry: LauncherApp, current: () => string | undefined): Promise<boolean> =>
+        launcher.launch(entry, staysHere ? () => entry.sandbox.id : current);
 
     return {
         box,

@@ -1,21 +1,15 @@
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, onBeforeUnmount, type Ref, watch } from "vue";
 import { awaitingUser, turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
-import { useAgents } from "../../../../models/fleet/useAgents";
-import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
-import { registry } from "../../../../models/fleet/useAgents-registry";
-import { otherBoxes } from "../../../../models/sandbox/live/fleetAcross";
 import { hydrateOnce, refreshAfterSleep } from "../../../../models/conversations/run/useChat-sessions";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
-import { newerQueue } from "../../../../models/conversations/session/queueCalls";
+import { rosterCard } from "../../session/chatQueues";
 import { onScreen } from "../../../../workbench/window/onScreen";
 import { refVisibility, watchPageWake } from "../../../../client/sandbox/pageWake";
 
 // What keeps a pane attached to the chat it shows: the typewriter runs in the focused pane alone; a chat the daemon hadn't
 // created when the pane first read it hydrates once the roster says it exists, or that its turn moved; a chat the roster
 // says waits on a person attaches whenever it is shown without that card on screen; a page coming back from a sleep
-// re-attaches a running turn, or after a long one asks for the whole chat again; and the chat's queue, which is the
-// daemon's, is read off its card for the composer to show.
+// re-attaches a running turn, or after a long one asks for the whole chat again. The queue follows the same card even without a pane (chatQueues.ts).
 
 export interface PaneAttachHost {
     readonly conversation: () => Conversation;
@@ -65,17 +59,7 @@ const drawChat = (pane: PaneAttachHost): void => {
 export const usePaneAttach = (pane: PaneAttachHost): void => {
     drawChat(pane);
 
-    const { agentById } = useAgents();
-    // The daemon's own card for the chat: this box's roster, or the polled one of the box the chat lives in; never the
-    // card a press drew ahead of it (useAgents-provisional), which is not a turn to attach to.
-    const card = computed<FleetAgent | AgentSummary | undefined>(() => {
-        const chat = pane.conversation();
-        const box = chat.box.value;
-        if (box !== undefined) {
-            return otherBoxes.value.find((entry) => entry.sandbox.id === box)?.agents.find((agent) => agent.id === chat.conversationId);
-        }
-        return registry.value.find((entry) => entry.id === chat.conversationId) ?? agentById(chat.conversationId);
-    });
+    const card = computed(() => rosterCard(pane.conversation()));
     const fleetTurn = computed<CardTurn>(() => {
         const agent = card.value;
         if (agent === undefined) {
@@ -83,15 +67,6 @@ export const usePaneAttach = (pane: PaneAttachHost): void => {
         }
         return turnInFlight(agent) ? (agent.run ?? true) : false;
     });
-    // The queue as the card shows it, never older than what this window's own changes were answered with.
-    watch(
-        () => card.value?.queue,
-        (queue) => {
-            const chat = pane.conversation();
-            chat.queue.value = newerQueue(chat.queue.value, queue);
-        },
-        { immediate: true },
-    );
     // Whether this pane streamed the turn the roster is about to settle: its transcript already has the result.
     let streamedTurn = false;
     watch(pane.streaming, (live) => {

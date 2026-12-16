@@ -23,7 +23,7 @@ import ProfileExplainer from "./ProfileExplainer.vue";
 const props = defineProps<{ document: SandboxIdentity }>();
 
 const t = useT();
-const { listing, busy, notice, draft: savedDraft, save } = useListingPatch();
+const { listing, busy, notice, dismiss, draft: savedDraft, save } = useListingPatch();
 
 const name = computed(() => props.document.name ?? props.document.host);
 // The address a search shows and a contact adds: the first own domain the document lists, as the card names it, else the host.
@@ -37,7 +37,7 @@ const opener = (field: Field) => ({
     "onUpdate:open": (open: boolean): void => {
         if (open) {
             draft.value = savedDraft();
-            notice.value = undefined;
+            dismiss();
             editing.value = field;
         } else if (editing.value === field) {
             editing.value = undefined;
@@ -45,7 +45,7 @@ const opener = (field: Field) => ({
     },
 });
 const problem = computed(() => (draft.value === undefined ? undefined : draftProblem(draft.value)));
-const canSave = computed(() => draft.value !== undefined && listing.value !== undefined && problem.value === undefined && draftChanged(draft.value, listing.value));
+const canSave = computed(() => busy.value === undefined && draft.value !== undefined && listing.value !== undefined && problem.value === undefined && draftChanged(draft.value, listing.value));
 const keep = async (field: Field): Promise<void> => {
     const written = draft.value;
     if (written !== undefined && (await save(field, (saved) => Object.assign(saved, { [field]: written[field] }), t(`sandbox.messages.listing.saveFailed`)))) {

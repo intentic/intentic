@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Avatar, Button, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { useOperations } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed } from "vue";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { contactSections } from "../../../models/messages/messagesView";
@@ -18,20 +18,16 @@ const api = useMessagesApi();
 const { contacts, loaded } = useContacts();
 const blocked = computed(() => contactSections(contacts.value).blocked);
 
-const unblocking = ref<string>();
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
-const unblock = async (id: string): Promise<void> => {
-    unblocking.value = id;
-    notice.value = undefined;
-    try {
+const removals = useOperations(`messages/unblock`);
+const notice = computed(() => removals.all.value.at(-1)?.failure);
+const unblock = (id: string) => removals.run(id, {
+    what: t(`sandbox.messages.contacts.unblock`),
+    failed: t(`sandbox.messages.contacts.unblockFailed`),
+    task: async () => {
         await api.removeContact(id);
         await contactsChanged();
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.contacts.unblockFailed`));
-    } finally {
-        unblocking.value = undefined;
-    }
-};
+    },
+});
 </script>
 
 <template>
@@ -49,8 +45,8 @@ const unblock = async (id: string): Promise<void> => {
                         :label="t(`sandbox.messages.contacts.unblock`)"
                         size="small"
                         tier="quiet"
-                        :loading="unblocking === contact.id"
-                        :disabled="unblocking !== undefined"
+                        :loading="removals.at(contact.id)?.state === `running`"
+                        :disabled="removals.busy.value"
                         @click="unblock(contact.id)"
                     />
                 </template>

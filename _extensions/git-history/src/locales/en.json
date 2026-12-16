@@ -140,6 +140,8 @@
         "couldntAbort": "Could not abort: try it in a terminal."
     },
     "usePush": {
+        "pushFinished": "Push finished",
+        "pushed": "Pushed {branch}",
         "pushing": "Pushing…",
         "pushingBranch": "Pushing {branch}…"
     },

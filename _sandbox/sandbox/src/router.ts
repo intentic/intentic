@@ -32,6 +32,7 @@ import { createExtensionsRoutes } from "./extensions/extensions.routes.js";
 import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
+import { createDeviceBatchRoutes } from "./hosts/batches/device-batches.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createSandboxBackupsRoutes } from "./sandboxes/sandbox-backups.routes.js";
 import { createSandboxMovesRoutes } from "./sandboxes/sandbox-moves.routes.js";
@@ -84,6 +85,7 @@ import { isBuildOutputPath } from "./conversations/worktrees/build-outputs/build
 import { isWarmLayer } from "./conversations/worktrees/cargo-warm.js";
 import { overlaysRoot } from "./conversations/worktrees/isolation.js";
 import { createSystemRoutes } from "./system/system.routes.js";
+import { createUndertakingsRoutes } from "./undertakings/undertakings.routes.js";
 import { createReachRoutes } from "./secrets/reach/reach.routes.js";
 import { createReclaimRoutes } from "./hosts/reclaim/reclaim.routes.js";
 import { createUsageRoutes } from "./usage/usage.routes.js";
@@ -169,11 +171,13 @@ const storageRoutes = (services: Services) => {
 };
 
 // What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and
-// terminals on one (hosts/remote/), what this sandbox hears and sees of them (hosts/audio/, hosts/camera/), and moving
-// a sandbox from one to another (sandboxes/editor-move.ts). Beside them, the snapshots of the owner's apps that run
-// here, taken before agent turns, and their restore (app-state/).
+// terminals on one (hosts/remote/), what this sandbox hears and sees of them (hosts/audio/, hosts/camera/), moving
+// a sandbox from one to another (sandboxes/editor-move.ts), and one verb over several of the sandboxes on one
+// (hosts/batches/). Beside them, the snapshots of the owner's apps that run here, taken before agent turns, and their
+// restore (app-state/).
 const computerRoutes = (services: Services) => ({
     appState: createAppStateRoutes(services),
+    deviceBatches: createDeviceBatchRoutes(services),
     sandboxMoves: createSandboxMovesRoutes(services),
     sandboxBackups: createSandboxBackupsRoutes(services),
     netdisk: createNetdiskRoutes(services),
@@ -198,6 +202,23 @@ const sharingRoutes = (services: Services) => ({
     share: createShareRoutes(services),
     shareLinks: createShareLinksRoutes(services),
 });
+
+// A server an agent left running for the person is named on its port's row by its job.
+// Every other agent's port by its conversation, from its jobs or its shell's tmux session (agent/tools/jobs/port-owners.ts).
+const portsRoutes = (services: Services) =>
+    createPortsRoutes({
+        ...services,
+        bridgeHeads: createBridgeHeads(services.config.historyRoot),
+        jobOn: (port) => portJobOf(services.conversations, port),
+        nameHandedPorts: (listeners) => reattributeHandedPorts({ conversations: services.conversations, logger: services.logger }, listeners),
+        ownerOn: (listener) =>
+            portOwnerOf(services.conversations, listener, (session) =>
+                services.agents.ids().find((id) => {
+                    const sessionId = services.conversations.sessionIdOf(id);
+                    return sessionId !== undefined && agentSessionName(sessionId) === session;
+                }),
+            ),
+    });
 
 export const createRouter = (services: Services): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
@@ -255,26 +276,13 @@ export const createRouter = (services: Services): SandboxRouter => ({
     // What an MCP server's app drawn in a chat asks of its own server (agent/pages/mcp-apps.ts).
     pages: createPagesRoutes(services),
     panels: createPanelsRoutes(services),
-    // A server an agent left running for the person is named on its port's row by its job.
-    // Every other agent's port by its conversation, from its jobs or its shell's tmux session (agent/tools/jobs/port-owners.ts).
-    ports: createPortsRoutes({
-        ...services,
-        bridgeHeads: createBridgeHeads(services.config.historyRoot),
-        jobOn: (port) => portJobOf(services.conversations, port),
-        nameHandedPorts: (listeners) => reattributeHandedPorts({ conversations: services.conversations, logger: services.logger }, listeners),
-        ownerOn: (listener) =>
-            portOwnerOf(services.conversations, listener, (session) =>
-                services.agents.ids().find((id) => {
-                    const sessionId = services.conversations.sessionIdOf(id);
-                    return sessionId !== undefined && agentSessionName(sessionId) === session;
-                }),
-            ),
-    }),
+    ports: portsRoutes(services),
     // A repository's programs run on the owner's own computers: its declared targets, and the button that runs one.
     runs: createRunsRoutes(services),
     providers: createProvidersRoutes(services),
     push: createPushRoutes(services),
     translator: createTranslatorRoutes(services),
+    undertakings: createUndertakingsRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     // A need is as visible as the conversation that raised it.
     needs: createNeedsRoutes({

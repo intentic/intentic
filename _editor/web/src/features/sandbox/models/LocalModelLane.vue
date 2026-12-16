@@ -4,12 +4,13 @@ import { useLoaded } from "@intentic/extension-api";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { LOCAL_MODEL_WINDOW_DEFAULT, type CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Await, Button, ConfirmDialog, Icon, type IconName, type NoticeModel, Row, RowNote, SkeletonRows, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
+import { Await, Button, ConfirmDialog, Icon, type IconName, Row, RowNote, SkeletonRows, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import { suggestName } from "../../../models/capabilities/tiles";
+import { LOCAL_ADD, readyEndpoint } from "./localModelWatch";
 import { deleteLocalModelWeights } from "./useLocalModelFit";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
@@ -45,7 +46,7 @@ const installed = computed(() => (capabilities.value ?? []).filter((entry) => en
 // add writes the entry and starts the server whether or not this panel stays open, and coming back mid-add has to show
 // it under way rather than offer a rung whose second press would write a second entry. One at a time, since the machine
 // holds one server slot; the run's tag is the model it adds, and its value that model once the add returned.
-const adding = useOperation<string, NoticeModel, string>(`models/local/add`);
+const adding = useOperation(LOCAL_ADD());
 const busy = computed(() => (adding.busy.value ? adding.operation.value?.tag : undefined));
 const note = computed(() => adding.progress.value);
 // The daemon's own words, as the lane has always said them; the receipt raised when it ends unwatched leads with ours.
@@ -84,25 +85,12 @@ const factsOf = (model: string, context: string, taken: boolean): string[] => {
 // picker does not offer it for one, so this lane never hands it on as the model to chat with.
 const quickJobsOnly = (model: string): boolean => optionOf(model)?.tier === `instant`;
 
-// The model this lane just started, watched until the daemon says it serves. Not announced on the add's return because
-// the add returns while llama-server is still loading its weights, and a chat opened then fails. Read off the ledger, so
-// an add that returned while the reader was elsewhere is still watched for once they are back.
-const starting = computed(() => adding.value.value);
-watch(
-    () => (starting.value === undefined ? undefined : installedFor(starting.value)),
-    (entry) => {
-        if (entry === undefined || entry.status.state === `pending`) {
-            return;
-        }
-        const model = starting.value;
-        // The apply's last log line was about the wait; the rung's own status has taken that over by now.
-        adding.dismiss();
-        if (entry.status.state === `active` && model !== undefined && !quickJobsOnly(model)) {
-            emit(`ready`, `endpoint/${entry.id}`);
-        }
-    },
-    { immediate: true },
-);
+// Only the hand-off to the chat button belongs to this panel. The session follows the start even with no panel.
+watch(readyEndpoint, (provider) => {
+    if (provider !== undefined) {
+        emit(`ready`, provider);
+    }
+});
 
 // A taken rung's state as a short word in a pill; the daemon's own sentence, where it has one worth reading, goes under
 // the facts (rungDetail).
@@ -140,7 +128,10 @@ const addModel = async (model: string, context: string): Promise<void> => {
     }
     const label = optionOf(model)?.label ?? humanizeModelId(model);
     const id = suggestName(card, installed.value, optionOf(model)?.label);
+    const chat = !quickJobsOnly(model);
     await adding.run({
+        // The follower puts this away when the server finishes loading.
+        keep: true,
         what: t(`connect.localModelLane.starting`, { label }),
         tag: model,
         done: () => t(`connect.localModelLane.loading`, { label }),
@@ -151,7 +142,7 @@ const addModel = async (model: string, context: string): Promise<void> => {
                     report.progress(line[`message`] as string);
                 }
             });
-            return model;
+            return { model, label, chat };
         },
     });
 };

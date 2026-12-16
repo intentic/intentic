@@ -1,16 +1,15 @@
 <script setup lang="ts">
-import type { S2sContact, S2sContactNotice, S2sGrantsUpdate, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sContactNotice, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, ref } from "vue";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import type { ChatPartner } from "../../../models/messages/conversations";
 import { grantsLine } from "../../../models/messages/grantWords";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { useContactWrite } from "../../../models/messages/contactWrites";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/messages/messagesView";
-import { attestationsServed, contactsChanged, threadsChanged } from "../../../models/messages/useMessages";
+import { attestationsServed } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
 import TheirFiles from "./TheirFiles.vue";
 import VouchForm from "./VouchForm.vue";
@@ -30,20 +29,15 @@ const props = defineProps<{
     /** Its threads here, which deleting the history takes off this sandbox. */
     threads: readonly S2sThreadSummary[];
 }>();
-const emit = defineEmits<{ close: []; removed: [] }>();
+const emit = defineEmits<{ close: [] }>();
 
 const t = useT();
-const api = useMessagesApi();
-
-// The contact as the last write left it, until the list is read again.
-const shown = shallowRef<S2sContact>();
-watch(
-    () => props.partner.contact,
-    () => {
-        shown.value = undefined;
-    },
-);
-const contact = computed(() => shown.value ?? props.partner.contact);
+const { busy, notice, pending, changeGrants, trustKey, remove, clearHistory } = useContactWrite(() => props.partner.id);
+const contact = computed(() => {
+    const held = props.partner.contact;
+    const change = pending.value;
+    return held === undefined || change === undefined ? held : { ...held, grants: withGrants(held.grants, change) };
+});
 
 const scopeWord = computed(() => {
     const scope = contact.value?.scope;
@@ -72,44 +66,10 @@ const noticeText = (notice: S2sContactNotice): string => {
 };
 const notices = computed(() => (contact.value === undefined ? [] : unseenNotices(contact.value)));
 
-const busy = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
-const write = async (task: () => Promise<S2sContact | undefined>, failed: string): Promise<boolean> => {
-    busy.value = true;
-    notice.value = undefined;
-    try {
-        const answered = await task();
-        if (answered !== undefined) {
-            shown.value = answered;
-        }
-        await contactsChanged();
-        return true;
-    } catch (error) {
-        notice.value = noticeFrom(error, failed);
-        return false;
-    } finally {
-        busy.value = false;
-    }
-};
-
-// A grant changed is shown at once and written as the one field it changed; a refusal puts it back as the daemon has it.
-const changeGrants = async (change: S2sGrantsUpdate): Promise<void> => {
-    const held = contact.value;
-    if (held === undefined) {
-        return;
-    }
-    const before = shown.value;
-    shown.value = { ...held, grants: withGrants(held.grants, change) };
-    if (!(await write(() => api.changeContact(held.id, { grants: change }), t(`sandbox.messages.contacts.saveFailed`)))) {
-        shown.value = before;
-    }
-};
-
 const trusting = ref(false);
 const trust = async (): Promise<void> => {
-    const held = contact.value;
-    const fingerprint = held?.pendingKey;
-    if (held !== undefined && fingerprint !== undefined && (await write(() => api.trustKey(held.id, fingerprint), t(`sandbox.messages.contacts.trustFailed`)))) {
+    const fingerprint = contact.value?.pendingKey;
+    if (fingerprint !== undefined && (await trustKey(fingerprint))?.state === `done`) {
         trusting.value = false;
     }
 };
@@ -121,33 +81,10 @@ const vouching = ref(false);
 const removable = computed(() => contact.value !== undefined && (props.manages || contact.value.scope.kind === `person`));
 
 const removing = ref(false);
-const remove = async (): Promise<void> => {
-    const held = contact.value;
-    if (held === undefined) {
-        return;
-    }
-    const removed = await write(async () => {
-        await api.removeContact(held.id);
-        return undefined;
-    }, t(`sandbox.messages.contacts.removeFailed`));
-    if (removed) {
-        removing.value = false;
-        emit(`removed`);
-    }
-};
-
 const clearing = ref(false);
 const clear = async (): Promise<void> => {
-    busy.value = true;
-    notice.value = undefined;
-    try {
-        await Promise.all(props.threads.map((thread) => api.deleteThread(thread.id)));
+    if ((await clearHistory(props.threads.map((thread) => thread.id)))?.state === `done`) {
         clearing.value = false;
-        await threadsChanged();
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.thread.deleteFailed`));
-    } finally {
-        busy.value = false;
     }
 };
 </script>

@@ -3,7 +3,8 @@ import { type DeviceCommandResult, readDevRebuildLog } from "@intentic/sandbox-c
 import { computed, type ComputedRef, reactive } from "vue";
 import { z } from "zod";
 import { compileFraction, type DevRebuildStage, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
-import { type DevRebuildPhase, type DevRebuildRun, idleRun, liveOnMachine, rebuildRunning } from "./devRebuildRun";
+import { type DevRebuildPhase, type DevRebuildRun, idleRun, liveOnMachine, rebuildRunning, type SwapPolicy } from "./devRebuildRun";
+import { cancelRebuild, setSwapPolicy } from "./devRebuildLevers";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
 import { forgetRetirement, retireLater } from "./rebuildRetirement";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
@@ -443,15 +444,19 @@ export interface DevRebuildFollower {
     run: DevRebuildRun;
     /** Seconds this run has been going, ticking while it is live; undefined before one starts. */
     elapsed: ComputedRef<number | undefined>;
-    /** Fires the rebuild and follows it. Resolves once it is under way, not once it is built. */
-    start: (hostId: string) => Promise<void>;
+    /**
+     * Fires the rebuild and follows it, then lays `policy` (when the restart lands) once it is under way, as the levers'
+     * own run (devRebuildLevers.ts), whatever became of the card that asked. Resolves once it is under way, not once it
+     * is built.
+     */
+    start: (hostId: string, policy?: SwapPolicy) => Promise<void>;
     /** Picks up a rebuild already running out there: one this tab never started, or one it started before a reload. */
     adopt: (hostId: string) => void;
     /** Clears a settled run off the card now (a quiet ending also clears itself: rebuildRetirement.ts); never a live one. */
     dismiss: () => void;
-    /** Holds the restart at the swap gate until `release`. Answers the machine's sentence when it refused. */
-    hold: (hostId: string) => Promise<string | undefined>;
-    /** Lets the restart through: at once when the gate is holding, at the gate when the build gets there otherwise. */
+    /** Sets when the restart lands (devRebuildLevers.ts `setSwapPolicy`). Answers the refusal's sentence, if any. */
+    setPolicy: (hostId: string, next: SwapPolicy) => Promise<string | undefined>;
+    /** Lets the restart through, as "Restart now" does wherever it is offered: `setPolicy(hostId, "built")`. */
     release: (hostId: string) => Promise<string | undefined>;
     /** Stops the build, before the swap only. Answers the machine's sentence when it refused (the swap had begun). */
     cancel: (hostId: string) => Promise<string | undefined>;
@@ -480,36 +485,6 @@ const adoptRunning = async (run: DevRebuildRun, slug: string, hostId: string): P
     return true;
 };
 
-// One of the rebuild's levers on the machine: undefined when it took, otherwise the sentence to show beside the lever.
-const pull = async (hostId: string, command: `dev-rebuild-hold` | `dev-rebuild-release` | `dev-rebuild-cancel`): Promise<string | undefined> => {
-    try {
-        const result = await runDeviceCommand(hostId, command);
-        return result.ok ? undefined : result.message;
-    } catch (error) {
-        return error instanceof Error ? error.message : t(`sandbox.useDevRebuild.couldntReachDevice`);
-    }
-};
-
-// Drawn at once, and put back if the machine says no: the log's next read says the same thing a few seconds later.
-const setHold = async (run: DevRebuildRun, hostId: string, held: boolean): Promise<string | undefined> => {
-    const before = run.hold;
-    run.hold = held;
-    const refused = await pull(hostId, held ? `dev-rebuild-hold` : `dev-rebuild-release`);
-    if (refused !== undefined) {
-        run.hold = before;
-    }
-    return refused;
-};
-
-// Read again at once rather than in four seconds: the cancelled mark is the card's answer, and it is already there.
-const cancelRun = async (run: DevRebuildRun, slug: string, hostId: string): Promise<string | undefined> => {
-    const refused = await pull(hostId, `dev-rebuild-cancel`);
-    if (refused === undefined && rebuildRunning(run.phase)) {
-        follow(slug, hostId);
-    }
-    return refused;
-};
-
 export function useDevRebuild(slug: string): DevRebuildFollower {
     const run = runFor(slug);
 
@@ -517,7 +492,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
     // second only needs counting while somebody is reading it. Idle cards write nothing and re-render nothing.
     const now = useNow(() => rebuildRunning(run.phase), TICK_MS);
 
-    const start = async (hostId: string): Promise<void> => {
+    const fire = async (hostId: string): Promise<void> => {
         stop(slug);
         // A build this browser started has a first stage it watched begin, which is the one thing an adopted run lacks.
         Object.assign(run, idleRun(), { phase: "starting", startedAt: Date.now(), heardAt: Date.now(), stageAt: { compile: Date.now() } });
@@ -539,6 +514,13 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
             follow(slug, hostId);
         } catch (error) {
             settle(run, slug, "failed", error instanceof Error ? error.message : t(`sandbox.useDevRebuild.couldntReachDevice`));
+        }
+    };
+    // The hold is laid after the start, which clears whatever an earlier run left: the build is minutes from its gate.
+    const start = async (hostId: string, policy: SwapPolicy = `built`): Promise<void> => {
+        await fire(hostId);
+        if (policy !== `built` && rebuildRunning(run.phase)) {
+            void setSwapPolicy(slug, run, hostId, policy);
         }
     };
 
@@ -586,9 +568,9 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         elapsed,
         start,
         adopt,
-        hold: (hostId) => setHold(run, hostId, true),
-        release: (hostId) => setHold(run, hostId, false),
-        cancel: (hostId) => cancelRun(run, slug, hostId),
+        setPolicy: (hostId, next) => setSwapPolicy(slug, run, hostId, next),
+        release: (hostId) => setSwapPolicy(slug, run, hostId, `built`),
+        cancel: (hostId) => cancelRebuild(slug, run, hostId, () => follow(slug, hostId)),
         dismiss: () => {
             if (!rebuildRunning(run.phase)) {
                 forgetRetirement(slug);

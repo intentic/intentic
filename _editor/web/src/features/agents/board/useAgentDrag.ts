@@ -15,7 +15,7 @@ import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { OwnerHold } from "../../../models/conversations/review/ownerHold";
 import { keepDeleted, restoreAndLand } from "../../../models/fleet/ownerHoldActions";
 import { asksFirst, cleared, type ForeignPress } from "../../../models/fleet/presses/foreignPress";
-import { handBackConflict } from "../review/queuedFix";
+import { handBackConflict } from "../../../models/fleet/presses/handBack";
 
 // Pointer-driven card drag: Pointer Events (not HTML5 drag-and-drop) give a real AgentCard ghost, Escape-to-cancel, and
 // DOM hit-testing for the drop target. A drop never assigns a lane: it runs the action, and the action claims the card

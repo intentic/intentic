@@ -9,6 +9,7 @@ import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { homeRecording } from "../../mode";
 import { createRun, featuredRun, type Run, visitorRun } from "../../turn";
 import { followHomeTurn } from "./homeCards";
+import { settleQuestionDraft } from "./questionDrafts";
 import { AWAITING_ID, broadcastRoster, FEATURED_ID, patchAgent, roster } from "./roster";
 
 // The runs a visitor can start, watch, answer and stop: one live Run per conversation, attached as the frame stream
@@ -121,6 +122,7 @@ export const chooseHandoff = ({ conversationId }: SandboxHandlerInput<`agent`, `
 };
 
 export const reply = (answer: SandboxHandlerInput<`agent`, `reply`>): { ok: true } => {
+    settleQuestionDraft(answer.requestId);
     for (const run of runs.values()) {
         run.resolve(answer.requestId, answer);
     }

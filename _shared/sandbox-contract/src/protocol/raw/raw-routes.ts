@@ -135,6 +135,7 @@ export const RAW_ROUTES = {
     "GET /engines": {},
     "POST /engines/channel": {},
     "POST /engines/update": {},
+    "POST /engines/update-all": {},
     "POST /engines/revert": {},
     // An export can carry every vault (the owner's choice), and its ticket is the download's credential: never a panel's.
     "GET /bundles": { floor: "maintainer", control: "never" },

@@ -2,13 +2,11 @@
 import type { SkillDraft, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import { allLoaded, type Loaded } from "@intentic/extension-api";
 import { Await, BrandMark, CopyButton, formatCompact, MarkdownDocument, timeAgo, ui } from "@intentic/ui";
-import { useQueryClient } from "@tanstack/vue-query";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
-import { rpcKey } from "../../../../lib/queryKeys";
 import { here, page } from "../../../../lib/routes/links";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
 import { useExtensions } from "../../../../models/extensions/useExtensions";
@@ -17,6 +15,7 @@ import SkillDelete from "./SkillDelete.vue";
 import SkillEditor from "./SkillEditor.vue";
 import { dropDraft, heldDraft, holdDraft, NEW_SKILL } from "./skillDrafts";
 import { triggerDoubt, triggerDoubtWords } from "./skillList";
+import { useSkillSave } from "./skillSave";
 import { skillVisual } from "./skillVisual";
 import { provenanceOf } from "./skillWords";
 import { useT } from "@intentic/ui/i18n";
@@ -46,8 +45,6 @@ const {
 const emit = defineEmits<{
     /** Deleted, or a new one cancelled: there is nothing left to show. */
     gone: [];
-    /** A new skill was saved under this name; its page is now that skill's. */
-    saved: [name: string];
     /** A file of its folder was asked for, as a workspace path. */
     "open-file": [path: string];
     /** Something was typed that is not saved yet: a host that replaces what it shows on the next open should keep this. */
@@ -55,7 +52,6 @@ const emit = defineEmits<{
 }>();
 
 const creating = id === NEW_SKILL;
-const queryClient = useQueryClient();
 const { skills, settings, loaded: listLoaded, save, remove, setEnabled } = useSkills();
 const { capabilities } = useCapabilities();
 const { enabled: enabledExtensions } = useExtensions();
@@ -99,8 +95,8 @@ if (creating) {
     seed();
 }
 // Seeded once, when the saved text first arrives; a later refetch of the same text must not reset what is being typed.
-watch(stored, (now, before) => {
-    if (now !== undefined && before === undefined) {
+watch(() => stored.value !== undefined, (arrived) => {
+    if (arrived) {
         seed();
     }
 }, { immediate: true });
@@ -122,30 +118,18 @@ watch([draftName, description, body], () => {
     }
 });
 
-const saveError = ref<string | undefined>();
 const takenNames = computed(() => skills.value.map((entry) => entry.name));
-
-// The daemon decides how the saved skill reads (a new one starts on), so the list and this body are read again before
-// the editor stops showing "saving": comparing against the old body would say "not saved yet" for a moment.
-const onSave = async (draft: SkillDraft): Promise<void> => {
-    saveError.value = undefined;
-    try {
-        await save.mutateAsync(draft);
-        await queryClient.invalidateQueries({ queryKey: rpcKey(`skills.read`, { id: draft.name }) });
-    } catch (failure) {
-        saveError.value = failure instanceof Error ? failure.message : t(`sandbox.agentSkills.couldntSaveSkill`);
-        return;
-    }
-    dropDraft(id);
-    if (creating) {
-        emit(`saved`, draft.name);
-    }
-};
+const { onSave, saving, saveError, dismissSave } = useSkillSave(
+    id,
+    () => creating ? draftName.value.replace(/-+$/u, ``) : (summary.value?.name ?? name),
+    host,
+    save.mutateAsync,
+);
 
 // A rewrite's Cancel puts the saved text back; a new skill's closes it, since there is nothing to go back to.
 const onCancel = (): void => {
     dropDraft(id);
-    saveError.value = undefined;
+    dismissSave();
     if (creating) {
         emit(`gone`);
         return;
@@ -307,14 +291,14 @@ const LABEL = `text-xs text-subtle pt-0.5`;
                                 :skill="stored"
                                 :taken="takenNames"
                                 :disabled="disabled"
-                                :saving="save.isPending.value"
+                                :saving="saving"
                                 :error="saveError"
                                 :trigger-note="doubt"
                                 @save="onSave"
                                 @cancel="onCancel"
                             >
                                 <template v-if="summary?.removable" #start>
-                                    <SkillDelete :name="summary.name" :disabled="disabled || save.isPending.value" @remove="onRemove" />
+                                    <SkillDelete :name="summary.name" :disabled="disabled || saving" @remove="onRemove" />
                                 </template>
                             </SkillEditor>
 

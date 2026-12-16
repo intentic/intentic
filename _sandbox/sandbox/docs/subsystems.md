@@ -74,7 +74,10 @@ Subsystems that react to each other never import each other:
 
 - `seams/domain-events.ts` carries `workspace`, `run.settled`, `turn.awaiting`, `turn.finished` and `tree.changed`.
   Publishers name the event; `wireReactions` sends them to chore automations, push notifications, history snapshots
-  and the conversation queue.
+  and the conversation queue. `landing.described` (a land's commit message stopped being written) and
+  `conversations.forgotten` (conversations discarded or purged) are what a step a person promised for later waits on:
+  a commit queued on its message (`git/ops/queued-commits.ts`) and a conflict fix queued on a turn
+  (`conversations/land/settle/queued-fixes.ts`), which the sandbox keeps and fires itself, whoever is looking.
 - `seams/runtime-feed.ts` announces tmux sessions, panels, browsers and child turns to `system/runtime-watch.ts`,
   which pushes them over `/events` beside the file watcher and the git ref watcher.
 - `seams/turn-starter.ts` is how automations, loops, approvals, CI fixes, subagents and runners start or drive a turn;

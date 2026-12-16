@@ -33,6 +33,21 @@ export const scopeKey = (scope: ViewScope): string =>
 
 export const sameScope = (a: ViewScope, b: ViewScope): boolean => scopeKey(a) === scopeKey(b);
 
+/**
+ * The scope as one segment of a ledger key (`changes/push/<segment>/<repo>`, `changes/git/<segment>/…`): `shared` for the
+ * shared tree, else its scopeKey with every `/` and line break encoded, so no copy's keys sit under another's, nor a
+ * branch's under its prefix.
+ */
+export const scopeSegment = (scope: ViewScope): string => (isShared(scope) ? `shared` : encodeURIComponent(scopeKey(scope)));
+
+/** The copy a sandbox's answer names (a GitView: `agent`, or `branch` with its `repo`), as the panels name copies. */
+export const scopeOfView = (view: { readonly agent?: string; readonly branch?: string; readonly repo?: string } | undefined): ViewScope =>
+    view?.agent !== undefined
+        ? { agent: view.agent }
+        : view?.branch !== undefined && view.repo !== undefined
+          ? { branch: view.branch, repo: view.repo }
+          : SHARED_SCOPE;
+
 /** The scope as a read's input fields: only the set ones, so the shared tree's reads stay as they were. */
 export const scopeFields = (scope: ViewScope): { agent?: string; branch?: string; repo?: string } =>
     scope.agent !== undefined ? { agent: scope.agent } : scope.branch !== undefined ? { branch: scope.branch, repo: scope.repo } : {};

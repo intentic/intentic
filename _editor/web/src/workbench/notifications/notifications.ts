@@ -64,6 +64,24 @@ const sources = shallowReactive(new Map<string, () => NotificationInput | undefi
 const receipt = ref<Notification | undefined>(undefined);
 let raised = 0;
 
+// Receipts waiting their turn behind the one showing (`queue`): an outcome nobody watched end, which must reach the
+// reader even when another ends in the same moment. `queued` is the one showing, when it came from here.
+type ReceiptInput = Omit<NotificationInput, "kind">;
+const waiting: ReceiptInput[] = [];
+let queued: ReceiptInput | undefined;
+
+const raise = (input: ReceiptInput, fromQueue: boolean): void => {
+    raised += 1;
+    receipt.value = { ...input, id: `${RECEIPT_ID}:${raised}`, kind: `receipt`, tone: input.tone ?? `done` };
+    queued = fromQueue ? input : undefined;
+};
+
+/** Test seam: the receipts waiting their turn are module state, and one left by a test would show in the next. */
+export const forgetQueuedReceipts = (): void => {
+    waiting.length = 0;
+    queued = undefined;
+};
+
 const RECEIPT_ID = `receipt`;
 
 // Lane order, not severity: the receipt (frequent) rides on top, a question (fixed) takes the corner.
@@ -95,9 +113,22 @@ export const useNotifications = () => {
     // The whole receipt channel, for an outcome that wants more than one line: a second sentence, or somewhere to go.
     // Raising one replaces whatever is showing; the host watches this ref, so a new receipt restarts the dwell.
     // Anything the user owes an answer to is a `question` instead — this retires itself.
-    const report = (input: Omit<NotificationInput, "kind">): void => {
-        raised += 1;
-        receipt.value = { ...input, id: `${RECEIPT_ID}:${raised}`, kind: `receipt`, tone: input.tone ?? `done` };
+    // A queued receipt it replaces waits again, first in line.
+    const report = (input: ReceiptInput): void => {
+        if (queued !== undefined) {
+            waiting.unshift(queued);
+        }
+        raise(input, false);
+    };
+
+    // A receipt that waits for the one showing to go rather than replacing it: for an outcome the reader was not there
+    // to see (the operations ledger's), so two ending together are both read.
+    const queue = (input: ReceiptInput): void => {
+        if (receipt.value === undefined) {
+            raise(input, true);
+        } else {
+            waiting.push(input);
+        }
     };
 
     // Confirms success without asking for anything back.
@@ -117,9 +148,15 @@ export const useNotifications = () => {
         report({ tone: `problem`, title: message });
     };
 
+    // The next queued receipt, if one waits, takes its place.
     const dismissReceipt = (): void => {
         receipt.value = undefined;
+        queued = undefined;
+        const next = waiting.shift();
+        if (next !== undefined) {
+            raise(next, true);
+        }
     };
 
-    return { notifications, receipt, say, warn, report, dismissReceipt, hold };
+    return { notifications, receipt, say, warn, report, queue, dismissReceipt, hold };
 };

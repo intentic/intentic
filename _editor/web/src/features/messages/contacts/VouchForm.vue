@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX, type S2sClaims } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, Notice, ui } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { useVouch } from "../../../models/messages/messageWrites";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, watch } from "vue";
 import ClaimsFields from "../../../parts/messages/ClaimsFields.vue";
 import { claimsFrom, defaultUntilDate, earliestUntilDate, fieldsFrom, latestUntilDate, validUntilOf } from "../../../models/messages/attestations";
 import { type S2sAttestationIssueInput, useMessagesApi } from "../../../models/messages/messagesApi";
-import { threadsChanged } from "../../../models/messages/useMessages";
 import VouchExplainer from "./VouchExplainer.vue";
 
 // VOUCH FOR A CONTACT: what this sandbox checked about it, signed now with this sandbox's key for the key the contact is
@@ -32,39 +31,29 @@ const now = Date.now();
 const fields = ref(fieldsFrom(props.claims));
 const until = ref(defaultUntilDate(now));
 const note = ref(``);
-const sending = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
+const { send, sending, notice, sent } = useVouch(() => props.contact, false);
 const validUntil = computed(() => validUntilOf(until.value, Date.now()));
 
-const submit = async (): Promise<void> => {
+const submit = (): void => {
     const lapses = validUntil.value;
     if (lapses === undefined || sending.value) {
         return;
     }
-    sending.value = true;
-    notice.value = undefined;
-    try {
-        const issue: S2sAttestationIssueInput = { contact: props.contact, claims: claimsFrom(fields.value), validUntil: lapses };
-        const said = note.value.trim();
-        if (said !== ``) {
-            issue.note = said;
-        }
-        if (props.replyTo !== undefined) {
-            issue.replyTo = props.replyTo;
-        }
-        const outcome = await api.issueVouch(issue);
-        await threadsChanged();
-        if (outcome.state === `refused`) {
-            notice.value = noticeFrom(new Error(outcome.reason), t(`sandbox.messages.attestations.vouchFailed`, { name: props.contactName }));
-            return;
-        }
-        emit(`done`);
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.attestations.vouchFailed`, { name: props.contactName }));
-    } finally {
-        sending.value = false;
+    const issue: S2sAttestationIssueInput = { contact: props.contact, claims: claimsFrom(fields.value), validUntil: lapses };
+    const said = note.value.trim();
+    if (said !== ``) {
+        issue.note = said;
     }
+    if (props.replyTo !== undefined) {
+        issue.replyTo = props.replyTo;
+    }
+    void send(() => api.issueVouch(issue), props.contactName);
 };
+watch(sent, (done) => {
+    if (done) {
+        emit(`done`);
+    }
+});
 </script>
 
 <template>

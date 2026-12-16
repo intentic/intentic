@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import type { S2sListedOn } from "@intentic/sandbox-contract/schemas/s2s-listing";
 import { Button, Notice, Row, RowNote, StatusBadge } from "@intentic/ui";
+import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
@@ -31,7 +33,7 @@ const api = useMessagesApi();
 const scope = useSandboxScope();
 const pin = usePinIdentity();
 const { view } = useListedOn(true);
-const { busy, notice, run } = useIdentityWrite();
+const { busy, notice, run } = useIdentityWrite(`platforms`);
 const here = thisPlatform();
 
 interface Shown extends ListedOnWords {
@@ -56,25 +58,35 @@ const others = computed((): readonly Shown[] =>
     (view.value?.platforms ?? []).filter((entry) => hereRow.value === undefined || entry.platform !== here).map((entry) => shownOf(entry.platform, entry)),
 );
 
-const listOnHere = async (): Promise<void> => {
+const listOnHere = (): void => {
     const id = scope.id.value;
     if (here === undefined || id === undefined || busy.value !== undefined) {
         return;
     }
-    busy.value = `here`;
-    notice.value = undefined;
-    try {
-        const outcome = await listHere(id, here, {
-            platforms: api.listingPlatforms,
-            consent: api.listingConsent,
-            remove: api.removeListingPlatform,
-            pin,
-        });
-        notice.value = listHereNotice(outcome, here);
-        await queryClient.invalidateQueries({ queryKey: S2S_LISTED_ON.of() });
-    } finally {
-        busy.value = undefined;
-    }
+    const current = sandboxScopeGuard();
+    const failed = t(`sandbox.messages.listing.platforms.listHereFailed`, { platform: platformName(here) });
+    let outcome: Awaited<ReturnType<typeof listHere>> | undefined;
+    void run(
+        `here`,
+        async () => {
+            outcome = await listHere(id, here, {
+                platforms: api.listingPlatforms,
+                consent: (platform) => current() ? api.listingConsent(platform) : Promise.reject(new Error(failed)),
+                remove: (host) => current() ? api.removeListingPlatform(host) : Promise.reject(new Error(failed)),
+                pin,
+            });
+            if (current()) {
+                await queryClient.invalidateQueries({ queryKey: S2S_LISTED_ON.of() });
+            }
+            if (outcome.kind !== `pinned` && outcome.kind !== `home`) {
+                throw new Error(failed);
+            }
+            return undefined;
+        },
+        (error) => (outcome && listHereNotice(outcome, here)) ?? noticeFrom(error, failed),
+        S2S_LISTED_ON,
+        t(`sandbox.messages.listing.platforms.listHere`),
+    );
 };
 const remove = (shown: Shown): Promise<boolean> =>
     run(`remove:${shown.platform}`, () => api.removeListingPlatform(platformHost(shown.platform)), t(`sandbox.messages.listing.platforms.removeFailed`, { platform: shown.name }), S2S_LISTED_ON);

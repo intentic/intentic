@@ -8,11 +8,13 @@ import { computed, type MaybeRefOrGetter, toValue } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { attentionOf } from "./owed";
-import { type Detail, type FixRequest, type FixResponse, type Item, type ItemAction, routes, type Snapshot, type WriteRequest } from "./wire";
+import { post } from "./presses";
+import { type Detail, type FixRequest, type FixResponse, type Item, routes, type Snapshot } from "./wire";
 
 /* THE VIEW'S DATA: the backend's snapshot (src/server: the last round of reading the forges joined with the agents on
-   each item), an item read whole when its row opens, and the presses. The badge reads the same snapshot on its own poll
-   from activation, so the tile is live while the view is closed, and a press refreshes both. */
+   each item), an item read whole when its row opens, and the agent press. The badge reads the same snapshot on its own
+   poll from activation, so the tile is live while the view is closed, and a press refreshes both. The writes on the forge
+   are the window's runs (presses.ts), which re-read through `settle`. */
 
 // The backend reads the forges every five minutes and within a minute of a hook; a minute here is only how soon an
 // agent's change of stance shows.
@@ -22,9 +24,6 @@ export const snapshotQuery = () => ({
     queryKey: host().sandbox.key(`forge-inbox`, `snapshot`),
     queryFn: (): Promise<Snapshot> => host().backend.json<Snapshot>(routes.snapshot),
 });
-
-const post = <T>(path: string, body: FixRequest | WriteRequest | undefined): Promise<T> =>
-    host().backend.json<T>(path, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify(body ?? {}) });
 
 // The badge: what the items owe the reader (owed.ts), never cleared by looking.
 const { state: badge, start: startBadge, refresh: refreshBadge } = sandboxPoll<ViewBadge | undefined>({
@@ -60,12 +59,6 @@ export interface FixPress {
     readonly request: FixRequest;
 }
 
-export interface WritePress {
-    readonly item: Item;
-    readonly verb: Exclude<ItemAction, `fix`>;
-    readonly request: WriteRequest;
-}
-
 /** An item read whole, once its row is open; kept while the item has not moved since. */
 export const useDetail = (item: MaybeRefOrGetter<Item>, open: MaybeRefOrGetter<boolean>) => {
     const api = host();
@@ -99,6 +92,7 @@ export function useInbox() {
             onSettled: settle,
         }),
         fix: useMutation({ mutationFn: ({ item, request }: FixPress) => post<FixResponse>(routes.item(item.id, `fix`), request), onSettled: settle }),
-        write: useMutation({ mutationFn: ({ item, verb, request }: WritePress) => post<{ readonly ok: true }>(routes.item(item.id, verb), request), onSettled: settle }),
+        // The snapshot's and the badge's re-read, for a write that outlives the view: the cache it refreshes does too.
+        settle,
     };
 }

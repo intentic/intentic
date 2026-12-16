@@ -342,13 +342,11 @@ export interface IntenticApi {
     readonly views: {
         register(view: ViewRegistration): Disposable;
     };
-    // Custom file viewers (contributes.viewers); the host owns the fetch and open-file lifecycle and
-    // renders the registered component. See ViewerRegistration.
+    // Custom file viewers (contributes.viewers): the host owns the fetch and the open file, and renders the registered component.
     readonly viewers: {
         register(viewer: ViewerRegistration): Disposable;
     };
-    // Per-directory documents (contributes.documents); the extension says which directories it can
-    // explain, the host draws the tree affordance and owns the tab. See DocumentProviderRegistration.
+    // Per-directory documents (contributes.documents): the extension says which directories it explains, the host draws the row and owns the tab.
     readonly documents: {
         register(provider: DocumentProviderRegistration): Disposable;
         // Opens one of this extension's documents for a path with no row of its own (e.g. the workspace root).
@@ -469,8 +467,7 @@ export interface IntenticApi {
         // Shows or hides the panel without focusing a session.
         setOpen(open: boolean): void;
     };
-    // The shell's chat, the way `terminal` is the shell's terminal panel: the extension names a
-    // transcript, the host owns the tab.
+    // The shell's chat, the way `terminal` is the shell's terminal panel: the extension names a transcript, the host owns the tab.
     readonly chat: {
         // Opens (or focuses) the tab for a stored session id. A session the daemon no longer holds opens an
         // empty tab rather than failing.
@@ -532,6 +529,9 @@ export interface IntenticApi {
         }): Promise<PickedModel | undefined>;
     };
     readonly shareLinks: import("./share-links.js").ShareLinksApi; // The host's Share dialog (share-links.ts, 2.69.0).
+    readonly operations: import("./session/operations.js").OperationsApi; // Work that outlives its view, in the editor's ledger (operations.ts, 2.76.0).
+    readonly autosave: import("./session/autosave.js").AutosaveApi; // Saves the host holds and sends, per record (autosave.ts, 2.76.0).
+    readonly notify: import("./session/notify.js").NotifyApi; // The app's receipts, for an outcome no open view can say (notify.ts, 2.76.0).
     // The app's pages, one constructor each, as the editor names them (`links.capabilities()`, `links.agent(id)`,
     // `links.extension("pipelines", undefined, { query: { repo } })`): what `navigate` and `href` take. A link names the
     // page, not its address, so the host draws it in the frame and the sandbox the reader is in, and a page the editor

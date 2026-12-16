@@ -52,6 +52,8 @@ import { FileDiffSchema } from "../schemas/history.js";
 import { OkSchema } from "../schemas/shared.js";
 import { BranchLandingsQuerySchema, BranchLandingsSchema } from "../schemas/git/branch-landings.js";
 import { gitBackupContract } from "./git-backup.contract.js";
+import { gitPushesContract } from "./git-pushes.contract.js";
+import { gitQueuedCommitContract } from "./git-queued-commit.contract.js";
 
 // Per-repo git ops over the workspace repos; `root` is /work, others are discovered under it, and {repo} is the
 // root-relative dir, URL-encoded. Unknown {repo} throws NOT_FOUND, an escaping path throws BAD_REQUEST. `changes` is
@@ -59,6 +61,11 @@ import { gitBackupContract } from "./git-backup.contract.js";
 export const gitContract = {
     // Whether the work is backed up, and the two presses about it (git-backup.contract.ts).
     ...gitBackupContract,
+    // A commit pressed before its message exists, which the sandbox makes once the message is written
+    // (git-queued-commit.contract.ts).
+    ...gitQueuedCommitContract,
+    // Every copy's last push, found again after a reload (git-pushes.contract.ts).
+    ...gitPushesContract,
     branchLandings: procedure
         .route({
             method: "GET",

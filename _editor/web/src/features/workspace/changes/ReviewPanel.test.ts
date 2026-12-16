@@ -6,12 +6,16 @@ import "@intentic/testing/dom";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CommitResult, GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
+import type { QueueCommit, QueuedCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
+import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, ref } from "vue";
 import { workspaceView } from "../../../app/workspaceScope";
 import { queryClient } from "../../../lib/queryPersistence";
+import { rpcKey } from "../../../lib/queryKeys";
+import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { router } from "../../../router";
 import { signalConnection } from "../../../client/sandbox/useSandbox";
 import { registry } from "../../../models/fleet/useAgents-registry";
@@ -44,10 +48,25 @@ const indexRunState = jest.fn(async ({ repo }: { repo: string }): Promise<IndexR
     const hold = holds.shift();
     return hold === undefined ? { ...settled, status: `passed`, result: await commit() } : { ...settled, status: `error`, held: hold };
 });
+// The commits the sandbox holds for a message still being written (git.queuedCommits), as each press leaves them.
+let heldCommits: readonly QueuedCommit[] = [];
+const queueCommit = jest.fn(async ({ origin, repos }: QueueCommit): Promise<QueuedCommit> => {
+    const queued: QueuedCommit = { id: `queued-${heldCommits.length + 1}`, view: {}, origin, repos, queuedAt: 1, state: `waiting` };
+    heldCommits = [...heldCommits.filter((one) => one.state !== `waiting`), queued];
+    return queued;
+});
+const queuedCommits = jest.fn(async () => ({ commits: [...heldCommits] }));
+const dropQueuedCommit = jest.fn(async ({ id }: { id: string }) => {
+    heldCommits = heldCommits.filter((one) => one.id !== id);
+    return { ok: true as const };
+});
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState } }) }));
+jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queuedCommits, dropQueuedCommit } }),
+}));
 
 const { default: ReviewPanel } = await import("./ReviewPanel.vue");
 
@@ -61,7 +80,8 @@ const mount = async (): Promise<HTMLElement> => {
     signalConnection({ kind: `switched`, lastKnownOnline: true });
     const el = document.createElement(`div`);
     document.body.append(el);
-    // The queued commit's runner lives above every route (WorkspaceRuntime), not in the panel: started here the same way.
+    // The queued commit's runner lives above every route (shell/editorRunners.ts), not in the panel: started here in the
+    // root's setup, whose app it takes for the reads it makes later.
     app = createApp({
         setup: () => {
             startQueuedCommits();
@@ -104,6 +124,9 @@ afterEach(() => {
     discard.mockClear();
     commit.mockClear();
     indexRunStart.mockClear();
+    queueCommit.mockClear();
+    dropQueuedCommit.mockClear();
+    heldCommits = [];
     holds.length = 0;
     followedRuns.value = new Map();
     // A lit chip's ask lives at module scope, so one test's click would light the next test's chip.
@@ -611,6 +634,57 @@ it(`files a commit as a ledger run, refuses a second while it runs, and puts it 
     expect(useChanges().press.value).toBeUndefined();
 });
 
+// The box stays editable through a stage-first commit over a large tree, so the reader starts the next message. The panel
+// used to clear the box after its own await, whatever it held by then, and not at all once it had closed.
+describe(`the message a commit clears`, () => {
+    const tree = (staged: number): GitChanges => ({
+        repos: [
+            {
+                repo: `root`,
+                branch: `main`,
+                conflicted: [],
+                staged: Array.from({ length: staged }, (_, index) => ({ path: `f${index}.ts`, status: `modified` as const })),
+                unstaged: [],
+            },
+        ],
+    });
+    const pressHeld = async (): Promise<() => void> => {
+        const el = await mount();
+        await answer(tree(2));
+        commitMessage.value = `fix: both`;
+        await settle();
+        let finish!: () => void;
+        commit.mockImplementationOnce(
+            () =>
+                new Promise<CommitResult>((resolve) => {
+                    finish = () => resolve({ committed: true, changes: tree(0).repos[0] });
+                }),
+        );
+        buttonNamed(el, `Commit`)?.click();
+        await settle();
+        return finish;
+    };
+
+    it(`keeps a message typed while the commit ran: it is the next commit's`, async () => {
+        const finish = await pressHeld();
+        commitMessage.value = `feat: the next one`;
+        finish();
+        await settle();
+        await settle();
+        expect(commitMessage.value).toBe(`feat: the next one`);
+    });
+
+    it(`clears the message it committed with the panel closed before it ended`, async () => {
+        const finish = await pressHeld();
+        panelShown.value = false;
+        await settle();
+        finish();
+        await settle();
+        await settle();
+        expect(commitMessage.value).toBe(``);
+    });
+});
+
 
 test(`the normal Changes panel stages and commits in its selected branch`, async () => {
     const view = { repo: `app`, branch: `feature` } as const;
@@ -746,88 +820,185 @@ it(`merges this tab's own running discard with the daemon's, and ignores a secon
     expect(useChanges().discarding.value).toEqual([]);
 });
 
-// The complaint this answers: under a lit chip Commit sat greyed out for as long as a model took to write the message,
-// though the reader had already decided to commit whatever it wrote. The press now queues, and the commit goes once the
-// message lands in the box; the same press, before then, takes it back.
-it(`queues a Commit pressed while the lit chip's message is written, and commits with it once it lands`, async () => {
-    const el = await mount();
-    const tree = (staged: boolean): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
-                unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
+// A sandbox from before it held the queue: this window keeps it, and its runner commits.
+// compat(daemon<1.454.0): the git.queueCommit route
+describe(`in a sandbox that does not hold the queue`, () => {
+    const holding = new Set([`git.queueCommit`, `git.queuedCommits`, `git.dropQueuedCommit`]);
+    beforeEach(() => setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !holding.has(name))));
+    afterEach(() => setDaemonRoutes(undefined));
+
+    // The complaint this answers: under a lit chip Commit sat greyed out for as long as a model took to write the message,
+    // though the reader had already decided to commit whatever it wrote. The press now queues, and the commit goes once the
+    // message lands in the box; the same press, before then, takes it back.
+    it(`queues a Commit pressed while the lit chip's message is written, and commits with it once it lands`, async () => {
+        const el = await mount();
+        const tree = (staged: boolean): GitChanges => ({
+            repos: [
+                {
+                    repo: `root`,
+                    branch: `main`,
+                    conflicted: [],
+                    staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
+                    unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
+                    origins: { "agent.ts": [`a1`] },
+                },
+            ],
+            originAgents: { a1: { title: TITLE, provider: `claude` } },
+        });
+        const writing = { startedAt: Date.now(), steps: [] };
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+        await answer(tree(false));
+        chip(TITLE)?.click();
+        await settle();
+        await answer(tree(true));
+
+        const press = (): HTMLButtonElement | undefined => buttonNamed(el, `Commit 1`) ?? buttonNamed(el, `Queued`);
+        expect(commitMessage.value).toBe(``);
+        expect(press()?.disabled).toBe(false);
+        press()?.click();
+        await settle();
+        expect(press()?.textContent).toContain(`Queued`);
+        expect(el.textContent).toContain(`Commits as soon as the message is written`);
+        expect(indexRunStart).not.toHaveBeenCalled();
+
+        // Pressed again it is taken back, and pressed once more it queues again.
+        press()?.click();
+        await settle();
+        expect(press()?.textContent).toContain(`Commit`);
+        expect(el.textContent).not.toContain(`Commits as soon as the message is written`);
+        press()?.click();
+        await settle();
+
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+        await settle();
+        expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
     });
+
+    // The complaint this answers: queued, then off to the board, and the commit never went: the watch that fired it lived in
+    // the panel and went with it, so the rail kept counting the files until the reader came back to the view.
+    it(`commits a queued Commit once its message lands, with the Changes panel no longer open`, async () => {
+        const el = await mount();
+        const staged: GitChanges = {
+            repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
+            originAgents: { a1: { title: TITLE, provider: `claude` } },
+        };
+        const writing = { startedAt: Date.now(), steps: [] };
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+        await answer(staged);
+        chip(TITLE)?.click();
+        await settle();
+        await answer(staged);
+        buttonNamed(el, `Commit 1`)?.click();
+        await settle();
+        expect(buttonNamed(el, `Queued`)?.textContent).toContain(`Queued`);
+
+        panelShown.value = false;
+        await settle();
+        expect(el.textContent).not.toContain(`Queued`);
+
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+        await settle();
+        expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
+    });
+
+    it(`drops a queued Commit when the reader types their own message, and says so when the draft ends with none`, async () => {
+        const el = await mount();
+        const staged: GitChanges = {
+            repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
+            originAgents: { a1: { title: TITLE, provider: `claude` } },
+        };
+        const writing = { startedAt: Date.now(), steps: [] };
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+        await answer(staged);
+        chip(TITLE)?.click();
+        await settle();
+        await answer(staged);
+        buttonNamed(el, `Commit 1`)?.click();
+        await settle();
+
+        commitMessage.value = `my own words`;
+        await settle();
+        expect(buttonNamed(el, `Queued`)).toBeUndefined();
+        expect(indexRunStart).not.toHaveBeenCalled();
+
+        commitMessage.value = ``;
+        await settle();
+        buttonNamed(el, `Commit 1`)?.click();
+        await settle();
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
+        await settle();
+        expect(buttonNamed(el, `Queued`)).toBeUndefined();
+        expect(el.textContent).toContain(`No message was written, so nothing was committed.`);
+        expect(indexRunStart).not.toHaveBeenCalled();
+    });
+});
+
+// The queue used to be this window's: a reload, a second window or another device never saw it, and it went with the
+// window. The sandbox keeps it now and commits when the message lands, whoever is looking: the press records it there,
+// and "Queued" and its Cancel read the sandbox's list.
+it(`queues a Commit pressed while the lit chip's message is written with the sandbox, which commits it`, async () => {
+    const el = await mount();
+    const staged: GitChanges = {
+        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
+        originAgents: { a1: { title: TITLE, provider: `claude` } },
+    };
     const writing = { startedAt: Date.now(), steps: [] };
     registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
-    await answer(tree(false));
+    await answer(staged);
     chip(TITLE)?.click();
     await settle();
-    await answer(tree(true));
+    await answer(staged);
 
     const press = (): HTMLButtonElement | undefined => buttonNamed(el, `Commit 1`) ?? buttonNamed(el, `Queued`);
-    expect(commitMessage.value).toBe(``);
-    expect(press()?.disabled).toBe(false);
     press()?.click();
     await settle();
+    expect(queueCommit).toHaveBeenCalledWith({ origin: `a1`, repos: [`root`] }, { context: { at: undefined, gitView: {} } });
     expect(press()?.textContent).toContain(`Queued`);
     expect(el.textContent).toContain(`Commits as soon as the message is written`);
-    expect(indexRunStart).not.toHaveBeenCalled();
 
-    // Pressed again it is taken back, and pressed once more it queues again.
+    // Pressed again it is taken back in the sandbox, and pressed once more it queues there again.
     press()?.click();
     await settle();
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` }, { context: { at: undefined } });
     expect(press()?.textContent).toContain(`Commit`);
-    expect(el.textContent).not.toContain(`Commits as soon as the message is written`);
     press()?.click();
     await settle();
+    expect(buttonNamed(el, `Queued`)?.textContent).toContain(`Queued`);
 
+    // The message lands: the sandbox commits, not this window.
     registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
     await settle();
-    expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
+    expect(indexRunStart).not.toHaveBeenCalled();
 });
 
-// The complaint this answers: queued, then off to the board, and the commit never went: the watch that fired it lived in
-// the panel and went with it, so the rail kept counting the files until the reader came back to the view.
-it(`commits a queued Commit once its message lands, with the Changes panel no longer open`, async () => {
+// How a commit the sandbox held ended is said in the window of whoever pressed it, even one opened after it ended: a
+// commit leaves the box as the panel's own commit does, and a refusal says why on the panel's line, then is put away.
+it(`clears the box after a commit the sandbox made, and says on the panel's line why it refused one`, async () => {
+    const el = await mount();
+    await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `a.ts`, status: `modified` }], unstaged: [] }] });
+    commitMessage.value = `fix: turn cleanup`;
+    const ended = { view: {}, origin: `a1`, repos: [`root`], queuedAt: 1, settledAt: 2 };
+
+    queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...ended, id: `queued-1`, state: `committed`, message: `fix: turn cleanup` }]);
+    await settle();
+    expect(commitMessage.value).toBe(``);
+    expect(dropQueuedCommit).not.toHaveBeenCalled();
+
+    queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...ended, id: `queued-2`, state: `refused`, why: `conflicts` }]);
+    await settle();
+    expect(el.textContent).toContain(`Resolve the conflicts first: git cannot commit while a path is unmerged.`);
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-2` }, { context: { at: undefined } });
+});
+
+// Only this window knows the reader typed over the box since the press: it takes the sandbox's queue back, and a queue the
+// sandbox withdrew because the drafting ended with no message is said on the panel's line, as the window's own queue was.
+it(`takes a queue back from the sandbox when the reader types their own message, and says so when it was withdrawn unwritten`, async () => {
     const el = await mount();
     const staged: GitChanges = {
         repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
         originAgents: { a1: { title: TITLE, provider: `claude` } },
     };
-    const writing = { startedAt: Date.now(), steps: [] };
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
-    await answer(staged);
-    chip(TITLE)?.click();
-    await settle();
-    await answer(staged);
-    buttonNamed(el, `Commit 1`)?.click();
-    await settle();
-    expect(buttonNamed(el, `Queued`)).toBeDefined();
-
-    panelShown.value = false;
-    await settle();
-    expect(el.textContent).not.toContain(`Queued`);
-
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
-    await settle();
-    expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
-});
-
-it(`drops a queued Commit when the reader types their own message, and says so when the draft ends with none`, async () => {
-    const el = await mount();
-    const staged: GitChanges = {
-        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    };
-    const writing = { startedAt: Date.now(), steps: [] };
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: { startedAt: Date.now(), steps: [] } }];
     await answer(staged);
     chip(TITLE)?.click();
     await settle();
@@ -837,16 +1008,16 @@ it(`drops a queued Commit when the reader types their own message, and says so w
 
     commitMessage.value = `my own words`;
     await settle();
+    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` }, { context: { at: undefined } });
     expect(buttonNamed(el, `Queued`)).toBeUndefined();
-    expect(indexRunStart).not.toHaveBeenCalled();
 
     commitMessage.value = ``;
     await settle();
     buttonNamed(el, `Commit 1`)?.click();
     await settle();
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
+    expect(buttonNamed(el, `Queued`)?.textContent).toContain(`Queued`);
+    queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ id: `queued-1`, view: {}, origin: `a1`, repos: [`root`], queuedAt: 1, state: `withdrawn`, why: `unwritten`, settledAt: 2 }]);
     await settle();
     expect(buttonNamed(el, `Queued`)).toBeUndefined();
     expect(el.textContent).toContain(`No message was written, so nothing was committed.`);
-    expect(indexRunStart).not.toHaveBeenCalled();
 });

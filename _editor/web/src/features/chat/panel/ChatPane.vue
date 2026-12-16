@@ -16,7 +16,6 @@ import { useDriveRefusal } from "../session/driveRefusal";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useAudience } from "../../../app/useAudience";
 import { useChatAttachments } from "../drafts/useChatAttachments";
-import { useQueuedAttachments } from "../drafts/pendingAttachments";
 import { useComposerVoice, voiceOffered } from "../composer/voice/useComposerVoice";
 import { useVoiceTalk } from "../voice/useVoiceTalk";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
@@ -57,6 +56,8 @@ import ChatAttachmentStrip from "../composer/ChatAttachmentStrip.vue";
 import ChatMentionPopover from "../composer/ChatMentionPopover.vue";
 import ChatModelPicker from "../models/ChatModelPicker.vue";
 import ChatModeMenu from "../models/run-settings/ChatModeMenu.vue";
+import { moveHereKey } from "../session/chatPresses";
+import { operationAt } from "../../../workbench/operations/operations";
 import ChatPlacementMenu from "./ChatPlacementMenu.vue";
 import ChatFleetSuggestion from "./fleet/ChatFleetSuggestion.vue";
 import ChatPaneNotices from "./ChatPaneNotices.vue";
@@ -135,6 +136,8 @@ const footer = ref<HTMLElement | null>(null);
 // The pill anchors the model panel, so a popped-out window's overlay still lands on it.
 const modelPill = ref<InstanceType<typeof ComposerModelPill>>();
 const modePill = ref<HTMLElement>();
+// Only the menu can show the full refusal. Reading here leaves the receipt for a move that ends with the menu closed.
+const placementMove = computed(() => operationAt(moveHereKey(props.conversation.conversationId)));
 const placementPill = ref<HTMLElement>();
 const runThroughPill = ref<HTMLElement>();
 const rolePill = ref<HTMLElement>();
@@ -275,8 +278,6 @@ watch(laterOpen, (open) => {
 // Files staged for the next turn; bytes go to the conversation's own box and path.
 const staging = useChatAttachments({ attachments, reachable, connected, at: conversationBox });
 const { dragDepth } = staging;
-// Files handed to this chat from outside its composer (the desktop app's "Ask an agent about this"), staged like a drop.
-useQueuedAttachments({ conversationId: () => props.conversation.conversationId, reachable: () => reachable.value, attach: staging.attach });
 
 // The chip offering the file the user is looking at, only for a conversation running where that file lives.
 const editorContextChip = useEditorContextChip(() => draft.value);
@@ -419,7 +420,7 @@ const { sendAt, sendNow } = useSendCaret({ conversation: () => props.conversatio
 // Hands-free voice: the mic, and what the pause does; below the send, since the pause is the send.
 // Words heard while a card waits answer the card, said out loud by the talking half below (useVoiceTalk).
 const voice = useComposerVoice({
-    draft,
+    draft: props.conversation.draft,
     reachable,
     manages: canShip,
     grew: grow,
@@ -447,7 +448,11 @@ const {
     toggle: toggleVoice,
 } = voice;
 // Leaving exits hands-free, so a mic isn't left recording a pane nobody's looking at; the draft is untouched.
-watch([() => props.conversation, () => props.focused], voice.quit);
+watch(() => props.focused, (focused) => {
+    if (!focused) {
+        voice.leave();
+    }
+});
 
 const popovers = useComposerPopovers({
     view: paneView,
@@ -489,6 +494,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
     grow,
     send: composerSend,
 });
+const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 </script>
 
 <!-- Everything the panel's chat list is not; carries the @container so composer density keys off this pane's own share of the width, not the panel's. -->
@@ -749,7 +755,9 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                                 :aria-expanded="placementOpen"
                                                 :aria-label="t(`chat.words.whereRuns`)"
                                             >
-                                                <Icon :name="remote ? `boxes` : `desktop`" class="text-2xs text-link" />
+                                                <Icon v-if="placementMove?.state === 'running'" name="spinner" spin class="text-2xs text-link" />
+                                                <Icon v-else-if="placementMove?.failure" name="exclamation-triangle" class="text-2xs text-danger" />
+                                                <Icon v-else :name="remote ? `boxes` : `desktop`" class="text-2xs text-link" />
                                                 <span class="@max-lg:hidden">{{ placementLabel }}</span>
                                                 <Icon name="chevron-down" class="text-2xs text-subtle @max-lg:hidden" />
                                             </button>
@@ -1030,7 +1038,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
         </ResponsiveOverlay>
         <!-- The send's caret: when else it goes. Around a spent allowance, first the ways that make room and send at once; then
              an hour, a day or another agent's land, each of which sends it booked for then (ComposerSendLater). -->
-        <ResponsiveOverlay v-model="laterOpen" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
+        <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="sendCaret" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
             <ComposerSendSooner
                 v-if="hasWays"
                 :can-send="canSend"
@@ -1042,7 +1050,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                 @fallback="sendOnFallback()"
                 @reset="resetAndSend()"
             />
-            <ComposerSendLater
+            <ComposerSendLater ref="laterPanel"
                 v-if="laterShown"
                 :conversation="conversation"
                 :picked="conversation.sendLater.value"

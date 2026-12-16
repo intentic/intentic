@@ -1,6 +1,8 @@
 import { resetSandboxScope } from "@intentic/extension-api";
-import { REQUEST_ID_HEADER } from "@intentic/sandbox-contract/protocol/headers";
+import { REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints } from "@intentic/sandbox-contract";
+import { RoleConflictSchema } from "@intentic/sandbox-contract/schemas/roles";
+import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
@@ -192,6 +194,22 @@ it(`reads a refusal in the daemon's own words, carrying its status`, async () =>
     expect(failure).toMatchObject({ status: 409, message: `This agent is running a turn.` });
 });
 
+// A refusal the contract declares carries a record (a stale write's current copy, schemas/revisions.ts): kept whole, for
+// the caller that declared it to parse.
+it(`keeps what a declared refusal carries beside its words`, async () => {
+    const current = { id: `work`, capabilities: [], revision: `r2` };
+    stubGlobal(
+        `fetch`,
+        jest.fn(async () =>
+            json(409, { defined: true, code: `CONFLICT`, status: 409, message: `this role changed since it was read`, data: { reason: `stale`, current } }),
+        ),
+    );
+    const failure = await sandboxRpc.roles.save({ id: `work`, capabilities: [], revision: `r1` }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SandboxHttpError);
+    expect(failure).toMatchObject({ status: 409, message: `this role changed since it was read`, data: { reason: `stale`, current } });
+    expect(staleRefusal(RoleConflictSchema).parse(failure).data.current).toEqual(current);
+});
+
 // An extension calls through its own gated client (extension-host/apiImpl.ts), and reads what comes back as the app does.
 it(`gives an extension's gated client the app's reading of an answer and a refusal`, async () => {
     stubGlobal(
@@ -341,6 +359,20 @@ it(`never sends the correlation header to another box, whose support this daemon
     resetSandboxScope();
 });
 
+// A run's record named on the request doing its work (operationRun.ts `report.undertaking`), from the app's own client
+// and an extension's alike, which hands it in a context its own types know nothing of (extension-api `recordedCall`).
+it(`names a run's record on the call that does its work, and on no other`, async () => {
+    const fetchMock = jest.fn(async (_request: Request) => json(200, {}));
+    stubGlobal(`fetch`, fetchMock);
+    await sandboxRpc.settings.get(undefined, { context: { undertaking: `lease-1` } });
+    const recorded = { context: { undertaking: `lease-2` } };
+    await gatedSandboxRpc(() => undefined).settings.get(undefined, recorded);
+    await sandboxRpc.settings.get(undefined, { context: { undertaking: undefined } });
+    await sandboxRpc.settings.get();
+    expect(fetchMock.mock.calls.map(([request]) => request.headers.get(UNDERTAKING_HEADER))).toEqual([`lease-1`, `lease-2`, null, null]);
+    resetSandboxScope();
+});
+
 // A scope of the active sandbox names its id (scope/useSandboxScope.ts): the same call as one naming none, so its refusal
 // gets this daemon's reading and it carries the correlation header.
 it(`treats a call aimed at the active sandbox by its id as a call to it`, async () => {
@@ -382,6 +414,9 @@ it(`lifts the headers deadline only for a call that says its answer takes as lon
     );
     const timeout = jest.spyOn(AbortSignal, `timeout`);
     await sandboxRpc.settings.get(undefined, { context: { deadline: false } });
+    expect(timeout).not.toHaveBeenCalled();
+    // A call naming the record whose work it does says so too: the daemon serves it to its end.
+    await sandboxRpc.settings.get(undefined, { context: { undertaking: `lease-1` } });
     expect(timeout).not.toHaveBeenCalled();
     await sandboxRpc.settings.get();
     expect(timeout).toHaveBeenCalledWith(45_000);

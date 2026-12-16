@@ -10,6 +10,7 @@ import type { AccessProfile, AccessProfileEntry } from "@intentic/sandbox-contra
 import type { Service } from "@intentic/sandbox-contract/schemas/services";
 import type { AccessProfiles } from "../auth/principals/access-profiles-store.js";
 import type { ServicesStore } from "../auth/principals/services-store.js";
+import { holdsAt, revisionOf } from "../store/record-revision.js";
 
 // In-memory stores, one real implementation per persistence seam the routes and the turn read, so a suite can seed
 // state and read back what a route wrote without touching the filesystem. A store a slice holds lives beside that
@@ -18,12 +19,18 @@ import type { ServicesStore } from "../auth/principals/services-store.js";
 // An in-memory roles store, the sandbox's named roles, without the fs.
 export const memoryRolesStore = (initial: Role[] = []): RolesStore => {
     let roles = [...initial];
+    const upsertAt = async (role: Role, base: string | undefined): Promise<string> => {
+        holdsAt(roles.find((existing) => existing.id === role.id), base);
+        roles = [...roles.filter((existing) => existing.id !== role.id), role];
+        return revisionOf(role);
+    };
     return {
         list: async () => roles,
         get: async (id) => roles.find((role) => role.id === id),
         upsert: async (role) => {
-            roles = [...roles.filter((existing) => existing.id !== role.id), role];
+            await upsertAt(role, undefined);
         },
+        upsertAt,
         remove: async (id) => {
             const next = roles.filter((role) => role.id !== id);
             const existed = next.length !== roles.length;
@@ -81,12 +88,18 @@ export const memoryAccessProfiles = (initial: AccessProfile[] = [], org: AccessP
 // areas, so every caller reaches the whole tree exactly as before areas existed.
 export const memoryAreasStore = (initial: Area[] = []): AreasStore => {
     let areas = [...initial];
+    const upsertAt = async (area: Area, base: string | undefined): Promise<string> => {
+        holdsAt(areas.find((existing) => existing.id === area.id), base);
+        areas = [...areas.filter((existing) => existing.id !== area.id), area];
+        return revisionOf(area);
+    };
     return {
         list: async () => areas,
         get: async (id) => areas.find((area) => area.id === id),
         upsert: async (area) => {
-            areas = [...areas.filter((existing) => existing.id !== area.id), area];
+            await upsertAt(area, undefined);
         },
+        upsertAt,
         remove: async (id) => {
             const next = areas.filter((area) => area.id !== id);
             const existed = next.length !== areas.length;
@@ -101,7 +114,8 @@ export const memoryMembersStore = (initial: Member[] = []): MembersStore => {
     let members = [...initial];
     return {
         list: async () => members,
-        add: async (email, grant) => {
+        add: async (email, grant, base) => {
+            holdsAt(members.find((member) => member.email === email), base);
             members = [...members.filter((member) => member.email !== email), memberRow(email, grant)];
         },
         remove: async (email) => {

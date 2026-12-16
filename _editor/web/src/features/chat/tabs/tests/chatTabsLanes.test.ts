@@ -265,6 +265,17 @@ const openEveryLane = async (el: HTMLElement): Promise<void> => {
     expect(lanesOnScreen(el)).toEqual([`Attention`, `Active`, `Finished`]);
 };
 
+it(`still closes the pressed lane when the list disappears during the sweep`, async () => {
+    seed();
+    const el = await mountList();
+    await openEveryLane(el);
+    clearButton(el, `Active`)?.click();
+    app?.unmount();
+    app = undefined;
+    await settle();
+    expect(useChat().conversations.value.map((chat) => chat.conversationId).sort()).toEqual([`done`, `waiting`]);
+});
+
 it(`clears the Attention lane from its header, leaving the other lanes standing`, async () => {
     seed();
     const el = await mountList();

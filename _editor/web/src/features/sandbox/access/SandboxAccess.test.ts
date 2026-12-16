@@ -17,6 +17,8 @@ import { formatDate } from "@intentic/ui/format";
 import { z } from "zod";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+import type { JsonObject } from "@intentic/sandbox-contract/protocol/tool-schemas/json";
 
 type StandingConversation = StandingGrants["conversations"][number];
 
@@ -987,6 +989,69 @@ it(`keeps what another manager changed in an open person's access when this pane
             manages: [],
         },
     ]);
+});
+
+// A grant names the revision of the row the panel's draft stands on. The daemon refuses one made from a row since
+// replaced with the row as it now stands (409, as the raw route answers it); the draft is moved onto that row and sent
+// once more, naming it, and the next grant names the revision that one left.
+const refusingOnceAsStale = (current: JsonObject): void => {
+    let refused = false;
+    sandboxJson.mockImplementation(async (path: unknown, init?: unknown) => {
+        // SAFETY: sandboxRaw calls sandboxJson as (path, init), and a POST's init carries its JSON body as a string.
+        const sent = init as { method?: string; body?: string } | undefined;
+        if (path === `/members` && sent?.method === `POST`) {
+            if (!refused) {
+                refused = true;
+                throw new SandboxHttpError(409, `their access changed since it was read`, {}, { reason: `stale`, current });
+            }
+            // The row the grant makes, as the daemon stores one: every AI account and every credential as no list at all.
+            // SAFETY: the body is the grant useRosterWrites sent, a JSON object.
+            const { revision: _named, credentials, aiAccounts, ...row } = JSON.parse(sent.body ?? `{}`) as Record<string, unknown>;
+            const kept = Object.entries({ credentials, aiAccounts }).filter(([, value]) => value !== `all`);
+            daemonMembers.mockReturnValue([{ ...row, ...Object.fromEntries(kept), revision: `r3` }]);
+        }
+        return path === `/members` ? { members: daemonMembers() } : quiet(path);
+    });
+};
+
+it(`moves a grant refused as made from a replaced row onto the row as stored, and sends it once more`, async () => {
+    withMember(`collaborator`, { areas: [`support`], revision: `r1` });
+    refusingOnceAsStale({ email: `guest@example.com`, tier: `collaborator`, areas: [`support`], credentials: { capabilities: [`github`], secrets: [] }, revision: `r2` });
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+
+    [...(panel()?.querySelectorAll<HTMLInputElement>(`input[role="switch"]`) ?? [])].at(-1)?.click();
+    await autosaved();
+    await waitFor(() => expect(grantsSent()).toHaveLength(2));
+
+    const mine = { email: `guest@example.com`, tier: `collaborator`, emailSignIn: true, agents: `run`, areas: [`support`], aiAccounts: `all`, manages: [] };
+    expect(grantsSent()).toEqual([
+        { ...mine, credentials: `all`, revision: `r1` },
+        { ...mine, credentials: { capabilities: [`github`], secrets: [] }, revision: `r2` },
+    ]);
+    expect(shown()).not.toContain(`changed elsewhere`);
+
+    [...(panel()?.querySelectorAll<HTMLInputElement>(`input[role="switch"]`) ?? [])].at(-1)?.click();
+    await autosaved();
+    await waitFor(() => expect(grantsSent()).toHaveLength(3));
+    expect(grantsSent()[2]).toMatchObject({ emailSignIn: false, credentials: { capabilities: [`github`], secrets: [] }, revision: `r3` });
+});
+
+// An answer the reader changed that another manager changed too keeps the reader's, and is the one thing the panel says.
+it(`says which of a person's answers changed elsewhere too`, async () => {
+    withMember(`collaborator`, { revision: `r1` });
+    refusingOnceAsStale({ email: `guest@example.com`, tier: `collaborator`, agents: `home`, revision: `r2` });
+    setTier.mockResolvedValue({ members: [accepted(`viewer`)] });
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+
+    await tab(`Off`, part(`Agents`));
+    await autosaved();
+    await waitFor(() => expect(grantsSent()).toHaveLength(2));
+    expect(grantsSent()[1]).toMatchObject({ agents: `off`, revision: `r2` });
+    await waitFor(() => expect(panel()?.textContent).toContain(`Also changed elsewhere: Agents. Your version was saved.`));
 });
 
 /* THE PARTS: People opens first, every other part is a tab and an address, and the links made before the parts had names

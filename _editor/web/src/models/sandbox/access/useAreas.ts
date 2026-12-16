@@ -1,4 +1,5 @@
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
+import type { AreasList, AreaWrite } from "@intentic/sandbox-contract/schemas/areas";
+import type { Saved } from "@intentic/sandbox-contract/schemas/revisions";
 import { mapLoaded } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, type MaybeRefOrGetter } from "vue";
@@ -21,9 +22,10 @@ export function useAreas(enabled?: MaybeRefOrGetter<boolean>) {
 
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`areas.list`) });
 
-    // Upsert by id: saving an existing id edits that area, and everyone holding it moves with it.
+    // Upsert by id: saving an existing id edits that area, and everyone holding it moves with it. One naming the revision
+    // it was read at is refused, carrying the area as it now stands, when the area moved since (schemas/revisions.ts).
     const save = useMutation({
-        mutationFn: (area: Area) => sandboxRpc.areas.save(area),
+        mutationFn: (area: AreaWrite): Promise<Saved> => sandboxRpc.areas.save(area),
         onSuccess: invalidate,
     });
     const remove = useMutation({
@@ -31,7 +33,8 @@ export function useAreas(enabled?: MaybeRefOrGetter<boolean>) {
         onSuccess: invalidate,
     });
 
-    const areas = computed<Area[]>(() => query.data.value?.areas ?? []);
+    // Each at the revision it was listed at, which a save made from it names.
+    const areas = computed<AreasList[`areas`]>(() => query.data.value?.areas ?? []);
     return {
         areas,
         // An area is named on screen the way it is named everywhere else; an id with no area behind it reads as

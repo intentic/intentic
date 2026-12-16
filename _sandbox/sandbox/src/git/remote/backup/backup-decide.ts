@@ -189,7 +189,16 @@ export const pushPressed = async (engine: Engine, repo: string, dir: string, opt
         touch(engine, repo);
         return { status: "started" };
     }
-    const outcome = await sendBackup(sendDepsOf(engine, settings), { repo, dir, branch, publish: ends.publish, from: ends.from, to: ends.to, by: options.by });
+    const outcome = await sendBackup(sendDepsOf(engine, settings), {
+        repo,
+        dir,
+        branch,
+        publish: ends.publish,
+        from: ends.from,
+        to: ends.to,
+        by: options.by,
+        sentBy: options.sentBy,
+    });
     if (outcome.status === "held") {
         engine.problems.meet(repo, gateProblem(outcome.problem), "gate", ends.to, key);
     }

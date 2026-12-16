@@ -1,5 +1,7 @@
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
-import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, AutomationSchema, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
+import type { AutomationConflict } from "@intentic/sandbox-contract/schemas/automation-revisions";
+import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { automationsContract } from "@intentic/sandbox-contract/contracts/automations.contract";
 import type { Zone } from "@intentic/sandbox-contract/time/zone";
 import { implement, ORPCError } from "@orpc/server";
@@ -14,7 +16,9 @@ import { reconcileListenerProcesses } from "../extensions/extension-processes.js
 import { automationCatalog } from "./catalog.js";
 import { doorOf, refuseInvalidAutomation, refusePastEnd, refusePastMoment, saveAutomation, switchedAutomation } from "./automation-save.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
-import type { AutomationRecord } from "./automations-store.js";
+import { type AutomationRecord, automationRevision } from "./automations-store.js";
+import { StaleRevision, staleCurrent } from "../store/record-revision.js";
+import { opt } from "../opt.js";
 import { nextRunOf, sandboxZone } from "./schedule-zone.js";
 import { declineHeldWake, withdrawApprovalPush } from "./held-wake-answers.js";
 import { HeldWakeNotApproved } from "./held-wakes-store.js";
@@ -33,7 +37,7 @@ import { noteUsage } from "../product-usage/usage-tally.js";
 const listed = async (services: Services, automation: AutomationRecord, operator: boolean, sandbox: Zone, keyed: ReadonlySet<string>): Promise<AutomationSummary> => {
     const nextRun = nextRunOf(automation, sandbox);
     const door = doorOf(automation, keyed);
-    const summary: AutomationSummary = { ...automation, ...(nextRun !== undefined ? { nextRun } : {}) };
+    const summary: AutomationSummary = { ...automation, revision: automationRevision(automation), ...(nextRun !== undefined ? { nextRun } : {}) };
     if (!operator || door === undefined) {
         return summary;
     }
@@ -49,6 +53,19 @@ const listed = async (services: Services, automation: AutomationRecord, operator
 // (held-wakes-store.ts), so a restart in between still runs it.
 const approveAndRelease = async (services: Services, id: string, by: string | undefined) =>
     (await services.heldWakes.approve(id, by)) ? services.heldWakes.release(id, (wake) => recordHeldWake(services, wake)) : undefined;
+
+// Saved from the revision the automation was read at, when the save names one (schemas/revisions.ts): one that moved
+// since (another window's edit, the sandbox switching it off) is refused with how it stands now.
+const savedAt = async (services: Services, automation: Automation, by: string | undefined, base: string | undefined, conflict: (refusal: { data: AutomationConflict }) => Error): Promise<string> => {
+    try {
+        return await saveAutomation(services, automation, by, base);
+    } catch (error) {
+        if (error instanceof StaleRevision) {
+            throw conflict({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, AutomationSchema)) } });
+        }
+        throw error;
+    }
+};
 
 // The automations manifest routes. `upsert` validates the cron with the scheduler's own parser, so what's accepted here
 // is exactly what will fire.
@@ -73,12 +90,12 @@ export const createAutomationsRoutes = (services: Services) => {
         }),
         // Who has written to a source, admitted or not; the picker offers these by name and stores the id.
         senders: i.senders.handler(async ({ input }) => ({ senders: await services.senders.list(input.provider) })),
-        upsert: i.upsert.handler(async ({ input, context }) => {
+        upsert: i.upsert.handler(async ({ input: { revision: base, ...input }, context, errors }) => {
             // An extension's own token saves as that extension (automation-save.ts, its own target), never a person.
             const extension = await callingExtensionIdentity(services, (name) => context.headers.get(name));
             await refuseInvalidAutomation(services, input, { extension });
-            await saveAutomation(services, input, extension === undefined ? context.identity?.email : `extension:${extension}`);
-            return { ok: true } as const;
+            const revision = await savedAt(services, input, extension === undefined ? context.identity?.email : `extension:${extension}`, base, errors.CONFLICT);
+            return { ok: true as const, revision };
         }),
         setEnabled: i.setEnabled.handler(async ({ input }) => {
             const existing = await services.automations.get(input.id);

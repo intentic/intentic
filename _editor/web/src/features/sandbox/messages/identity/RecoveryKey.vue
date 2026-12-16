@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { S2S_RECOVERY_SECRET_PREFIX, type S2sMe, type S2sRecoveryMinted } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_RECOVERY_SECRET_PREFIX, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, ConfirmDialog, CopyButton, Notice, Row, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ref, shallowRef } from "vue";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { identityChanged } from "../../../../models/messages/useMessages";
-import { useIdentityWrite } from "./useIdentityWrite";
+import { ref } from "vue";
+import { useRecovery } from "./useIdentityWrite";
 
 // THE RECOVERY KEY, the owner's alone, as rows of the Security section: whether one is kept and what it is worth to keep
 // one, made on request with its secret shown this once to go off the sandbox (only its fingerprint is published); and
@@ -15,22 +13,11 @@ import { useIdentityWrite } from "./useIdentityWrite";
 const props = defineProps<{ me: S2sMe }>();
 
 const t = useT();
-const api = useMessagesApi();
-const { busy, notice, run } = useIdentityWrite();
-
-const minted = shallowRef<S2sRecoveryMinted>();
+const { busy, notice, minted, mint: issue, recover: restore } = useRecovery();
 const replacing = ref(false);
-const mint = async (): Promise<void> => {
+const mint = (): void => {
     replacing.value = false;
-    await run(
-        `mint`,
-        async () => {
-            minted.value = await api.mintRecovery();
-            await identityChanged();
-            return undefined;
-        },
-        t(`sandbox.messages.recovery.mintFailed`),
-    );
+    void issue();
 };
 const ask = (): void => {
     if (props.me.recovery) {
@@ -45,7 +32,7 @@ const confirmRecover = ref(false);
 const secret = ref(``);
 const recover = async (): Promise<void> => {
     const pasted = secret.value.trim();
-    if (pasted !== `` && (await run(`recover`, () => api.recover(pasted), t(`sandbox.messages.recovery.recoverFailed`)))) {
+    if (pasted !== `` && (await restore(pasted))) {
         secret.value = ``;
         recovering.value = false;
     }

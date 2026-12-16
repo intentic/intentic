@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import type { AutomationSummary, AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
+import { AutomationSchema, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
 import { Button, Icon, Notice, noticeOf } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import type { AvailableSource } from "./catalog";
 import AutomationFields from "./AutomationFields.vue";
-import { useAutomations, useSandboxZone } from "./useAutomations";
+import { useSandboxZone } from "./useAutomations";
 import { useAutomationForm } from "./useAutomationForm";
+import { formChange, SandboxSwitched } from "./properties/automationWrites";
+import { useAutomationWrites } from "./properties/useAutomationPatch";
 import { onSendKey } from "./sendKey";
 import { t } from "./i18n.js";
 
 // One automation's edit form, wherever it opens: in its row's drawer on the list, and in the card above the calendar.
 // Loaded fresh on mount, discarded on Cancel, never half-typed against what the list shows as saved. No save-as-you-type:
-// a half-typed Visitor chat would turn visitors away mid-keystroke.
+// a half-typed Visitor chat would turn visitors away mid-keystroke. Its save is a change like any one setting's, in the
+// same turn order (properties/automationWrites.ts): what it changed, made to the automation as it is stored by then, so a
+// setting changed elsewhere while the form was open stays.
 
 const props = defineProps<{
     automation: AutomationSummary;
@@ -29,9 +33,11 @@ const form = useAutomationForm(
     useSandboxZone(),
 );
 form.load(props.automation);
+// The copy the form opened on, which its save is measured against.
+const loaded = AutomationSchema.parse(props.automation);
 
-const { save } = useAutomations();
-const saving = computed(() => save.isPending.value);
+const write = useAutomationWrites();
+const saving = ref(false);
 const error = ref<string | undefined>(undefined);
 
 const submit = async (): Promise<void> => {
@@ -40,11 +46,14 @@ const submit = async (): Promise<void> => {
         return;
     }
     error.value = undefined;
+    saving.value = true;
     try {
-        await save.mutateAsync(form.build());
+        await write(loaded.id, formChange(loaded, form.build()));
         emit(`done`);
     } catch (err) {
-        error.value = err instanceof Error ? err.message : t(`automationRow.couldntSave`);
+        error.value = err instanceof Error && !(err instanceof SandboxSwitched) ? err.message : t(`automationRow.couldntSave`);
+    } finally {
+        saving.value = false;
     }
 };
 const sendFromField = onSendKey(submit);

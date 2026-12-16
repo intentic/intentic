@@ -3,7 +3,7 @@ import "@intentic/testing/dom";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { effectScope, nextTick, ref } from "vue";
 import { track } from "../../../app/analytics";
-import { settingUp } from "../../../models/sandbox/live/settingUp";
+import { settingUp, startSettingUpRelease } from "../../../models/sandbox/live/settingUp";
 import { sandboxSummary } from "../../../testing/sandboxSummary";
 import { type SetupRowHost, useSetupRow } from "./useSetupRow";
 
@@ -119,7 +119,9 @@ describe(`the check-in it counts`, () => {
         expect(settingUp(`s3`)).toBe(false);
     });
 
-    it(`lets go of a row it walked away from, and of every row once its page goes`, async () => {
+    // The machine goes on booting when the page that pressed it closes (the add dialog on a phone, say): the row stays
+    // "being set up here", and is let go of once its sandbox answers, when its own switch can be read.
+    it(`lets go of a row it walked away from, keeps one whose page went, and lets that one go once it answers`, async () => {
         const scope = effectScope();
         const sandbox = {
             sandboxes: ref<SandboxSummary[]>([]),
@@ -127,14 +129,27 @@ describe(`the check-in it counts`, () => {
             select: jest.fn((_id: string) => undefined),
             remove: jest.fn(async (_id: string) => undefined),
         } satisfies SetupRowHost[`sandbox`];
+        const answering = ref<ReadonlySet<string>>(new Set());
+        const release = effectScope();
+        release.run(() => startSettingUpRelease((id) => answering.value.has(id)));
         const row = scope.run(() => useSetupRow({ sandbox, enter: jest.fn(async () => undefined) }))!;
         row.created.value = sandboxSummary({ id: `s4` });
         await nextTick();
         row.created.value = sandboxSummary({ id: `s5` });
         await nextTick();
         expect([settingUp(`s4`), settingUp(`s5`)]).toEqual([false, true]);
+        // Answering while its page still follows it: the page counts the check-in, and lets go then.
+        answering.value = new Set([`s5`]);
+        await nextTick();
+        expect(settingUp(`s5`)).toBe(true);
+        answering.value = new Set();
         scope.stop();
+        await nextTick();
+        expect(settingUp(`s5`)).toBe(true);
+        answering.value = new Set([`s5`]);
+        await nextTick();
         expect(settingUp(`s5`)).toBe(false);
+        release.stop();
     });
 });
 

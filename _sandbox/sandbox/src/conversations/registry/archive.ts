@@ -5,6 +5,7 @@ import { parentOfActor } from "../../auth/principal.js";
 import type { Logger } from "pino";
 import type { Family, FamilyDeps } from "../../agent/subagents/family/child-cancel.js";
 import type { FamilyEnd } from "../../agent/subagents/family/family-cancel.js";
+import type { DomainEvents } from "../../seams/domain-events.js";
 import type { TurnEngine } from "../../seams/turn-engine.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";
 import type { ResourceReaper } from "../../system/boot/reaper.js";
@@ -60,6 +61,9 @@ export interface AgentArchiveDeps {
     readonly turns?: Pick<TurnStarter, "stop">;
     // What ends the children and watches of a conversation leaving; a suite that arms and spawns nothing leaves it out.
     readonly turnEngine?: Pick<TurnEngine, "familyOf" | "cancelFamily" | "cancelWatchersFor">;
+    // Where a conversation leaving for good is announced, so what waited on it lets go; a suite that queues nothing
+    // leaves it out.
+    readonly events?: Pick<DomainEvents, "publish">;
 }
 
 // The deps a family's end runs on, where these can stop a turn.
@@ -229,6 +233,8 @@ export const forgetConversations = async (deps: AgentArchiveDeps, removed: reado
         .purgeConversationState?.(removed, retained)
         .catch((error: unknown) => deps.logger.warn({ err: error, count: removed.length }, "agents: purge left some conversation state behind"));
     await deps.conversations.dispose([...gone]);
+    // What waited on one of them (a queued commit or conflict fix) hears it, and lets go.
+    deps.events?.publish("conversations.forgotten", { ids: [...gone] });
 };
 
 // How a child agent can stand and still be news its parent has had. Every settled turn of a child reaches the parent

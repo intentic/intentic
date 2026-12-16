@@ -1,5 +1,5 @@
 import type { SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
-import { createApp, defineComponent, h, ref, shallowRef } from "vue";
+import { createApp, defineComponent, h, type Ref, ref, shallowRef } from "vue";
 import type { Heard, VoiceError, VoiceInput, VoiceState } from "../../../../models/voice/useVoiceInput";
 
 // Pins what the composer makes of voice: the words appear in the box while they are spoken and are replaced by what
@@ -68,14 +68,15 @@ const mounted = (
         manages?: boolean;
         page?: Parameters<typeof useComposerVoice>[0][`page`];
         draft?: string;
+        held?: Ref<string>;
         intercept?: (heard: string) => boolean;
     } = {},
 ) => {
     const fake = fakeInput();
-    const draft = ref(options.draft ?? ``);
+    const draft = options.held ?? ref(options.draft ?? ``);
     const sent: string[] = [];
     let voice!: Voice;
-    createApp(
+    const app = createApp(
         defineComponent({
             setup() {
                 voice = useComposerVoice({
@@ -94,8 +95,9 @@ const mounted = (
                 return () => h(`div`);
             },
         }),
-    ).mount(document.createElement(`div`));
-    return { voice, draft, sent, ...fake };
+    );
+    app.mount(document.createElement(`div`));
+    return { voice, draft, sent, unmount: () => app.unmount(), ...fake };
 };
 
 afterEach(() => {
@@ -215,6 +217,32 @@ describe(`words as they are spoken`, () => {
         say(`late words`, false);
         jest.advanceTimersByTime(5000);
         expect([draft.value, sent]).toEqual([`late words`, []]);
+    });
+
+    it(`drains to the original draft after the pane leaves, without keeping the microphone or a send armed`, () => {
+        jest.useFakeTimers();
+        const first = mounted({ draft: `Note:` });
+        first.voice.toggle();
+        first.say(`One.`);
+        first.input.pending.value = 2;
+        first.input.interim.value = `tw`;
+        first.unmount();
+        expect(first.calls).toEqual([`start`, `stop`]);
+        const other = mounted({ draft: `Other chat` });
+        first.say(`Two.`, false);
+        first.input.interim.value = ``;
+        first.input.pending.value--;
+        expect(first.draft.value).toBe(`Note: One. Two.`);
+        const back = mounted({ held: first.draft });
+        expect(back.voice.slotHint.value).toBe(`Transcribing…`);
+        first.say(`Three.`, false);
+        first.input.pending.value--;
+        jest.advanceTimersByTime(5000);
+        expect(back.draft.value).toBe(`Note: One. Two. Three.`);
+        expect(other.draft.value).toBe(`Other chat`);
+        expect([...first.sent, ...back.sent, ...other.sent]).toEqual([]);
+        back.unmount();
+        other.unmount();
     });
 
     it(`stay as written text when typing takes over mid-guess`, () => {

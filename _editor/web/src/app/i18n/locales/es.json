@@ -143,6 +143,14 @@
                 "soon": "En pocos minutos, sin que nadie en el sandbox actúe.",
                 "owners": "No afecta a los propietarios de los sandboxes."
             }
+        },
+        "working": {
+            "saving": "Guardando la política de {name}",
+            "adding": "Añadiendo a {email} a {name}",
+            "removing": "Quitando a {email} de {name}",
+            "binding": "Añadiendo un sandbox a {name}",
+            "releasing": "Liberando un sandbox de {name}",
+            "creating": "Creando {name}"
         }
     },
     "a11yKit": {
@@ -8493,7 +8501,11 @@
             "restartsSandbox": "Reinicia el sandbox",
             "runs": "Ejecuta",
             "sandboxDoesntRecordCheckout": "Este sandbox no registra de qué checkout salió su imagen, así que no puede iniciar la reconstrucción por ti. Ejecútala allí, y recrearlo una vez con",
-            "workKept": "Se conserva /work. No se toca nada más en ese dispositivo."
+            "workKept": "Se conserva /work. No se toca nada más en ese dispositivo.",
+            "settingRestart": "Fijando cuándo se reinicia el sandbox reconstruido",
+            "restartNotSet": "No se pudo fijar cuándo se reinicia el sandbox reconstruido",
+            "cancelling": "Cancelando la reconstrucción",
+            "notCancelled": "No se pudo cancelar la reconstrucción"
         },
         "deviceAgent": {
             "connectToUpdate": "Conéctalo para actualizar",
@@ -10756,7 +10768,12 @@
             "couldNotChangeSource": "No se ha podido cambiar el origen de la versión de {label}.",
             "couldNotRevert": "No se ha podido revertir {label}.",
             "couldNotUpdate": "No se ha podido actualizar {label}.",
-            "onlySandboxMaintainerChange": "Solo un responsable del sandbox puede cambiar qué motores de agente ejecuta este sandbox."
+            "onlySandboxMaintainerChange": "Solo un responsable del sandbox puede cambiar qué motores de agente ejecuta este sandbox.",
+            "updated": "{label} actualizado",
+            "reverted": "{label} revertido",
+            "allUpdated": "Motores de agente actualizados",
+            "couldNotUpdateAll": "No se han podido actualizar los motores de agente.",
+            "changingSource": "Cambiando el origen de la versión de {label}"
         },
         "useEnvironmentContents": {
             "addedWorkspace": "Añadido para este espacio de trabajo",
@@ -13532,7 +13549,8 @@
             "byHand": "Iniciada a mano",
             "raw": "Leído por {count} programa aquí | Leído por {count} programas aquí",
             "stop": "Detener",
-            "transcript": "Transcripción"
+            "transcript": "Transcripción",
+            "stopping": "Deteniendo una sesión de escucha"
         },
         "deviceSound": {
             "title": "Sonido",
@@ -13645,7 +13663,8 @@
             "stoppedError": "Detenida por un error",
             "raw": "Leída por {count} programa aquí | Leída por {count} programas aquí",
             "yourPreview": "Tu vista previa",
-            "kept": "Imágenes"
+            "kept": "Imágenes",
+            "stopping": "Deteniendo una sesión de observación"
         },
         "watchingSession": {
             "frames": "Imágenes",
@@ -14309,13 +14328,16 @@
                 "onAbout": "Una vez al día, una copia cifrada de cada sandbox: unos {size} en este disco, dejando libre el 10 %",
                 "off": "Desactivadas. Al activarlas se guarda una copia de cada sandbox en este disco",
                 "offAbout": "Desactivadas. Al activarlas se guarda una copia de cada sandbox en este disco: unos {size}",
-                "failed": "No se pudieron cambiar las copias diarias de {name}"
+                "failed": "No se pudieron cambiar las copias diarias de {name}",
+                "turningOn": "Activando las copias diarias en {name}",
+                "turningOff": "Desactivando las copias diarias en {name}"
             },
             "delete": {
                 "header": "¿Borrar la copia de {name}?",
                 "detail": "Libera {size} en {machine}. Las copias hechas en una carpeta se conservan.",
                 "failed": "No se pudo borrar la copia de {name}",
-                "done": "Copia de {name} borrada: {size} liberados"
+                "done": "Copia de {name} borrada: {size} liberados",
+                "deleting": "Eliminando la copia de {name} en {machine}"
             },
             "phase": {
                 "backingUp": "Copiando",
@@ -14392,6 +14414,9 @@
                 "kitConflicts": "Ahora hay {count} clave en este equipo. Ya había otra clave para {names} y se dejó como estaba. | Ahora hay {count} claves en este equipo. Ya había otra clave para {names} y se dejó como estaba.",
                 "start": "Restaurar {count} sandbox | Restaurar {count} sandboxes"
             }
+        },
+        "autosaveNotice": {
+            "changedElsewhere": "También cambiado en otro lugar: {fields}. Se guardó tu versión."
         }
     },
     "settings": {
@@ -15490,7 +15515,9 @@
         "operations": {
             "finished": "{what}: listo",
             "show": "Ver",
-            "gaveUp": "Se dejó de esperar tras {seconds} segundos."
+            "gaveUp": "Se dejó de esperar tras {seconds} segundos.",
+            "abandoned": "No se supo más de donde se inició, así que no se sabe cómo terminó.",
+            "recordLost": "El sandbox le perdió el rastro."
         },
         "mobileMenu": {
             "away": " · ausente",
@@ -15563,7 +15590,12 @@
             "pushServiceRefused": "El servicio push de tu navegador se negó a registrar este navegador, y nada del lado del sandbox puede arreglarlo. La causa habitual es una VPN o un cortafuegos que bloquea la conexión push del navegador.",
             "registerFailed": "No se pudo registrar este dispositivo en la plataforma. Comprueba la conexión y vuelve a intentarlo.",
             "serviceRefusedDevice": "El servicio push rechazó este dispositivo: {error}",
-            "serviceSilent": "El servicio push no respondió. Comprueba la conexión del teléfono y vuelve a intentarlo."
+            "serviceSilent": "El servicio push no respondió. Comprueba la conexión del teléfono y vuelve a intentarlo.",
+            "turningOn": "Activando las notificaciones",
+            "turnedOn": "Notificaciones activadas",
+            "turningOff": "Desactivando las notificaciones",
+            "turnedOff": "Notificaciones desactivadas",
+            "testing": "Enviando una notificación de prueba"
         },
         "phoneNotifications": {
             "reply": "Responder",
@@ -15771,7 +15803,9 @@
                 "later": "Ahora no",
                 "openSetup": "Abrir Ventanas de sandbox",
                 "done": "Hecho",
-                "toDo": "Pendiente"
+                "toDo": "Pendiente",
+                "starting": "Iniciando {app}",
+                "started": "{app} iniciada"
             },
             "links": {
                 "cannotDraw": "Abierto aquí: {name} aún no puede abrir ventanas en esta pantalla",

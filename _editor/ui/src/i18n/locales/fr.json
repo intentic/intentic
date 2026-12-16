@@ -247,6 +247,7 @@
         "unnamed": "Sans nom"
     },
     "markdownDocument": {
+        "couldntSave": "Ce document n'a pas pu être enregistré.",
         "document": "Document",
         "notSavedYet": "Pas encore enregistré",
         "overLimit": "{over} caractère au-delà de la limite de {max} caractères | {over} caractères au-delà de la limite de {max} caractères",

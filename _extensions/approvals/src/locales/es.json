@@ -100,6 +100,13 @@
         "passkeyUnsupported": "Este navegador no puede usar llaves de acceso. Apruébalo desde un navegador que pueda.",
         "passkeyNoneHeld": "Aún no tienes una llave de acceso en este sandbox. Añade una desde Acceso y luego apruébalo."
     },
+    "bulk": {
+        "approving": "Aprobando {count} elemento | Aprobando {count} elementos",
+        "holdingBack": "Reteniendo {count} elemento | Reteniendo {count} elementos",
+        "approved": "{count} elemento aprobado | {count} elementos aprobados",
+        "heldBack": "{count} elemento retenido | {count} elementos retenidos",
+        "refusedItem": "{item}: {reason}"
+    },
     "extension": {
         "approvals": "Aprobaciones"
     },

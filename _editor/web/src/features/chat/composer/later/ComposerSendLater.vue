@@ -47,6 +47,8 @@ const firstNextDay = computed(() => hours.value.findIndex((hour) => hour.nextDay
 // Which part of the panel shows: the hours, the picker for a time of the reader's own, or the agents to wait for.
 type View = `hours` | `picker` | `agents`;
 const view = ref<View>(props.custom === true ? `picker` : `hours`);
+const picker = ref<InstanceType<typeof LaterTimePicker>>();
+defineExpose({ keepSheetPick: () => picker.value?.keepSheetPick() });
 const pickerRow = ref<HTMLButtonElement>();
 const agentsRow = ref<HTMLButtonElement>();
 const backToHours = async (from: Exclude<View, `hours`>): Promise<void> => {
@@ -126,6 +128,7 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(NAM
 <template>
     <div class="flex max-h-[32rem] flex-col overflow-y-auto p-1">
         <LaterTimePicker
+            ref="picker"
             v-if="view === `picker`"
             :now="now"
             :initial="pickedAt"

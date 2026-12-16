@@ -547,6 +547,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         description: "What log files exist, and a window of one. Captured terminal output, command runs, and the daemon's own log.",
     },
     {
+        name: "undertakings",
+        shelf: "daemon",
+        label: "Long work in progress",
+        summary: "Work a client started, kept so a reload or another computer finds it still going",
+        description:
+            "A client claims a key before long work it drives itself (a runner registration it waits on, a fan-out over your computers), so a second claim of the key is refused or joins the first, and two computers never start the same thing. The claimant reports how far it got, which renews its lease, and settles the record with its answer or refusal; one that stops renewing is released as abandoned. Every window follows the records as they move. Settled records are kept for some minutes. An extension's token reaches only the keys under its own `ext/<publisher.name>/`.",
+    },
+    {
         name: "push",
         shelf: "daemon",
         label: "Push notifications",

@@ -20,6 +20,12 @@ const POLL_MS = 700;
 
 // What a source says about its run: where it starts, is read, stops, and its words for the terminal panel and
 // error line. Everything else (cadence, reveal, settle) is the watcher's, shared by every source.
+/** What the terminal panel is told a run's terminal is, since the panel can't know. */
+export interface TerminalWords {
+    readonly title: string;
+    readonly detail: string;
+}
+
 export interface RunSource<R extends CommandRun> {
     // The shape at rest: what the watcher shows before the first poll and after `forget`.
     readonly idle: R;
@@ -29,7 +35,7 @@ export interface RunSource<R extends CommandRun> {
     // The runtime domain the daemon pushes when this source's run moves; absent, its state is read on a timer.
     readonly pushed?: RuntimeDomain;
     // What the terminal panel is told it's opening on, since the panel can't know; undefined means no panel to open.
-    readonly reveal: (run: R) => { readonly title: string; readonly detail: string } | undefined;
+    readonly reveal: (run: R) => TerminalWords | undefined;
     // The error lines' fallbacks, when the failure carries no words of its own: "Could not start the push.", "Lost
     // contact with the push." Whole sentences, built when said, so each language puts the noun in its own case.
     readonly says: { readonly startFailed: () => string; readonly lostContact: () => string; readonly stopFailed: () => string };
@@ -71,6 +77,11 @@ const withPanel = (use: (panel: TerminalPanel) => void): void => {
         () => import(`../../terminal/useTerminalPanel`),
         ({ useTerminalPanel }) => use(useTerminalPanel()),
     );
+};
+
+/** Opens the terminal a run goes or went in, as its watcher's reveal would: for a run no watcher here follows (found again). */
+export const openRunTerminal = (session: string, words: TerminalWords): void => {
+    withPanel((panel) => panel.openFocused(session, words));
 };
 
 // When a run's terminal opens by itself: once per run, at once, or for a quiet source only when it failed or is taking

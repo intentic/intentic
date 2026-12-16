@@ -22,6 +22,9 @@ const runDeviceCommand = jest.fn();
 jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({ runDeviceCommand }));
 
 const { OUT_OF_CONTACT_MS, outOfContact, rebuildRunning, useDevRebuild: followRebuild } = await import("./useDevRebuild");
+const { REBUILD_POLICY } = await import("./devRebuildLevers");
+const { operationAt } = await import("../../../../workbench/operations/operations");
+const { useNotifications } = await import("../../../../workbench/notifications/notifications");
 // The same module evaluated a second time: the page after a reload, its memory gone and this browser's storage intact.
 // Imported here rather than inside the test that reloads, so the load is not charged to that test's clock.
 const { pastRebuild } = await import("./rebuildHistory");
@@ -78,6 +81,10 @@ beforeEach(() => {
     // use on this test's, as it does for a window coming back.
     window.dispatchEvent(new Event(`focus`));
     runDeviceCommand.mockReset();
+    // A lever an earlier test pulled with nobody watching left its receipt; each test reads its own.
+    while (useNotifications().receipt.value !== undefined) {
+        useNotifications().dismissReceipt();
+    }
     localStorage.clear();
 });
 
@@ -791,12 +798,56 @@ it(`draws a hold at once and puts it back when the machine refuses it`, async ()
     expect(follower.run.hold).toBe(false);
 
     runDeviceCommand.mockResolvedValueOnce({ ok: true, refused: false, message: `Held.` });
-    expect(await follower.hold(HOST)).toBeUndefined();
+    expect(await follower.setPolicy(HOST, `manual`)).toBeUndefined();
     expect(follower.run.hold).toBe(true);
     expect(runDeviceCommand).toHaveBeenCalledWith(HOST, `dev-rebuild-hold`);
 
     runDeviceCommand.mockResolvedValueOnce({ ok: false, refused: true, message: `Run commands is off.` });
     expect(await follower.release(HOST)).toBe(`Run commands is off.`);
+    expect(follower.run.hold).toBe(true);
+});
+
+// THE RESTART'S TIMING TRAVELS WITH THE START. The card used to lay it itself once the start resolved, so a reader who
+// left Environment in between had it sent from a dead component, and a refusal said to nobody. The start lays it now,
+// as the levers' own run, and a refusal with no card left to say it is a receipt.
+it(`lays the timing picked with the start once the build is under way, with no card left, and says a refusal as a receipt`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockImplementation((_host: string, command: string) =>
+        Promise.resolve(
+            command === `dev-rebuild`
+                ? started
+                : command === `dev-rebuild-hold`
+                  ? { ok: false, refused: true, message: `Run commands is off.` }
+                  : log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `working`),
+        ),
+    );
+    const { run, start } = useDevRebuild(slug);
+    // The card that asked is gone: nothing watches the run's levers.
+    scope.stop();
+    await start(HOST, `manual`);
+    await advanceTimersByTimeAsync(0);
+
+    expect(runDeviceCommand).toHaveBeenCalledWith(HOST, `dev-rebuild-hold`);
+    expect(run.hold).not.toBe(true);
+    expect(operationAt(REBUILD_POLICY(slug))?.state).toBe(`failed`);
+    expect(useNotifications().receipt.value).toMatchObject({ tone: `problem`, detail: `Run commands is off.` });
+});
+
+it(`refuses a second pick of the timing while one is still out, from any card`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `working`));
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+
+    let answer: ((result: { ok: true; refused: false; message: string }) => void) | undefined;
+    runDeviceCommand.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const first = follower.setPolicy(HOST, `manual`);
+    const other = useDevRebuild(slug);
+    expect(await other.setPolicy(HOST, `built`)).toBeUndefined();
+    expect(runDeviceCommand.mock.calls.filter(([, command]) => command === `dev-rebuild-release`)).toHaveLength(0);
+    answer?.({ ok: true, refused: false, message: `Held.` });
+    expect(await first).toBeUndefined();
     expect(follower.run.hold).toBe(true);
 });
 

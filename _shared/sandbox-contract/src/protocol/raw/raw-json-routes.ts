@@ -1,6 +1,13 @@
 import type { z } from "zod";
 import { ControlTokenMintedSchema, ControlTokenMintSchema, ControlTokensListSchema } from "../../policy/control-scopes.js";
-import { EngineChannelInputSchema, EngineRevertInputSchema, EnginesViewSchema, EngineUpdateInputSchema, EngineWriteResultSchema } from "../../schemas/engines.js";
+import {
+    EngineChannelInputSchema,
+    EngineRevertInputSchema,
+    EnginesViewSchema,
+    EngineUpdateAllResultSchema,
+    EngineUpdateInputSchema,
+    EngineWriteResultSchema,
+} from "../../schemas/engines.js";
 import {
     BundleExportsSchema,
     BundleStartedSchema,
@@ -183,7 +190,8 @@ export const RAW_JSON_ROUTES = {
     // The voices a sandbox speaks with, for the Voice settings (schemas/voice.ts).
     "GET /speech/voices": { output: VoicesViewSchema },
     // A server-connect code for the owner's command (short-codes.ts).
-    // The roster is ownership's; every write answers the roster after it.
+    // The roster is ownership's; every write answers the roster after it. A grant naming the revision of a row that has
+    // moved since is refused 409 with members.ts `MemberConflictSchema` as its `data`.
     "GET /members": { output: MembersRosterSchema },
     "POST /members": { input: MemberGrantSchema, output: MembersListSchema },
     "DELETE /members": { input: MemberEmailSchema, output: MembersListSchema },
@@ -207,6 +215,7 @@ export const RAW_JSON_ROUTES = {
     "GET /engines": { output: EnginesViewSchema },
     "POST /engines/channel": { input: EngineChannelInputSchema, output: EngineWriteResultSchema },
     "POST /engines/update": { input: EngineUpdateInputSchema, output: EngineWriteResultSchema },
+    "POST /engines/update-all": { output: EngineUpdateAllResultSchema },
     "POST /engines/revert": { input: EngineRevertInputSchema, output: EngineWriteResultSchema },
     "GET /definition": { output: DefinitionExportSchema },
     "POST /definition/diff": { text: true, output: DefinitionDiffSchema },

@@ -82,7 +82,9 @@
             "header": "{ref} mergen?",
             "description": "Merged es auf {host} nach {base}, als das verbundene Konto.",
             "confirm": "Mergen",
-            "done": "{ref} gemergt."
+            "done": "{ref} gemergt.",
+            "what": "{ref} wird gemergt",
+            "failed": "{ref} ließ sich nicht mergen."
         },
         "close": {
             "header": "{ref} schließen?",
@@ -90,19 +92,25 @@
             "confirm": "Ohne Kommentar schließen",
             "withComment": "Kommentieren und schließen",
             "fixedIn": "Behoben in {sha}.",
-            "done": "{ref} geschlossen."
+            "done": "{ref} geschlossen.",
+            "what": "{ref} wird geschlossen",
+            "failed": "{ref} ließ sich nicht schließen."
         },
         "comment": {
             "header": "{ref} kommentieren",
             "description": "Wird auf {host} als das verbundene Konto gepostet, sichtbar für alle, die das Projekt lesen können.",
             "confirm": "Kommentar posten",
-            "done": "{ref} kommentiert."
+            "done": "{ref} kommentiert.",
+            "what": "{ref} wird kommentiert",
+            "failed": "{ref} ließ sich nicht kommentieren."
         },
         "reopen": {
             "header": "{ref} wieder öffnen?",
             "description": "Öffnet es auf {host} wieder, als das verbundene Konto.",
             "confirm": "Wieder öffnen",
-            "done": "{ref} wieder geöffnet."
+            "done": "{ref} wieder geöffnet.",
+            "what": "{ref} wird wieder geöffnet",
+            "failed": "{ref} ließ sich nicht wieder öffnen."
         }
     },
     "evidence": {

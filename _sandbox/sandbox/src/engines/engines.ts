@@ -21,12 +21,13 @@ import {
     readEngineState,
 } from "./engine-store.js";
 
-// The five verbs the card and daily check share:
+// The verbs the card and daily check share:
 // - view: what each engine runs, its channel's target, and the way back.
 // - converge: installs what the channel asks for when that isn't already running; the daily check is this, over every
 //   engine.
 // - update: converges one engine now, or installs an owner-named version to get past a floor the blessed list has not
 //   caught up with.
+// - update all: update, over every engine with one on offer, in turn, as the daemon's own work.
 // - revert: goes back to the version kept behind the current one, or the image's copy.
 // - channel: writes the standing answer, acting on it at once only for `image`.
 // A version outside the channel only ever arrives through the explicit update-anyway path; converge auto-installs
@@ -42,6 +43,9 @@ export interface EngineHost {
 export type EngineInstaller = (id: EngineId, version: string) => Promise<EngineInstallOutcome>;
 
 const updating = new Set<EngineId>();
+// Waiting their turn in an "Update all" (updateAllEngines): drawn installing from the start, so every window shows the
+// whole batch, not only the engine under way.
+const queued = new Set<EngineId>();
 
 const rowOf = async (root: string, id: EngineId): Promise<EngineRow> => {
     const descriptor = engineDescriptor(id);
@@ -70,7 +74,7 @@ const rowOf = async (root: string, id: EngineId): Promise<EngineRow> => {
         ),
         ...opt("blessed", blessed),
         ...opt("previous", state.previous),
-        ...opt("installing", updating.has(id) || isEngineInstalling(id) ? true : undefined),
+        ...opt("installing", updating.has(id) || queued.has(id) || isEngineInstalling(id) ? true : undefined),
         quarantined: [...state.quarantined],
         diskBytes: disk,
     };
@@ -151,6 +155,50 @@ export const updateEngine = async (
         updating.delete(id);
         publishRuntimeChange("engines");
     }
+};
+
+export interface EnginesUpdated {
+    readonly updated: readonly EngineId[];
+    readonly failed: readonly { readonly id: EngineId; readonly error: string }[];
+}
+
+// The batch going now: a second "Update all" (another window, a page reloaded mid-batch) is answered with its end.
+let batch: Promise<EnginesUpdated> | undefined;
+
+// "Update all": every engine with an update on offer, in turn, as the daemon's own work. One engine's failure does not
+// stop the rest. The page that asked may close at any point; the batch still runs to its end.
+export const updateAllEngines = (host: EngineHost, install: EngineInstaller = installEngine): Promise<EnginesUpdated> => {
+    batch ??= (async (): Promise<EnginesUpdated> => {
+        const view = await enginesView(host);
+        const targets = view.engines.filter((row) => row.offered !== undefined && !updating.has(row.id)).map((row) => row.id);
+        for (const id of targets) {
+            queued.add(id);
+        }
+        publishRuntimeChange("engines");
+        const updated: EngineId[] = [];
+        const failed: { id: EngineId; error: string }[] = [];
+        try {
+            for (const id of targets) {
+                try {
+                    if ((await updateEngine(host, id, undefined, install)) !== undefined) {
+                        updated.push(id);
+                    }
+                } catch (error) {
+                    failed.push({ id, error: error instanceof Error ? error.message : "the engine could not be installed" });
+                } finally {
+                    queued.delete(id);
+                }
+            }
+        } finally {
+            for (const id of targets) {
+                queued.delete(id);
+            }
+            batch = undefined;
+            publishRuntimeChange("engines");
+        }
+        return { updated, failed };
+    })();
+    return batch;
 };
 
 // Confirms the floor was actually cleared, since picking the version rested on an assumption about the provider's

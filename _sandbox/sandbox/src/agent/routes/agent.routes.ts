@@ -31,7 +31,8 @@ import { applyReply } from "../run/turn/turn-interactions.js";
 import { carryOnTurn } from "../run/turn/turn-resume.js";
 import { freshRefusal } from "../context/fresh-session.js";
 import { refuseFromBranch, withBranchFolder } from "./branch-start.js";
-import { answeredAfterDraft } from "../../conversations/drafts/composer-drafts.js";
+import { questionDrafts } from "../../conversations/drafts/question-drafts.js";
+import { answeredAfterDraft, draftOwnerOf } from "../../conversations/drafts/composer-drafts.js";
 import { takePart } from "../../conversations/people/take-part.js";
 import { type HomeOpening, homeOpening, refuseUnlessHome } from "../../conversations/home/home-conversation.js";
 
@@ -136,6 +137,7 @@ export const createAgentRoutes = (services: Services) => {
     };
     // The conversation a parked request belongs to: held here, or minted on a runner. Undefined when neither knows it,
     // which the reply below reports as NOT_FOUND on its own.
+    const answers = questionDrafts(services.conversations);
     const conversationOfRequest = (requestId: string): string | undefined =>
         services.cards.conversationOf(requestId) ?? remoteRequestOf(requestId)?.conversationId;
     return {
@@ -267,6 +269,14 @@ export const createAgentRoutes = (services: Services) => {
             } finally {
                 unregister?.();
             }
+        }),
+        questionDraft: i.questionDraft.handler(({ input, context }) => {
+            own(context, conversationOfRequest(input.requestId));
+            return answers.read(input.requestId, draftOwnerOf(context));
+        }),
+        writeQuestionDraft: i.writeQuestionDraft.handler(({ input, context }) => {
+            own(context, conversationOfRequest(input.requestId));
+            return answers.write(input.requestId, draftOwnerOf(context), input.base, input.draft);
         }),
         // Un-parks a turn waiting on a card (plan/question/permission) by requestId; NOT_FOUND freezes it as stale. A
         // dismissed question ends the turn here, synchronously, so the board never shows it running again.

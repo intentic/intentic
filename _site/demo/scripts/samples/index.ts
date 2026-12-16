@@ -15,6 +15,7 @@ import { automationsSamples } from "./automations.samples.ts";
 import { capabilitiesSamples } from "./capabilities.samples.ts";
 import { ciSamples } from "./ci.samples.ts";
 import { complianceSamples } from "./compliance.samples.ts";
+import { deviceBatchesSamples } from "./deviceBatches.samples.ts";
 import { diffSamples } from "./diff.samples.ts";
 import { endpointsSamples } from "./endpoints.samples.ts";
 import { extensionsSamples } from "./extensions.samples.ts";
@@ -52,6 +53,7 @@ import { sealSamples } from "./seal.samples.ts";
 import { skillsSamples } from "./skills.samples.ts";
 import { systemSamples } from "./system.samples.ts";
 import { translatorSamples } from "./translator.samples.ts";
+import { undertakingsSamples } from "./undertakings.samples.ts";
 import { usageSamples } from "./usage.samples.ts";
 import { vpnSamples } from "./vpn.samples.ts";
 import { workflowsSamples } from "./workflows.samples.ts";
@@ -117,6 +119,8 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         hub: hubSamples(context),
         sandboxMoves: sandboxMovesSamples(context),
         sandboxBackups: sandboxBackupsSamples(context),
+        deviceBatches: deviceBatchesSamples(context),
+        undertakings: undertakingsSamples(context),
         logs: logsSamples(context),
     };
 };

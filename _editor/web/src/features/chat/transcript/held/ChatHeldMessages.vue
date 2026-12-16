@@ -101,6 +101,7 @@ const press = computed((): HeldPress => {
             };
     }
 });
+const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 </script>
 
 <template>
@@ -150,8 +151,8 @@ const press = computed((): HeldPress => {
             </ChatHeldStatus>
             <p v-if="reopen.blockedLine.value" class="text-2xs text-muted" role="status">{{ reopen.blockedLine.value }}</p>
             <ChatHeldRouting :messages="bubbles" :compact="compact" />
-            <ResponsiveOverlay v-model="laterOpen" :anchor="laterAnchor" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
-                <ComposerSendLater :conversation="conversation" @pick="sendLater($event)" />
+            <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="laterAnchor" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
+                <ComposerSendLater ref="laterPanel" :conversation="conversation" @pick="sendLater($event)" />
             </ResponsiveOverlay>
         </div>
         <div v-for="group in bookedGroups" :key="group.ids.join(` `)" :class="column(compact)">

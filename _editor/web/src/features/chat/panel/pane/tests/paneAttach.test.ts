@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import type { AgentAttention } from "@intentic/sandbox-contract/schemas/agents";
 import type { ConversationQueue } from "@intentic/sandbox-contract/schemas/agent";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
-import { createApp, h, nextTick, ref, shallowRef } from "vue";
+import { createApp, effectScope, h, nextTick, ref, shallowRef } from "vue";
 import * as useAgentsOriginal from "../../../../../models/fleet/useAgents";
 import * as sessionsOriginal from "../../../../../models/conversations/run/useChat-sessions";
 
@@ -42,6 +42,7 @@ jest.mock("../../../../../models/fleet/useAgents", () => ({
 jest.mock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, hydrateOnce, refreshAfterSleep }));
 jest.mock("../../../../../workbench/window/onScreen", () => ({ onScreen }));
 
+const { startChatQueues } = await import("../../../session/chatQueues");
 const { usePaneAttach } = await import("../paneAttach");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
 type Chat = InstanceType<typeof Conversation>;
@@ -196,6 +197,12 @@ describe(`hydration off the roster`, () => {
 });
 
 describe(`the chat's queue`, () => {
+    const follow = (...open: Chat[]) => {
+        const scope = effectScope();
+        scope.run(() => startChatQueues(shallowRef(open)));
+        unmount = () => scope.stop();
+    };
+
     const waiting = (revision: number, text: string): ConversationQueue => ({
         items: [{ id: `m-1`, text, voice: `person`, queuedAt: 1_000, revision }],
         revision,
@@ -203,18 +210,33 @@ describe(`the chat's queue`, () => {
 
     it(`is read off the chat's card, the same one every window shows`, async () => {
         const chat = new Conversation(`a`);
-        attach(chat);
+        follow(chat);
         roster.value = { a: { status: `running`, queue: waiting(1, `and the docs`) } };
         await nextTick();
 
         expect(chat.queue.value).toEqual(waiting(1, `and the docs`));
     });
 
+    it(`reconciles an undrawn second tab, including its last message leaving, only once per revision`, async () => {
+        const chat = new Conversation(`b`);
+        follow(new Conversation(`a`), chat);
+        roster.value = { b: { status: `idle`, queue: waiting(1, `tomorrow`) } };
+        await nextTick();
+        const first = chat.queue.value;
+        expect(first?.items[0]?.text).toBe(`tomorrow`);
+        roster.value = { b: { status: `idle`, queue: waiting(1, `tomorrow`) } };
+        await nextTick();
+        expect(chat.queue.value).toBe(first);
+        roster.value = { b: { status: `running`, queue: { revision: 2, items: [] } } };
+        await nextTick();
+        expect(chat.queue.value?.items).toEqual([]);
+    });
+
     // Each message carries its own booking (2026-10-06): read off the card whole, every message with its own time, and
     // the queue's own fields as the soonest of them.
     it(`keeps each waiting message's own booking as the card carries it`, async () => {
         const chat = new Conversation(`a`);
-        attach(chat);
+        follow(chat);
         const booked: ConversationQueue = {
             items: [
                 { id: `m-1`, text: `do the thing`, voice: `person`, queuedAt: 1_000, revision: 1, until: 9_000 },
@@ -233,7 +255,7 @@ describe(`the chat's queue`, () => {
     // This window's own change was answered with a newer queue than the card it has yet to receive.
     it(`never goes back to an older copy than the one a change here was answered with`, async () => {
         const chat = new Conversation(`a`);
-        attach(chat);
+        follow(chat);
         chat.queue.value = waiting(3, `and the docs, briefly`);
         roster.value = { a: { status: `running`, queue: waiting(2, `and the docs`) } };
         await nextTick();

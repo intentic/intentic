@@ -2,14 +2,16 @@ import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
 import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, type Ref, ref, watch } from "vue";
+import { computed, type ComputedRef, type Ref, ref } from "vue";
 import { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
+import { operationKey, useOperation } from "../../../../workbench/operations/operations";
 
-// One memory file as a document: read, written back whole on an explicit save (a half-typed rule going live would be
-// read by the next turn), and what is typed held by path while it differs from the disk. Held at module level because a
-// side tab put behind another is unmounted, and coming back to it must not lose a word; sandbox-scoped, since a draft
-// carried across a switch would be saved into the next sandbox's file.
-const held = sandboxRef<Readonly<Record<string, string>>>(() => ({}));
+// A tab remounted during a save must see the same draft and the same disk revision. A late read of the previous
+// revision cannot put it back over a successful save. The text stays in this window, outside the shared ledger.
+const held = sandboxRef(() => new Map<string, string>());
+const disk = sandboxRef(() => new Map<string, string>());
+const versions = sandboxRef(() => new Map<string, number>());
+const MEMORY_SAVE = operationKey<void>()((path: string) => `agent-settings/memory/${path}`);
 
 export interface MemoryDocument {
     readonly draft: Ref<string>;
@@ -25,61 +27,58 @@ export interface MemoryDocument {
 
 export function useMemoryDocument(path: string): MemoryDocument {
     const { readFile, saveText } = useWorkspaceTree();
-    const draft = ref(``);
-    const onDisk = ref<string | undefined>();
-    const saving = ref(false);
-    const error = ref<NoticeModel | undefined>();
-
-    const hold = (text: string | undefined): void => {
-        const { [path]: _was, ...rest } = held.value;
-        held.value = text === undefined ? rest : { ...rest, [path]: text };
+    const save = useOperation(MEMORY_SAVE(path));
+    const readError = ref<NoticeModel>();
+    const error = computed(() => save.failure.value ?? readError.value);
+    const onDisk = computed(() => disk.value.get(path));
+    const draft = computed({
+        get: () => held.value.get(path) ?? onDisk.value ?? ``,
+        set: (text: string) => {
+            if (text === onDisk.value && !save.busy.value) {
+                held.value.delete(path);
+            } else {
+                held.value.set(path, text);
+            }
+        },
+    });
+    const advance = (): number => {
+        const version = (versions.value.get(path) ?? 0) + 1;
+        versions.value.set(path, version);
+        return version;
     };
-
-    // Read again whenever the file changes under the page (an import, the Workspace's editor, an approved rule); what
-    // is typed and not saved stays on screen over it.
     const load = async (): Promise<void> => {
-        error.value = undefined;
+        readError.value = undefined;
         const current = sandboxScopeGuard();
+        const version = advance();
         try {
             const text = (await readFile(path)) ?? ``;
-            if (current()) {
-                onDisk.value = text;
-                draft.value = held.value[path] ?? text;
+            if (current() && versions.value.get(path) === version) {
+                disk.value.set(path, text);
             }
         } catch (caught) {
-            if (current()) {
-                error.value = noticeFrom(caught, t(`sandbox.useAgentMemory.couldntRead`, { file: path }));
+            if (current() && versions.value.get(path) === version) {
+                readError.value = noticeFrom(caught, t(`sandbox.useAgentMemory.couldntRead`, { file: path }));
             }
         }
     };
 
-    // A save finishing after a switch wrote the box left behind: nothing of it is this box's to show.
     const commit = async (text: string): Promise<void> => {
-        saving.value = true;
-        error.value = undefined;
         const current = sandboxScopeGuard();
-        try {
-            await saveText(path, text);
-            if (current()) {
-                onDisk.value = text;
-                hold(draft.value === text ? undefined : draft.value);
-            }
-        } catch (caught) {
-            if (current()) {
-                error.value = noticeFrom(caught, t(`sandbox.useAgentMemory.couldntSave`, { file: path }));
-            }
-        } finally {
-            if (current()) {
-                saving.value = false;
-            }
-        }
+        await save.run({
+            what: t(`capabilities.capabilitySubmit.saving`, { name: path }),
+            failed: t(`sandbox.useAgentMemory.couldntSave`, { file: path }),
+            task: async () => {
+                await saveText(path, text);
+                if (current()) {
+                    advance();
+                    disk.value.set(path, text);
+                    if (held.value.get(path) === text) {
+                        held.value.delete(path);
+                    }
+                }
+            },
+        });
     };
-
-    watch(draft, (text) => {
-        if (onDisk.value !== undefined) {
-            hold(text === onDisk.value ? undefined : text);
-        }
-    });
-
-    return { draft, onDisk, saving, error, edited: computed(() => held.value[path] !== undefined), load, commit };
+    const edited = computed(() => draft.value !== onDisk.value && held.value.has(path));
+    return { draft, onDisk, saving: save.busy, error, edited, load, commit };
 }

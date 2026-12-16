@@ -40,5 +40,7 @@ export function useApprovals() {
         loaded,
         save,
         remove,
+        // The queue's re-read, for work that outlives the page: the cache it refreshes does too.
+        reread: invalidate,
     };
 }

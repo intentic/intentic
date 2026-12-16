@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import { Button, ui, ContextMenu } from "@intentic/ui";
 import { computed, nextTick, provide, ref, watch } from "vue";
 import type { FleetLane } from "../../../models/agent-status/agentStatus-lanes";
@@ -44,7 +45,7 @@ const emit = defineEmits<{
     open: [id: string];
 }>();
 
-const { conversations, activeId, tabReveal, panes } = useChat();
+const { conversations, activeId, tabReveal, panes, closeTabs } = useChat();
 const { agentById, fleet, loadArchived } = useAgents();
 
 // One set of row verbs; this list draws only their menu, hover card and rename error (Share is the shell's dialog).
@@ -148,7 +149,8 @@ const clearLane = async (lane: FleetLane): Promise<void> => {
     if (sweeping.value) {
         return;
     }
-    const ids = clearing.value[lane];
+    const ids = new Set(clearing.value[lane]);
+    const sameSandbox = sandboxScopeGuard();
     const section = scroller.value?.querySelector<HTMLElement>(`[data-rail-lane="${lane}"]`) ?? null;
     // The lane's own rows only (a card's tray rides inside its card), and of those the cards this Clear closes: a run's
     // row stays.
@@ -162,7 +164,9 @@ const clearLane = async (lane: FleetLane): Promise<void> => {
     try {
         await dismissRows(played);
         sweeps.value++;
-        emit(`close`, ids);
+        if (sameSandbox()) {
+            closeTabs(ids);
+        }
         await nextTick();
     } finally {
         // Whatever the close left standing (a chat it could not take) is drawn again and answers the pointer.

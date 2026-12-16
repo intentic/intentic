@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
-import { settleAgentClone } from "../../../../models/fleet/agentActions";
+import { useCloneSettlement } from "./useCloneSettlement";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
@@ -31,21 +30,7 @@ const clones = computed(() =>
         };
     }),
 );
-const busy = ref<string>();
-const failed = ref<string>();
-
-const settle = async (dir: string, action: `fold` | `adopt`, commits: number | undefined): Promise<void> => {
-    busy.value = dir;
-    failed.value = undefined;
-    try {
-        await settleAgentClone(props.agent.id, dir, action, action === `fold` ? commits : undefined);
-        await refresh();
-    } catch (error) {
-        failed.value = messageOr(error, t(`agents.cardReach.settleFailed`, { dir }));
-    } finally {
-        busy.value = undefined;
-    }
-};
+const { busy, failed, settle, pending } = useCloneSettlement(() => props.agent.id, refresh);
 </script>
 
 <template>
@@ -54,23 +39,23 @@ const settle = async (dir: string, action: `fold` | `adopt`, commits: number | u
             <button
                 type="button"
                 class="text-link underline-offset-2 hover:underline"
-                :disabled="busy !== undefined"
+                :disabled="busy"
                 data-fold
-                @click.stop="settle(clone.dir, `fold`, clone.commits)"
+                @click.stop="settle(clone.dir, `fold`, clone.commits, clone.fold)"
             >
                 {{ clone.fold }}
             </button>
             <button
                 type="button"
                 class="text-link underline-offset-2 hover:underline"
-                :disabled="busy !== undefined"
+                :disabled="busy"
                 data-adopt
-                @click.stop="settle(clone.dir, `adopt`, undefined)"
+                @click.stop="settle(clone.dir, `adopt`, undefined, t(`agents.cardReach.adopt`))"
             >
                 {{ t(`agents.cardReach.adopt`) }}
             </button>
-            <Icon v-if="busy === clone.dir" name="spinner" spin class="text-2xs text-muted" />
+            <Icon v-if="pending(clone.dir)" name="spinner" spin class="text-2xs text-muted" />
         </div>
-        <p v-if="failed !== undefined" class="text-danger leading-snug">{{ failed }}</p>
+        <p v-if="failed !== undefined" class="text-danger leading-snug">{{ failed.detail ?? failed.title }}</p>
     </div>
 </template>

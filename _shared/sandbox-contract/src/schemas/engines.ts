@@ -107,3 +107,15 @@ export const EngineWriteResultSchema = z.object({
     engines: EnginesViewSchema,
 });
 export type EngineWriteResult = z.infer<typeof EngineWriteResultSchema>;
+
+// "Update all", as one request the daemon carries to its end whatever happens to the page that asked: every engine with
+// an update on offer, in turn, each marked installing from the start. Which ones it updated, which ones refused and
+// why, and the whole view after it.
+export const EngineUpdateAllResultSchema = z.object({
+    updated: z.array(EngineIdSchema).describe("The engines it updated."),
+    failed: z
+        .array(z.object({ id: EngineIdSchema, error: z.string().describe("Why its install was refused or failed.") }))
+        .describe("The engines it could not update; the rest went on without them."),
+    engines: EnginesViewSchema,
+});
+export type EngineUpdateAllResult = z.infer<typeof EngineUpdateAllResultSchema>;

@@ -140,6 +140,8 @@
         "couldntAbort": "Impossible d'annuler : essayez dans un terminal."
     },
     "usePush": {
+        "pushFinished": "Push terminé",
+        "pushed": "{branch} poussé",
         "pushing": "Push en cours…",
         "pushingBranch": "Push de {branch} en cours…"
     },

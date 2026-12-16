@@ -42,6 +42,26 @@ const onReadyRepo = async <T>(deps: IndexRouteDeps, repo: string, task: (dir: st
     return withRederivedRepo(dir, (run) => deps.onRepo(repo, run), () => task(dir));
 };
 
+/**
+ * The commit route's own commit of what the index holds, with no stage first, for a commit made on a person's earlier
+ * press rather than a request (ops/queued-commits.ts): committing on every window's Changes answer from before the
+ * lock, signed for `member`, and git's refusal thrown as its own words. False when the index held nothing.
+ */
+export const commitStaged = (deps: IndexRouteDeps, repo: string, message: string, member: string | undefined): Promise<boolean> =>
+    deps.whileCommitting(repo, () =>
+        onReadyRepo(deps, repo, (dir) =>
+            deps.services.perf.track("git.commit", { repo, queued: true }, async () => {
+                try {
+                    return await commitAsPanel(deps.services, { repo, dir, message: parsableMessage(message), member });
+                } catch (error) {
+                    throw new Error(gitFailureReason(error, "git refused the commit"), { cause: error });
+                } finally {
+                    deps.invalidateScan();
+                }
+            }),
+        ),
+    );
+
 // Index-only like stage: the folder stays on disk, so no checkpoint either. A path that is no embedded repository's gitlink
 // refuses the call whole, as a BAD_REQUEST naming it (GitHub issue #69).
 const stopTrackingRoute = (i: GitImplementer, deps: IndexRouteDeps) =>

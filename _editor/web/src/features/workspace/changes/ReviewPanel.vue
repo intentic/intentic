@@ -39,8 +39,8 @@ import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { useLayout } from "../../../workbench/window/useLayout";
-import { boxIsYours, commitMessage, followFilledMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
-import { useQueuedCommit } from "./commit/queuedCommit";
+import { boxIsYours, clearCommittedMessage, commitMessage, followFilledMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
+import { stagedTargets, useQueuedCommit } from "./commit/queuedCommit";
 import CommitPress from "./commit/CommitPress.vue";
 import { commitTip } from "./commit/commitTip";
 import {
@@ -109,9 +109,7 @@ const pushFlow = usePushFlow();
 const pushing = useNow(() => pushFlow.running.value);
 const standing = useNow(() => !pushFlow.running.value && pushFlow.held.value !== undefined, 30_000);
 const now = computed(() => (pushFlow.running.value ? pushing.value : standing.value));
-// The rail settles the shared tree's verdicts; a push sent from a conversation's copy or a branch is settled by the
-// panel reading that copy.
-watch(changes.repos, (repos) => pushFlow.settle(repos, workspaceView.value));
+// A standing verdict, whichever copy it is about, is settled by the session's runner (models/changes/pushVerdicts.ts).
 
 // A repo the daemon couldn't scan (empty lists, `error` set) stays out of every computation below but still
 // renders as its own row, rather than silently disappearing.
@@ -610,21 +608,15 @@ const writingRepos = computed<ReadonlySet<string>>(
 const atRisk = computed(() => (stagesFirst.value ? commitTarget.value.filter((repo) => writingRepos.value.has(repo)) : []));
 const unaffected = computed(() => commitGroups.value.filter((group) => !writingRepos.value.has(group.repo)));
 
+// The box clears as the commit's run ends (clearCommittedMessage), the message it was pressed with only: it stays on
+// failure, being the one thing here the user typed by hand, and when no repo recorded anything (a "Commit all" over
+// nothing but scratch stages nothing), which the panel says where a refused press would.
 const runCommit = async (target: readonly RepoTarget[]): Promise<void> => {
-    const recorded = await changes.commitRepos(target, commitMessage.value, stagesFirst.value, commitFace.value);
-    // Keeps the message on failure — it's the one thing here the user typed by hand — and when no repo recorded
-    // anything (a "Commit all" over nothing but scratch stages nothing), saying so where a refused press would.
-    if (changes.failures.value.has(COMMIT_SCOPE)) {
-        return;
-    }
-    if (!recorded) {
+    const message = commitMessage.value;
+    const recorded = await changes.commitRepos(target, message, stagesFirst.value, commitFace.value, () => clearCommittedMessage(message));
+    if (!recorded && !changes.failures.value.has(COMMIT_SCOPE)) {
         blockerNotice.value = t(`workspace.reviewPanel.nothingToCommit`);
-        return;
     }
-    commitMessage.value = ``;
-    // Ends the naming ask with the commit that fulfilled it, or a message still being drafted would fill the NEXT
-    // commit's box.
-    nameCommitAfter(undefined);
 };
 // Ctrl+Enter reaches this too, so a silently-ignored chord just gets retried harder; this names which of the
 // three reasons applied instead. Every reason but the message's own also stops a queued press (queuedCommit.ts).
@@ -657,11 +649,13 @@ watch([commitMessage, commitBlocker], () => {
 });
 
 // A commit pressed before its message exists (queuedCommit.ts): queued while the lit chip's message is still written.
-// The panel takes the press and shows the queue; the workspace runtime fires it, so leaving this view does not stall it.
+// The panel takes the press and shows the queue; the sandbox makes the commit (or, where it does not offer that, the
+// workspace runtime does), so leaving this view does not stall it.
 const { queued, canQueue, press } = useQueuedCommit({
     lit: () => (originFilter.value === YOURS ? undefined : originFilter.value),
     draft: () => filterDraft.value,
     onlyMessageMissing: () => commitMessage.value.trim().length === 0 && pressBlocker.value === undefined && chipMove.held.value === undefined,
+    targets: () => stagedTargets(changes.repos.value),
     // After the reset of `blockerNotice` above on the same change, so the reason is not cleared in that flush.
     refuse: (reason) => void nextTick(() => (blockerNotice.value = reason)),
 });

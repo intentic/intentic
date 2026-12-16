@@ -13,12 +13,12 @@ import { useOperation } from "../../../workbench/operations/operations";
 // The two presses an agent card sends to the daemon itself rather than emitting to its host, since the board is only one
 // of the card's several hosts: a collaborator's Request land, and Send again (or Send at reset) for a turn a spent
 // allowance stranded.
-// A refusal of either goes on the board's notice strip.
+// The window speaks refusals even when the board is closed (startFleetNotices).
 export const useCardRequests = (agent: () => FleetAgent, title: () => string, resendable: () => boolean = () => false) => {
     const t = useT();
     const { refresh: refreshAgents, notice: agentsNotice } = useAgents();
     // The ask is the card's, in the ledger, shared with its review page's press: either surface holds the other's. A
-    // refusal goes on the board's notice strip, and to a reader who already left, as a receipt.
+    // refusal goes to the window, and to a reader who already left, as a receipt.
     const landRequest = useOperation(() => landRequestWork(agent().id, agent().sandboxId));
     const requesting = landRequest.busy;
     let present = true;
@@ -60,7 +60,7 @@ export const useCardRequests = (agent: () => FleetAgent, title: () => string, re
         try {
             await useAgents().resumeHeldTurn(agent().id);
         } catch (caught) {
-            // The card is left as it was and the words are still safe in the composer; the strip says why nothing moved.
+            // The card is left as it was and the words are still safe in the composer; the window says why nothing moved.
             agentsNotice.value = messageOr(caught, t(`agents.agentCard.couldntSendAgain`));
         } finally {
             resending.value = false;

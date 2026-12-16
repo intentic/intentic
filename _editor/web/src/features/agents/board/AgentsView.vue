@@ -83,7 +83,6 @@ import { useRowReveal } from "@intentic/ui/motion";
 import { laneOrder, useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
 import { useWallpaper } from "../../../skins/useWallpaper";
-import { useNoticeToasts } from "./view/boardNotices";
 // Kanban across Attention/Active/Finished, pure projections of laneOf; a drop runs the action that causes a lane change
 // (laneDrop), never assigns status directly. Template and wiring: what the lanes draw and cover, how the board is being
 // read, the selection, the menu, the motion and the commands are the headless modules in `view/`.
@@ -96,9 +95,7 @@ const { mobile, coarse } = useDevice();
 // spare from the floating New agent.
 const liveMetrics = inject(LIVE_METRICS_KEY, undefined);
 const agents = useAgents();
-const { archived, archiveLoading, archiveFailure, archive, restore, notice, dismissNotice } = agents;
-// A refused press is said as a toast in the app's notification lane (boardNotices.ts).
-useNoticeToasts(notice, dismissNotice);
+const { archived, archiveLoading, archiveFailure, archive, restore } = agents;
 const drag = useAgentDrag();
 const { dragged, dragging, draggedId, over, action, accepts, ghostStyle, pendingResolve, confirmResolve, cancelResolve } = drag;
 const { resolveNow, keepDeletedNow, restoreDeletedNow, pressLand, pendingLand, confirmLand, cancelLand, unwatchNow } = drag;

@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { effectScope, nextTick, ref } from "vue";
-import { useAccountVerification } from "./useAccountVerification";
+import { startVerificationWatch, useAccountVerification } from "./useAccountVerification";
 
 const settled = async (): Promise<void> => {
     await Promise.resolve();
@@ -13,12 +13,15 @@ test("re-reads on return from the verification page, once at a time, until no ac
     const refresh = jest.fn(() => answer.promise);
     const open = jest.fn();
     const scope = effectScope();
-    const verification = scope.run(() => useAccountVerification(() => blocked.value, { refresh, open, shown: () => true }))!;
+    scope.run(() => startVerificationWatch({ refresh, needed: () => blocked.value, shown: () => true }));
+    const panel = effectScope();
+    const verification = panel.run(() => useAccountVerification(() => `claude`, open))!;
 
     window.dispatchEvent(new Event(`focus`));
     expect(refresh).toHaveBeenCalledTimes(0);
 
     verification.openVerify(`https://accounts.google.com/signin/continue`);
+    panel.stop();
     expect(open).toHaveBeenCalledWith(`https://accounts.google.com/signin/continue`);
     window.dispatchEvent(new Event(`focus`));
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -37,11 +40,12 @@ test("re-reads on return from the verification page, once at a time, until no ac
     scope.stop();
 });
 
-test("waits for a visible return and stops listening with the panel", async () => {
+test("waits for a visible return and stops listening with the sandbox", async () => {
     let shown = false;
     const refresh = jest.fn(async () => undefined);
     const scope = effectScope();
-    const verification = scope.run(() => useAccountVerification(() => true, { refresh, open: () => undefined, shown: () => shown }))!;
+    scope.run(() => startVerificationWatch({ refresh, needed: () => true, shown: () => shown }));
+    const verification = useAccountVerification(() => `claude`, () => undefined);
     verification.openVerify(`https://accounts.google.com/signin/continue`);
 
     document.dispatchEvent(new Event(`visibilitychange`));

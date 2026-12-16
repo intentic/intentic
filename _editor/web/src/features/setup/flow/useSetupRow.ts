@@ -6,7 +6,7 @@ import { ref, watch } from "vue";
 import { track } from "../../../app/analytics";
 import type { useSandbox } from "../../../client/sandbox/useSandbox";
 import { autoSandboxName } from "../../../client/sandbox/sandboxName";
-import { followSettingUp } from "../../../models/sandbox/live/settingUp";
+import { doneSettingUp, followSettingUp } from "../../../models/sandbox/live/settingUp";
 
 // The sandbox row this visit sets up, and what the registry has said about it since: its code redeemed, the machine's
 // account of its run, the daemon's own check-ins. Created unasked on arrival, a row minted here is a draft the page
@@ -86,9 +86,9 @@ export const useSetupRow = ({ sandbox, enter, handOff, name }: SetupRowHost) => 
         await enter();
     };
 
-    // Deletes the draft this visit minted, and its tunnel, unless an act committed it. Never rejects; most callers are
-    // already leaving and let it run, and only signing out waits, since the delete needs the session it is ending. A row
-    // outliving a failed delete is what the switcher's unfinished section catches.
+    // Deletes the draft this visit minted, and its tunnel, unless an act committed it: given up, so no longer set up here.
+    // Never rejects; most callers are already leaving and let it run, and only signing out waits, since the delete needs
+    // the session it is ending. A row outliving a failed delete is what the switcher's unfinished section catches.
     const discardDraft = async (committed: boolean): Promise<void> => {
         const draft = created.value;
         if (draft === null || !createdHere.value || committed) {
@@ -96,6 +96,7 @@ export const useSetupRow = ({ sandbox, enter, handOff, name }: SetupRowHost) => 
         }
         createdHere.value = false;
         created.value = null;
+        doneSettingUp(draft.id);
         await sandbox.remove(draft.id).catch((failure: unknown) => console.warn(`setup: discarding draft sandbox ${draft.id} failed`, failure));
     };
 

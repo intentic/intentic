@@ -4,16 +4,27 @@
 import { type EffectScope, effectScope, nextTick, ref } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { forgetHubWork, hubWorkRunning } from "../hub/hubWork";
+import type { NoticeModel } from "@intentic/ui/async";
 import { useNotifications } from "../notifications/notifications";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import type { WindowRole } from "../../lib/windows/windowRole";
+import { OperationLedger, placeOf } from "./operationLedger";
+import { type LedgerNote, LedgerWindowLink } from "./operationWindows";
 import {
     dismissOperation,
     forgetOperations,
+    type BusyMode,
     OperationGaveUp,
+    operationKey,
+    type OperationFailure,
     type OperationReport,
+    type OperationStart,
+    type RunOptions,
     operationAt,
     operationRunning,
+    runOperation,
     startOperation,
+    startOperationReattach,
     useOperation,
     useOperations,
 } from "./operations";
@@ -323,4 +334,273 @@ it(`never gives up on a run that declared no give-up`, async () => {
     expect(operationRunning(KEY)).toBe(true);
     work.resolve();
     await ended;
+});
+
+// A view's next tick reads the end of work that just settled: views and their suites step a few microtasks, not more,
+// and a ledger that answered some `then`s later left a pane on its idle state with the work long done.
+it(`files a run's end in the microtask its task settles in, and answers its starter in the next`, async () => {
+    const work = deferred<string>();
+    let heard: string | undefined;
+    void startOperation(KEY, { what: `Saving`, failed: `No`, task: () => work.promise }).then((ended) => {
+        heard = ended?.state;
+    });
+    work.resolve(`saved`);
+    await Promise.resolve();
+    expect(operationAt(KEY)?.state).toBe(`done`);
+    await Promise.resolve();
+    expect(heard).toBe(`done`);
+});
+
+it(`fails a run whose task throws before its first step answers, as one that rejects`, async () => {
+    const ended = await startOperation(KEY, {
+        what: `Adding`,
+        failed: `Couldn't add`,
+        task: () => {
+            throw new Error(`no docker`);
+        },
+    });
+    expect(ended?.failure).toEqual({ tone: `danger`, title: `Couldn't add`, detail: `no docker` });
+});
+
+// TYPED KEYS. A family names its keys once, with the shape every run under them holds.
+const CLEAN = operationKey<readonly number[]>()((disk: string) => `disks/${disk}/clean`);
+
+it(`names a run through its family, typed for every starter and reader, and the same run as its plain key`, async () => {
+    const view = mount(() => useOperation(CLEAN(`sda`)));
+    const started = await runOperation(CLEAN(`sda`), { what: `Cleaning`, failed: `No`, task: async () => [1, 2] });
+    expect(started.kind).toBe(`ran`);
+    const freed: readonly number[] | undefined = view.view.value.value;
+    expect(freed).toEqual([1, 2]);
+    expect(operationAt(`disks/sda/clean`)?.value).toEqual([1, 2]);
+    view.scope.stop();
+});
+
+it(`refuses, as the compiler, a starter or reader of a typed key that names another value`, () => {
+    // Never called: what the compiler refuses is the test.
+    const misnamed = (): void => {
+        // @ts-expect-error a run under CLEAN holds a list, never one number
+        void runOperation(CLEAN(`sda`), { what: `Cleaning`, failed: `No`, task: async () => 1 });
+        // @ts-expect-error and it is read as the list it holds
+        const one: number | undefined = operationAt(CLEAN(`sda`))?.value;
+        void one;
+    };
+    expect(misnamed).toBeInstanceOf(Function);
+});
+
+// BUSY MODES. What a start does when its key already runs is the starter's to say, and what it was answered says which.
+const said = (task: () => Promise<string>, busy?: BusyMode): RunOptions<string, NoticeModel> => ({ what: `Saving`, failed: `No`, busy, task });
+
+it(`answers a start under a running key as refused, naming the run in its way, and never runs its task`, async () => {
+    const work = deferred<string>();
+    const first = runOperation(KEY, said(() => work.promise));
+    let ran = false;
+    const second = await runOperation(
+        KEY,
+        said(async () => {
+            ran = true;
+            return `second`;
+        }),
+    );
+    expect(second).toMatchObject({ kind: `refused`, running: { state: `running`, what: `Saving` } });
+    expect(ran).toBe(false);
+    work.resolve(`first`);
+    expect(await first).toMatchObject({ kind: `ran`, run: { state: `done`, value: `first` } });
+});
+
+it(`queues a start behind the run going, and runs every one in the order asked`, async () => {
+    const work = deferred<string>();
+    const order: string[] = [];
+    const step = (name: string) => async (): Promise<string> => {
+        order.push(name);
+        return name;
+    };
+    const first = runOperation(KEY, said(() => work.promise));
+    const second = runOperation(KEY, said(step(`second`), `queue`));
+    const third = runOperation(KEY, said(step(`third`), `queue`));
+    expect(order).toEqual([]);
+    expect(operationRunning(KEY)).toBe(true);
+    work.resolve(`first`);
+    await first;
+    expect(await second).toMatchObject({ kind: `ran`, run: { value: `second` } });
+    expect(await third).toMatchObject({ kind: `ran`, run: { value: `third` } });
+    expect(order).toEqual([`second`, `third`]);
+});
+
+it(`coalesces a start into the run going, or into the place of the start waiting, the latest winning`, async () => {
+    const work = deferred<string>();
+    const ran: string[] = [];
+    const step = (name: string) => async (): Promise<string> => {
+        ran.push(name);
+        return name;
+    };
+    const first = runOperation(KEY, said(() => work.promise));
+    const joined = runOperation(KEY, said(step(`joined`), `coalesce`));
+    const queued = runOperation(KEY, said(step(`queued`), `queue`));
+    const latest = runOperation(KEY, said(step(`latest`), `coalesce`));
+    work.resolve(`first`);
+    await first;
+    expect(await joined).toMatchObject({ kind: `joined`, run: { value: `first` } });
+    expect(await queued).toMatchObject({ kind: `joined`, run: { value: `latest` } });
+    expect(await latest).toMatchObject({ kind: `ran`, run: { value: `latest` } });
+    expect(ran).toEqual([`latest`]);
+});
+
+// THE RECEIPT QUEUE. Two runs ending unwatched in one moment both reach the reader, one after the other.
+it(`raises a receipt for each run that ended with nobody watching, the second once the first has gone`, async () => {
+    const { receipt, dismissReceipt } = useNotifications();
+    await Promise.all([
+        startOperation(`devices/omen/runner`, { what: `Adding`, failed: `No`, done: () => `Runner omen added`, task: async () => {} }),
+        startOperation(`devices/rog/runner`, { what: `Adding`, failed: `No`, done: () => `Runner rog added`, task: async () => {} }),
+    ]);
+    expect(receipt.value?.title).toBe(`Runner omen added`);
+    dismissReceipt();
+    expect(receipt.value?.title).toBe(`Runner rog added`);
+});
+
+// RELOAD. A family that can find its work again is asked for it once the session starts, and again for each sandbox
+// brought on screen: work started before a reload is busy again, followed to its end.
+interface FakeDaemon {
+    // The one sandbox it pushes in.
+    readonly sandbox: string;
+    // Which sandboxes were asked what still goes, in order.
+    readonly asked: string[];
+    readonly going: Map<string, ReturnType<typeof deferred<string>>>;
+    // How many times a push was followed.
+    followed: number;
+}
+const daemon: FakeDaemon = { sandbox: `alpha`, asked: [], going: new Map(), followed: 0 };
+const PUSHING = operationKey<string>()((repo: string) => `changes/push/${repo}`, {
+    reattach: async ({ sandboxId, follow }) => {
+        daemon.asked.push(sandboxId);
+        for (const [repo, push] of sandboxId === daemon.sandbox ? daemon.going : []) {
+            follow([repo], {
+                what: `Pushing ${repo}`,
+                failed: `Push failed`,
+                task: () => {
+                    daemon.followed += 1;
+                    return push.promise;
+                },
+            });
+        }
+    },
+});
+const pushing = (repo: string): ReturnType<typeof deferred<string>> => {
+    const push = deferred<string>();
+    daemon.going.set(repo, push);
+    return push;
+};
+
+afterEach(() => {
+    daemon.asked.length = 0;
+    daemon.going.clear();
+    daemon.followed = 0;
+});
+
+it(`follows work still going after a reload, asks again for each sandbox brought on screen, and never follows twice`, async () => {
+    activeSandboxId.value = `alpha`;
+    const push = pushing(`web`);
+    const stop = startOperationReattach();
+    await nextTick();
+    expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `running`, what: `Pushing web` });
+
+    activeSandboxId.value = `beta`;
+    await nextTick();
+    activeSandboxId.value = `alpha`;
+    await nextTick();
+    expect(daemon.asked).toEqual([`alpha`, `beta`, `alpha`]);
+    expect(daemon.followed).toBe(1);
+
+    push.resolve(`pushed`);
+    await advanceTimersByTimeAsync(0);
+    expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `done`, value: `pushed` });
+    stop();
+});
+
+// WINDOWS. Every window is a ledger of its own; a bus stands for the BroadcastChannel between them, delivering a task
+// later as the channel does.
+const windows = () => {
+    const listeners = new Map<string, (note: LedgerNote) => void>();
+    const open = (id: string, role: WindowRole) => {
+        const ledger = new OperationLedger(id);
+        const link = new LedgerWindowLink(ledger, {
+            role,
+            channel: {
+                post: (note) => {
+                    const copy = structuredClone(note);
+                    for (const [to, heard] of listeners) {
+                        if (to !== id) {
+                            setTimeout(() => heard(copy), 0);
+                        }
+                    }
+                },
+                listen: (heard) => listeners.set(id, heard),
+            },
+        });
+        return { ledger, link };
+    };
+    return open;
+};
+// What a start came to, as the app's runOperation is answered.
+const asStarted = <T, F extends OperationFailure, P>(started: OperationStart<T, F, P>): OperationStart<T, F, P> => started;
+
+const delivered = async (): Promise<void> => {
+    for (let hop = 0; hop < 4; hop += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+};
+
+it(`shows a run started in one window as running in another, which cannot start it a second time`, async () => {
+    activeSandboxId.value = `alpha`;
+    const open = windows();
+    const main = open(`main`, `main`);
+    const popped = open(`popped`, `floating`);
+    await delivered();
+    const help = placeOf(`browsers/help`);
+    const reply = deferred<string>();
+    const sent = popped.ledger.start(help, { what: `Replying`, failed: `No`, task: () => reply.promise }, {}, asStarted);
+    await delivered();
+    expect(main.ledger.entries.get(help.address)).toMatchObject({ state: `running`, what: `Replying`, owner: `popped` });
+
+    let again = false;
+    const second = await main.ledger.start(
+        help,
+        said(async () => {
+            again = true;
+            return `again`;
+        }),
+        {},
+        asStarted,
+    );
+    expect(second.kind).toBe(`refused`);
+    expect(again).toBe(false);
+
+    reply.resolve(`sent`);
+    await sent;
+    await delivered();
+    expect(main.ledger.entries.get(help.address)).toMatchObject({ state: `done`, value: `sent` });
+});
+
+it(`hands a closed window's run to the main window, which follows the work its family finds and lets the rest go`, async () => {
+    activeSandboxId.value = `alpha`;
+    const open = windows();
+    const main = open(`main`, `main`);
+    const popped = open(`popped`, `floating`);
+    await delivered();
+    const push = pushing(`web`);
+    const pushed = placeOf(PUSHING(`web`).key);
+    const help = placeOf(`browsers/help`);
+    const never = (): Promise<string> => new Promise(() => undefined);
+    void popped.ledger.start(pushed, { what: `Pushing web`, failed: `No`, task: never }, {}, asStarted);
+    void popped.ledger.start(help, { what: `Replying`, failed: `No`, task: never }, {}, asStarted);
+    await delivered();
+    const startedAt = main.ledger.entries.get(pushed.address)?.startedAt;
+
+    popped.link.leave();
+    await delivered();
+    expect(main.ledger.entries.get(pushed.address)).toMatchObject({ state: `running`, owner: `main`, startedAt });
+    expect(main.ledger.entries.get(help.address)).toBeUndefined();
+
+    push.resolve(`pushed`);
+    await delivered();
+    expect(main.ledger.entries.get(pushed.address)).toMatchObject({ state: `done`, value: `pushed` });
 });

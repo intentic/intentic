@@ -71,6 +71,12 @@ export interface DomainEventMap {
     };
     // A turn changed the main tree, by running on it or by landing there; `label` is the words that caused it.
     readonly "tree.changed": { readonly label: string };
+    // A land's commit message stopped being written (conversations/land/landed-subject.ts): `written`, on the card by
+    // now; `failed`; or `withdrawn`, with nothing left to describe. What a commit queued on the message waits for.
+    readonly "landing.described": { readonly conversationId: string; readonly outcome: "written" | "failed" | "withdrawn" };
+    // Conversations left the registry for good, discarded or purged (conversations/registry/archive.ts): whatever waited
+    // on one of them, or on its copy of the workspace, waits for nothing now.
+    readonly "conversations.forgotten": { readonly ids: readonly string[] };
 }
 
 export type DomainEventName = keyof DomainEventMap;
@@ -97,6 +103,8 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "access.revoked": new Set(),
         "turn.finished": new Set(),
         "tree.changed": new Set(),
+        "landing.described": new Set(),
+        "conversations.forgotten": new Set(),
     };
     return {
         // A subscriber added or removed during delivery waits for the next announcement.

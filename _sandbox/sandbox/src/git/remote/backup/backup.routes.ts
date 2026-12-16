@@ -50,7 +50,7 @@ export const backupRoutes = (i: GitImplementer, { services, repoDir, pushRuns, i
     // no file. A gate holding it (hands-off only) is a CONFLICT naming what it found, and the backup status shows it.
     push: i.push.handler(async ({ input, context }) => {
         const dir = await repoDir(input.repo);
-        const options = { ...opt("branch", input.branch), ...opt("by", context.identity) };
+        const options = { ...opt("branch", input.branch), ...opt("by", context.identity), sentBy: "push" as const };
         if (inView) {
             await pushRuns.start(input.repo, dir, options);
             return { ok: true as const };

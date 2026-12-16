@@ -4,7 +4,7 @@
      verbs (start, stop, its terminal) go into the Browsers toolbar while it is in front; the address bar, reload and the
      phone frame are the toolbar's, steering this tab through what it exposes. -->
 <script setup lang="ts">
-import { Await, Button, EmptyState, Notice, type NoticeModel, probePreview, probePreviewOnce, type PreviewProbe, ui } from "@intentic/ui";
+import { Await, Button, EmptyState, Notice, probePreview, probePreviewOnce, type PreviewProbe, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import type { Loaded } from "@intentic/extension-api";
 import { computed, onUnmounted, ref, watch } from "vue";
@@ -20,7 +20,8 @@ import { elementAddress } from "../../client/endpoint/elementAddress";
 import { usePreviewPass } from "./usePreviewPass";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
-import { useOperations } from "../../workbench/operations/operations";
+import { useOperation } from "../../workbench/operations/operations";
+import { forwardPress, PREVIEW_FORWARD, PREVIEW_PROCESS, type PreviewPress, processPress } from "../../models/preview/previewPresses";
 import { composeAgent } from "../../models/fleet/agentActions";
 import { devServerFix } from "../../models/runs/runFixes";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
@@ -58,70 +59,44 @@ const {
     actions: PreviewActions;
 }>();
 
-// `open`: a server of a fanned-out repo was forwarded into a target of its own, which wants a tab of its own. `close`:
-// the reader dismissed a tab whose app is no longer there.
-const emit = defineEmits<{ open: [targetId: string]; close: [] }>();
+// `close`: the reader dismissed a tab whose app is no longer there.
+const emit = defineEmits<{ close: [] }>();
 
 const t = useT();
 const terminal = useTerminalPanel();
 
 // Start / stop
-// The presses on this app are kept in the operations ledger under its id, not in this tab: a start or stop (a restart
-// is both) outlives the Browsers view being left, so coming back finds the press still held and its refusal still
-// said, where a second press used to go in under the first. `process` is the server's one press at a time; `forward`
-// carries the port it is forwarding. The newest press speaks for the tab's one error line.
-const work = useOperations<string | undefined, NoticeModel, number>(() => `preview/${target?.id ?? ``}`);
-const busy = computed(() => work.at(`process`)?.state === `running`);
-const actionError = computed(() => work.all.value.at(-1)?.failure);
-// What the hub row and a receipt call each press.
-const PRESSES = {
-    starting: (name: string) => t(`preview.previewPanel.starting`, { name }),
-    stopping: (name: string) => t(`preview.previewPanel.stopping`, { name }),
-    restarting: (name: string) => t(`preview.previewPanel.restarting`, { name }),
-};
-const act = async (verb: keyof typeof PRESSES, action: (entry: PreviewTarget) => Promise<void>): Promise<void> => {
+// The presses on this app are kept in the operations ledger under its id (models/preview/previewPresses.ts), not in this
+// tab: a start or stop (a restart is both) outlives the Browsers view being left, so coming back finds the press still
+// held and its refusal still said, where a second press used to go in under the first; the Run view's row of the same app
+// reads and presses the same run. `process` is the server's one press at a time; `forward` carries the port it is
+// forwarding. The newest press speaks for the tab's one error line.
+const targetId = (): string => target?.id ?? ``;
+const serverPress = useOperation(() => PREVIEW_PROCESS(targetId()));
+const forwardRun = useOperation(() => PREVIEW_FORWARD(targetId()));
+const busy = serverPress.busy;
+const actionError = computed(() => {
+    const presses = [serverPress.operation.value, forwardRun.operation.value].filter((run) => run !== undefined);
+    return presses.toSorted((a, b) => a.order - b.order).at(-1)?.failure;
+});
+const act = async (press: PreviewPress, action: (entry: PreviewTarget) => Promise<void>): Promise<void> => {
     const entry = target;
     if (entry === undefined || busy.value) {
         return;
     }
-    await work.run(`process`, {
-        what: PRESSES[verb](entry.label),
-        failed: t(`preview.previewPanel.actionFailed`),
-        task: async () => {
-            await action(entry);
-            return undefined;
-        },
-    });
+    await serverPress.run(processPress(entry, press, action));
 };
 const start = (entry: PreviewTarget): Promise<void> => actions.start(entry);
 const stop = (entry: PreviewTarget): Promise<void> => actions.stop(entry);
 
-// Forwards one server of a fanned-out repo and opens the target it becomes; the port it publishes is taken back in Ports.
-const forwarding = computed(() => {
-    const forward = work.at(`forward`);
-    return forward?.state === `running` ? forward.progress : undefined;
-});
-const previewServer = async (port: number): Promise<void> => {
-    if (forwarding.value !== undefined) {
+// Forwards one server of a fanned-out repo; the target it becomes is opened as a tab by the work itself, so a forward
+// answered after this tab closed or went behind another still opens. The port it publishes is taken back in Ports.
+const forwarding = computed(() => (forwardRun.busy.value ? forwardRun.progress.value : undefined));
+const previewServer = (port: number): void => {
+    if (target === undefined || forwarding.value !== undefined) {
         return;
     }
-    const outcome = await work.run(`forward`, {
-        what: t(`preview.previewPanel.forwarding`, { port }),
-        failed: t(`preview.previewPanel.forwardFailed`, { port }),
-        progress: port,
-        // What it becomes opens as a tab of its own, which says it; one forwarded while away is in the switcher.
-        quiet: true,
-        task: async () => {
-            const id = await actions.forward(port);
-            if (id === undefined) {
-                throw new Error(t(`preview.previewPanel.noPublicAddress`));
-            }
-            return id;
-        },
-    });
-    if (outcome?.state === `done` && outcome.value !== undefined) {
-        emit(`open`, outcome.value);
-    }
+    void forwardRun.run(forwardPress(target, port, actions.forward));
 };
 
 // The iframe, probe-gated: nothing is framed until the address probes itself as reachable (an iframe never retries a
@@ -200,8 +175,8 @@ watch(
         // What a press left is about the app as it stood: a new address says it moved on. Not on mount, which is when a
         // press that ended while the tab was gone is read.
         if (was !== undefined) {
-            work.dismiss(`process`);
-            work.dismiss(`forward`);
+            serverPress.dismiss();
+            forwardRun.dismiss();
         }
         // `was` is absent on the immediate first run, which is also a fresh mount: a fresh key either way.
         if (was === undefined || now[0] !== was[0] || (now[1] !== undefined && was[1] === undefined)) {

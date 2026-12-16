@@ -4,10 +4,15 @@ import "@intentic/testing/dom";
 import type { DerivedDiff } from "@intentic/sandbox-contract/schemas/diff";
 import { type App, createApp, h, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
+import { forgetOperations } from "../../../../workbench/operations/operations";
 
-const answers = new Map<string, DerivedDiff | Error>();
+const answers = new Map<string, DerivedDiff | Error | Promise<DerivedDiff>>();
 const asked: string[] = [];
+// Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
+// spread the stand-in. The render's ledger key is the module's own.
+const realDerivedDiff = { ...(await import("../derivedDiff")) };
 jest.mock("../derivedDiff", () => ({
+    ...realDerivedDiff,
     readDerivedDiff: (source: { path: string }) => {
         asked.push(source.path);
         const answer = answers.get(source.path);
@@ -60,6 +65,7 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
+    forgetOperations();
 });
 
 describe(`DerivedDiffView`, () => {
@@ -148,6 +154,42 @@ describe(`DerivedDiffView`, () => {
         expect(offer?.textContent).toContain(`Show both versions instead`);
         offer?.click();
         expect(sidesRequested).toHaveLength(1);
+    });
+
+    // The pane used to hold the render itself: it said "coming back to this file finds it", and coming back asked for
+    // the whole render again.
+    it(`finds a render still going when the pane is opened again, rather than asking for it twice`, async () => {
+        let land: (diff: DerivedDiff) => void = () => undefined;
+        answers.set(`scan.pdf`, new Promise<DerivedDiff>((resolve) => (land = resolve)));
+        mount(`scan.pdf`);
+        await settle();
+        app?.unmount();
+        document.body.innerHTML = ``;
+
+        const again = mount(`scan.pdf`);
+        await settle();
+        expect(asked).toEqual([`scan.pdf`]);
+        expect(again.textContent).toContain(`Rendering both versions as text`);
+
+        land({ before: side(`Page one.`), after: side(`Page one, signed.`) });
+        await settle();
+        expect(again.querySelector(`ins`)?.textContent).toContain(`signed`);
+    });
+
+    it(`shows a render that ended while the pane was closed, without asking again`, async () => {
+        let land: (diff: DerivedDiff) => void = () => undefined;
+        answers.set(`late.pdf`, new Promise<DerivedDiff>((resolve) => (land = resolve)));
+        mount(`late.pdf`);
+        await settle();
+        app?.unmount();
+        document.body.innerHTML = ``;
+        land({ before: side(`Draft.`), after: side(`Final.`) });
+        await settle();
+
+        const again = mount(`late.pdf`);
+        await settle();
+        expect(asked).toEqual([`late.pdf`]);
+        expect(again.querySelector(`ins`)?.textContent).toBe(`Final.`);
     });
 
     it(`shows a failed call as an error with a retry, not an empty diff`, async () => {

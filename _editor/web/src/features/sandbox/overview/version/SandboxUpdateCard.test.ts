@@ -11,7 +11,6 @@ import { useOsPreference } from "@intentic/ui";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
-import type { DownloadWanted } from "./useBackgroundDownload";
 
 const LATEST = `1.54.0`;
 const info = ref<Info>({ version: `1.53.0`, latest: LATEST, updateAvailable: true, channel: `stable` });
@@ -45,14 +44,15 @@ jest.mock(`../../../../models/sandbox/useSandboxVersion`, () => ({
         localImage,
     }),
 }));
-// The card's ask to the machine, stood in for: what it asks for is read back through `asked`, and whether its request is
-// still out is set through `starting`. The ask itself (which machine, which agent, how often) is its own suite's.
+// The session's ask to the machine, stood in for: which sandbox's ask the card follows is read back through `followed`,
+// and whether it is still out is set through `starting`. The ask itself (when, which machine, which agent, how often) is
+// its own suite's.
 const starting = ref(false);
-let wantedByCard: () => DownloadWanted | undefined = () => undefined;
-const asked = (): DownloadWanted | undefined => wantedByCard();
-jest.mock(`./useBackgroundDownload`, () => ({
-    useBackgroundDownload: (wanted: () => DownloadWanted | undefined) => {
-        wantedByCard = wanted;
+let slugByCard: () => string | undefined = () => undefined;
+const followed = (): string | undefined => slugByCard();
+jest.mock(`./backgroundDownload`, () => ({
+    useBackgroundDownload: (slug: () => string | undefined) => {
+        slugByCard = slug;
         return { starting };
     },
 }));
@@ -227,21 +227,15 @@ it(`draws its own request for the download as one starting, until the machine sa
     expect(el.querySelector(`[role="status"]`)?.textContent).toContain(`Starting to download 1.54.0 in the background`);
 });
 
-it(`asks the machine for the download only while an update on offer is neither downloaded nor downloading`, async () => {
+it(`follows the ask for this sandbox's download only while the update is on offer through its own machine`, async () => {
     mount();
-    expect(asked()).toEqual({ slug: `demo`, version: LATEST });
-    preparing.value = { channel: `stable`, startedAt: Date.now(), at: Date.now(), phase: `download` };
-    expect(asked()).toBeUndefined();
-    preparing.value = undefined;
-    stagedPlan.value = { ok: true, steps: [] };
-    expect(asked()).toBeUndefined();
-    stagedPlan.value = undefined;
+    expect(followed()).toBe(`demo`);
     // The platform restarts a hosted sandbox onto its image; there is no machine of the owner's to download on.
     active.value = { id: `sb1`, tier: `owner`, hosted: { region: `ams`, warm: true } };
-    expect(asked()).toBeUndefined();
+    expect(followed()).toBeUndefined();
     active.value = { id: `sb1`, tier: `owner` };
     info.value = { ...info.value, updateAvailable: false };
-    expect(asked()).toBeUndefined();
+    expect(followed()).toBeUndefined();
 });
 
 it(`leads with the version it takes you to and the one it replaces, then what is new, the rest a link away`, () => {
@@ -398,7 +392,7 @@ it(`hands a sandbox Docker Compose runs Compose's own update, with no button, no
     expect(el.textContent).toContain(`docker compose pull && docker compose up -d`);
     expect(el.textContent).not.toContain(`Undo within 24 hours`);
     expect(el.textContent).not.toContain(`Having trouble?`);
-    expect(asked()).toBeUndefined();
+    expect(followed()).toBeUndefined();
 });
 
 // Neither the setup command nor the desktop app: a Compose file from before it said so is the likeliest way it runs.

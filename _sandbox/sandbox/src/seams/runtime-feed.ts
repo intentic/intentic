@@ -44,6 +44,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     activity: 1000,
     // What an automatic update waits on moves with every turn's start and end; a page needs the gist, not each beat.
     update: 1000,
+    // A download's start, each step and its end, minutes apart; a skip or a staged build is one move.
+    "update-download": 250,
     // A yes is one click, but a purge forgets a conversation's grants and releases in the same moment.
     grants: 250,
     // A draft is written every few hundred milliseconds while somebody types; each frame makes their windows read it back.
@@ -72,6 +74,10 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     backup: 250,
     // A wait's handover, its release, its end: one move each.
     environment: 250,
+    // A claimant's reports fold into one frame a second; a claim, a settle and an abandonment go out as milestones.
+    undertakings: 1000,
+    // A queued commit or conflict fix pressed, taken back, firing, ended: one move each, a few at most per press.
+    intents: 250,
 };
 
 /**

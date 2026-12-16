@@ -20,10 +20,19 @@ export interface PointingView {
     readonly size: () => Size;
 }
 
+/** Where a Point session is kept when it must outlive the view pointing (features/browsers/windowSteps.ts). */
+export interface PointStore {
+    readonly on: Ref<boolean>;
+    readonly note: Ref<string>;
+    readonly picks: Ref<PointPick[]>;
+}
+
 export interface PointingOptions {
     readonly view: PointingView;
     // The element painting the picture, which a pointer event is measured against.
     readonly picture: () => HTMLElement | undefined;
+    // Kept elsewhere: the session, its picks and their stills stay when this pointing's scope ends. Its own otherwise.
+    readonly store?: PointStore;
 }
 
 // One thing picked: what the agent is told of it, its box on the picture (outlined there and on its image), the part of
@@ -117,14 +126,14 @@ const hoverProbe = (view: PointingView, on: Ref<boolean>) => {
 };
 
 // The picks, each read off the page and its still taken as it is made; `drop` lets go of their thumbnails.
-const pickKeeper = (view: PointingView) => {
-    const picks = ref<PointPick[]>([]);
+const pickKeeper = (view: PointingView, kept: Ref<PointPick[]> | undefined) => {
+    const picks = kept ?? ref<PointPick[]>([]);
     const picking = ref(false);
     const missed = ref(false);
-    let nextId = 0;
     const keep = (facts: PickFacts, box: Rect, crop: Rect, still: Blob | undefined): void => {
-        nextId += 1;
-        picks.value = [...picks.value, reactive({ id: nextId, facts, box, crop, still, thumb: still === undefined ? undefined : URL.createObjectURL(still), note: `` })];
+        // Numbered on from the set's own, which another view of the same window may have begun.
+        const id = Math.max(0, ...picks.value.map((pick) => pick.id)) + 1;
+        picks.value = [...picks.value, reactive({ id, facts, box, crop, still, thumb: still === undefined ? undefined : URL.createObjectURL(still), note: `` })];
     };
     const element = async (point: Point): Promise<void> => {
         const size = view.size();
@@ -159,7 +168,10 @@ const pickKeeper = (view: PointingView) => {
             }
         }
     };
-    onScopeDispose(() => drop(picks.value));
+    // Picks kept elsewhere outlive this scope, their thumbnails with them.
+    if (kept === undefined) {
+        onScopeDispose(() => drop(picks.value));
+    }
     return {
         picks,
         picking,
@@ -193,7 +205,8 @@ const escapeLeaves = (on: Ref<boolean>, stop: () => void): void => {
         event.stopPropagation();
         stop();
     };
-    watch(on, (now) => (now ? window.addEventListener(`keydown`, onKey, true) : window.removeEventListener(`keydown`, onKey, true)));
+    // At once too: a session kept elsewhere may be on before this view came (windowSteps.ts).
+    watch(on, (now) => (now ? window.addEventListener(`keydown`, onKey, true) : window.removeEventListener(`keydown`, onKey, true)), { immediate: true });
     onScopeDispose(() => window.removeEventListener(`keydown`, onKey, true));
 };
 
@@ -212,12 +225,12 @@ const draftOf = async (picks: readonly PointPick[], note: string): Promise<ChatD
 };
 
 export const usePointing = (options: PointingOptions): Pointing => {
-    const { view } = options;
-    const on = ref(false);
+    const { view, store } = options;
+    const on = store?.on ?? ref(false);
     const drag = shallowRef<Rect | undefined>();
-    const note = ref(``);
+    const note = store?.note ?? ref(``);
     const { hover, probe, forget } = hoverProbe(view, on);
-    const kept = pickKeeper(view);
+    const kept = pickKeeper(view, store?.picks);
     let press: { readonly clientX: number; readonly clientY: number; readonly at: Point } | undefined;
 
     const at = (event: PointerEvent, held = false): Point | undefined => {

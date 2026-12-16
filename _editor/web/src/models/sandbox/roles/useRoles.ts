@@ -1,4 +1,5 @@
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import type { RolesList, RoleWrite } from "@intentic/sandbox-contract/schemas/roles";
+import type { Saved } from "@intentic/sandbox-contract/schemas/revisions";
 import { mapLoaded } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
@@ -18,9 +19,10 @@ export function useRoles() {
     // Invalidates only this list; capabilities, environment and panels are unaffected.
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcKey(`roles.list`) });
 
-    // Upsert by id: saving an existing id edits that role.
+    // Upsert by id: saving an existing id edits that role. One naming the revision it was read at is refused, carrying
+    // the role as it now stands, when the role moved since (schemas/revisions.ts); it answers the revision it wrote.
     const save = useMutation({
-        mutationFn: (role: Role) => sandboxRpc.roles.save(role),
+        mutationFn: (role: RoleWrite): Promise<Saved> => sandboxRpc.roles.save(role),
         onSuccess: invalidate,
     });
     const remove = useMutation({
@@ -28,7 +30,8 @@ export function useRoles() {
         onSuccess: invalidate,
     });
 
-    const roles = computed<Role[]>(() => query.data.value?.roles ?? []);
+    // Each at the revision it was listed at, which a save made from it names.
+    const roles = computed<RolesList[`roles`]>(() => query.data.value?.roles ?? []);
     const connected = computed<string[]>(() => query.data.value?.connected ?? []);
     return {
         roles,

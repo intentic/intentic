@@ -14,7 +14,6 @@ import {
     SplitView,
     timeAgo,
     ui,
-    useAsyncAction,
     useNow,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
@@ -24,6 +23,7 @@ import { t } from "./i18n.js";
 import InboxRail, { type RepoScope } from "./InboxRail.vue";
 import ItemRow from "./ItemRow.vue";
 import { owedOf } from "./owed";
+import { pressingItem, pressNotices, pressWrite, watchPresses } from "./presses";
 import PressDialog, { type PendingWrite } from "./PressDialog.vue";
 import { repoGroupsOf, sectionOf, sectionsOf, telling } from "./sections";
 import { fixRequestOf, useInbox } from "./useInbox";
@@ -34,10 +34,11 @@ import { type Item, type ItemAction, refOf, type RepoState } from "./wire";
 // work, pull requests waiting on their authors or on others). Rows come from the backend's last round of reading the
 // forges; this page only presses. Several repositories get a rail; every repository at once is one group each.
 
-const { snapshot, error, isPending, refresh, fix, write } = useInbox();
+const { snapshot, error, isPending, refresh, fix, settle } = useInbox();
 const api = host();
 const now = useNow();
-const { notice: pressNotice, run } = useAsyncAction();
+// An agent press's refusal; a write's is its run's (presses.ts).
+const pressNotice = ref<NoticeModel | undefined>(undefined);
 
 // Writing on the forge is the maintainer floor, as the backend holds it; below it the page reads and starts agents.
 const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.tier() === `maintainer`);
@@ -119,12 +120,17 @@ const problems = computed(() =>
 
 // ---- presses ----------------------------------------------------------------------------------------------------------
 
-const busy = ref<string | undefined>(undefined);
+// The item a press is under way on: an agent being started from here, or a write on the forge, which the window's ledger
+// holds whether or not this view is open; what a write ends with is said here while it is (presses.ts).
+const launching = ref<string | undefined>(undefined);
+const busy = computed(() => launching.value ?? pressingItem());
+watchPresses();
+const notices = computed(() => [pressNotice.value, ...pressNotices(), listNotice.value]);
 
 // The press opens the agents board at once (`chat.launchAgent`): a card stands in for the agent while the backend
 // writes the brief and the sandbox starts the turn, and a refusal is said on that card.
 const startAgent = async (item: Item, pick: AgentRunChoice | undefined, resume: FixResume | undefined, booking: AgentRunBooking | undefined): Promise<void> => {
-    busy.value = item.id;
+    launching.value = item.id;
     try {
         const request = fixRequestOf(pick, api.models.agentRun(`forge-fix`), resume, booking);
         const words = { ref: refOf(item), title: item.title };
@@ -133,7 +139,7 @@ const startAgent = async (item: Item, pick: AgentRunChoice | undefined, resume: 
     } catch (failure) {
         pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };
     } finally {
-        busy.value = undefined;
+        launching.value = undefined;
     }
 };
 
@@ -143,23 +149,16 @@ const ask = (item: Item, verb: Exclude<ItemAction, `fix`>): void => {
     const fixed = item.fixedBy;
     pending.value = verb === `close` && fixed?.pushed === true ? { item, verb, prefill: t(`press.close.fixedIn`, { sha: fixed.sha.slice(0, 12) }) } : { item, verb };
 };
+// Confirmed, the write is the window's: the dialog goes at once, the row holds its press while it runs, and how it ended
+// is said here, or as a receipt once the view has gone.
 const confirm = (body: string): void => {
     const asked = pending.value;
     if (asked === undefined) {
         return;
     }
-    const { item, verb } = asked;
-    busy.value = item.id;
-    void run(async () => {
-        try {
-            const words = body.trim();
-            await write.mutateAsync({ item, verb, request: verb === `merge` && item.pull !== undefined ? { sha: item.pull.headSha } : words === `` ? {} : { body: words } });
-            pending.value = undefined;
-            pressNotice.value = { tone: `success`, title: t(`press.${verb}.done`, { ref: refOf(item) }) };
-        } finally {
-            busy.value = undefined;
-        }
-    }, t(`view.pressFailed`));
+    pending.value = undefined;
+    pressNotice.value = undefined;
+    void pressWrite(asked.item, asked.verb, body, settle);
 };
 
 const connectPage = api.links.capabilities(`github`);
@@ -176,7 +175,7 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
         </template>
 
         <template #strips>
-            <NoticeStack :of="[pressNotice, listNotice]" />
+            <NoticeStack :of="notices" />
             <Notice v-for="problem in problems" :key="problem.key" :tone="problem.tone">{{ problem.text }}</Notice>
         </template>
 
@@ -215,7 +214,7 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
                 </RowGroup>
             </div>
 
-            <PressDialog :pending="pending" :loading="pending !== undefined && busy === pending.item.id" @cancel="pending = undefined" @confirm="confirm" />
+            <PressDialog :pending="pending" @cancel="pending = undefined" @confirm="confirm" />
         </template>
     </SplitView>
 </template>

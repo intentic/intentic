@@ -348,6 +348,16 @@ export const CHECKS = [
         about: "an editor file above the client reads the active sandbox only by naming it: no new activeSandboxId read, sandboxRpc call or rpcQuery without `at` outside what says why; useSandboxScope() names the sandbox a component stands in (ratcheted)",
     },
     {
+        id: "view-lifetime",
+        ratchet: true,
+        file: "view-lifetime.mjs",
+        needs: "node_modules",
+        gate: "tidy",
+        scoped: true,
+        applies: /^(?:_editor\/web\/src\/(?:features|shell)|_editor\/ui\/src|_extensions\/[^/]+\/src)\/.*\.(?:vue|ts)$/u,
+        about: "no new server write tied to a view's lifetime: none after an await (nor an emit handing a result up), in a watch or on unmount in a component or composable; the work goes to the operations ledger, a session-long runner or autosave (ratcheted)",
+    },
+    {
         id: "primitive-tiers",
         ratchet: true,
         file: "primitive-tiers.mjs",

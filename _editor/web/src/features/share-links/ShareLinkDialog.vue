@@ -13,7 +13,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { here, page } from "../../lib/routes/links";
-import type { ShareLinkTarget } from "../../models/share-links/shareLinkAsk";
+import { answerShareLink, awaitShareLink, shareLinkAsk, type ShareLinkTarget } from "../../models/share-links/shareLinkAsk";
 import {
     canOfferPublicCopy,
     createInput,
@@ -38,7 +38,9 @@ const scope = useSandboxScope();
 const { target, anchor } = defineProps<{ target: ShareLinkTarget; anchor?: HTMLElement | undefined }>();
 const emit = defineEmits<{ close: [link: ShareLink | undefined] }>();
 
-const { list, error, retry, invalidate } = useShareLinks();
+const { list, error, retry, invalidate, answered } = useShareLinks();
+// The ask this dialog was opened for, which a press in the air answers once it lands (shareLinkAsk.ts).
+const ask = shareLinkAsk.value;
 
 const editId = `id` in target ? target.id : undefined;
 const editing = computed(() => (editId === undefined ? undefined : list.value?.links.find((link) => link.id === editId)));
@@ -50,7 +52,9 @@ const subject = computed(() => {
 
 // Each act is the subject's rather than the dialog's (ChatShareDialog's reason): closed mid-way and opened again, a press
 // still in the air is still held, and a link once made waits here until Done puts it away, being a link to pass on.
-const making = useOperation<ShareLink>(() => `share-links/new/${subject.value}`);
+// A Create pressed before the sandbox said whether it can make a link is this run too, waiting for that answer: it makes
+// nothing (undefined) where the answer is no, and the form says why.
+const making = useOperation<ShareLink | undefined>(() => `share-links/new/${subject.value}`);
 const changing = useOperation<ShareLink>(() => `share-links/${editId ?? ``}/settings`);
 const retrying = useOperation<ShareLink>(() => `share-links/${making.value.value?.id ?? ``}/update`);
 const paging = useOperation<SharedConversation>(() => `chat/${subject.value}/share`);
@@ -72,9 +76,6 @@ watch(
 );
 
 const pressed = ref(false);
-// Pressed before the sandbox has said whether it can make a link: the press waits for that answer and then goes, and only
-// then does the button turn. A spinner on a button nobody pressed read as a link already on its way.
-const queued = ref(false);
 const problem = computed(() => draftProblem(draft.value, editing.value?.access));
 const publicCopy = computed(() => editId === undefined && canOfferPublicCopy(list.value?.unavailable, draft.value.access));
 
@@ -139,7 +140,7 @@ const rename = async (title: string): Promise<void> => {
 };
 
 const busy = computed(
-    () => queued.value || making.busy.value || changing.busy.value || paging.busy.value || placing.busy.value || retrying.busy.value,
+    () => making.busy.value || changing.busy.value || paging.busy.value || placing.busy.value || retrying.busy.value,
 );
 const failure = computed(
     () => making.failure.value ?? changing.failure.value ?? paging.failure.value ?? placing.failure.value ?? retrying.failure.value,
@@ -152,41 +153,43 @@ const copyMade = async (url: string | undefined): Promise<void> => {
     copied.value = url !== undefined && (await writeClipboard(url, anchor));
 };
 
+// The press waits in its run for the list, if the sandbox has not answered yet: closed meanwhile, the link is still made,
+// kept to pass on, and answers whoever asked for it.
 const create = async (): Promise<void> => {
     const at = source.value;
     pressed.value = true;
     if (problem.value === `title`) {
         naming.value?.begin();
     }
-    if (at !== undefined && problem.value === undefined && list.value === undefined) {
-        queued.value = true;
-        return;
-    }
-    if (at === undefined || problem.value !== undefined || list.value?.available !== true) {
+    if (at === undefined || problem.value !== undefined || list.value?.available === false) {
         return;
     }
     const input = createInput(at, draft.value);
+    awaitShareLink(ask);
     const ended = await making.run({
         what: t(`shareLinks.shareLinkDialog.sharing`, { title: input.title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
-        task: () => scope.rpc.shareLinks.create(input),
+        quietWhen: (link) => link === undefined,
+        task: async () => {
+            let link: ShareLink | undefined;
+            try {
+                link = (list.value ?? (await answered())).available ? await scope.rpc.shareLinks.create(input) : undefined;
+            } finally {
+                answerShareLink(ask, link, false);
+            }
+            void invalidate();
+            return link;
+        },
     });
-    void invalidate();
     const link = ended?.state === `done` ? ended.value : undefined;
     if (link !== undefined && link.state !== `failed`) {
         await copyMade(link.url);
     }
 };
 
-watch(list, (answer) => {
-    if (answer !== undefined && queued.value) {
-        queued.value = false;
-        void create();
-    }
-});
-
-const save = async (): Promise<void> => {
+// Saved: the run's end answers the ask and puts the dialog away (shareLinkAsk.ts), wherever the reader is by then.
+const save = (): void => {
     const link = editing.value;
     pressed.value = true;
     if (link === undefined || problem.value !== undefined) {
@@ -197,16 +200,21 @@ const save = async (): Promise<void> => {
         emit(`close`, link);
         return;
     }
-    const ended = await changing.run({
+    awaitShareLink(ask);
+    void changing.run({
         what: t(`shareLinks.shareLinkDialog.changing`, { title: link.title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotChange`),
-        task: () => scope.rpc.shareLinks.settings(input),
+        task: async () => {
+            let saved: ShareLink | undefined;
+            try {
+                saved = await scope.rpc.shareLinks.settings(input);
+            } finally {
+                answerShareLink(ask, saved, true);
+            }
+            void invalidate();
+            return saved;
+        },
     });
-    void invalidate();
-    if (ended?.state === `done`) {
-        changing.dismiss();
-        emit(`close`, ended.value);
-    }
 };
 
 // An upload that did not finish is tried again behind the same link, which is already in the reader's hands.
@@ -262,14 +270,13 @@ const submit = (): void => {
     if (phase.value === `page`) {
         void sharePage();
     } else if (editId !== undefined) {
-        void save();
+        save();
     } else {
         void create();
     }
 };
 
 const close = (): void => {
-    queued.value = false;
     const link = made.value;
     making.dismiss();
     retrying.dismiss();

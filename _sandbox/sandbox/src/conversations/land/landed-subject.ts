@@ -138,6 +138,7 @@ export const describeLanding = async (services: Services, id: string): Promise<v
         if (claims.length === 0) {
             // Nothing left to describe once history absorbed the claim; withdraw the report rather than leave noise.
             services.agents.setLandedMessageDraft(id, undefined);
+            services.events.publish("landing.described", { conversationId: id, outcome: "withdrawn" });
             return;
         }
         const diffs = claims.map((claim) => claim.diff);
@@ -178,11 +179,14 @@ export const describeLanding = async (services: Services, id: string): Promise<v
         });
         // Sentence lands on the card before the report says so (ordering note above).
         ended(`written`);
+        // A commit queued on this message goes now (git/ops/queued-commits.ts), reading the sentence off the card.
+        services.events.publish("landing.described", { conversationId: id, outcome: "written" });
         // For an archived agent, whose card is off the roster: nothing else would refresh its review chip.
         publishRuntimeChange("landings");
     } catch (error) {
         // Chain ran dry, or nothing was connected; steps carry each model's words, this is for a one-line surface.
         ended(`failed`, errorMessage(error));
+        services.events.publish("landing.described", { conversationId: id, outcome: "failed" });
         // Failed before any model was asked: reading the change (2026-12: git crashing in its own index preload,
         // @intentic/base/git pathspecs.ts, failed drafts this way for weeks, seen only at its caller's debug level) or the
         // job's own setup. A walk that asked is logged by the walk; a refused execution domain, by this one's caller.

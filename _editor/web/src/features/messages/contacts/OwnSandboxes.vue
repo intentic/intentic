@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import { Avatar, basePx, Button, Notice, Picker, type PickerOption, Row, RowGroup, RowNote, SandboxLogo } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -11,7 +11,8 @@ import { pairContact } from "../../../components/contactPairing";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { ownSandboxRows } from "../../../models/messages/newContact";
-import { useContacts } from "../../../models/messages/useMessages";
+import { useOperations } from "../../../workbench/operations/operations";
+import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
 
 // THE READER'S OWN SANDBOXES, each a press from being a contact: the editor is signed in to both, so it carries each one's
 // document to the other and both pin each other's key with no message crossing and no accept to wait for
@@ -24,8 +25,7 @@ const props = defineProps<{
     /** What the pane's field holds: a name or an address keeps the rows that match it. */
     query: string;
 }>();
-// `added` once both sides filed the pairing, for the pane to refresh the contacts and open the conversation.
-const emit = defineEmits<{ added: [contact: string]; open: [contact: string] }>();
+const emit = defineEmits<{ open: [contact: string] }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -49,28 +49,39 @@ const scopes = computed((): readonly PickerOption<Scope>[] => [
 ]);
 
 // The sandbox being paired, whose row spins while the rest wait.
-const pairing = ref<string>();
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
-const pair = async (far: { readonly id: string; readonly name: string }): Promise<void> => {
-    if (pairing.value !== undefined) {
+const pairs = useOperations<{ id: string }>(`messages/pair`);
+const pairing = computed(() => pairs.all.value.find((run) => run.state === `running`)?.tag);
+const notice = computed(() => pairs.all.value.at(-1)?.failure);
+const pair = (far: { readonly id: string; readonly name: string }): void => {
+    if (pairs.busy.value) {
         return;
     }
-    pairing.value = far.id;
-    notice.value = undefined;
-    try {
-        const paired = await pairContact(
-            api,
-            { far: { id: far.id, name: far.name }, scope: scope.value, here: { message: true }, there: { message: true } },
-            canShip.value,
-            { tooOld: t(`sandbox.messages.pair.tooOld`, { name: far.name }) },
-        );
-        emit(`added`, paired.id);
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.pair.failed`, { name: far.name }));
-    } finally {
-        pairing.value = undefined;
-    }
+    const ask = { far: { id: far.id, name: far.name }, scope: scope.value, here: { message: true }, there: { message: true } };
+    const manages = canShip.value;
+    const tooOld = t(`sandbox.messages.pair.tooOld`, { name: far.name });
+    const current = sandboxScopeGuard();
+    const failed = t(`sandbox.messages.pair.failed`, { name: far.name });
+    void pairs.run(far.id, {
+        tag: far.id,
+        what: t(`sandbox.messages.pair.connect`),
+        failed,
+        task: async () => {
+            const paired = await pairContact({
+                me: () => api.me(),
+                identity: () => api.identity(),
+                pairAt: (id, request) => current() ? api.pairAt(id, request) : Promise.reject(new Error(failed)),
+                paired: (answer) => current() ? api.paired(answer) : Promise.reject(new Error(failed)),
+            }, ask, manages, { tooOld });
+            await contactsChanged();
+            return { id: paired.id };
+        },
+    });
 };
+watch(() => pairs.all.value.at(-1)?.value?.id, (id) => {
+    if (id !== undefined) {
+        emit(`open`, id);
+    }
+});
 </script>
 
 <template>

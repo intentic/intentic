@@ -58,6 +58,7 @@ import { useHubSearchSources } from "./shell/hubSearchSources";
 import { openInPage, router } from "./router";
 import { whileAppOpens } from "./models/home/thisComputerAway";
 import { installStartHooks } from "./router/startHooks";
+import { startEditorRunners } from "./shell/editorRunners";
 import { productRouteWords, productWords, routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
 import { installOfflineCopy } from "./workbench/offline/appWorker";
@@ -258,6 +259,9 @@ installChunkRecovery();
 if (localRoster !== undefined) {
     await Promise.race([localRoster, sleep(LOCAL_ROSTER_WAIT_MS)]);
 }
+// The work that belongs to no screen, each piece for as long as it says (shell/editorRunners.ts): in the app's context,
+// so what it reads finds the router and the query client, and before the mount, as the root's own setup started it.
+startEditorRunners(app, router);
 app.mount("#app");
 markBoot(`mount`);
 // A spinner left turning in a window nobody looks at keeps the browser drawing every frame: they rest until somebody does.

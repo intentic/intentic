@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Button, ConfirmDialog, Notice, ui } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import { grantsLine } from "../../../models/messages/grantWords";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { useContactWrite } from "../../../models/messages/contactWrites";
 import { withGrants } from "../../../models/messages/messagesView";
-import { contactsChanged } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
 
 // A SANDBOX ASKING TO BE A CONTACT, waiting on a person here, opened from the top of the Messages page's list: who it
@@ -28,7 +26,7 @@ const props = defineProps<{
 const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
-const api = useMessagesApi();
+const { busy, notice, accept, block } = useContactWrite(() => props.contact.id);
 
 // Messages alone unless more are turned on, which is the common answer, so the switches stay folded until asked for.
 const grants = shallowRef(S2sGrantsSchema.parse({}));
@@ -37,30 +35,7 @@ const change = (patch: S2sGrantsUpdate): void => {
     grants.value = withGrants(grants.value, patch);
 };
 
-const busy = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
-const answer = async (task: () => Promise<S2sContact>, failed: string): Promise<boolean> => {
-    busy.value = true;
-    notice.value = undefined;
-    try {
-        await task();
-        await contactsChanged();
-        return true;
-    } catch (error) {
-        notice.value = noticeFrom(error, failed);
-        return false;
-    } finally {
-        busy.value = false;
-    }
-};
-const accept = (): Promise<boolean> => answer(() => api.acceptContact(props.contact.id, grants.value), t(`sandbox.messages.requests.acceptFailed`));
 const blocking = ref(false);
-const block = async (): Promise<void> => {
-    if (await answer(() => api.blockContact(props.contact.id), t(`sandbox.messages.requests.blockFailed`))) {
-        blocking.value = false;
-        emit(`closed`);
-    }
-};
 </script>
 
 <template>
@@ -97,7 +72,7 @@ const block = async (): Promise<void> => {
                     <Notice v-if="notice" :of="notice" />
                     <div class="flex items-center justify-end gap-2">
                         <Button :label="t(`sandbox.messages.requests.block`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="blocking = true" />
-                        <Button tier="accent" size="small" :label="t(`sandbox.messages.requests.accept`)" :loading="busy && !blocking" :disabled="busy" data-accept @click="accept">
+                        <Button tier="accent" size="small" :label="t(`sandbox.messages.requests.accept`)" :loading="busy && !blocking" :disabled="busy" data-accept @click="accept(grants)">
                             <template #icon><Icon name="check" /></template>
                         </Button>
                     </div>

@@ -13,8 +13,8 @@ import { terminalsWarmSource } from "./sources/terminalsWarm";
 import { registerWarmSource, warmPlan } from "./warmPlan";
 
 // Wires the loop (backgroundLoader.ts) to the real app: what `paused`, `busy` and `the plan` mean here.
-// The loop itself knows none of this, which keeps it testable. Started by the signed-in session
-// (WorkspaceRuntime.vue): a user on /setup or an invite link still benefits from a warm board on arrival.
+// The loop itself knows none of this, which keeps it testable. A runner of the signed-in session
+// (editorRunners.ts): a user on /setup or an invite link still benefits from a warm board on arrival.
 
 const { reachable } = useSandbox();
 const { conversations } = useChat();

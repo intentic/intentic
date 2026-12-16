@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { DocumentSpec } from "../evolution/documents.js";
 import { jsonFile } from "../json-file.js";
 import { carryUnknown } from "../evolution/passthrough.js";
+import { holdsAt, revisionOf } from "../record-revision.js";
 
 // JSON file store for entries keyed by id: an invalid entry is skipped and reported rather than thrown, and writes
 // preserve unknown fields so an entry from a newer build survives a rollback.
@@ -13,6 +14,15 @@ export interface IdListStore<T> {
     readonly upsert: (value: T) => Promise<void>;
     // True if an entry with that id existed and was removed.
     readonly remove: (id: string) => Promise<boolean>;
+}
+
+// The same store for entries a screen writes whole (roles, areas), whose writes are checked against the revision they
+// were made from (record-revision.ts).
+export interface RevisedIdListStore<T> extends IdListStore<T> {
+    // `upsert`, made only while the entry stored under the value's id is still at revision `base` (StaleRevision when it
+    // moved or went, checked in the same update as the write); any entry when `base` is undefined. Answers the revision
+    // the entry is stored at after.
+    readonly upsertAt: (value: T, base: string | undefined) => Promise<string>;
 }
 
 // Extracts an entry's id without validating its shape, to key the raw read-modify-write and to name it in warnings.
@@ -28,7 +38,7 @@ export const idListFile = <T extends { readonly id: string }>(
     schema: z.ZodType<T>,
     onInvalid?: (id: string, reason: string) => void,
     document?: DocumentSpec,
-): IdListStore<T> => {
+): RevisedIdListStore<T> => {
     // `${id}\0${reason}` of every entry the previous read could not parse.
     let reported = new Set<string>();
     const file = jsonFile<unknown[]>(path, {
@@ -63,18 +73,27 @@ export const idListFile = <T extends { readonly id: string }>(
             const parsed = schema.safeParse(entry);
             return parsed.success ? [parsed.data] : [];
         });
+    // The replaced entry's keys this build does not know ride along, so an edit after a rollback keeps them. An entry
+    // this build cannot read stands at no revision, so a checked write over it is refused rather than guessed.
+    const upsertAt = async (value: T, base: string | undefined): Promise<string> => {
+        let revision = "";
+        await file.update((entries) => {
+            const before = entries.find((entry) => rawId(entry) === value.id);
+            const parsed = before === undefined ? undefined : schema.safeParse(before).data;
+            holdsAt(parsed, base);
+            const written = before === undefined || parsed === undefined ? value : carryUnknown(before, parsed, value);
+            revision = revisionOf(schema.safeParse(written).data ?? value);
+            return [...entries.filter((entry) => rawId(entry) !== value.id), written];
+        });
+        return revision;
+    };
     return {
         list: read,
         get: async (id) => (await read()).find((entry) => entry.id === id),
-        // The replaced entry's keys this build does not know ride along, so an edit after a rollback keeps them.
         upsert: async (value) => {
-            await file.update((entries) => {
-                const before = entries.find((entry) => rawId(entry) === value.id);
-                const parsed = before === undefined ? undefined : schema.safeParse(before).data;
-                const written = before === undefined || parsed === undefined ? value : carryUnknown(before, parsed, value);
-                return [...entries.filter((entry) => rawId(entry) !== value.id), written];
-            });
+            await upsertAt(value, undefined);
         },
+        upsertAt,
         remove: async (id) => {
             let removed = false;
             await file.update((entries) => {

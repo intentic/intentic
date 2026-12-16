@@ -1,7 +1,8 @@
 import { waitFor, stubGlobal } from "@intentic/testing/bun";
-import { ref } from "vue";
+import { effectScope, ref } from "vue";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
-import { usePushNotifications } from "./usePushNotifications";
+import { forgetOperations } from "../operations/operations";
+import { forgetPushStates, usePushNotifications } from "./usePushNotifications";
 
 // The two ways enabling notifications fails without saying anything true: a toggle stuck 'on' for a device that can
 // never be reached again, or blaming the sandbox for a decision the browser made.
@@ -14,7 +15,8 @@ jest.mock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reach
 const config = jest.fn();
 const subscribe = jest.fn();
 const unsubscribe = jest.fn();
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ push: { config, subscribe, unsubscribe } }) }));
+const pushTest = jest.fn();
+jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ push: { config, subscribe, unsubscribe, test: pushTest } }) }));
 
 // Two valid uncompressed P-256 points (0x04 || X || Y), base64url: only their bytes matter here.
 const KEY_A = `B${`A`.repeat(85)}Q`;
@@ -68,6 +70,8 @@ const stubBrowser = (permission: NotificationPermission, brave: boolean, desktop
 
 beforeEach(() => {
     jest.clearAllMocks();
+    forgetPushStates();
+    forgetOperations();
     reachable.value = true;
     manager.getSubscription.mockResolvedValue(null);
     getRegistration.mockResolvedValue({ pushManager: manager });
@@ -151,7 +155,7 @@ test(`reading the state registers no worker: a browser that holds none holds no 
         const push = usePushNotifications();
         await push.refresh();
         expect(push.state.value).toBe(`off`);
-        expect(config).toHaveBeenCalledWith({});
+        expect(config).toHaveBeenCalledWith({}, { context: { at: `box` } });
         expect(register).not.toHaveBeenCalled();
     } finally {
         stubGlobal(`localStorage`, undefined);
@@ -170,7 +174,10 @@ test(`a subscription minted for a key the daemon no longer holds is replaced, no
 
     expect(stale.unsubscribe).toHaveBeenCalledTimes(1);
     expect(manager.subscribe).toHaveBeenCalledTimes(1);
-    expect(subscribe).toHaveBeenCalledWith({ kind: `webpush`, endpoint: `https://push.example/fresh`, keys: { p256dh: `p256dh`, auth: `auth` } });
+    expect(subscribe).toHaveBeenCalledWith(
+        { kind: `webpush`, endpoint: `https://push.example/fresh`, keys: { p256dh: `p256dh`, auth: `auth` } },
+        { context: { at: `box` } },
+    );
     expect(push.state.value).toBe(`on`);
 });
 
@@ -225,7 +232,7 @@ test(`the state is read again once the daemon comes online, not only on mount`, 
 
     await waitFor(() => expect(push.state.value).toBe(`on`));
     // Asked about this device by its own id, not about the sandbox as a whole.
-    expect(config).toHaveBeenCalledWith({ id: `https://push.example/live` });
+    expect(config).toHaveBeenCalledWith({ id: `https://push.example/live` }, { context: { at: `box` } });
 });
 
 test(`a stale read cannot overwrite the toggle the user just moved`, async () => {
@@ -253,4 +260,79 @@ test(`refresh reports "off" for a subscription bound to a superseded key`, async
     await push.refresh();
 
     expect(push.state.value).toBe(`off`);
+});
+
+// Enable pressed in Settings, then Settings left before the chain ended: the page opened again finds the press still
+// going and its switch held, and the one press mints one subscription.
+test(`an Enable still going when its page closed holds the switch on the page opened again, and ends there`, async () => {
+    stubBrowser(`granted`, false);
+    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
+    let registered: ((value: ReturnType<typeof subscription>) => void) | undefined;
+    manager.subscribe.mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                registered = resolve;
+            }),
+    );
+
+    const settings = effectScope();
+    const first = settings.run(() => usePushNotifications());
+    await waitFor(() => expect(first?.state.value).toBe(`off`));
+    void first?.enable();
+    await waitFor(() => expect(manager.subscribe).toHaveBeenCalledTimes(1));
+    settings.stop();
+
+    const again = effectScope();
+    const second = again.run(() => usePushNotifications());
+    expect({ busy: second?.busy.value, canToggle: second?.canToggle.value }).toEqual({ busy: true, canToggle: false });
+    // A second press while the first is going starts nothing.
+    await second?.enable();
+    expect(manager.subscribe).toHaveBeenCalledTimes(1);
+
+    registered?.(subscription(`https://push.example/fresh`, KEY_A));
+    await waitFor(() => expect({ state: second?.state.value, error: second?.error.value }).toEqual({ state: `on`, error: undefined }));
+    expect({ busy: second?.busy.value, subscribed: subscribe.mock.calls.length }).toEqual({ busy: false, subscribed: 1 });
+    again.stop();
+});
+
+test(`an Enable pressed in one sandbox registers there, though the window moved to another meanwhile`, async () => {
+    stubBrowser(`granted`, false);
+    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
+    let registered: ((value: ReturnType<typeof subscription>) => void) | undefined;
+    manager.subscribe.mockImplementation(
+        () =>
+            new Promise((resolve) => {
+                registered = resolve;
+            }),
+    );
+    const settings = effectScope();
+    const push = settings.run(() => usePushNotifications());
+    await waitFor(() => expect(push?.state.value).toBe(`off`));
+    void push?.enable();
+    await waitFor(() => expect(manager.subscribe).toHaveBeenCalledTimes(1));
+    try {
+        activeSandboxId.value = `other`;
+        registered?.(subscription(`https://push.example/fresh`, KEY_A));
+        await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+        expect(subscribe.mock.calls[0]?.[1]).toEqual({ context: { at: `box` } });
+        // The sandbox the window moved to was not turned on by a press made in the one before.
+        expect(push?.state.value).not.toBe(`on`);
+    } finally {
+        activeSandboxId.value = `box`;
+        settings.stop();
+    }
+    expect(push?.state.value).toBe(`on`);
+});
+
+test(`the test says how many devices it reached until the next press under the sandbox`, async () => {
+    stubBrowser(`granted`, false);
+    pushTest.mockResolvedValue({ delivered: 2 });
+    const settings = effectScope();
+    const push = settings.run(() => usePushNotifications());
+    expect(push?.delivered.value).toBeUndefined();
+    await push?.sendTest();
+    expect(push?.delivered.value).toBe(2);
+    await push?.disable();
+    expect(push?.delivered.value).toBeUndefined();
+    settings.stop();
 });

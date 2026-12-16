@@ -9,7 +9,7 @@ import { scopedPaths } from "@intentic/sandbox-contract/schemas/git/git-scope";
 import { type GitChange, type GitChanges, isScratch, type OriginAgent, type RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { ORPCError } from "@orpc/server";
 import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
-import { gitViewRepoDir, gitViewRepos, gitViewHistory } from "./review/git-view.js";
+import { gitViewKey, gitViewRepoDir, gitViewRepos, gitViewHistory } from "./review/git-view.js";
 import type { Services } from "../composition.js";
 import { repoGitDir, syncRootExcludes, syncProjectExcludes } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
@@ -26,9 +26,12 @@ import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { callerSigner, withRequester } from "./attribution/commit-attribution.js";
 import { gitFailureReason } from "./git.js";
 import { createPushRuns } from "./ops/push-run.js";
+import { everyPush, type PushesFor } from "./every-push.js";
 import { backupRoutes } from "./remote/backup/backup.routes.js";
 import { arrivalLanding } from "./remote/project-arrival.js";
 import { gitImplementer, indexRoutes } from "./index.routes.js";
+import type { QueuedCommits } from "./ops/queued-commits.js";
+import { commitDoor, createGitQueuedCommits, queuedCommitRoutes } from "./queued-commits.routes.js";
 import { createOffMainLine, mainLineRoutes } from "./main-line.routes.js";
 import { opt } from "../opt.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -60,7 +63,7 @@ const SCAN_CONCURRENCY = Math.max(2, Math.min(8, availableParallelism()));
 
 // Per-repo git ops over `root` (the /work repo) and every discovered repo; unknown repo is NOT_FOUND, an escaping path
 // BAD_REQUEST, missing file NOT_FOUND.
-export const routesInView = (services: Services, view?: GitView) => {
+export const routesInView = (services: Services, queued: QueuedCommits, view: GitView | undefined, pushes: PushesFor) => {
     const i = gitImplementer();
     const { checkpoint, notifyWrite } = gitViewHistory(services, view);
     // Rewrites the --separate-git-dir pointer if deleted, mirroring history's healGitPointer convention
@@ -315,7 +318,9 @@ export const routesInView = (services: Services, view?: GitView) => {
 
     const changesNow = async (): Promise<GitChanges> => ({ ...(await scans.read()), ...runningNow() });
 
-    return {
+    const indexDeps = { services, repoDir, onRepo, whileCommitting, invalidateScan, targets, lightChip, scanRepo, identifyOrigins };
+
+    const routes = {
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
             refuseFenced(callerFence(await services.areas.list(), context.identity), input.repo === "root" ? "" : input.repo);
             const main = await repoDir(input.repo);
@@ -485,7 +490,9 @@ export const routesInView = (services: Services, view?: GitView) => {
         ),
         status: i.status.handler(async ({ input }) => services.git.status(await repoDir(input.repo))),
         // Stage and commit, the plain routes and the runs (index.routes.ts).
-        ...indexRoutes(i, { services, repoDir, onRepo, whileCommitting, invalidateScan, targets, lightChip, scanRepo, identifyOrigins }),
+        ...indexRoutes(i, indexDeps),
+        // A commit pressed before its message exists, made once it is (queued-commits.routes.ts).
+        ...queuedCommitRoutes(i, { services, queued, view, repoDir }),
         // Checkout, branch-and-switch and the way back: the shared checkout stays on its main line (main-line.routes.ts).
         ...mainLineRoutes(i, { services, repoDir, onRepo, invalidateScan, checkpoint, notifyWrite, fixedCheckout: view !== undefined }),
         unstage: i.unstage.handler(({ input }) =>
@@ -545,6 +552,7 @@ export const routesInView = (services: Services, view?: GitView) => {
         // The Push button and Back up (remote/backup/backup.routes.ts); the push polled below.
         ...backupRoutes(i, { services, repoDir, pushRuns, inView: view !== undefined }),
         pushState: i.pushState.handler(({ input }) => pushRuns.state(input.repo)),
+        pushes: i.pushes.handler(({ context }) => pushes(context.identity)),
         // Cancelling a settled push is harmless: the kill just finds no pid to act on.
         pushCancel: i.pushCancel.handler(({ input }) => {
             pushRuns.cancel(input.repo);
@@ -583,6 +591,21 @@ export const routesInView = (services: Services, view?: GitView) => {
             return result;
         }),
     };
+    // How a commit queued on its message commits in this copy (queued-commits.routes.ts).
+    return { routes, door: commitDoor(indexDeps), pushes: { view, pushRuns } };
 };
 
-export const createGitRoutes = (services: Services) => gitRoutesInViews(services, (view) => routesInView(services, view));
+// The git routes in every copy, each built on its first request and kept, and the daemon's one queue of commits waiting
+// on their message, which commits in a copy through that copy's own routes.
+export const createGitRoutes = (services: Services) => {
+    const built = new Map<string, ReturnType<typeof routesInView>>();
+    const pushes = everyPush(services, () => [...built.values()].map((copy) => copy.pushes));
+    const inView = (view: GitView | undefined): ReturnType<typeof routesInView> => {
+        const key = gitViewKey(view);
+        const found = built.get(key) ?? routesInView(services, queued, view, pushes);
+        built.set(key, found);
+        return found;
+    };
+    const queued = createGitQueuedCommits(services, (view) => inView(view).door);
+    return gitRoutesInViews(services, (view) => inView(view).routes);
+};

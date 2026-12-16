@@ -10,12 +10,12 @@ import type { GrantChip } from "../../../models/capabilities/grants";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import GrantChips from "../../../components/GrantChips.vue";
 import PairingFrame from "./PairingFrame.vue";
-import { registerWakeOnce, type WakeOutcome } from "./phoneWake";
+import { wakeOutcome } from "./phoneWake";
 
 // "Connect this phone" for a phone-kind capability: a QR code the phone's camera scans, which opens the Intentic Device
 // app on its pairing screen (or the page offering the app, on a phone without it). On the phone itself the same link
 // is a button. The code is drawn here, in the page: it carries a live pairing token, so it never goes to a QR service.
-// Once the phone checks in, the dialog makes it wakeable (phoneWake.ts), so the agent can reach it while it sleeps.
+// Once the phone checks in, the session makes it wakeable (phoneWake.ts), so the agent can reach it while it sleeps.
 // A Wear OS watch has no camera: its code is a watch link, scanned by the phone beside it, whose app sends it on.
 //
 // Drawn, not told (2026-12-14: the owner found it "heavily overloaded with texts"): the steps as a three-glyph flow
@@ -78,16 +78,7 @@ const msLeft = computed(() => (pairExpiresAt.value === undefined ? undefined : M
 const expired = computed(() => msLeft.value === 0);
 const remaining = computed(() => (msLeft.value === undefined || lifetime.value === undefined ? 1 : Math.min(1, msLeft.value / lifetime.value)));
 
-// Waking is set up once the phone has said what its push token is; `undefined` while there is nothing to do.
-const wake = ref<WakeOutcome | undefined>(undefined);
-watch(
-    () => [online.value, phone.value?.wake, phone.value?.facts?.wake?.fcm] as const,
-    async () => {
-        if (phone.value !== undefined && online.value) {
-            wake.value = (await registerWakeOnce(phone.value)) ?? wake.value;
-        }
-    },
-);
+const wake = computed(() => phone.value === undefined ? undefined : wakeOutcome(phone.value));
 
 // Opening mints; closing forgets. A pairing left live in a closed tab is a credential nobody is watching. Drawn under
 // a row, the panel opens as it mounts and goes when it unmounts, so both ends are watched for.

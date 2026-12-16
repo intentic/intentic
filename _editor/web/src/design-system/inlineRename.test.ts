@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { type Receipt, resetSandboxScope } from "@intentic/extension-api";
 import { InlineRename } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import { focusInput } from "@intentic/ui/inline-rename";
@@ -222,4 +223,82 @@ it(`selects the whole name in a v-model field that mounts already holding it`, a
 
     const input = field(host);
     expect([document.activeElement === input, input.value, input.selectionStart, input.selectionEnd]).toEqual([true, `main.ts`, 0, 7]);
+});
+
+// HELD: A FIELD THAT GOES BEFORE ITS WRITE ANSWERS (a refetch moved the row, the view changed) leaves the write, the typed
+// name and any refusal with the kit, under the key it was given, rather than in its own state, which goes with it.
+describe(`with a draft key`, () => {
+    beforeEach(() => resetSandboxScope());
+
+    // The field going, as a refetch or a view change takes it.
+    const unmountField = (): void => {
+        app?.unmount();
+        app = undefined;
+    };
+
+    const mountHeld = (write: (next: string) => Promise<void>, receipts: Receipt[]): HTMLElement =>
+        mount({ value: `radarsu-intentic`, write, failure: `Couldn't save the sandbox's name.`, draftKey: `sandbox/name`, receipt: (said) => receipts.push(said) });
+
+    it(`commits what the field holds when it goes before Enter`, async () => {
+        const write = jest.fn<(next: string) => Promise<void>>().mockResolvedValue(undefined);
+        const host = mountHeld(write, []);
+        name(host).click();
+        await nextTick();
+        await type(host, `workbench`);
+        unmountField();
+
+        expect(write).toHaveBeenCalledWith(`workbench`);
+        expect(write).toHaveBeenCalledTimes(1);
+    });
+
+    it(`says a refusal that lands after the field went as a receipt, and the next field opens on the typed name with it`, async () => {
+        const answer = Promise.withResolvers<void>();
+        const write = jest.fn<(next: string) => Promise<void>>().mockReturnValue(answer.promise);
+        const receipts: Receipt[] = [];
+        const host = mountHeld(write, receipts);
+        name(host).click();
+        await nextTick();
+        await type(host, `workbench`);
+        await press(host, `Enter`);
+        unmountField();
+        document.body.innerHTML = ``;
+
+        answer.reject(new Error(`The sandbox is offline.`));
+        await waitFor(() => expect(receipts).toEqual([{ tone: `problem`, title: `Couldn't save the sandbox's name.`, detail: `The sandbox is offline.` }]));
+        expect(write).toHaveBeenCalledTimes(1);
+
+        const again = mountHeld(write, receipts);
+        await waitFor(() => expect(document.body.querySelector(`[role="alert"]`)?.textContent).toBe(`The sandbox is offline.`));
+        expect(field(again).value).toBe(`workbench`);
+        // Said once: the open field says it now, so no second receipt.
+        expect(receipts).toHaveLength(1);
+
+        // Escape gives it up, and the field after that opens on the name as it stands.
+        await press(again, `Escape`);
+        expect(again.querySelector(`input`)).toBeNull();
+        unmountField();
+        const later = mountHeld(write, receipts);
+        expect(later.querySelector(`input`)).toBeNull();
+    });
+
+    it(`holds a second field on the same name while the first one's write is on its way`, async () => {
+        const answer = Promise.withResolvers<void>();
+        const write = jest.fn<(next: string) => Promise<void>>().mockReturnValue(answer.promise);
+        const host = mountHeld(write, []);
+        name(host).click();
+        await nextTick();
+        await type(host, `workbench`);
+        await press(host, `Enter`);
+        unmountField();
+
+        // Opened while the write runs: the name being written, read-only, and no second write.
+        const again = mountHeld(write, []);
+        expect(field(again).value).toBe(`workbench`);
+        expect(field(again).readOnly).toBe(true);
+        await press(again, `Enter`);
+        expect(write).toHaveBeenCalledTimes(1);
+
+        answer.resolve();
+        await waitFor(() => expect(again.querySelector(`input`)).toBeNull());
+    });
 });

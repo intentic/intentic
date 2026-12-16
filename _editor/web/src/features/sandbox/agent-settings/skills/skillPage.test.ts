@@ -21,7 +21,6 @@ const removeMutate = jest.fn();
 const setEnabled = jest.fn();
 const openFile = jest.fn();
 const gone = jest.fn();
-const saved = jest.fn();
 const edited = jest.fn();
 const invalidateQueries = jest.fn(async () => undefined);
 
@@ -51,6 +50,7 @@ jest.mock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions:
 
 const { default: SkillPage } = await import("./SkillPage.vue");
 const { dropDraft, heldDraft, holdDraft, NEW_SKILL } = await import("./skillDrafts");
+const { openBeside, useSidePanel, closeAllTabs } = await import("../../../../workbench/side/sideTabs");
 
 const own = (over: Partial<SkillSummary> = {}): SkillSummary => ({
     id: `notes`,
@@ -69,7 +69,7 @@ let app: App | undefined;
 const mount = (skill: string, name = skill): HTMLElement => {
     const host = document.createElement(`div`);
     document.body.append(host);
-    app = createApp({ render: () => h(SkillPage, { skill, name, onGone: gone, onSaved: saved, onEdited: edited, onOpenFile: openFile }) });
+    app = createApp({ render: () => h(SkillPage, { skill, name, onGone: gone, onEdited: edited, onOpenFile: openFile }) });
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -87,7 +87,7 @@ afterEach(() => {
     unmount();
     skills.value = [];
     body.value = undefined;
-    for (const fn of [saveMutate, removeMutate, setEnabled, openFile, gone, saved, edited, invalidateQueries]) {
+    for (const fn of [saveMutate, removeMutate, setEnabled, openFile, gone, edited, invalidateQueries]) {
         fn.mockClear();
     }
     saveMutate.mockReset();
@@ -223,7 +223,11 @@ test(`a new skill can't take a name already in the list`, async () => {
     expect(host.textContent).toContain(`There's already a skill called notes.`);
 });
 
-test(`a new skill's page says which skill it became once saved`, async () => {
+test(`a new skill saved behind another tab replaces the creating tab without stealing focus`, async () => {
+    const panel = useSidePanel();
+    openBeside(`skill`, { skill: NEW_SKILL, name: `New skill` }, { keep: true });
+    const writing = Promise.withResolvers<void>();
+    saveMutate.mockReturnValueOnce(writing.promise);
     holdDraft(NEW_SKILL, { name: `changelog`, description: `Use when asked for a changelog.`, body: `Group by Added, Changed, Fixed.` });
     const host = mount(NEW_SKILL, `New skill`);
     await settle();
@@ -232,7 +236,14 @@ test(`a new skill's page says which skill it became once saved`, async () => {
     button(host, `Add skill`)?.click();
     await settle();
     expect(saveMutate).toHaveBeenCalledWith({ name: `changelog`, description: `Use when asked for a changelog.`, body: `Group by Added, Changed, Fixed.` });
-    expect(saved).toHaveBeenCalledWith(`changelog`);
+    unmount();
+    openBeside(`skill`, { skill: `notes`, name: `notes` }, { keep: true });
+    const focused = panel.active.value;
+    writing.resolve();
+    await settle();
+    expect(panel.tabs.value.map((tab) => tab.input[`skill`])).toEqual([`changelog`, `notes`]);
+    expect(panel.active.value).toBe(focused);
+    closeAllTabs();
     expect(heldDraft(NEW_SKILL)).toBeUndefined();
 });
 

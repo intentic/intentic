@@ -1,6 +1,7 @@
 import { procedure } from "../protocol/route-meta.js";
 import { OkSchema } from "../schemas/shared.js";
-import { AreaIdParamSchema, AreaSchema, AreasListSchema } from "../schemas/areas.js";
+import { SavedSchema } from "../schemas/revisions.js";
+import { AreaConflictSchema, AreaIdParamSchema, AreasListSchema, AreaWriteSchema } from "../schemas/areas.js";
 
 // Named parts of the workspace (AreaSchema), the unit a member's reach is granted in. Reading them is a member's own
 // business — a fenced person is shown the name of the fence they are behind — but writing one changes who sees what,
@@ -17,18 +18,19 @@ export const areasContract = {
         })
         .meta({ guest: true })
         .output(AreasListSchema),
-    // Upsert by id, re-saving the same id edits that area.
+    // Upsert by id, re-saving the same id edits that area. CONFLICT when the area moved past the `revision` named.
     save: procedure
         .route({
             method: "POST",
             path: "/areas",
             summary: "Create or edit an area",
             description:
-                "Writes the whole area; sending an id that exists edits it. Editing the folders of an area people already hold changes what those people see on their next request, which is why this is for whoever runs people and access, and why the file it writes is tracked and reviewable.",
+                "Writes the whole area; sending an id that exists edits it. Editing the folders of an area people already hold changes what those people see on their next request, which is why this is for whoever runs people and access, and why the file it writes is tracked and reviewable. Name the revision you read the area at, and an area changed since by somebody else is refused with how it now stands instead of being written over.",
         })
         .meta({ right: "people" })
-        .input(AreaSchema)
-        .output(OkSchema),
+        .input(AreaWriteSchema)
+        .output(SavedSchema)
+        .errors({ CONFLICT: { status: 409, message: "this area changed since it was read", data: AreaConflictSchema } }),
     // Refused while anyone still holds it: a member row pointing at an area that no longer exists would either fail
     // open (everything) or fail shut (nothing), and neither is a decision anybody made.
     remove: procedure

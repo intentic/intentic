@@ -23,6 +23,7 @@ import { draftFromBranch } from "../models/fleet/branches/branchStart";
 import { hostLaunchAgent } from "./agentLaunch";
 import { extensionBackendApi } from "./backendApi";
 import { extensionSettingsApi } from "./settingsApi";
+import { extensionSessionApi } from "./sessionApi";
 import { declaredChord } from "../workbench/commands/builtinCommands";
 import { registerCommand, executeCommand } from "../workbench/commands/useCommands";
 import { queryClient } from "../lib/queryPersistence";
@@ -541,6 +542,8 @@ export const createExtensionApi = (
         // reads and writes are the app's, so they are not gated on the asking extension's manifest. Centred: an extension's
         // ask has no press of the app's to hang off.
         shareLinks: { open: (target) => askShareLink(target) },
+        // Work, saves and receipts in the editor's own ledger, queue and lane, under the extension's own keys (sessionApi.ts).
+        ...extensionSessionApi(extensionId, track),
         // The app's pages, and the way to each from a view (apiLinks.ts).
         ...linksApi,
         // `navigation().currentRoute` rather than `useRoute()`: an extension may read this outside any component's setup,

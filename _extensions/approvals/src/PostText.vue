@@ -1,5 +1,5 @@
 <!-- A post under review, read and written in the same place: pressing its words (or Enter on it) puts them under the caret in
-     the same column and measure, and leaving them renders them again, written (usePostEdit.ts). There is no pencil to press
+     the same column and measure, and leaving them renders them again, written (writes/usePostEdit.ts). There is no pencil to press
      first and no Save: the words themselves are the way in. -->
 <script setup lang="ts">
 import type { PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";

@@ -1,3 +1,5 @@
+import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
+import { watch } from "vue";
 import type { PhoneSummary, PhoneWakeRegistration } from "@intentic/sandbox-contract/schemas/phone";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
 
@@ -35,11 +37,15 @@ export const registerPhoneWake = async (
     if (phone.wake !== `register` || token === undefined) {
         return undefined;
     }
+    const same = sandboxScopeGuard();
     let grant: { readonly deviceId: string; readonly secret: string; readonly url: string };
     try {
         grant = await (deps.register ?? (async (fcm: string) => (await platformApi()).push.register({ platform: `android`, token: fcm })))(token);
     } catch (caught) {
         return (caught as { status?: unknown; code?: unknown } | undefined)?.code === `NOT_FOUND` ? `unavailable` : `failed`;
+    }
+    if (!same()) {
+        return undefined;
     }
     const hand =
         deps.hand ??
@@ -55,14 +61,41 @@ export const registerPhoneWake = async (
     }
 };
 
-// One attempt per phone and token per page load: a failure is shown, not retried in a loop against the platform.
-const attempted = new Set<string>();
+type WakePhone = Pick<PhoneSummary, `id` | `wake` | `facts`>;
+const tokenKey = (phone: WakePhone): string => JSON.stringify([phone.id, phone.facts?.wake?.fcm]);
+// Keep the outcome for the pairing dialog, including a failure. A fresh token gets a fresh attempt.
+const attempted = sandboxRef(() => new Map<string, WakeOutcome | undefined>());
+export const wakeOutcome = (phone: WakePhone): WakeOutcome | undefined => attempted.value.get(tokenKey(phone));
 
-export const registerWakeOnce = async (phone: Pick<PhoneSummary, `id` | `wake` | `facts`>): Promise<WakeOutcome | undefined> => {
-    const key = `${phone.id}\u0000${phone.facts?.wake?.fcm ?? ``}`;
-    if (phone.wake !== `register` || attempted.has(key)) {
+const registerWakeOnce = async (phone: WakePhone, register: typeof registerPhoneWake): Promise<WakeOutcome | undefined> => {
+    const key = tokenKey(phone);
+    const outcomes = attempted.value;
+    if (phone.wake !== `register` || phone.facts?.wake?.fcm === undefined || outcomes.has(key)) {
         return undefined;
     }
-    attempted.add(key);
-    return registerPhoneWake(phone);
+    outcomes.set(key, undefined);
+    const result = await register(phone);
+    outcomes.set(key, result);
+    return result;
+};
+
+export const followPhoneWake = (
+    roster: {
+        readonly peers: { readonly value: readonly WakePhone[] };
+        readonly refresh: () => Promise<void>;
+        readonly canShip?: { readonly value: boolean };
+    },
+    register = registerPhoneWake,
+): void => {
+    const same = sandboxScopeGuard();
+    const eligible = (): readonly WakePhone[] => roster.canShip?.value === false ? [] : roster.peers.value;
+    watch(
+        () => JSON.stringify(eligible().filter((phone) => phone.wake === `register`).map(tokenKey).sort()),
+        () => {
+            for (const phone of eligible()) {
+                void registerWakeOnce(phone, register).then((outcome) => outcome === `ready` && same() ? roster.refresh() : undefined);
+            }
+        },
+        { immediate: true },
+    );
 };

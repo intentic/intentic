@@ -1,34 +1,69 @@
-import type { NoticeModel } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
-import { ref, shallowRef } from "vue";
+import { sandboxScopeGuard, sandboxShallowRef } from "@intentic/extension-api";
+import type { S2sRecoveryMinted } from "@intentic/sandbox-contract/schemas/s2s";
+import { useMessagesApi } from "../../../../models/messages/messagesApi";
+import { identityChanged } from "../../../../models/messages/useMessages";
+import type { NoticeModel } from "@intentic/ui/async";
+import { t } from "@intentic/ui/i18n";
+import { computed } from "vue";
 import { type QueryFamily, S2S_ME } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
+import { operationKey, useOperation } from "../../../../workbench/operations/operations";
 
-// One write to this sandbox's identity at a time, its refusal said where it was pressed: each answers the identity (or,
-// for the directory listing, the listing) as it now stands, which replaces the shared entry at once, so every part
-// reading it agrees without reading it again.
+// Profile and Directory both save the whole card. Hold that one subject until the shared query has the
+// answer, even when the press started in Add contact and the next reader is in Settings.
+type Subject = `listing` | `domains` | `security` | `recovery` | `platforms`;
+const identityWork = operationKey<void>()((subject: Subject) => `messages/identity/${subject}`);
 
-export const useIdentityWrite = () => {
-    const busy = ref<string>();
-    const notice = shallowRef<NoticeModel>();
-    const run = async <Answer>(what: string, task: () => Promise<Answer | undefined>, failed: string, into: QueryFamily = S2S_ME): Promise<boolean> => {
-        if (busy.value !== undefined) {
-            return false;
-        }
-        busy.value = what;
-        notice.value = undefined;
-        try {
-            const answer = await task();
-            if (answer !== undefined) {
-                queryClient.setQueryData(into.of(), answer);
-            }
-            return true;
-        } catch (error) {
-            notice.value = noticeFrom(error, failed);
-            return false;
-        } finally {
-            busy.value = undefined;
-        }
+export const useIdentityWrite = (subject: Subject) => {
+    const work = useOperation(identityWork(subject));
+    const busy = computed(() => (work.busy.value ? work.operation.value?.tag : undefined));
+    const run = async <Answer>(
+        tag: string,
+        task: () => Promise<Answer | undefined>,
+        failed: string | ((error: unknown) => NoticeModel),
+        into: QueryFamily = S2S_ME,
+        what = t(`ui.action.save`),
+    ): Promise<boolean> => {
+        const current = sandboxScopeGuard();
+        const ended = await work.run({
+            what,
+            tag,
+            failed,
+            task: async () => {
+                const answer = await task();
+                if (answer !== undefined && current()) {
+                    queryClient.setQueryData(into.of(), answer);
+                }
+            },
+        });
+        return ended?.state === `done`;
     };
-    return { busy, notice, run };
+    return { busy, notice: work.failure, dismiss: work.dismiss, run };
+};
+
+// Only this window may show a minted secret. The operation shares its status and failure, never its result.
+const minted = sandboxShallowRef<S2sRecoveryMinted | undefined>(() => undefined);
+
+export const useRecovery = () => {
+    const api = useMessagesApi();
+    const { run, busy, notice } = useIdentityWrite(`recovery`);
+    const mint = () => {
+        const current = sandboxScopeGuard();
+        return run(
+            `mint`,
+            async () => {
+                const answer = await api.mintRecovery();
+                if (current()) {
+                    minted.value = answer;
+                    await identityChanged();
+                }
+                return undefined;
+            },
+            t(`sandbox.messages.recovery.mintFailed`),
+            S2S_ME,
+            t(`sandbox.messages.recovery.make`),
+        );
+    };
+    const recover = (secret: string) => run(`recover`, () => api.recover(secret), t(`sandbox.messages.recovery.recoverFailed`), S2S_ME, t(`sandbox.messages.recovery.recover`));
+    return { busy, notice, mint, minted, recover };
 };

@@ -21,7 +21,7 @@ const props = defineProps<{ me: S2sMe }>();
 const t = useT();
 const api = useMessagesApi();
 const { isOwner } = useTier();
-const { busy, notice, run } = useIdentityWrite();
+const { busy, notice, run } = useIdentityWrite(`security`);
 
 const made = computed(() => {
     const issued = props.me.document.issuedAt;

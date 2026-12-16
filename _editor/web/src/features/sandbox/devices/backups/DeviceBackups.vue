@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { Button, ConfirmDialog, Icon, Row, RowGroup, RowNote, SandboxLogo, toneInk } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from "vue";
+import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import {
@@ -63,23 +62,11 @@ const saidOf = (slug: string) => said.value.get(slug) ?? standingWords({ kind: `
 // What the round takes on this disk, or would: the switch's own line.
 const dailyLine = computed(() => dailyWords(backups.daily.value, dailyCost(rows.value, backups.daily.value)));
 
-// The daily round's switch: said as pressed until the computer's reading agrees (useDeviceBackups.ts).
-const dailyFailure = shallowRef<ReturnType<typeof noticeFrom> | undefined>(undefined);
-const dailyBusy = ref(false);
-const toggleDaily = async (on: boolean): Promise<void> => {
-    if (dailyBusy.value) {
-        return;
-    }
-    dailyBusy.value = true;
-    dailyFailure.value = undefined;
-    try {
-        await backups.setDaily(on);
-    } catch (error) {
-        dailyFailure.value = noticeFrom(error, t(`sandbox.deviceBackups.daily.failed`, { name: machine.label }));
-    } finally {
-        dailyBusy.value = false;
-    }
-};
+// The daily round's switch: said as pressed until the computer's reading agrees, its press and refusal the computer's
+// run rather than this page's (useDeviceBackups.ts).
+const dailyFailure = computed(() => backups.dailyRun.failure.value);
+const dailyBusy = computed(() => backups.dailyRun.busy.value);
+const toggleDaily = (on: boolean): void => void backups.setDaily(on);
 
 const asking = ref<`backup` | `kit` | `restore` | undefined>(undefined);
 const dialog = (which: `backup` | `kit` | `restore`) =>
@@ -94,31 +81,20 @@ const kitOpen = dialog(`kit`);
 const restoreOpen = dialog(`restore`);
 const kitSaved = ref<string | undefined>(undefined);
 
-// A sandbox's backup on this disk deleted, asked first with the space it gives back; its row then reads again.
+// A sandbox's backup on this disk deleted, asked first with the space it gives back; its row then reads again. The
+// question is this page's, the delete the computer's run: what it gave back, or why not, is said wherever it is read.
 const deleting = ref<BackupRow | undefined>(undefined);
-const deletingBusy = ref(false);
-const deleteFailure = shallowRef<{ slug: string; notice: ReturnType<typeof noticeFrom> } | undefined>(undefined);
-const deleted = ref<string | undefined>(undefined);
+const deletingBusy = computed(() => backups.deletes.busy.value);
+const deleteFailure = computed(() => backups.deletes.failure.value);
+const deleted = computed(() => backups.deletes.said.value);
 const canDelete = (row: BackupRow): boolean => door.value?.deletes === true && row.bytes !== undefined;
 const confirmDelete = async (): Promise<void> => {
     const row = deleting.value;
     if (row === undefined || deletingBusy.value) {
         return;
     }
-    deletingBusy.value = true;
-    deleteFailure.value = undefined;
-    deleted.value = undefined;
-    try {
-        const answer = await backups.deleteHere(row.slug);
-        if (answer.result === `deleted`) {
-            deleted.value = t(`sandbox.deviceBackups.delete.done`, { name: row.name, size: formatBinaryBytes(answer.bytes) });
-        }
-    } catch (error) {
-        deleteFailure.value = { slug: row.slug, notice: noticeFrom(error, t(`sandbox.deviceBackups.delete.failed`, { name: row.name })) };
-    } finally {
-        deletingBusy.value = false;
-        deleting.value = undefined;
-    }
+    await backups.deleteHere({ slug: row.slug, name: row.name });
+    deleting.value = undefined;
 };
 
 const startBackup = (folder: string): void => backups.toFolder(folder, rows.value.map((row) => ({ slug: row.slug, name: row.name })));

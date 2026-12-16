@@ -36,6 +36,8 @@ interface World {
     readonly probe?: AttachOutcome;
     // How long each minted code lives, as the platform's SETUP_CODE_TTL_MS; codes that never run out otherwise.
     readonly codeTtlMs?: number;
+    // The platform's answer to Create, held until this settles; at once otherwise.
+    readonly createHeld?: Promise<void>;
 }
 
 const scopes: EffectScope[] = [];
@@ -43,7 +45,10 @@ const scopes: EffectScope[] = [];
 const stage = (world: World = {}) => {
     relays.value = world.machines === undefined ? [] : [{ sandboxId: `live`, devices: [...world.machines] }];
     const sandboxes = ref<SandboxSummary[]>([...(world.rows ?? [sandboxSummary({ id: `live`, name: `workspace`, lastSeenAt: `2026-10-22T08:00:00Z` })])]);
-    const create = jest.fn(async (name: string) => sandboxSummary({ id: `new`, name, token: `tok` }));
+    const create = jest.fn(async (name: string) => {
+        await world.createHeld;
+        return sandboxSummary({ id: `new`, name, token: `tok` });
+    });
     const remove = jest.fn(async (_id: string) => undefined);
     const select = jest.fn((_id: string) => undefined);
     const hostedProvision = jest.fn(async (id: string, _token: string) => {
@@ -499,5 +504,30 @@ describe(`finishing a setup left unfinished, anywhere`, () => {
             started: `hosted`,
             provisioned: [`old`],
         });
+    });
+});
+
+// The dialog closed while Create was in the air and opened again (a fresh form), or Create pressed in another window:
+// the press still in the air is the account's, and a second one is turned away rather than making a second sandbox.
+describe(`one press at a time`, () => {
+    it(`turns a second Create away while the first is still making its sandbox`, async () => {
+        let answer: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+            answer = resolve;
+        });
+        const first = stage({ createHeld: held });
+        await first.add.read();
+        const pressed = first.add.create();
+        expect(first.add.busy.value).toBe(true);
+
+        const again = stage();
+        await again.add.read();
+        expect(again.add.busy.value).toBe(true);
+        await again.add.create();
+        expect(again.create).not.toHaveBeenCalled();
+
+        answer();
+        await pressed;
+        expect({ made: first.create.mock.calls.length, busy: again.add.busy.value }).toEqual({ made: 1, busy: false });
     });
 });

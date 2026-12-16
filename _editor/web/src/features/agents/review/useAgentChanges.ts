@@ -22,7 +22,7 @@ import {
     landAgent,
     nothingLanded,
 } from "../../../models/fleet/agentActions";
-import { askedOf, cancelQueuedFix, fixQueuedOf, inTurnOf, queueFix, resolvePress, reviewWork } from "./queuedFix";
+import { cancelQueuedFix, inTurnOf, queuePress, resolvePress, reviewWork, useFixStanding } from "./queuedFix";
 import { landedAway } from "../fleet/agentStatus-land";
 import { agentBlockers, blockersOf } from "../../../models/conversations/review/conflictResolution";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -243,7 +243,7 @@ export function useAgentChanges(
     const fileDiff = (repo: string, path: string): Promise<FileDiff> => agentFileDiff(agentId.value, repo, path);
 
     // The reader's marks, each held against the version of the diff it was given to (reviewMarks).
-    const pass = reviewPassOf(agentId, files);
+    const pass = reviewPassOf(agentId, files, reach);
 
     // The presses on this agent's work, kept in the ledger under the card rather than in this view: a land runs to
     // the end of the daemon's apply (minutes on a large branch) with no deadline, and the reader who opens another
@@ -279,11 +279,13 @@ export function useAgentChanges(
         return last?.tag === `land` && last.state === `done` ? last.value?.resolving : undefined;
     });
 
-    // Whether the user asked the agent to resolve: exactly as long as the turn it started (drawn from the press), however
-    // often the report is re-read while the agent rebases. The mark comes down with that turn wherever the reader is
-    // (queuedFix's runner), so a review opened after it ended offers Fix and Land again.
-    const asked = computed(() => askedOf(agentId.value));
-    const fixQueued = computed(() => fixQueuedOf(agentId.value));
+    // Whether the user asked the agent to resolve: exactly as long as the turn it started (drawn from the press, or the
+    // sandbox's queued fix that asked), however often the report is re-read while the agent rebases. The mark comes down
+    // with that turn wherever the reader is (queuedFix's runner, or the sandbox), so a review opened after it ended
+    // offers Fix and Land again.
+    const fixStanding = useFixStanding(() => agentId.value, () => reach.value);
+    const asked = fixStanding.asked;
+    const fixQueued = fixStanding.queued;
 
     // True when landedPresence shows landed work missing from the tree (e.g. discarded post-land), so `land` uses
     // `cumulative` rather than an emptied `outstanding`. Not when an agent took it out on purpose (offerReland): a plain
@@ -358,16 +360,16 @@ export function useAgentChanges(
         });
     };
 
-    // The header's fix press: asks now, or, while a turn runs, once it has ended. The queued ask is sent by queuedFix's
-    // runner, not by this review, which the reader may have left by the time the turn ends.
-    const fixConflicts = (): Promise<void> => {
+    // The header's fix press: asks now, or, while a turn runs, once it has ended. The queued ask is sent by the sandbox
+    // (or queuedFix's runner, for one that does not hold it), not by this review, which the reader may have left by the
+    // time the turn ends; a refusal of the queue itself shows on the error line like any press.
+    const fixConflicts = async (): Promise<void> => {
         if (!inTurnOf(agentId.value)) {
             return askResolve();
         }
-        queueFix(agentId.value);
-        return Promise.resolve();
+        await act(`resolve`, queuePress(reach.value, agentId.value, name()));
     };
-    const cancelFix = (): void => cancelQueuedFix(agentId.value);
+    const cancelFix = (): void => cancelQueuedFix(reach.value, agentId.value, fixStanding.fix.value);
 
     const finish = finisherOf({ agentId, reach, name, act });
 

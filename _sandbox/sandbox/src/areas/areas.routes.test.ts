@@ -1,3 +1,5 @@
+import { AreaConflictSchema } from "@intentic/sandbox-contract/schemas/areas";
+import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
@@ -59,4 +61,52 @@ test("a relabel moves no folder and closes nothing", async () => {
     const { areas, revoked } = routes();
     await call(areas.save, { id: "support", label: "Customer support", folders: ["./support/"] }, { context: asOwner });
     expect(revoked).toEqual([]);
+});
+
+// Saved whole from the copy the Access screen read (sandbox-contract schemas/revisions.ts): a save names the revision the
+// list gave, and an area another manager moved since is refused with how it now stands, nothing written or revoked.
+describe("a save made from the revision the list gave", () => {
+    const listed = async (areas: ReturnType<typeof routes>["areas"]) => (await call(areas.list, undefined, { context: asOwner })).areas[0];
+
+    test("goes through, and answers the revision the list then reads", async () => {
+        const { areas } = routes();
+        const read = await listed(areas);
+        const saved = await call(areas.save, { id: "support", label: "Support", folders: ["support", "faq"], revision: read?.revision }, { context: asOwner });
+        const after = await listed(areas);
+        expect(saved).toEqual({ ok: true, revision: after?.revision });
+        expect(after).toMatchObject({ folders: ["support", "faq"] });
+    });
+
+    test("is refused with the area as it stands once somebody else moved it, and closes nobody's streams", async () => {
+        const { areas, revoked } = routes();
+        const read = await listed(areas);
+        await call(areas.save, { id: "support", label: "Support", folders: ["support", "kb"] }, { context: asOwner });
+        revoked.length = 0;
+        const stale = await call(areas.save, { id: "support", label: "Help", folders: ["support"], revision: read?.revision }, { context: asOwner }).catch(
+            (error: unknown) => error,
+        );
+        expect(stale).toMatchObject({
+            status: 409,
+            data: { reason: "stale", current: { id: "support", label: "Support", folders: ["support", "kb"], revision: (await listed(areas))?.revision } },
+        });
+        expect(await listed(areas)).toMatchObject({ label: "Support", folders: ["support", "kb"] });
+        expect(revoked).toEqual([]);
+    });
+
+    test("is refused rather than written back into being once the area was deleted", async () => {
+        const { areas, services } = routes();
+        const read = await listed(areas);
+        await services.areas.remove("support");
+        const stale = await call(areas.save, { id: "support", folders: ["support"], revision: read?.revision }, { context: asOwner }).catch((error: unknown) => error);
+        expect(stale).toMatchObject({ status: 409, data: { reason: "stale" } });
+        expect(staleRefusal(AreaConflictSchema).parse(stale).data.current).toBeUndefined();
+        expect(await services.areas.list()).toEqual([]);
+    });
+
+    test("naming none writes the area whole over whatever it holds, as a save always did", async () => {
+        const { areas } = routes();
+        await call(areas.save, { id: "support", label: "Support", folders: ["support", "kb"] }, { context: asOwner });
+        await call(areas.save, { id: "support", label: "Help", folders: ["support"] }, { context: asOwner });
+        expect(await listed(areas)).toMatchObject({ label: "Help", folders: ["support"] });
+    });
 });

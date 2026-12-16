@@ -9,11 +9,13 @@ import {
     type MemberSelf,
     MANAGE_RIGHTS,
     MemberGrantInputSchema,
+    MemberRowSchema,
     memberAccess,
     peopleChangeRefusal,
     tierOf,
 } from "@intentic/sandbox-contract/schemas/members";
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
+import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { orgMembersOnlyRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import type { Context } from "hono";
 import type { Services } from "../../composition.js";
@@ -28,6 +30,7 @@ import { revokeHeld } from "./revoke-held.js";
 import { callerLands } from "../operator.js";
 import { opt } from "../../opt.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { revised, StaleRevision, staleCurrent } from "../../store/record-revision.js";
 
 // The shared-access roster (/members): who besides the owner may reach this sandbox, and at what tier.
 // Run by whoever runs people and access: the owner, Full access, or a member given People & access, who changes anyone's
@@ -62,8 +65,8 @@ const memberGrant = async (c: Context): Promise<MemberGrantRequest | undefined> 
     if (!body.success) {
         return undefined;
     }
-    const { email, tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages } = body.data;
-    return { email: email.toLowerCase(), tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages };
+    const { email, tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages, revision } = body.data;
+    return { email: email.toLowerCase(), tier, areas, agents, edit, lands, emailSignIn, credentials, aiAccounts, tools, assistants, profile, manages, revision };
 };
 
 // A grant as the route reads it: who, at what tier, fenced to what, whether email sign-in is theirs, what their
@@ -82,7 +85,12 @@ interface MemberGrantRequest {
     readonly assistants?: readonly string[] | "all" | undefined;
     readonly profile?: string | undefined;
     readonly manages?: readonly ManageRight[] | undefined;
+    // The revision of their row the grant was made from (schemas/revisions.ts); absent writes whatever the row holds.
+    readonly revision?: string | undefined;
 }
+
+// The roster as a read or a write answers it: each row at the revision it is stored at, which a grant made from it names.
+const rosterRows = async (services: Pick<MembersRoutesDeps, "members">) => (await services.members.list()).map(revised);
 
 // What the audit trail keeps of a grant: the tier it made and the one it replaced, and the shape of the fence (area ids
 // are the owner's own names, no personal data), never the credentials it lists.
@@ -94,6 +102,27 @@ const grantDetails = (grant: MemberGrantRequest, previous: GrantedTier | undefin
     ...opt("profile", grant.profile),
     ...opt("manages", grant.manages?.join(",")),
 });
+
+// Writes the grant, made from the row at `base` when it names one, and answers the roster. A row moved since is answered
+// with how it stands now (409, MemberConflictSchema as `data`): nothing is written, settled or revoked.
+const grantAt = async (c: Context<AppEnv>, services: MembersRoutesDeps, grant: MemberGrantRequest, base: string | undefined, before: GrantedTier | undefined): Promise<Response> => {
+    try {
+        await services.members.add(grant.email, grant, base);
+    } catch (error) {
+        if (!(error instanceof StaleRevision)) {
+            throw error;
+        }
+        const data = { reason: STALE_WRITE, ...opt("current", staleCurrent(error, MemberRowSchema)) };
+        return c.json({ error: "their access changed since it was read", data }, 409);
+    }
+    noteAudit({ target: grant.email.toLowerCase(), details: grantDetails(grant, before) });
+    // Granting the person anything is the owner's answer to what they asked, whatever they asked.
+    await settleRequest(services, grant.email);
+    // A tier is frozen into an open socket/ticket; closing both re-enters the authorizer with the new tier. A media
+    // ticket names a file the new tier may no longer reach.
+    revokeHeld(services, grant.email);
+    return c.json({ members: await rosterRows(services) });
+};
 
 // The refusals an access makes on its face, in the order a reader fixes them: a writer named with nowhere to write (what
 // an editor that predates `edit` sends), an access no grant could make (chatting with no area, editing outside what they
@@ -282,7 +311,7 @@ const createMembersRoutes = (services: MembersRoutesDeps) => ({
         // approver list could name the owner.
         // Undefined before first sign-in reads as a roster with no owner yet, not an error (loopback and test daemons).
         const owner = await services.ownerEmail();
-        return c.json({ members: await services.members.list(), ...(owner !== undefined ? { owner } : {}) });
+        return c.json({ members: await rosterRows(services), ...(owner !== undefined ? { owner } : {}) });
     },
     /** POST /members */
     add: async (c: Context<AppEnv>): Promise<Response> => {
@@ -316,14 +345,7 @@ const createMembersRoutes = (services: MembersRoutesDeps) => ({
             if (bounded !== undefined) {
                 return c.json({ error: bounded }, 403);
             }
-            await services.members.add(grant.email, grant);
-            noteAudit({ target: grant.email.toLowerCase(), details: grantDetails(grant, before?.tier) });
-            // Granting the person anything is the owner's answer to what they asked, whatever they asked.
-            await settleRequest(services, grant.email);
-            // A tier is frozen into an open socket/ticket; closing both re-enters the authorizer with the new tier. A media
-            // ticket names a file the new tier may no longer reach.
-            revokeHeld(services, grant.email);
-            return c.json({ members: await services.members.list() });
+            return grantAt(c, services, grant, asked.revision, before?.tier);
         });
     },
     /** DELETE /members */
@@ -346,7 +368,7 @@ const createMembersRoutes = (services: MembersRoutesDeps) => ({
             noteAudit({ target: email.toLowerCase() });
             await settleRequest(services, email);
             revokeHeld(services, email);
-            return c.json({ members: await services.members.list() });
+            return c.json({ members: await rosterRows(services) });
         });
     },
     /** GET /members/self */

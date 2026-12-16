@@ -3,27 +3,26 @@
      store. Nobody asks the agent or pastes a token. Laid out like Connect Google (GoogleSignInField.vue), so the two read
      as one experience. A card whose declaration does not hold (an app with a secret) gets the plain box back. -->
 <script setup lang="ts">
+import { microsoftField, type SignInSubject } from "../../../models/capabilities/signIn/fieldSignIn";
 import type { AddCapabilityInput, CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
-import { stashedToken } from "@intentic/sandbox-contract/schemas/capabilities";
 import { BrandMark, Button, ui } from "@intentic/ui";
 import { useCopied } from "@intentic/ui/clipboard";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed } from "vue";
 import { type ProcedureInput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { buildConfig } from "../../../models/capabilities/form";
 import {
     type DeviceSignInCalls,
     grantedLine,
     MICROSOFT_MARK,
-    type MicrosoftGrant,
-    useDeviceSignIn,
 } from "../../../models/capabilities/signIn/microsoftSignIn";
 
 const t = useT();
 
 const {
     tile,
+    subject,
     field,
     values,
     connection,
@@ -40,6 +39,7 @@ const {
 } = defineProps<{
     /** The tile: its fields build the config the sandbox signs in with, exactly as the probe's and the add's. */
     tile: CapabilityCatalogEntry;
+    subject: SignInSubject;
     field: CapabilityField;
     /** The form's live answers: this row writes its own field (the stash marker) and reads the rest. */
     values: Record<string, string>;
@@ -59,29 +59,20 @@ const {
 
 const emit = defineEmits<{ left: [] }>();
 
-const { phase, problem, begin, cancel } = useDeviceSignIn(calls);
+// A token typed under a different provider is never a device sign-in.
+values[field.key] = ``;
+const { phase, problem, fresh, answers, begin, cancel } = microsoftField.use(subject, values, () => emit(`left`), calls);
 const { copied, copy } = useCopied();
 
-// The last sign-in here and the answers it was made with: it counts only while the form still holds its marker.
-const grant = ref<MicrosoftGrant & { readonly answers: Readonly<Record<string, string>> }>();
-const fresh = computed(() => (grant.value !== undefined && values[field.key] === grant.value.marker ? grant.value : undefined));
 // A field the sign-in is bound to (tenant, client, access) changed since: Save would be refused, so it says so now.
 const moved = computed(() => {
     const made = fresh.value;
-    const key = made === undefined ? undefined : Object.keys(made.answers).find((name) => (values[name] ?? ``) !== made.answers[name]);
+    const key = made === undefined ? undefined : made.bound.find((name) => (values[name] ?? ``) !== (answers.value?.[name] ?? ``));
     return key === undefined ? undefined : (tile.fields.find((candidate) => candidate.key === key)?.label ?? key);
 });
-let showing = true;
-
-const signIn = async (): Promise<void> => {
+const signIn = () => {
     const input: AddCapabilityInput = { id: connection ?? tile.id, kind: tile.kind, config: buildConfig(tile, values, kept) };
-    const made = await begin(input);
-    if (made === undefined || !showing) {
-        return;
-    }
-    values[field.key] = made.marker;
-    grant.value = { ...made, answers: Object.fromEntries(made.bound.map((key) => [key, values[key] ?? ``])) };
-    emit(`left`);
+    return begin(input);
 };
 
 // The page is Microsoft's own, opened beside this one; the code goes onto the clipboard on the way, since that page asks
@@ -96,19 +87,6 @@ const copyCode = (event: MouseEvent): void => {
         void copy(phase.value.code, event.currentTarget instanceof Element ? event.currentTarget : undefined);
     }
 };
-
-// What the box held before this row stood in for it (a pasted token, under another provider) is not this sign-in.
-onMounted(() => {
-    values[field.key] = ``;
-});
-// A marker is nothing to show in the box that comes back when this row goes (an app with a secret, another provider).
-onBeforeUnmount(() => {
-    showing = false;
-    cancel();
-    if (stashedToken(values[field.key]) !== undefined) {
-        values[field.key] = ``;
-    }
-});
 
 const status = computed(() => {
     if (phase.value.kind === `starting`) {

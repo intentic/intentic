@@ -51,7 +51,6 @@ import CapabilityRail from "./connect/CapabilityRail.vue";
 import CapabilityRenameDialog from "./connect/CapabilityRenameDialog.vue";
 import { useFieldStandIns } from "./model/fieldStandIns";
 import SyncOnlyDeviceRow from "./connect/SyncOnlyDeviceRow.vue";
-import { registerWakeOnce } from "./connect/phoneWake";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { useConnectionActions } from "./connectionActions";
 import { entryDescription, entryName } from "../../models/capabilities/catalogCopy";
@@ -255,14 +254,6 @@ watch(
 );
 const formOpen = computed(() => draftOpen.value || editing.value !== undefined || selected.value?.singleton === true);
 
-// The three rosters are live cache entries while this page is open, so a device can say "online" with no dialog open.
-// A phone whose push token rotated, or that paired while no dialog was open, is made wakeable again from here: only a
-// page signed in to the platform can register it with the push relay.
-watch(phones.peers, (listed) => {
-    for (const phone of listed) {
-        void registerWakeOnce(phone).then((outcome) => (outcome === `ready` ? phones.refresh() : undefined));
-    }
-});
 onMounted(() => {
     window.addEventListener(`dragover`, swallowFileDrag);
     window.addEventListener(`drop`, swallowFileDrag);

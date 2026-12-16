@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { useNow } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, watch } from "vue";
+import { computed, onScopeDispose, watch } from "vue";
 import { hold, useNotifications } from "../../../../workbench/notifications/notifications";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
@@ -12,8 +12,10 @@ import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion"
 // AN UPDATE THAT TAKES ITSELF, FOLLOWED FROM THE ROOT. The daemon only restarts when nobody it can see is at the editor,
 // but "nobody it can see" is a judgement, and a person reading without touching anything looks the same as an empty
 // room. So the countdown is said wherever the reader is, with the two answers that matter (not now, or now), and the
-// silence that follows is named as the restart it is rather than read as an outage. Mounted with the session
-// (WorkspaceRuntime), beside the restart watch, for the same reason: the update card is the one screen nobody is on.
+// silence that follows is named as the restart it is rather than read as an outage. One of the session's runners
+// (shell/editorRunners.ts), beside the restart watch, for the same reason: the update card is the one screen nobody is on.
+// Started again for each sandbox brought on screen, so the version an update left from is never compared with another
+// sandbox's, and its countdown goes with the runner.
 
 export const startAutoUpdateWatch = (): void => {
     const { activeSandboxId, reachable } = useSandbox();
@@ -35,7 +37,7 @@ export const startAutoUpdateWatch = (): void => {
     };
 
     // Only while the sandbox answers: once it goes quiet, the restart ledger's own card says what the silence is.
-    hold(`auto-update`, () => {
+    const release = hold(`auto-update`, () => {
         const notice = reachable.value ? autoUpdateNotice(auto.value, clock.value) : undefined;
         if (notice === undefined) {
             return undefined;
@@ -57,6 +59,7 @@ export const startAutoUpdateWatch = (): void => {
                 : {}),
         };
     });
+    onScopeDispose(release);
 
     // The restart, expected from the moment the daemon hands itself to the machine: the lane and the gate then say
     // "updating" through the half minute it is down, instead of an outage. Held until the sandbox answers again, or

@@ -87,6 +87,17 @@ export const nameCommitAfter = (id: string | undefined): void => {
     }
 };
 
+// Ends the box's draft with the commit that recorded it, as the commit's run ends (useChanges `commitRepos`), not the
+// panel that pressed: that panel may be closed by then, and a box cleared whatever it held wiped a message typed while
+// the commit ran. Only the message it committed goes, since text typed into the box meanwhile is the next commit's, and
+// the naming ask it fulfilled goes with it, or a message still being drafted would fill the NEXT commit's box.
+export const clearCommittedMessage = (committed: string): void => {
+    if (draft.value === committed) {
+        commitMessage.value = ``;
+    }
+    nameCommitAfter(undefined);
+};
+
 // Watches both draft and filled — a claim can end without the text changing, and that alone must repersist.
 watch([draft, filled], ([message, claim]) => {
     const sandboxId = activeSandboxId.value;

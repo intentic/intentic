@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, Notice, useDevice } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { Button, Notice, type NoticeModel, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef, useTemplateRef } from "vue";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { computed, ref, useTemplateRef } from "vue";
 
 // A REQUEST TO SOMEONE ELSE'S SANDBOX, the handshake, drawn as the first message to them: the address it goes to heads
 // the box as its To line, and the note is written where a message is, in the conversation composer's own frame
@@ -12,39 +10,22 @@ import { useMessagesApi } from "../../../models/messages/messagesApi";
 // its key provisionally and sends the request with the note; the contact then waits for their accept.
 
 const props = defineProps<{
-    /** Where it goes, in the spelling a contact is filed under (newContact.ts `typedAddress`). */
     address: string;
+    sending: boolean;
+    notice?: NoticeModel | undefined;
 }>();
-// `added` as soon as the daemon filed it: the pane refreshes the contacts and opens the conversation, since the address
-// becoming a contact is what takes this box off the pane.
-const emit = defineEmits<{ added: [contact: string] }>();
+const emit = defineEmits<{ send: [note: string] }>();
 
 const t = useT();
-const api = useMessagesApi();
 const { mobile } = useDevice();
-
 const note = ref(``);
-const sending = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
 // What is left of the note, said only once it is close to running out.
 const left = computed(() => S2S_NOTE_MAX - note.value.length);
 
-const submit = async (): Promise<void> => {
-    // Its own latch: Enter can arrive again while the request is on its way.
-    if (sending.value) {
-        return;
-    }
-    sending.value = true;
-    notice.value = undefined;
-    try {
-        const said = note.value.trim();
-        const added = await api.addContact(said === `` ? { address: props.address, grants: {} } : { address: props.address, note: said, grants: {} });
-        emit(`added`, added.id);
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.add.failed`, { address: props.address }));
-    } finally {
-        sending.value = false;
+const submit = (): void => {
+    if (!props.sending) {
+        emit(`send`, note.value);
     }
 };
 

@@ -29,11 +29,11 @@ import UpdateDownloadProgress from "./UpdateDownloadProgress.vue";
 import UpdateAutoStatus from "./UpdateAutoStatus.vue";
 import UpdateAutoSwitch from "./UpdateAutoSwitch.vue";
 import UpdateComposeCommand from "./UpdateComposeCommand.vue";
-import { useComposeOffer } from "./composeOffer";
+import { useComposeOffer, useUpdateOffer } from "./composeOffer";
 import UpdateRollbackPanel from "./UpdateRollbackPanel.vue";
 import UpdateWhatsNew from "./UpdateWhatsNew.vue";
 import { useAutoUpdate } from "./useAutoUpdate";
-import { useBackgroundDownload } from "./useBackgroundDownload";
+import { useBackgroundDownload } from "./backgroundDownload";
 import { type DownloadState, downloadPercent, downloadPollMs, downloadStep, downloading } from "./updateDownload";
 import { updateCardPlan } from "./updateOutcome";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
@@ -41,6 +41,7 @@ import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
 import { apiClient } from "../../../../lib/useApi";
 import { useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
+import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import VersionDrift from "./VersionDrift.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -235,12 +236,13 @@ const convertedFiles = computed(() => stagedPlan.value?.steps ?? []);
 
 // The downloaded build's pre-flight refuses this sandbox's files, so the swap would stop before touching anything:
 // the update is not offered, and the refusal says why.
-const planRefused = computed(() => updateAvailable.value && stagedPlan.value?.ok === false && localImage.value === undefined);
+const offer = useUpdateOffer(() => hosted.value !== undefined);
+const planRefused = computed(() => offer.value.planRefused);
 
 // The update is actually on offer from this card right now: the offer's own card, rather than the quiet group.
-const offering = computed(() => updateAvailable.value && localImage.value === undefined && !planRefused.value);
+const offering = computed(() => offer.value.offering);
 // The previous version stays parked for a day only where `ic` does the swap: not hosted, under a deploy or under Compose.
-const throughIc = computed(() => hosted.value === undefined && composeOffer.value === undefined);
+const throughIc = computed(() => offer.value.throughIc);
 // UPDATES THAT TAKE THEMSELVES. Where the daemon can (self-hosted, through the machine's ic), a downloaded update waits
 // for a quiet moment and installs by itself (UpdateAutoStatus says when, and what it waits for); the gold button stays,
 // as "Update now", for whoever would rather not wait. The switch says whether it does any of that.
@@ -276,15 +278,11 @@ const facts = computed((): Fact[] => {
     ];
 });
 
-// THE DOWNLOAD IS NOT A BUTTON. The machine that runs this sandbox downloads its next update by itself, and the card
-// asks it to start now rather than within the next few hours (useBackgroundDownload). While it runs, its progress stands
+// THE DOWNLOAD IS NOT A BUTTON. The machine that runs this sandbox downloads its next update by itself, and the session
+// asks it to start now rather than within the next few hours (backgroundDownload.ts). While it runs, its progress stands
 // where the buttons do; once it is in, the gold button is a half-minute restart. Only where `ic` swaps the sandbox.
 const downloadsHere = computed(() => offering.value && throughIc.value && slug.value !== undefined);
-const { starting } = useBackgroundDownload(() =>
-    downloadsHere.value && !updateStaged.value && preparing.value === undefined && slug.value !== undefined && latest.value !== undefined
-        ? { slug: slug.value, version: latest.value }
-        : undefined,
-);
+const { starting } = useBackgroundDownload(() => (downloadsHere.value ? slug.value : undefined));
 const download = computed((): DownloadState => ({
     offered: downloadsHere.value,
     staged: updateStaged.value,
@@ -292,8 +290,9 @@ const download = computed((): DownloadState => ({
     starting: starting.value,
 }));
 const isDownloading = computed(() => downloading(download.value));
+// The daemon's own word on what it pushes: a download starting or ending reaches this card as it happens where it does.
 watchEffect(() => {
-    poll.value = downloadPollMs(download.value);
+    poll.value = downloadPollMs(download.value, pushesDomain(`update-download`));
 });
 
 // The quiet group's heading, for everything that is not an offer.

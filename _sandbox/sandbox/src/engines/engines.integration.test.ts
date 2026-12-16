@@ -7,7 +7,7 @@ import { forgetUpstream } from "./engine-channel.js";
 import { engineDescriptor } from "./engine-descriptors.js";
 import { forgetEngineResolution, noteEngineServing } from "./engine-resolve.js";
 import { activateVersion, engineVersionDir, readEngineState } from "./engine-store.js";
-import { type EngineHost, type EngineInstaller, enginesView, revertEngine, setChannel, updateEngine } from "./engines.js";
+import { type EngineHost, type EngineInstaller, enginesView, revertEngine, setChannel, updateAllEngines, updateEngine } from "./engines.js";
 
 // Pins when the lifecycle installs something and when it deliberately does not, with the download itself faked.
 
@@ -110,6 +110,37 @@ test("the view reports a live process's copy over the store's pointer", async ()
     }
     const row = (await enginesView(host(workspace))).engines.find((engine) => engine.id === "opencode");
     expect(row?.running).toEqual({ version: "9.9.9", source: "store" });
+});
+
+// "Update all" is the daemon's own batch, not a page's loop: every engine it will reach reads installing from the
+// start, in every window, one refusal does not stop the rest, and a second ask while it runs gets the same end.
+test("update all marks the whole batch installing, carries on past a refusal, and answers a second ask with the same end", async () => {
+    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { codex: { blessed: "9.9.9" }, "opencode-v2": { blessed: "9.9.9" } } })));
+    const opencode = installer();
+    let refuse: (() => void) | undefined;
+    const install: EngineInstaller = async (id, version) => {
+        if (id === "codex") {
+            await new Promise<void>((resolve) => {
+                refuse = resolve;
+            });
+            return { ok: false, version, reason: "codex 9.9.9 would not launch", quarantined: false };
+        }
+        return await opencode(id, version);
+    };
+
+    const first = updateAllEngines(host(workspace), install);
+    const second = updateAllEngines(host(workspace), install);
+    await waitFor(() => expect(refuse).toBeDefined());
+    const during = (await enginesView(host(workspace))).engines.filter((engine) => engine.installing === true).map((engine) => engine.id);
+    expect(during).toEqual(["codex", "opencode"]);
+
+    refuse?.();
+    const outcome = await first;
+    expect(await second).toBe(outcome);
+    expect(outcome).toEqual({ updated: ["opencode"], failed: [{ id: "codex", error: "codex 9.9.9 would not launch" }] });
+    expect(opencode.calls).toEqual(["9.9.9"]);
+    forgetEngineResolution();
+    expect((await enginesView(host(workspace))).engines.some((engine) => engine.installing === true)).toBe(false);
 });
 
 // Immediate because the image's copy is already on the machine; no check has to run first.

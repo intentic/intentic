@@ -3,6 +3,9 @@ import type { GroupSamples } from "./context.ts";
 export const agentSamples: GroupSamples<`agent`> = ({ fleet, held, now }) => ({
     run: { prompt: `What does this workspace do?`, conversationId: `smoke-run` },
     attach: { conversationId: fleet.FEATURED_AGENT_ID },
+    // A partial answer to the checkout run's closing question, written from no draft, then read back.
+    writeQuestionDraft: { requestId: `req_question_cta`, base: 0, draft: { selections: { "0": [`Show a spinner`] }, otherTexts: {} } },
+    questionDraft: { requestId: `req_question_cta` },
     reply: { kind: `plan`, requestId: `smoke`, approve: true },
     steer: { conversationId: fleet.FEATURED_AGENT_ID, text: `Keep going.` },
     stop: { conversationId: `smoke-run`, live: true },

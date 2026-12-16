@@ -3,7 +3,7 @@ import { STATE_DIR } from "@intentic/constants";
 import { type Role, RoleSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { drop, nested, rename, retype } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
-import type { IdListStore } from "../store/plain-files/id-list-file.js";
+import type { RevisedIdListStore } from "../store/plain-files/id-list-file.js";
 import { openIdList } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
 
@@ -14,7 +14,7 @@ import { stateRelPath } from "../state-paths.js";
 
 // Every card, in file order. An entry that fails validation is dropped rather than failing the whole read, so one bad
 // card can't take every role down on the turn path.
-export type RolesStore = IdListStore<Role>;
+export type RolesStore = RevisedIdListStore<Role>;
 
 export const rolesDocument = defineDocument({
     path: stateRelPath(".intentic/config/roles.json"),

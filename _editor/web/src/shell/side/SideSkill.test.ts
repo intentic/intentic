@@ -1,30 +1,27 @@
 // A skill's page beside the section: what the page reports becomes what happens to its side tab. Typing keeps the look
-// from being replaced by the next press, a file of its folder opens as a file tab beside it, a deletion closes it, and a
-// new skill's tab becomes the saved skill's in its place on the strip.
+// from being replaced by the next press, a file of its folder opens as a file tab beside it, and a deletion closes it.
+// The session replaces the new skill's tab on save, covered by skillPage.test.ts.
 import "@intentic/testing/dom";
 import { type App, createApp, defineComponent, h } from "vue";
 
 const keepTab = jest.fn();
 const closeTabs = jest.fn();
-const openBeside = jest.fn();
 const revealSideView = jest.fn();
 
 jest.mock(`../../workbench/side/sideTabs`, () => ({
     keepTab,
     closeTabs,
-    openBeside,
     sideTabId: (view: string, input: Record<string, string>) => `${view}:${input[`skill`]}`,
 }));
 jest.mock(`../../workbench/side/sideViews`, () => ({ revealSideView }));
 // The page itself is SkillPage's own test; this stands in for it with one button per thing it reports.
 jest.mock(`../../features/sandbox/agent-settings/skills/SkillPage.vue`, () => ({
     default: defineComponent({
-        emits: [`edited`, `open-file`, `saved`, `gone`],
+        emits: [`edited`, `open-file`, `gone`],
         setup: (_, { emit }) => () =>
             h(`div`, [
                 h(`button`, { id: `edit`, onClick: () => emit(`edited`) }),
                 h(`button`, { id: `file`, onClick: () => emit(`open-file`, `.agents/skills/unsloppify/scripts/scan.sh`) }),
-                h(`button`, { id: `save`, onClick: () => emit(`saved`, `changelog`) }),
                 h(`button`, { id: `gone`, onClick: () => emit(`gone`) }),
             ]),
     }),
@@ -48,7 +45,7 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
-    for (const fn of [keepTab, closeTabs, openBeside, revealSideView]) {
+    for (const fn of [keepTab, closeTabs, revealSideView]) {
         fn.mockClear();
     }
 });
@@ -64,12 +61,6 @@ test(`a file of its folder opens as a file tab beside it, and the skill's own ta
     press(host, `file`);
     expect(keepTab).toHaveBeenCalledWith(`skill:unsloppify`);
     expect(revealSideView).toHaveBeenCalledWith(`file`, { path: `.agents/skills/unsloppify/scripts/scan.sh` });
-});
-
-test(`a new skill's tab becomes the saved skill's, in its place on the strip`, () => {
-    const host = mount(`+new`, `New skill`);
-    press(host, `save`);
-    expect(openBeside).toHaveBeenCalledWith(`skill`, { skill: `changelog`, name: `changelog` }, { keep: true, replace: `skill:+new` });
 });
 
 test(`a deleted skill takes its tab with it`, () => {

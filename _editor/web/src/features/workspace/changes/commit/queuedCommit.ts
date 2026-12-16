@@ -1,15 +1,19 @@
+import { errorMessage } from "@intentic/base/errors";
 import { sandboxRef } from "@intentic/extension-api";
 import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { t } from "@intentic/ui/i18n";
-import { computed, effectScope, type EffectScope, getCurrentInstance, onScopeDispose, ref, shallowRef, type ShallowRef, watch } from "vue";
+import { type App, computed, effectScope, type EffectScope, getCurrentInstance, getCurrentScope, onScopeDispose, ref, shallowRef, type ShallowRef, watch } from "vue";
 import { scopeKey, workspaceView, type ViewScope } from "../../../../app/workspaceScope";
 import { draftRunning } from "../../../../models/changes/landedDraft";
 import { COMMIT_SCOPE, useChanges } from "../../../../models/changes/useChanges";
 import { useAgents } from "../../../../models/fleet/useAgents";
+import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { commitMessageOf, landedMessage } from "../changeOrigins";
-import { boxIsYours, commitMessage, fillCommitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
+import { boxIsYours, clearCommittedMessage, commitMessage, fillCommitMessage, nameCommitAfter, namedAfter } from "./commitMessage";
+import { dropHeldCommit, heldCommitsOffered, queueHeldCommit, useHeldCommits, waitingIn } from "./heldCommits";
+import { followHeldCommits } from "./heldCommitEndings";
 
 // A COMMIT PRESSED BEFORE ITS MESSAGE EXISTS. Under a lit chip the box waits for that session's message, which a model
 // may take a minute to write, and Commit used to sit greyed out through all of it: the reader had already decided to
@@ -25,11 +29,18 @@ import { boxIsYours, commitMessage, fillCommitMessage, nameCommitAfter, namedAft
 //
 // THE QUEUE GOES WHEREVER THE READER IS. Pressed, it is the reader walking away: to the board, to a chat, to another
 // view. The watch that fires it used to live in the Changes panel, so it died with the panel and the commit sat queued
-// (the rail still counting uncommitted files) until the reader came back to it. It runs from the workspace runtime now
-// (`startQueuedCommits`, beside the drafting receipts), reading the same module-scope facts the panel reads: the chip's
+// (the rail still counting uncommitted files) until the reader came back to it. It is one of the session's runners now
+// (`startQueuedCommits`, beside the drafting receipts, shell/editorRunners.ts), started again for each sandbox brought
+// on screen, and reads the same module-scope facts the panel reads: the chip's
 // ask (`namedAfter`), the roster's draft, the box, and the review of the copy the press was made in. The panel only
 // shows the queue and takes presses; what becomes of the queue is said on its line when it is open, and as a receipt
 // when it is not.
+//
+// THE SANDBOX HOLDS IT WHERE IT CAN (heldCommits.ts). A queue kept in this page died with a reload and was invisible to
+// every other window, so a sandbox that offers it keeps the queue itself and commits with its own git the moment the
+// message is written: the press records it there, "Queued" and Cancel read it there, and the runner only says how it
+// ended (`followHeldCommits`). What only this window knows still takes it back: text typed into the box, or the chip
+// moved, by this reader, since the press. The page-held queue above stays for a sandbox that does not offer it.
 
 export interface QueuedCommit {
     /** The session whose message the commit waits for: the chip lit at the press. */
@@ -79,7 +90,7 @@ export const queueStep = (facts: QueueFacts): QueueStep | undefined => {
 };
 
 /** What the commit records under a lit chip: the index of every repo with something staged (the chip staged it). */
-const stagedTargets = (repos: readonly RepoChanges[]): readonly string[] =>
+export const stagedTargets = (repos: readonly RepoChanges[]): readonly string[] =>
     repos.filter((repo) => repo.error === undefined && repo.staged.length > 0).map((repo) => repo.repo);
 
 // How many Changes panels are open to say what became of a queue on their line; none, and it is a receipt instead.
@@ -92,10 +103,12 @@ interface ArmTools {
     readonly refuse: (reason: string) => void;
     readonly report: ReturnType<typeof useNotifications>[`report`];
     readonly firing: ShallowRef<ViewScope | undefined>;
+    /** Whether the runner still runs. */
+    readonly live: () => boolean;
 }
 
 /** The queue's facts and watches over one copy's review: fills the box, then commits or drops. */
-const arm = (view: ViewScope, { refuse, report, firing }: ArmTools): void => {
+const arm = (view: ViewScope, { refuse, report, firing, live }: ArmTools): void => {
     const changes = useChanges(view);
     const origin = computed(() => queuedCommit.value?.origin);
     const agent = computed(() => (origin.value === undefined ? undefined : useAgents().fleet.value.find((entry) => entry.id === origin.value)));
@@ -132,6 +145,11 @@ const arm = (view: ViewScope, { refuse, report, firing }: ArmTools): void => {
         queuedCommit.value = undefined;
         try {
             const recorded = await changes.commitRepos(groups, message, false, face);
+            // The runner stopped meanwhile (the reader switched sandbox, or signed out): the commit's ledger run reports
+            // it (COMMIT_RUN), and the box, the chip and the queue this would clear are another sandbox's by now.
+            if (!live()) {
+                return;
+            }
             // A failure is filed where the panel draws it, with its fix; away from it, the receipt says so.
             const failure = changes.failures.value.get(COMMIT_SCOPE);
             if (failure !== undefined) {
@@ -144,12 +162,8 @@ const arm = (view: ViewScope, { refuse, report, firing }: ArmTools): void => {
                 refuse(t(`workspace.reviewPanel.nothingToCommit`));
                 return;
             }
-            // Only the message it committed: text typed into the box while it ran is the next commit's.
-            if (commitMessage.value === message) {
-                commitMessage.value = ``;
-            }
-            // Ends the naming ask with the commit that fulfilled it, as the panel's own commit does.
-            nameCommitAfter(undefined);
+            // Only the message it committed, and the naming ask with it, as the panel's own commit does.
+            clearCommittedMessage(message);
         } finally {
             firing.value = undefined;
         }
@@ -190,13 +204,16 @@ const arm = (view: ViewScope, { refuse, report, firing }: ArmTools): void => {
 };
 
 /**
- * The runner, started by WorkspaceRuntime and living as long as it does (a signed-in session with a sandbox open): fills the box from the queued session's
- * message as it arrives, and commits with it once it is there, or drops the queue once what it was pressed for is gone.
- * Idle, it reads nothing: the copy's review is read only while a queue stands or its commit runs (`arm`).
+ * The runner, a `sandbox` one (shell/editorRunners.ts: a signed-in session with a sandbox open, started again for each
+ * sandbox): fills the box from the queued session's message as it arrives, and commits with it once it is there, or
+ * drops the queue once what it was pressed for is gone. Idle, it reads nothing: the copy's review is read only while a
+ * queue stands or its commit runs (`arm`). `app` is the one whose context the review's read is made in; a component's
+ * setup that starts it has its own.
  */
-export const startQueuedCommits = (): void => {
+export const startQueuedCommits = (app: App | undefined = getCurrentInstance()?.appContext.app): void => {
     const { report, warn } = useNotifications();
-    const app = getCurrentInstance()?.appContext.app;
+    const runner = getCurrentScope();
+    const live = (): boolean => runner?.active !== false;
     // The copy being committed in once the queue has gone, so its run's answer is read where it was filed.
     const firing = shallowRef<ViewScope | undefined>(undefined);
     const aimed = computed(() => queuedCommit.value?.view ?? firing.value);
@@ -223,7 +240,7 @@ export const startQueuedCommits = (): void => {
             }
             const scope = effectScope();
             armed = scope;
-            const run = (): void => void scope.run(() => arm(view, { refuse, report, firing }));
+            const run = (): void => void scope.run(() => arm(view, { refuse, report, firing, live }));
             if (app === undefined) {
                 run();
             } else {
@@ -233,6 +250,9 @@ export const startQueuedCommits = (): void => {
         { immediate: true },
     );
     onScopeDispose(() => armed?.stop());
+    // A sandbox that keeps the queue itself makes the commit; this says how it ended, and takes back what this reader
+    // took back here (heldCommitEndings.ts).
+    followHeldCommits({ refuse, report, panelOpen: () => panelsOpen.value > 0, noMessage: (reason) => (dropNotice.value = reason) });
 };
 
 export interface QueueInputs {
@@ -241,13 +261,19 @@ export interface QueueInputs {
     readonly draft: () => LandedMessageDraft | undefined;
     /** Nothing but the message stands in Commit's way. */
     readonly onlyMessageMissing: () => boolean;
+    /** The repositories the commit would record: those with something staged. */
+    readonly targets: () => readonly string[];
     /** Says why a queue was dropped, on the bar's line. */
     readonly refuse: (reason: string) => void;
 }
 
 /** The panel's side of a queued commit: whether the press may queue, the press itself, and the line a drop leaves. */
 export const useQueuedCommit = (inputs: QueueInputs) => {
-    const queued = computed(() => queuedCommit.value !== undefined);
+    const scope = useSandboxScope();
+    const held = useHeldCommits(scope.at);
+    // The sandbox's own, for the copy on screen; else this page's.
+    const standing = computed(() => (heldCommitsOffered(scope.at()) ? waitingIn(held.value, workspaceView.value) : undefined));
+    const queued = computed(() => (heldCommitsOffered(scope.at()) ? standing.value !== undefined : queuedCommit.value !== undefined));
     const canQueue = computed(() => inputs.lit() !== undefined && draftRunning(inputs.draft()) && inputs.onlyMessageMissing());
     panelsOpen.value += 1;
     onScopeDispose(() => {
@@ -267,7 +293,13 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
     const press = (): boolean => {
         const lit = inputs.lit();
         if (queued.value) {
-            queuedCommit.value = undefined;
+            const taken = standing.value;
+            if (taken === undefined) {
+                queuedCommit.value = undefined;
+            } else {
+                // Refused only once it is committing, which is past taking back: its ending says how that went.
+                void dropHeldCommit(scope.at(), taken.id);
+            }
             return true;
         }
         if (canQueue.value && lit !== undefined) {
@@ -275,7 +307,11 @@ export const useQueuedCommit = (inputs: QueueInputs) => {
             if (namedAfter.value !== lit) {
                 nameCommitAfter(lit);
             }
-            queuedCommit.value = { origin: lit, view: workspaceView.value };
+            if (heldCommitsOffered(scope.at())) {
+                void queueHeldCommit(scope.at(), lit, workspaceView.value, inputs.targets()).catch((error) => inputs.refuse(errorMessage(error)));
+            } else {
+                queuedCommit.value = { origin: lit, view: workspaceView.value };
+            }
             return true;
         }
         return false;

@@ -14,20 +14,18 @@ import { guideParts, guideTokenUrl } from "../../models/capabilities/credentialG
 import SecretField from "../../parts/capabilities/SecretField.vue";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
 import { buildConfig, cleanName, fieldError, formComplete, inlineField, nameError, seedValues, shownFields, type StoredSecrets } from "../../models/capabilities/form";
-import { sshKeyScope } from "../../models/capabilities/sshKey";
-import { keyRequestScope } from "../../models/capabilities/keyRequest";
 import FieldStandIn from "../capabilities/connect/FieldStandIn.vue";
 import { useFieldStandIns } from "../capabilities/model/fieldStandIns";
 import { catalogEntries, suggestName } from "../../models/capabilities/tiles";
 import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
 import { useExtensions } from "../../models/extensions/useExtensions";
-import { dismissOperation, operationsUnder } from "../../workbench/operations/operations";
 import { applyNow } from "./applyNow";
 import NeedChangeFacts from "./NeedChangeFacts.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { here, page } from "../../lib/routes/links";
-import { afterSignIn, foldNames, inView, isSignIn } from "./needForm";
+import { connectNeed, heard, prepareNeedSignIn } from "./capability/needConnection";
+import { foldNames, inView, isSignIn } from "./needForm";
 
 const t = useT();
 
@@ -64,7 +62,15 @@ const complete = computed(() => entry.value !== undefined && formComplete(entry.
 
 // What stands in for a box, as the Capabilities page draws it: a sign-in, a key the sandbox makes. A new connection
 // keeps nothing yet, and the card raises no alarm of its own: its Connect waits until the form is complete.
-const standIns = useFieldStandIns({ selected: entry, editing: ref(undefined), values, kept: ref<StoredSecrets>(new Set()), alarm: () => undefined });
+const form = {
+    selected: entry,
+    editing: ref(undefined),
+    values,
+    kept: ref<StoredSecrets>(new Set()),
+    alarm: () => undefined,
+    signIn: { need: props.need.id, prepare: () => prepareNeedSignIn(connection(), lead.value?.key) },
+};
+const standIns: ReturnType<typeof useFieldStandIns> & { forgetSignIns?: () => void } = useFieldStandIns(form);
 const standInOf = (field: CapabilityField) => standIns.of(field)?.kind;
 // The answers the card opened with, which decide what stays in view (needForm.ts) without a box moving while it is typed in.
 const opened = { ...values };
@@ -103,16 +109,7 @@ const consequences = computed<string[]>(() => {
 // The answer is the need's, not this card's (needAnswer.ts): an install can take minutes, and after the accept the need
 // reads `working` on the daemon, so a refused add has to outlive the card or the need stays working with nobody told
 // why; and a change pressed again over one still applying is refused by the daemon.
-const { busy, notice, lines, answer } = useNeedAnswer(() => props.need);
-// The install's own words while it runs, as the Capabilities page shows them in its terminal.
-const heard =
-    (report: { line: (text: string) => void }) =>
-    (frame: Record<string, unknown>): void => {
-        const message = frame[`message`];
-        if (typeof message === `string` && frame[`kind`] !== `error`) {
-            report.line(message);
-        }
-    };
+const { busy, notice, lines, answer } = useNeedAnswer(props.need);
 const lastLine = computed(() => lines.value.at(-1));
 
 // What `applyNow` reads and sends for one need.
@@ -124,43 +121,36 @@ const applyDeps = (id: string) => ({
     },
 });
 
-// Saved through the same route as the Capabilities page; the need is met when the daemon sees it come live.
-const connect = async (): Promise<void> => {
-    const tile = entry.value;
-    if (tile === undefined || !complete.value) {
-        return;
-    }
-    // Taken at the press: the card may be gone by the time the accept lands.
+// The need id and form belong to the press, including while a provider has the reader in another tab.
+const connection = () => {
     const id = props.need.id;
-    const input = { id: savedName.value, kind: tile.kind, config: buildConfig(tile, values) };
-    await answer({
-        what: t(`needs.capability.connecting`, { name: props.subject.name }),
-        tag: `connect`,
-        failed: t(`needs.capability.couldNotConnect`),
-        task: async (report) => {
-            await needs.answer.mutateAsync({ id, answer: { kind: `accept` } });
-            await add(input, heard(report));
-            // Settled now (2026-10-20): `accept` only marks it working, and nothing else sends `apply` for a connect.
-            await applyNow(applyDeps(id), true);
-            // A key made on this card (the same one the full form would show) is spent once the connection holds it.
-            for (const made of [...operationsUnder(sshKeyScope(tile.id)), ...operationsUnder(keyRequestScope(tile.id))]) {
-                dismissOperation(made.key);
-            }
-        },
-    });
+    return {
+        tile: entry.value,
+        name: name.value,
+        values,
+        title: props.subject.name,
+        answer,
+        accept: () => needs.answer.mutateAsync({ id, answer: { kind: `accept` } }),
+        add,
+        apply: () => applyNow(applyDeps(id), true),
+    };
+};
+const connect = async (): Promise<void> => {
+    const forget = standIns.forgetSignIns;
+    if (await connectNeed(connection())) {
+        forget?.();
+    }
 };
 
-// A sign-in is the person's yes: the card connects the moment it lands (needForm.ts `afterSignIn`).
+// Only the fold follows the displayed grant. A restored grant may still need another field filled in.
 watch(
-    () => (lead.value === undefined ? `` : (values[lead.value.key] ?? ``)),
-    (now, before) => {
-        const next = afterSignIn(now, before, complete.value);
-        if (next === `connect`) {
-            void connect();
-        } else if (next === `show`) {
+    () => leadDone.value && !complete.value,
+    (missing) => {
+        if (missing) {
             foldOpen.value = true;
         }
     },
+    { immediate: true },
 );
 
 // A change applied the way an edit is: every stored credential kept by its marker, only the named settings moved.

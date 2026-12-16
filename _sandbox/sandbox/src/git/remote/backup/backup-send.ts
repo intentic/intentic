@@ -1,4 +1,5 @@
 import type { BackupDestination, BackupProblemKind, SecretFinding } from "@intentic/sandbox-contract/schemas/git/backup";
+import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/git";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../../../opt.js";
 import type { PushRuns, PushStartOptions } from "../../ops/push-run.js";
@@ -59,6 +60,8 @@ export interface BackupTarget {
     readonly to: string;
     // Who pressed, the person a refusal is told to; absent, the owner and maintainers hear it.
     readonly by?: { readonly email: string } | undefined;
+    // A Push pressed in a review sent through the gates (`push`); absent, backing up sent it.
+    readonly sentBy?: PushSentBy | undefined;
 }
 
 export interface BackupSendDeps {
@@ -105,7 +108,13 @@ export const sendBackup = async (deps: BackupSendDeps, target: BackupTarget): Pr
     // `again`: a push of this repository already going may have read the branch before the commit that asked for this
     // one, so one more follows it; several asks fold into one (push-run.ts).
     const onto = deps.destination === "pull-request" && !target.publish ? reviewBranchOf(target.branch) : undefined;
-    const options: PushStartOptions = { branch: target.branch, again: true, ...opt("by", target.by), ...opt("onto", onto) };
+    const options: PushStartOptions = {
+        branch: target.branch,
+        again: true,
+        ...opt("by", target.by),
+        ...opt("onto", onto),
+        sentBy: target.sentBy ?? "backup",
+    };
     await deps.pushRuns.start(target.repo, target.dir, options);
     return { status: "started" };
 };

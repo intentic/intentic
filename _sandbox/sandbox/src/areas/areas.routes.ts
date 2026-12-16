@@ -2,9 +2,13 @@ import { noteAudit } from "../audit/audit-http.js";
 import { foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { areasContract } from "@intentic/sandbox-contract/contracts/areas.contract";
 import { holdsRight } from "@intentic/sandbox-contract/schemas/members";
+import { AreaSchema } from "@intentic/sandbox-contract/schemas/areas";
+import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
+import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
 
 // The named parts of the workspace. Reading them is every member's business — a fenced person is shown the name of the
 // fence they are behind, and a picker cannot offer what it cannot list — but writing one decides who sees what, which
@@ -30,15 +34,25 @@ const refuseUnlessPeople = (context: OrpcContext, id: string): void => {
 export const createAreasRoutes = (services: AreasRoutesDeps) => {
     const i = implement(areasContract).$context<OrpcContext>();
     return {
-        list: i.list.handler(async () => ({ areas: await services.areas.list() })),
-        save: i.save.handler(async ({ input, context }) => {
+        list: i.list.handler(async () => ({ areas: (await services.areas.list()).map(revised) })),
+        // Made from the revision the area was read at, when the save names one (schemas/revisions.ts): an area that
+        // moved since is refused with how it stands now, and nothing is written or revoked.
+        save: i.save.handler(async ({ input: { revision: base, ...input }, context, errors }) => {
             refuseUnlessPeople(context, input.id);
             // Folded on the way in, and deduped after: `./a/`, `a` and `a/b/..` name one folder, and an area listing
             // it three times would read as three grants of the same thing.
             const folders = [...new Set(input.folders.map((folder) => foldPath(folder) ?? folder))];
             const before = (await services.areas.get(input.id))?.folders ?? [];
             noteAudit({ target: input.id, details: { folders: folders.length, previousFolders: before.length } });
-            await services.areas.upsert({ ...input, folders });
+            let revision: string;
+            try {
+                revision = await services.areas.upsertAt({ ...input, folders }, base);
+            } catch (error) {
+                if (error instanceof StaleRevision) {
+                    throw errors.CONFLICT({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, AreaSchema)) } });
+                }
+                throw error;
+            }
             // A holder's open streams filter against the folders read when they opened; closing them makes their
             // reconnect read these. Their media and download tickets name files the old folders reached, so they go too.
             // A relabel moves no folder and closes nothing.
@@ -52,7 +66,7 @@ export const createAreasRoutes = (services: AreasRoutesDeps) => {
                     }
                 }
             }
-            return { ok: true as const };
+            return { ok: true as const, revision };
         }),
         remove: i.remove.handler(async ({ input, context }) => {
             refuseUnlessPeople(context, input.id);

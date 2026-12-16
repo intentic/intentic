@@ -2,6 +2,7 @@ import { clearingSentDraft } from "./drafts";
 import { homeSandboxOf } from "../../fixture/home/sandboxAt";
 import { demoRefusals } from "../account/accounts";
 import { queueDoors, sayOrBook, switchAccount } from "./queue";
+import { readQuestionDraft, writeQuestionDraft } from "./questionDrafts";
 import { routeChat } from "./chatRoute";
 import { rewindRecord } from "./transcriptEdits";
 import { attach, chooseHandoff, reply, resumeTurn, stopTurn } from "./turns";
@@ -19,6 +20,9 @@ export const agentDoors = {
     switchAccount,
     attach: ({ conversationId }, call) => attach(conversationId, homeSandboxOf(call.url)),
     reply,
+    // A pending question's partial answer, held until the question is answered (questionDrafts.ts).
+    questionDraft: ({ requestId }) => readQuestionDraft(requestId),
+    writeQuestionDraft: ({ requestId, base, draft }) => writeQuestionDraft(requestId, base, draft),
     steer: () => ({ delivered: `steered` as const }),
     stop: (input, call) => stopTurn(input, homeSandboxOf(call.url)),
     resume: (input, call) => resumeTurn(input, homeSandboxOf(call.url)),

@@ -8,9 +8,11 @@ const setBreakPolicy = jest.fn(async () => {});
 const resumeHeldTurn = jest.fn(async () => {});
 const notice = ref<string | undefined>();
 jest.mock("../useAgents", () => ({
-    useAgents: () => ({ setBreakPolicy, resumeHeldTurn, refresh: async () => {}, notice }),
+    useAgents: () => ({ setBreakPolicy, resumeHeldTurn, refresh: async () => {}, notice, dismissNotice: () => (notice.value = undefined) }),
 }));
 
+const { startFleetNotices } = await import("../../../features/agents/board/view/boardNotices");
+const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { useCardRequests } = await import("./cardRequests");
 
 afterEach(() => {
@@ -65,4 +67,22 @@ it(`goes the strip's way from a card that states its press`, async () => {
     expect(await pressFor(withPress(undefined))).toBe(false);
     expect(await pressFor(withPress(-60))).toBe(false);
     expect(resumeHeldTurn).toHaveBeenCalledTimes(2);
+});
+
+it(`speaks a refused press in a chat-only window, even after its card closes`, async () => {
+    const session = effectScope();
+    session.run(startFleetNotices);
+    const { receipt, dismissReceipt } = useNotifications();
+    const card = effectScope();
+    const requests = card.run(() => useCardRequests(() => stranded(undefined), () => `t`))!;
+    const answer = Promise.withResolvers<void>();
+    resumeHeldTurn.mockReturnValueOnce(answer.promise);
+    const press = requests.resend();
+    card.stop();
+    answer.reject(new Error(`Still held`));
+    await press;
+    expect(receipt.value).toMatchObject({ title: `Still held`, tone: `problem` });
+    expect(notice.value).toBeUndefined();
+    session.stop();
+    dismissReceipt();
 });

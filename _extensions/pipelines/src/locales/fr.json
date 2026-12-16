@@ -295,6 +295,10 @@
             "cancel": "Annuler",
             "adding": "Ajout de {name} : cela prend quelques minutes."
         },
+        "press": {
+            "what": "{action} : {name} sur {device}",
+            "failed": "La modification de {name} sur {device} a échoué"
+        },
         "pass": {
             "janitor": "Dernier passage du janitor",
             "keeper": "Dernier passage du keeper",

@@ -64,6 +64,23 @@ describe(`receipts`, () => {
         expect(receipt.value?.tone).toBe(`done`);
         dismissReceipt();
     });
+
+    // An outcome nobody watched end waits its turn instead: two ending together are both read, and one raised by hand
+    // over a queued one does not lose it.
+    it(`queues a receipt behind the one showing, and brings back one a receipt raised by hand replaced`, () => {
+        const { receipt, say, queue, dismissReceipt } = useNotifications();
+        queue({ title: `Runner omen added` });
+        queue({ title: `Runner rog added` });
+        expect(receipt.value?.title).toBe(`Runner omen added`);
+        say(`Path copied`);
+        expect(receipt.value?.title).toBe(`Path copied`);
+        dismissReceipt();
+        expect(receipt.value?.title).toBe(`Runner omen added`);
+        dismissReceipt();
+        expect(receipt.value?.title).toBe(`Runner rog added`);
+        dismissReceipt();
+        expect(receipt.value).toBeUndefined();
+    });
 });
 
 describe(`held conditions and questions`, () => {

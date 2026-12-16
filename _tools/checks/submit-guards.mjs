@@ -76,6 +76,7 @@ const ELSEWHERE = Symbol("elsewhere");
 // Steps one resolution may take; running out is what ends a cycle, such as two modules re-exporting each other.
 const STEPS = 48;
 const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration", "ObjectMethod", "ClassMethod"]);
+const CLASSES = new Set(["ClassDeclaration", "ClassExpression"]);
 // The nodes a binding is visible inside; a reference means the innermost one declaring its name.
 const SCOPES = new Set(["Program", "BlockStatement", "CatchClause", "ForStatement", "ForInStatement", "ForOfStatement", "SwitchStatement", ...FUNCTIONS]);
 // Type-level wrappers, which hand their `expression` through unchanged.
@@ -124,13 +125,13 @@ const namesIn = (pattern, keys = []) => {
 };
 const importedName = (specifier) =>
     specifier.type === "ImportSpecifier" ? keyName(specifier.imported) : specifier.type === "ImportDefaultSpecifier" ? "default" : "*";
-// The names one node declares: an import's, a function's own (in the scope around it), a declarator's, its parameters.
-// A parameter holds no initializer, so it resolves to nothing rather than to a same-named binding further out.
+// The names one node declares: an import's, a function's or class's own (in the scope around it), a declarator's, its
+// parameters. A parameter holds no initializer, so it resolves to nothing rather than to a same-named binding further out.
 const declaredBy = (node, scope, program) => [
     ...(node.type === "ImportDeclaration" && node.importKind !== "type" ? node.specifiers : [])
         .filter((specifier) => specifier.importKind !== "type")
         .map((specifier) => [specifier.local.name, { scope: program, from: node.source.value, imported: importedName(specifier) }]),
-    ...(node.type === "FunctionDeclaration" && node.id !== null ? [[node.id.name, { scope, node }]] : []),
+    ...((node.type === "FunctionDeclaration" || node.type === "ClassDeclaration") && node.id !== null ? [[node.id.name, { scope, node }]] : []),
     ...(node.type === "VariableDeclarator" ? namesIn(node.id) : []).map(([name, keys]) => [name, { scope, keys, init: keys.includes(undefined) ? undefined : node.init }]),
     ...(FUNCTIONS.has(node.type) ? node.params.flatMap((param) => namesIn(param)) : []).map(([name]) => [name, { scope: node, keys: [] }]),
 ];
@@ -217,15 +218,29 @@ const packageSource = (specifier) => {
 };
 
 // A call holds what its callee returns. A library's `reactive({ … })` and its kind hand back the literal they wrap, so
-// that literal is read instead; a member it lacks is the library's.
+// that literal is read instead; a member it lacks is the library's. `new C(…)` of a class here holds the class, whose
+// methods are its members.
 const callValue = (module, node, steps) => {
     const callee = valueOf(module, node.callee, steps);
     if (callee === ELSEWHERE) {
         const [wrapped] = node.arguments;
         return wrapped?.type === "ObjectExpression" ? { module, node: wrapped, lent: true } : ELSEWHERE;
     }
-    return isFunction(callee) && node.type !== "NewExpression" ? returnOf(callee, steps) : undefined;
+    if (node.type === "NewExpression") {
+        return CLASSES.has(callee?.node?.type) ? callee : undefined;
+    }
+    return isFunction(callee) ? returnOf(callee, steps) : undefined;
 };
+// `this` is the class written around it: the one place a method's `this.other()` can be read off. A `function` nested in
+// a method rebinds `this`, which this reading does not see.
+const thisValue = (module, node) => {
+    module.classes ??= classesIn(module.program);
+    const around = module.classes
+        .filter((one) => one.start <= node.start && node.end <= one.end)
+        .reduce((inner, one) => (inner === undefined || one.end - one.start < inner.end - inner.start ? one : inner), undefined);
+    return { module, node: around ?? node };
+};
+const classesIn = (node) => childrenOf(node).flatMap((child) => [...(CLASSES.has(child.type) ? [child] : []), ...classesIn(child)]);
 // `a.b` by name only: `a[key]` and `a.#b` name no member a literal could be read for.
 const memberName = (node) => (node.computed || node.property.type !== "Identifier" ? undefined : node.property.name);
 const memberValue = (module, node, steps) => {
@@ -234,6 +249,7 @@ const memberValue = (module, node, steps) => {
 };
 const FOLLOW = {
     Identifier: (module, node, steps) => valueOfName(module, node.name, node.start, steps),
+    ThisExpression: thisValue,
     AwaitExpression: (module, node, steps) => valueOf(module, node.argument, steps),
     ...Object.fromEntries([...TYPED].map((type) => [type, (module, node, steps) => valueOf(module, node.expression, steps)])),
     ...Object.fromEntries([...MEMBER].map((type) => [type, memberValue])),
@@ -294,7 +310,8 @@ const exportedValue = (file, name, steps) => {
     return entry.local === undefined ? valueOf(module, entry.node, steps + 1) : valueOfName(module, entry.local, undefined, steps + 1);
 };
 
-// Reads `keys` off a value one at a time: a namespace's export, or an object literal's property, method or spread.
+// Reads `keys` off a value one at a time: a namespace's export, an object literal's property, method or spread, or a
+// class's own method or field (an instance's, as `new` and `this` hand the class).
 const memberOf = (value, keys, steps) => {
     let held = value;
     for (const key of keys) {
@@ -306,6 +323,10 @@ const memberOf = (value, keys, steps) => {
     return held;
 };
 const propertyOf = ({ module, node, lent }, key, steps) => {
+    if (CLASSES.has(node.type)) {
+        const member = node.body.body.findLast((one) => !one.static && !one.computed && one.key !== undefined && keyName(one.key) === key);
+        return member?.type === "ClassMethod" ? { module, node: member } : isNode(member?.value) ? valueOf(module, member.value, steps) : undefined;
+    }
     if (node.type !== "ObjectExpression") {
         return undefined;
     }

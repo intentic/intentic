@@ -1,4 +1,4 @@
-import { rebasedDraft, sameDraft, sameValue } from "./rebase";
+import { clashedFields, rebasedDraft, sameDraft, sameValue } from "../session/rebase.js";
 
 // An open editor's draft follows the stored record wherever the reader has not changed it, and keeps what they changed:
 // the write that follows is the store's record with only the reader's changes on it.
@@ -79,4 +79,20 @@ test(`leaves the draft it was handed as it was`, () => {
     const draft = { ...stored(), brief: `Mine` };
     rebasedDraft(stored({ label: `Help desk` }), stored(), draft);
     expect(draft).toEqual({ ...stored(), brief: `Mine` });
+});
+
+// The one change worth saying: a field the reader changed that was changed elsewhere too, to something else. One only
+// they changed, one only the store moved, and one both moved to the same value say nothing.
+test(`names only the fields both sides changed to different values`, () => {
+    const draft = { ...stored(), label: `Customer care`, brief: `Mine`, folders: [`docs`] };
+    const now = stored({ label: `Help desk`, folders: [`docs`], reach: `all` });
+
+    expect(clashedFields(now, stored(), draft)).toEqual([`label`]);
+    expect(clashedFields(stored(), stored(), draft)).toEqual([]);
+    expect(clashedFields(now, stored(), stored())).toEqual([]);
+});
+
+test(`reads a field one side dropped as changed`, () => {
+    expect(clashedFields(stored(), stored({ pinned: `x` }), stored({ pinned: `y` }))).toEqual([`pinned`]);
+    expect(clashedFields(stored({ pinned: `z` }), stored({ pinned: `x` }), stored())).toEqual([`pinned`]);
 });

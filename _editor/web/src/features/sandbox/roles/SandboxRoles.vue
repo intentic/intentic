@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type BuiltInRoleId, isBuiltInRole, type Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type BuiltInRoleId, isBuiltInRole, type Role, RoleConflictSchema, type RolesList } from "@intentic/sandbox-contract/schemas/roles";
 import {
     Await,
     Button,
@@ -27,8 +27,10 @@ import { builtInRoleView, builtInRoleViews } from "../../../models/sandbox/roles
 import { useBrowserAccounts } from "../../extensions/useBrowserAccounts";
 import { omittedNotesOf, roleSlug } from "../../../models/sandbox/roles/roleRules";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
-import { autosave, autosaveOf, flushAutosave, forgetAutosave } from "../../../workbench/autosave/autosave";
+import { autosave, autosaveOf, type ClashNote, flushAutosave, forgetAutosave } from "../../../workbench/autosave/autosave";
+import { autosaveNotice } from "../../../workbench/autosave/autosaveNotice";
 import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
+import { type Held, writeOnRevision } from "../../../workbench/autosave/revisionWrite";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 
@@ -97,18 +99,24 @@ const quietly = (mutate: () => void): void => {
 
 const newName = ref<string | undefined>(undefined);
 
-// The stored role the open draft stands on: taken with it, and moved whenever the list brings the role back changed. A
-// field the draft still holds as this had it is one the reader has not touched (workbench/autosave/rebase.ts).
-let base: RoleDraft | undefined;
-const openOn = (role: Role): void => {
-    base = draftOf(role);
+// A role as the list holds it, at the revision it is stored at.
+type ListedRole = RolesList[`roles`][number];
+
+// The stored role the open draft stands on and its revision: taken with it, moved whenever the list brings the role back
+// changed, and by each write that lands. A field the draft still holds as this had it is one the reader has not touched
+// (workbench/autosave/rebase.ts); a write names the revision, so one made from a copy since replaced is moved onto the
+// role as stored instead of taking it back (revisionWrite.ts). One holder per opening, which the writes it queued keep:
+// a write still on its way when another role opens lands on its own.
+let held: Held<RoleDraft> | undefined;
+const openOn = (role: ListedRole): void => {
+    held = { standing: { base: draftOf(role), revision: role.revision } };
     quietly(() => {
         draft.value = draftOf(role);
     });
 };
 
 const isOpen = (role: Role): boolean => draft.value?.original === role.id;
-const toggleOpen = (role: Role): void => {
+const toggleOpen = (role: ListedRole): void => {
     saveError.value = undefined;
     newName.value = undefined;
     openBuiltIn.value = undefined;
@@ -125,15 +133,16 @@ const toggleOpen = (role: Role): void => {
 // already waiting reads the draft as it is when it goes. Fields they changed keep their value.
 watch(selected, (role) => {
     const open = draft.value;
-    if (role === undefined || open === undefined || base === undefined || base.original !== role.id) {
+    if (role === undefined || open === undefined || held === undefined || held.standing.base.original !== role.id) {
         return;
     }
+    const { base } = held.standing;
     const stored = draftOf(role);
+    held.standing = { base: stored, revision: role.revision };
     if (sameDraft(stored, base)) {
         return;
     }
     const moved = rebasedDraft(stored, base, open);
-    base = stored;
     quietly(() => {
         Object.assign(open, moved);
     });
@@ -279,10 +288,10 @@ const submit = async (): Promise<void> => {
     saveError.value = undefined;
     submitting.value = true;
     try {
-        await save.mutateAsync({ id, capabilities: [], ...(label !== id ? { label } : {}) });
+        const { revision } = await save.mutateAsync({ id, capabilities: [], ...(label !== id ? { label } : {}) });
         newName.value = undefined;
         // Quietly, like any other open, so the autosave watcher doesn't treat the role it just showed as an edit.
-        openOn({ id, capabilities: [], ...(label !== id ? { label } : {}) });
+        openOn({ id, capabilities: [], ...(label !== id ? { label } : {}), revision });
     } catch (err) {
         saveError.value = noticeFrom(err, t(`sandbox.sandboxRoles.couldntSaveRole`));
     } finally {
@@ -297,6 +306,31 @@ const submit = async (): Promise<void> => {
 // flipped. The card is read off the draft when it goes, so a rename committed meanwhile goes with it.
 const ROLE_WRITE_DELAY_MS = 400;
 const roleKey = (id: string): string => `roles/${id}`;
+
+// Writes the role from `edited` as it stands when it goes, naming the revision of the role it stands on. Refused as made
+// from a copy since replaced, it is moved onto the role as stored and written once more; the draft on screen, which may
+// have moved on meanwhile, follows it the same way. What it changed that was also changed elsewhere goes to `clashed`.
+const writeRole = async (on: Held<RoleDraft>, edited: RoleDraft, clashed: ClashNote): Promise<void> => {
+    // As the role will be stored, and taken now: the draft goes on changing while this write is on its way.
+    const sent = draftOf(cardFrom(edited));
+    const landed = await writeOnRevision(sent, on.standing, {
+        conflict: RoleConflictSchema,
+        draftOf,
+        send: async (card, revision) => {
+            const answer = await save.mutateAsync(revision === undefined ? cardFrom(card) : { ...cardFrom(card), revision });
+            return { base: draftOf(cardFrom(card)), revision: answer.revision };
+        },
+    });
+    on.standing = landed.standing;
+    const open = draft.value;
+    if (landed.moved !== undefined && open !== undefined && held === on) {
+        const { stored, from } = landed.moved;
+        quietly(() => {
+            Object.assign(open, rebasedDraft(stored, from, open));
+        });
+    }
+    clashed(landed.clashed);
+};
 watch(
     draft,
     (state, previous) => {
@@ -304,10 +338,11 @@ watch(
         if (previous !== undefined && state !== previous) {
             void flushAutosave(roleKey(previous.original));
         }
-        if (settling || state === undefined) {
+        const on = held;
+        if (settling || state === undefined || on === undefined) {
             return;
         }
-        autosave(roleKey(state.original), state, (edited) => save.mutateAsync(cardFrom(edited)), ROLE_WRITE_DELAY_MS);
+        autosave(roleKey(state.original), state, (edited, clashed) => writeRole(on, edited, clashed), ROLE_WRITE_DELAY_MS);
     },
     { deep: true },
 );
@@ -316,24 +351,40 @@ onBeforeUnmount(() => {
         void flushAutosave(roleKey(draft.value.original));
     }
 });
-// A refused write is kept under its role, so it is said whenever that role is open, this page opened again included;
-// the next edit to it is the retry.
-const autosaveError = computed((): NoticeModel | undefined => {
-    const written = draft.value === undefined ? undefined : autosaveOf(roleKey(draft.value.original));
-    return written?.state === `failed` ? noticeFrom(written.error, t(`sandbox.sandboxRoles.couldntSaveRole`)) : undefined;
-});
+// What each part of the role is called on screen, for a change made elsewhere to one the reader changed too.
+const ROLE_FIELDS = new Map([
+    [`label`, () => t(`sandbox.sandboxRoles.roleName`)],
+    [`capabilities`, () => t(`sandbox.roleForm.speaksThrough`)],
+    [`startIn`, () => t(`sandbox.roleForm.startsIn`)],
+    [`brief`, () => t(`sandbox.roleForm.what`)],
+    [`carries`, () => t(`sandbox.roleForm.carries`)],
+    [`models`, () => t(`shared.models`)],
+    [`harnessProfile`, () => t(`shared.harness`)],
+    [`systemPromptMode`, () => t(`sandbox.roleKitFields.rolesSystemPrompt`)],
+    [`omitNotes`, () => t(`sandbox.roleBriefingFields.sentEveryMessage`)],
+]);
+const roleField = (field: string): string => ROLE_FIELDS.get(field)?.() ?? field;
 
-// Renaming includes the open draft so it keeps a switch flipped a moment ago.
+// A refused write is kept under its role, so it is said whenever that role is open, this page opened again included;
+// the next edit to it is the retry. So is one that replaced a change made elsewhere to a field the reader changed too.
+const autosaveError = computed((): NoticeModel | undefined =>
+    draft.value === undefined ? undefined : autosaveNotice(autosaveOf(roleKey(draft.value.original)), t(`sandbox.sandboxRoles.couldntSaveRole`), roleField),
+);
+
+// Renaming includes the open draft so it keeps a switch flipped a moment ago, and goes the way its changes do.
 const renameOf =
-    (role: Role) =>
+    (role: ListedRole) =>
     async (name: string): Promise<void> => {
         const open = draft.value?.original === role.id ? draft.value : undefined;
-        await save.mutateAsync(open !== undefined ? { ...cardFrom(open), label: name } : { ...role, label: name });
-        if (open !== undefined) {
-            quietly(() => {
-                open.label = name;
-            });
+        const on = held;
+        if (open === undefined || on === undefined) {
+            await save.mutateAsync({ ...role, label: name });
+            return;
         }
+        await writeRole(on, { ...open, label: name }, () => undefined);
+        quietly(() => {
+            open.label = name;
+        });
     };
 
 // Whether a new chat is matched to a role from its first message (settings.roleRouting). Read in the same one

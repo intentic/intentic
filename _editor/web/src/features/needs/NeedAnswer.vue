@@ -48,7 +48,7 @@ const decline = async (): Promise<void> => {
 
 <template>
     <!-- "Not now" rides in the same row as the kind's yes. -->
-    <NeedCapabilityBody v-if="need.subject.kind === `capability`" :need="need" :subject="need.subject">
+    <NeedCapabilityBody v-if="need.subject.kind === `capability`" :key="need.id" :need="need" :subject="need.subject">
         <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
     </NeedCapabilityBody>
     <NeedSecretBody v-else-if="need.subject.kind === `secret`" :need="need" :subject="need.subject">

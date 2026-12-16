@@ -305,7 +305,7 @@ const holdOutageNotices = (): void => {
 // Call order is stack order, growing up from the corner: most transient first (upload, seconds) to most permanent
 // last (a new build), so frequent changes never shove a fixed one.
 export const startNotificationSources = (): void => {
-    // useSandboxAvailability binds to the caller's Vue scope, so this must run from a component's setup.
+    // useSandboxAvailability binds to the caller's Vue scope: the runner's own (shell/editorRunners.ts), which lasts the window.
     const { user } = useAuth();
     const { activeSandboxId, reachable, connection } = useSandbox();
     const { presentedEmail, invalidateSession, getSessionToken } = useSandboxSession();

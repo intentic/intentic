@@ -3,7 +3,7 @@
 // report, never offer.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { createApp, h, nextTick, ref } from "vue";
+import { createApp, effectScope, h, nextTick, ref } from "vue";
 import { localModelGb } from "@intentic/capability-catalog";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -20,11 +20,24 @@ const deleteLocalModelWeights = jest.fn(async (_model: string) => undefined);
 jest.mock(`./useLocalModelFit`, () => ({ deleteLocalModelWeights }));
 jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
+const refresh = jest.fn(async () => undefined);
+const { startLocalModelWatch } = await import("./localModelWatch");
+const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { default: LocalModelLane } = await import("./LocalModelLane.vue");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 
 // The add is kept in the operations ledger, which is module state: a run left there would follow one test into the next.
-afterEach(() => forgetOperations());
+let session: ReturnType<typeof effectScope>;
+beforeEach(() => {
+    session = effectScope();
+    session.run(() => startLocalModelWatch(refresh));
+});
+afterEach(() => {
+    session.stop();
+    forgetOperations();
+    refresh.mockClear();
+    useNotifications().dismissReceipt();
+});
 
 const option = (model: string, label: string, tier: `instant` | `work`) => ({
     model,
@@ -134,6 +147,27 @@ it(`hands a served model on to chat only when it can run one`, async () => {
     };
     expect(await started(WORK)).toEqual([`endpoint/served`]);
     expect(await started(QUICK)).toEqual([]);
+});
+
+it(`refreshes the picker and reports ready once if the lane closes after the write but before the model serves`, async () => {
+    capabilities.value = [];
+    const el = document.createElement(`div`);
+    const app = createApp({ render: () => h(LocalModelLane, { fit: FIT }) });
+    app.use(PrimeVue);
+    app.component(`Icon`, IconStub);
+    app.mount(el);
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Run it`))!.click();
+    capabilities.value = [localModel(`served`, WORK, { state: `pending` })];
+    await nextTick();
+    await nextTick();
+    app.unmount();
+    expect(refresh).not.toHaveBeenCalled();
+    capabilities.value = [localModel(`served`, WORK, { state: `active` })];
+    await nextTick();
+    capabilities.value = [localModel(`served`, WORK, { state: `active` })];
+    await nextTick();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(useNotifications().receipt.value?.title).toContain(`Qwen3.8 27B · Ready`);
 });
 
 it(`says what the offers were sized against: the memory free now, not the total`, () => {

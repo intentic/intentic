@@ -11,13 +11,13 @@
 import type {
     EgressAllow,
     EgressBlocked,
-    EgressOwnerKeysRead,
     EgressPolicy,
     EgressProfile,
     EgressStatus,
 } from "@intentic/sandbox-contract/schemas/egress";
 import { Button, Code, Icon, Modal, Notice, Row, RowGroup, RowNote, SegmentedControl, timeAgo, ui } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
+import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -38,7 +38,7 @@ import {
 } from "../../../models/sandbox/devices/egressFlow";
 import { accessPath } from "../../../models/sandbox/sandboxNav";
 import FenceReach from "./FenceReach.vue";
-import { readOwnerKeys, sendFence, signStanding } from "./networkFence";
+import { signStanding, useFenceSave } from "./networkFence";
 
 const t = useT();
 
@@ -52,14 +52,15 @@ const { open, machine, hostId, target, status } = defineProps<{
     /** What ic holds and enforces now; absent from an ic that has never fenced this sandbox. */
     status: EgressStatus | undefined;
 }>();
-const emit = defineEmits<{ close: []; saved: [message: string] }>();
+const emit = defineEmits<{ close: [] }>();
 
 const draft = ref<EgressPolicy>(heldPolicy(status));
-const read = ref<EgressOwnerKeysRead | undefined>();
+const scope = useSandboxScope();
+const { query: keys } = useSandboxQuery({ ...scope.query(`system.egressOwnerKeys`, undefined, { unpersisted: true }), enabled: () => open }, scope.at);
+const read = keys.data;
 const form = ref<ExceptionForm | undefined>();
 const problem = ref<string | undefined>();
-const failure = ref<string | undefined>();
-const saving = ref(false);
+const { failure, saving, submit } = useFenceSave(() => target.slug);
 const uid = useId();
 
 watch(
@@ -71,12 +72,6 @@ watch(
         draft.value = heldPolicy(status);
         form.value = undefined;
         problem.value = undefined;
-        failure.value = undefined;
-        // What signing would take, read as the dialog opens so the footer can say it before anything is pressed.
-        readOwnerKeys().then(
-            (answer) => (read.value = answer),
-            () => (read.value = undefined),
-        );
     },
     { immediate: true },
 );
@@ -175,20 +170,7 @@ const blockedWhy = computed(() => {
 });
 const command = computed(() => icEgressCommand(target.slug, draft.value));
 
-const save = async (): Promise<void> => {
-    if (saving.value) {
-        return;
-    }
-    saving.value = true;
-    failure.value = undefined;
-    try {
-        emit(`saved`, await sendFence({ hostId, target }, status, draft.value));
-    } catch (error) {
-        failure.value = messageOr(error, t(`sandbox.networkFence.refused`));
-    } finally {
-        saving.value = false;
-    }
-};
+const save = () => submit({ hostId, target }, status, draft.value);
 </script>
 
 <template>

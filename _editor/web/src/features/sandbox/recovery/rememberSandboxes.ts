@@ -69,7 +69,7 @@ const askAboutMissing = async (email: string): Promise<void> => {
     }
 };
 
-// Started once from the root (App.vue), like the notification sources: every list the platform answers is remembered
+// A runner of every window's (shell/editorRunners.ts), like the notification sources: every list the platform answers is remembered
 // for the account that asked, never one this window seeded itself while open directly.
 export const startRememberingSandboxes = (): void => {
     const listHash = hashKey(SANDBOX_LIST_KEY);

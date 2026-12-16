@@ -206,17 +206,14 @@ const checkNow = async (): Promise<void> => {
 
 const creating = ref(false);
 // Browse's way to an extension it just installed, and a new extension's way to itself: its page on the Installed tab.
-// The list opens it once its row arrives, which for a just-made one can be after the host reload below.
+// The list opens it once its row arrives, which for a just-made one can be after the creation's host reload.
 const reveal = (id: string | undefined): void => {
     storeValue(VIEW_KEY, `installed`);
     void router.push({ query: { ...route.query, view: `installed`, ext: id } });
 };
-// Reloads the extension host so the new extension actually runs, then opens on its page. The wish was already handed to
-// an agent by the creation itself (NewExtensionDialog), which runs on whether or not this section is still open.
-const created = async (extension: { id: string }): Promise<void> => {
-    reveal(extension.id);
-    await reload();
-};
+// Opens on the new extension's page. The creation itself (NewExtensionDialog) handed the wish to an agent and reloaded
+// the host, so both happen whether or not this section is still open when it lands.
+const created = (extension: { id: string }): void => reveal(extension.id);
 
 // Whether the open list has an entry's page up in its place; each list says so itself, since only it knows whether
 // the `ext` it was handed names something it holds yet.

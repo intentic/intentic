@@ -80,8 +80,8 @@ const frameOf = (reader: Reader): TabFrame => {
 };
 
 /**
- * Keeps the browser tab telling the fleet's news for as long as the caller's scope lives. Called once from the
- * workspace runtime; a popped-out panel's window names itself (FloatingSection.vue) and is left alone.
+ * Keeps the browser tab telling the fleet's news for as long as the caller's scope lives. A runner of the
+ * session's (editorRunners.ts); a popped-out panel's window names itself (FloatingSection.vue) and is left alone.
  */
 export const startBrowserTab = (): void => {
     if (floatingWindowPanel.value !== undefined) {

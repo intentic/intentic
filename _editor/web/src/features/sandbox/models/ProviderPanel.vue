@@ -362,7 +362,7 @@ const rows = computed(() => [
     ...nativeViews.value.map((row) => ({ ...row, via: `native` as const })),
     ...routedViews.value.map((row) => ({ ...row, via: `routed` as const })),
 ]);
-const { openVerify, checking: checkingVerification } = useAccountVerification(() => rows.value.some((row) => row.verify !== undefined));
+const { openVerify, checking: checkingVerification } = useAccountVerification(() => provider);
 // A vendor's API key is a connection here too (ProviderKeys), so a card holding only a key is not an empty one.
 const holdsAny = computed(() => rows.value.length > 0 || keysBeside(provider).length > 0);
 const shouldCollapse = computed(() => rows.value.length > COLLAPSE_THRESHOLD);

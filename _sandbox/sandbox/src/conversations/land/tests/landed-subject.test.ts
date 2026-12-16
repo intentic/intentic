@@ -20,6 +20,8 @@ const { describeLanding, messageAnswer } = await import("../landed-subject.js");
 const steps: string[] = [];
 // What the daemon's log was warned of.
 const warned: string[] = [];
+// How each drafting ended as the daemon announced it, and which step it followed.
+const described: string[] = [];
 
 // Reduces the report's edges to words: opened (no outcome yet), and each outcome as it lands.
 const noteDraft = (draft: LandedMessageDraft | undefined): void => {
@@ -64,6 +66,11 @@ const servicesWith = (said?: string, execution: AgentExecutionService = rootExec
             collectRepoDiff: async () => ({ repo: "root", subjects: [], summary: "a.ts | 2 +-", blocks: [] }),
         }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ changelogRepos: [] }) as never }),
+        // How each drafting ended, as a commit queued on its message hears it (git/ops/queued-commits.ts).
+        events: unstubbed<Services["events"]>("events", {
+            // SAFETY: the only event a drafting publishes is `landing.described`, whose payload carries `outcome`.
+            publish: ((_event: string, payload: { readonly outcome: string }) => void described.push(`${payload.outcome}, after ${steps.at(-1) ?? `nothing`}`)) as never,
+        }),
         perf: unstubbed<Services["perf"]>("perf", { track: async (_op, _fields, run) => run() }),
         logger: unstubbed<Services["logger"]>("logger", { debug: () => undefined, warn: ((_fields: unknown, message: string) => void warned.push(message)) as never }),
     });
@@ -74,6 +81,7 @@ beforeEach(() => {
     modelSet.mockReturnValue(true);
     steps.length = 0;
     warned.length = 0;
+    described.length = 0;
 });
 
 // Checked before the report opens: an owner-disabled job must stay silent, not open a chip that then ends failed.
@@ -90,6 +98,8 @@ test("opens the report at the land, writes the sentence, and only then says the 
     ask.mockResolvedValue({ value: { subject: "fix: cascading markers", note: "", breaking: "" } });
     await describeLanding(servicesWith(), "c1");
     expect(steps).toEqual([`opened`, `wrote fix: cascading markers`, `ended written`]);
+    // A commit queued on this message reads it off the card, so it hears only once the card holds it.
+    expect(described).toEqual([`written, after ended written`]);
 });
 
 test("the Test-Note the conversation ended its last word on rides with the drafted message", async () => {
@@ -107,6 +117,7 @@ test.each([
     ask.mockRejectedValue(new Error(message));
     await expect(describeLanding(servicesWith(), "c1")).rejects.toThrow(message);
     expect(steps).toEqual([`opened`, `ended failed`]);
+    expect(described).toEqual([`failed, after ended failed`]);
 });
 
 test("the failed report names its reason", async () => {
@@ -191,6 +202,8 @@ test("an unset landing role or an absorbed claim never admits an independent hel
     modelSet.mockReturnValue(true);
     await describeLanding(servicesWith(undefined, service, {}), "c1");
     expect(steps).toEqual(["opened", "withdrawn"]);
+    // Nothing this conversation claimed, so no message is coming: a commit queued on one lets go.
+    expect(described).toEqual(["withdrawn, after withdrawn"]);
     expect(admit).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
 });

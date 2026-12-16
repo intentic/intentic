@@ -1,12 +1,19 @@
 // Needs jsdom: Dismiss beside Send threw away an answer already picked and ended the turn, so with an answer under way
 // it asks first.
 import "@intentic/testing/dom";
+import type { QuestionDraftState } from "@intentic/sandbox-contract/schemas/composer-drafts";
 import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
 import { IconStub } from "@intentic/ui/testing";
-import { type App, createApp, h, nextTick, reactive } from "vue";
+import { type App, createApp, effectScope, h, nextTick, reactive } from "vue";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { forgetQuestionFiles, OTHER_LABEL, questionFiles, readQuestionDraft, writeQuestionDraft } from "../../drafts/questionDraft";
+import { activeSandboxId } from "../../../../app/storage/activeSandbox";
+import { heardRuntimeDomains } from "../../../../client/sandbox/daemon/runtimePushes";
+import { SANDBOX_SCOPE, sandboxScopeOf } from "../../../../client/sandbox/scope/useSandboxScope";
+import { flushAutosave } from "../../../../workbench/autosave/autosave";
+import { answers, releaseQuestion } from "../../drafts/questionAnswer";
+import { startQuestionDrafts } from "../../session/questionDrafts";
+import { OTHER_LABEL, questionFiles, readQuestionDraft, writeQuestionDraft } from "../../drafts/questionDraft";
 import type { PendingAttachment } from "../../drafts/useChatAttachments";
 import ChatQuestionCard from "./ChatQuestionCard.vue";
 
@@ -32,8 +39,29 @@ const CARD: ChatMessage = {
 };
 
 let app: App | undefined;
+let runner: ReturnType<typeof effectScope>;
+let stored: QuestionDraftState;
+let delayAck: Promise<void> | undefined;
+beforeEach(() => {
+    delayAck = undefined;
+    stored = { pending: true, revision: 0 };
+    runner = effectScope();
+    runner.run(() => startQuestionDrafts({
+        reachable: () => true,
+        read: async () => stored,
+        write: async ({ revision }, draft) => {
+            if (!stored.pending || revision !== stored.revision) {
+                return { ...stored, conflict: true };
+            }
+            const accepted = { draft, revision: revision + 1, pending: true };
+            stored = accepted;
+            await delayAck;
+            return accepted;
+        },
+    }));
+});
 const sent: CardAnswer[] = [];
-const mount = (message: ChatMessage = CARD): HTMLElement => {
+const mount = (message: ChatMessage = CARD, sandbox?: string): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({
@@ -46,6 +74,9 @@ const mount = (message: ChatMessage = CARD): HTMLElement => {
                 },
             }),
     });
+    if (sandbox !== undefined) {
+        app.provide(SANDBOX_SCOPE, sandboxScopeOf(sandbox));
+    }
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(element);
@@ -58,7 +89,9 @@ afterEach(() => {
     document.body.innerHTML = ``;
     sent.length = 0;
     localStorage.clear();
-    forgetQuestionFiles(`q-dismiss`);
+    runner.stop();
+    activeSandboxId.value = undefined;
+    releaseQuestion(`q-dismiss`, undefined, true);
 });
 
 const labels = (element: HTMLElement): string[] => [...element.querySelectorAll(`button`)].map((button) => button.textContent?.trim() ?? ``);
@@ -178,4 +211,85 @@ it(`a question saved for the morning draws no pick, and says the agent went on w
     expect(card.querySelector(`.chat-option-picked`)).toBeNull();
     expect(card.textContent).not.toContain(`Nobody answered`);
     expect(card.textContent).toContain(`ends with this question`);
+});
+
+const redraw = async (): Promise<void> => {
+    await nextTick();
+    await Promise.resolve();
+    await nextTick();
+};
+
+it(`saves the choice and a file landing after unmount, then restores the sandbox copy without browser storage`, async () => {
+    activeSandboxId.value = `sandbox-a`;
+    const upload = reactive<PendingAttachment>({ id: `u1`, name: `shot.png`, path: SHOT, status: `uploading`, progress: 0 });
+    questionFiles(`q-dismiss`, 0).value = [upload];
+    const card = mount();
+    await press(card, `MIT`);
+    app?.unmount();
+    app = undefined;
+    await flushAutosave();
+    await redraw();
+    expect(stored.draft?.selections).toEqual({ 0: [`MIT`] });
+    expect(stored.draft?.otherFiles).toBeUndefined();
+
+    upload.status = `done`;
+    await nextTick();
+    await flushAutosave();
+    await redraw();
+    expect(stored.draft?.otherFiles).toEqual({ 0: [{ path: SHOT, name: `shot.png` }] });
+    expect(answers.value.size).toBe(0);
+    expect(readQuestionDraft(`q-dismiss`, CARD.question!.questions).selections).toEqual({});
+    const reopened = mount();
+    await redraw();
+    await press(reopened, `Submit`);
+    expect(sent).toEqual([{ kind: `question`, answers: { "Which licence?": [`MIT`] } }]);
+});
+
+it(`aims a question drawn outside a pane at the sandbox the card stands in`, async () => {
+    activeSandboxId.value = `sandbox-a`;
+    const card = mount(CARD, `sandbox-b`);
+    await press(card, `MIT`);
+    await flushAutosave();
+    expect([...answers.value.values()].map((answer) => answer.at)).toEqual([`sandbox-b`]);
+    expect(stored.draft?.selections).toEqual({ 0: [`MIT`] });
+});
+
+it(`rebases on a phone's edit and follows a later change without echoing it back`, async () => {
+    activeSandboxId.value = `sandbox-a`;
+    const card = mount();
+    await redraw();
+    await press(card, `MIT`);
+    stored = { pending: true, revision: 1, draft: { selections: {}, otherTexts: { 0: `phone` } } };
+    await flushAutosave();
+    await redraw();
+    await flushAutosave();
+    expect(stored).toEqual({ pending: true, revision: 2, draft: { selections: { 0: [`MIT`] }, otherTexts: { 0: `phone` } } });
+
+    stored = { pending: true, revision: 3, draft: { selections: { 0: [OTHER_LABEL] }, otherTexts: { 0: `my own answer` } } };
+    heardRuntimeDomains([`drafts`]);
+    await redraw();
+    await flushAutosave();
+    expect(stored.revision).toBe(3);
+    await press(card, `Submit`);
+    expect(sent).toEqual([{ kind: `question`, answers: { "Which licence?": [`my own answer`] } }]);
+});
+
+it(`keeps an edit reverted before the acknowledgement even when the draft push arrives first`, async () => {
+    activeSandboxId.value = `sandbox-a`;
+    stored = { pending: true, revision: 1, draft: { selections: { 0: [`MIT`] }, otherTexts: {} } };
+    const card = mount();
+    await redraw();
+    const writing = Promise.withResolvers<void>();
+    delayAck = writing.promise;
+    await press(card, `Apache-2.0`);
+    const first = flushAutosave();
+    expect(stored.draft?.selections).toEqual({ 0: [`Apache-2.0`] });
+    await press(card, `MIT`);
+    heardRuntimeDomains([`drafts`]);
+    await redraw();
+    writing.resolve();
+    await first;
+    await redraw();
+    await flushAutosave();
+    expect(stored.draft?.selections).toEqual({ 0: [`MIT`] });
 });

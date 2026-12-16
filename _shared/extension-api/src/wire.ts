@@ -36,6 +36,9 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/agent",
     "@intentic/sandbox-contract/schemas/agents",
     "@intentic/sandbox-contract/schemas/approvals",
+    // (2026-12-16, 2.76.0) A whole-record save checked against the revision it was made from, and what a stale one is
+    // refused with, so the automations extension saves a setting onto the copy the daemon holds rather than over it.
+    "@intentic/sandbox-contract/schemas/automation-revisions",
     "@intentic/sandbox-contract/schemas/automations",
     "@intentic/sandbox-contract/schemas/ci",
     "@intentic/sandbox-contract/schemas/git/git",
@@ -44,6 +47,7 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/keyring",
     "@intentic/sandbox-contract/schemas/ports",
     "@intentic/sandbox-contract/schemas/public",
+    "@intentic/sandbox-contract/schemas/revisions",
     "@intentic/sandbox-contract/schemas/roles",
     "@intentic/sandbox-contract/schemas/s2s",
     "@intentic/sandbox-contract/schemas/services",

@@ -100,6 +100,13 @@
         "passkeyUnsupported": "Ta przeglądarka nie obsługuje kluczy dostępu. Zatwierdź w przeglądarce, która je obsługuje.",
         "passkeyNoneHeld": "Nie masz jeszcze klucza dostępu w tym sandboxie. Dodaj go w sekcji Dostęp, a potem zatwierdź."
     },
+    "bulk": {
+        "approving": "Zatwierdzanie {count} elementu | Zatwierdzanie {count} elementów | Zatwierdzanie {count} elementów",
+        "holdingBack": "Wstrzymywanie {count} elementu | Wstrzymywanie {count} elementów | Wstrzymywanie {count} elementów",
+        "approved": "Zatwierdzono {count} element | Zatwierdzono {count} elementy | Zatwierdzono {count} elementów",
+        "heldBack": "Wstrzymano {count} element | Wstrzymano {count} elementy | Wstrzymano {count} elementów",
+        "refusedItem": "{item}: {reason}"
+    },
     "extension": {
         "approvals": "Zatwierdzenia"
     },

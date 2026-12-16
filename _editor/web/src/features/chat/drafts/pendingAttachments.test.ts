@@ -1,24 +1,23 @@
 import { effectScope, nextTick, ref } from "vue";
-import { queueAttachment, takeQueuedAttachments, useQueuedAttachments } from "./pendingAttachments";
-
-// A file handed to a chat from outside its composer waits here until the composer showing that chat takes it: on mount,
-// or when it lands, and only once that composer can upload at all. The composer's own `attach` is stood in for.
+import type { PendingAttachment } from "./useChatAttachments";
+import { startQueuedAttachments } from "../session/chatAttachments";
+import { queueAttachment, takeQueuedAttachments } from "./pendingAttachments";
 
 const file = (name: string): File => new File([`bytes of ${name}`], name, { type: `text/plain` });
 
-// A composer for `conversationId`, mounted in a scope the test ends: what its `attach` was handed, and when the queue
-// said the file was taken.
-const composer = (conversationId: string, reachable = ref(true)) => {
-    const attached: string[] = [];
+// Only the runner and a conversation. There is no mounted composer to take a handoff.
+const follow = (conversationId: string, reachable = ref(true)) => {
+    const attachments = ref<PendingAttachment[]>([]);
+    const chat = { conversationId, attachments, box: ref<string>() };
     const scope = effectScope();
-    scope.run(() =>
-        useQueuedAttachments({
-            conversationId: () => conversationId,
-            reachable: () => reachable.value,
-            attach: (taken) => attached.push(taken.name),
-        }),
-    );
-    return { attached, reachable, stop: () => scope.stop() };
+    scope.run(() => startQueuedAttachments(() => [chat], reachable));
+    return {
+        get attached() {
+            return attachments.value.map((entry) => entry.name);
+        },
+        attachments,
+        stop: () => scope.stop(),
+    };
 };
 
 const stops: (() => void)[] = [];
@@ -30,29 +29,30 @@ afterEach(() => {
 });
 
 describe(`files queued for a chat`, () => {
-    it(`are taken by that chat's composer on mount, in the order they came, and said to be taken`, () => {
+    it(`are taken by the runner without a pane, in the order they came, and said to be taken`, () => {
         const said: string[] = [];
         queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`), taken: () => said.push(`brief.docx`) });
         queueAttachment({ conversationId: `c-1`, file: file(`notes.md`) });
-        const mounted = composer(`c-1`);
+        const mounted = follow(`c-1`);
         stops.push(mounted.stop);
         expect(mounted.attached).toEqual([`brief.docx`, `notes.md`]);
+        expect(mounted.attachments.value.map((file) => file.status)).toEqual([`uploading`, `uploading`]);
         expect(said).toEqual([`brief.docx`]);
         expect(takeQueuedAttachments(`c-1`)).toEqual([]);
     });
 
-    it(`are taken when they land under a composer already showing the chat`, async () => {
-        const mounted = composer(`c-1`);
+    it(`are taken when they land for an open chat`, async () => {
+        const mounted = follow(`c-1`);
         stops.push(mounted.stop);
         queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
         await nextTick();
         expect(mounted.attached).toEqual([`brief.docx`]);
     });
 
-    it(`are left to their own chat's composer, and taken by only one`, async () => {
-        const other = composer(`c-2`);
-        const first = composer(`c-1`);
-        const second = composer(`c-1`);
+    it(`are left to their own chat, and taken by only one`, async () => {
+        const other = follow(`c-2`);
+        const first = follow(`c-1`);
+        const second = follow(`c-1`);
         stops.push(other.stop, first.stop, second.stop);
         queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
         await nextTick();
@@ -60,10 +60,10 @@ describe(`files queued for a chat`, () => {
         expect([...first.attached, ...second.attached]).toEqual([`brief.docx`]);
     });
 
-    it(`wait while the composer can't upload, and are taken once it can`, async () => {
+    it(`wait while the sandbox is unreachable, and are taken once it can`, async () => {
         const reachable = ref(false);
         queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
-        const mounted = composer(`c-1`, reachable);
+        const mounted = follow(`c-1`, reachable);
         stops.push(mounted.stop);
         expect(mounted.attached).toEqual([]);
         reachable.value = true;

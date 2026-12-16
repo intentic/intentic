@@ -7,6 +7,7 @@
 
 import { computed, type ComputedRef } from "vue";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
+import { type UpdateOffer, updateOffer } from "./updateDownload";
 
 export type ComposeOffer = `known` | `likely`;
 
@@ -29,4 +30,19 @@ export const composeOfferOf = ({ hosted, composeManaged, slug }: ComposeFacts): 
 export function useComposeOffer(hosted: () => boolean): ComputedRef<ComposeOffer | undefined> {
     const { composeManaged, slug } = useSandboxVersion();
     return computed(() => composeOfferOf({ hosted: hosted(), composeManaged: composeManaged.value, slug: slug.value }));
+}
+
+/** The update card's offer (updateDownload.ts updateOffer), read alike by the card and the runner that asks for the download. */
+export function useUpdateOffer(hosted: () => boolean): ComputedRef<UpdateOffer> {
+    const { updateAvailable, localImage, stagedPlan } = useSandboxVersion();
+    const compose = useComposeOffer(hosted);
+    return computed(() =>
+        updateOffer({
+            updateAvailable: updateAvailable.value,
+            localImage: localImage.value !== undefined,
+            planOk: stagedPlan.value?.ok,
+            hosted: hosted(),
+            compose: compose.value !== undefined,
+        }),
+    );
 }

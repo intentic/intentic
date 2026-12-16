@@ -3,7 +3,7 @@ import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
 import { setProjectScope, withinScope } from "../../../app/projectScope";
-import { sameScope, scopeKey, workspaceView } from "../../../app/workspaceScope";
+import { isShared, sameScope, scopeKey, workspaceView } from "../../../app/workspaceScope";
 import { here, page } from "../../../lib/routes/links";
 import { queryWithScope, scopeFromQuery } from "./scopeRoute";
 
@@ -15,7 +15,12 @@ export function useWorkspaceRoute(): void {
     const router = useRouter();
     const { activeTab, activeId, openFile } = useWorkspaceTabs();
 
-    // URL <-> scope; the route wins at mount, but a scope set from outside (e.g. chat) writes back into the URL.
+    // URL <-> scope. workspaceView is the truth and the URL mirrors it: a URL naming a copy wins at mount (a pasted link,
+    // a reload, a file opened in an agent's copy), but a bare one, which every "go to the Workspace" link is (the rail's
+    // tile, Go to, a jump row), names none and keeps the copy on screen, asserted into the URL below as the open file is.
+    // Otherwise coming back from another page dropped to the shared tree under a tab still showing the agent's file.
+    // While the page is up the URL is followed, so Back and Forward move between copies. A scope set from outside
+    // (e.g. chat) writes back into the URL.
     const urlScope = computed(() => scopeFromQuery(route.query));
     // Only a different scope is written. The URL's is a fresh object on every read, so writing it whenever the page
     // mounted told every watcher of the view that the copy had changed when it had not, and the ones that start over
@@ -25,7 +30,9 @@ export function useWorkspaceRoute(): void {
             workspaceView.value = urlScope.value;
         }
     };
-    followUrl();
+    if (!isShared(urlScope.value)) {
+        followUrl();
+    }
     watch(() => scopeKey(urlScope.value), followUrl);
     watch(workspaceView, (scope) => {
         if (!sameScope(scope, urlScope.value)) {
@@ -52,7 +59,12 @@ export function useWorkspaceRoute(): void {
     // Reconcile once at mount: a deep link wins; otherwise the singleton's open file is asserted into the URL.
     // Not on a phone, where the URL is the state: a bare workspace address there is the list or its Changes
     // panel, and a file tab restored from storage on a cold load would put the viewer over whichever was asked for.
+    // A copy kept over a bare URL rides the same write, or one of its own: two writes in one tick, the second cancels
+    // the first.
     const { mobile } = useDevice();
+    const keptScope = isShared(urlScope.value) && !isShared(workspaceView.value);
+    const mountQuery = keptScope ? queryWithScope(route.query, workspaceView.value) : route.query;
+    const assertsFile = urlPath.value === `` && activeFilePath.value !== `` && !mobile.value;
     if (urlPath.value !== ``) {
         if (urlPath.value !== activeFilePath.value) {
             reach(urlPath.value);
@@ -62,8 +74,11 @@ export function useWorkspaceRoute(): void {
         if (mobile.value) {
             activeId.value = null;
         } else {
-            void router.replace({ path: here(page.workspace(activeFilePath.value)), query: route.query });
+            void router.replace({ path: here(page.workspace(activeFilePath.value)), query: mountQuery });
         }
+    }
+    if (keptScope && !assertsFile) {
+        void router.replace({ query: mountQuery });
     }
 
     // State -> URL: an active-file change reflects into the path; guards against ping-pong with the watcher below.

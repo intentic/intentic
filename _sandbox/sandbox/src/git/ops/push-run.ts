@@ -1,8 +1,9 @@
-import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushRun, PushSentBy } from "@intentic/sandbox-contract/schemas/git/git";
 import { type Audience, OPERATORS, peopleAudience } from "../../push/push-audience.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Services } from "../../composition.js";
+import { opt } from "../../opt.js";
 import { pushRefused } from "../../push/notifications.js";
 import { type RuleCommandRun, runRuleCommand } from "../../rules/rule-command.js";
 import { PUSH_SESSION } from "../../terminal/terminal-session.js";
@@ -39,6 +40,9 @@ export interface PushStartOptions {
     // Who pressed Back up, the person a refusal is told to; absent, the sandbox's owner and maintainers hear it, as for a
     // push the back-up rule started.
     readonly by?: { readonly email: string };
+    // What sent it, kept on the run (PushRun.sentBy): a Push pressed in a review, or backing up. A page tells by it whose
+    // refusal to ask about, and which one the backup status already reports.
+    readonly sentBy?: PushSentBy;
 }
 
 export interface PushRuns {
@@ -52,6 +56,8 @@ export interface PushRuns {
     readonly cancel: (repo: string) => void;
     // Hears every settled run, however it ended; answers the unsubscribe.
     readonly onSettled: (listener: (run: PushRun) => void) => () => void;
+    // Every repository's last run, running or settled: what `state` answers for each repository it has a run of.
+    readonly held: () => readonly PushRun[];
 }
 
 const idle = (repo: string): PushRun => ({ status: "idle", repo, command: "", output: "" });
@@ -218,18 +224,19 @@ export const createPushRuns = (
                 );
             }
         };
+        const sent = opt("sentBy", options.sentBy);
         try {
             const plan = await pushPlan(dir, options, git);
             if (!plan.ok) {
                 // `error`, not `failed`: nothing ran, so there's no command output to read, only git's situation
                 // (git was never invoked).
                 const now = Date.now();
-                report({ status: "error", repo, command: "git push", startedAt: now, finishedAt: now, output: "", reason: plan.reason });
+                report({ status: "error", repo, command: "git push", startedAt: now, finishedAt: now, output: "", reason: plan.reason, ...sent });
                 inFlight.delete(repo);
                 settleOwed();
                 return;
             }
-            const running: PushRun = { status: "running", repo, command: commandLine(plan.args), startedAt: Date.now(), output: "" };
+            const running: PushRun = { status: "running", repo, command: commandLine(plan.args), startedAt: Date.now(), output: "", ...sent };
             const abort = new AbortController();
             controllers.set(repo, abort);
             publish(running);
@@ -254,6 +261,7 @@ export const createPushRuns = (
     return {
         start,
         state: (repo) => runs.get(repo) ?? idle(repo),
+        held: () => [...runs.values()],
         cancel: (repo) => {
             owed.delete(repo);
             controllers.get(repo)?.abort();

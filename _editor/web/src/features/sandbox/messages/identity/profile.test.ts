@@ -160,6 +160,26 @@ describe(`the profile`, () => {
 });
 
 describe(`the directory switch`, () => {
+    it(`keeps an in-flight switch on and locked when the reader reopens the page`, async () => {
+        const saving = Promise.withResolvers<S2sListingView>();
+        const api = unstubbed<MessagesApi>(`messages`, {
+            listing: async () => UNLISTED,
+            listingPlatforms: async () => ({ home: { platformId: `s1` }, platforms: [] }),
+            saveListing: () => saving.promise,
+        });
+        await mount(DirectoryListing, {}, api);
+        const selector = `[data-listing-switch] input`;
+        await waitFor(() => expect(document.body.querySelector(selector)).not.toBeNull());
+        await press(selector);
+        app?.unmount();
+        await mount(DirectoryListing, {}, api);
+        await waitFor(() => expect(field<HTMLInputElement>(selector).disabled).toBe(true));
+        expect(field<HTMLInputElement>(selector).checked).toBe(true);
+        saving.resolve({ ...UNLISTED, listing: { ...UNLISTED.listing, listed: true } });
+        await waitFor(() => expect(field<HTMLInputElement>(selector).disabled).toBe(false));
+        expect(field<HTMLInputElement>(selector).checked).toBe(true);
+    });
+
     it(`says what being unlisted means, and lists the sandbox at the press keeping its words`, async () => {
         const { api, saved } = daemon(UNLISTED);
         await mount(DirectoryListing, {}, api);

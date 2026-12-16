@@ -23,8 +23,9 @@ import {
     ADD_SANDBOX_QUERY,
     ADD_SANDBOX_VALUE,
     addSandboxAsked,
+    addSandboxGeneration,
+    addSandboxKept,
     askAddSandbox,
-    closeAddSandbox,
     homeAskPath,
     newSandboxAsked,
     setAddSandboxWarmer,
@@ -158,7 +159,8 @@ tellHomeRuns();
     <SkipToContent />
     <ShellMobile v-if="mobile" />
     <ShellDesktop v-else />
-    <AddSandboxDialog v-if="addSandboxAsked" @close="closeAddSandbox" />
+    <!-- Up while asked, and held from its Create until its run is over, the dialog put away or not (addSandbox.ts). -->
+    <AddSandboxDialog v-if="addSandboxAsked || addSandboxKept" :key="addSandboxGeneration" />
     <RemoveSandboxHost v-if="removeSandboxNeeded" />
     <NewSandboxHost v-if="newSandboxHosted" :key="newSandboxGeneration" />
     <ShareLinkHost v-if="shareLinkAsk" />

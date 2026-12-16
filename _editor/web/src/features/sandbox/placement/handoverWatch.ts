@@ -26,7 +26,7 @@ import { useNotifications } from "../../../workbench/notifications/notifications
 
 // THE MOVE OF THIS WINDOW'S OWN SANDBOX, KEPT AND FOLLOWED FROM THE ROOT (2026-12-10). The run that pressed it ends at the
 // daemon's `handover` (useSandboxMove.ts arms this), and the screen that pressed it is gone the moment the gate draws the
-// move in its place, so the following is the session's (WorkspaceRuntime): the sandbox going quiet, answering again,
+// move in its place, so the following is the session's (a runner, shell/editorRunners.ts): the sandbox going quiet, answering again,
 // then one fresh read of the devices to say where it runs now (models/sandbox/devices/placement/handover.ts decides).
 //
 // Kept in storage like the restart ledger, since the container serving this page is the thing that moves: a reader who

@@ -1,3 +1,4 @@
+import { forgetAfterSave, signInForm } from "../../models/capabilities/signIn/fieldSignIn";
 import { probeCapability } from "../../models/capabilities/useCapabilities";
 import { track } from "../../app/analytics";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -96,6 +97,13 @@ const afterSave = async ({ afterSave: second }: KindSlots, config: Record<string
     }
 };
 
+// A saved connection has spent the credentials the form made for it, even if a later setup step fails.
+const spentKeys = (entry: string): void => {
+    for (const made of [...operationsUnder(sshKeyScope(entry)), ...operationsUnder(keyRequestScope(entry))]) {
+        dismissOperation(made.key);
+    }
+};
+
 export const useCapabilitySubmit = (host: SubmitHost) => {
     const { selected, editing, capabilities, form, add, walk, handOff, stopEditing, error } = host;
     const save = useOperation(() => saveKey(selected.value?.id ?? ``));
@@ -143,6 +151,7 @@ export const useCapabilitySubmit = (host: SubmitHost) => {
         const input: AddCapabilityInput = { id: form.savedName.value, kind: entry.kind, config };
         // Taken at the press: the form may be reseeded or gone by the time the write lands.
         const answered = { ...form.values };
+        const forgetSignIns = forgetAfterSave(signInForm(entry.id, editing.value?.id));
         // Read BEFORE the write: a one-per-sandbox tile connected for the first time becomes an edit the moment it lands.
         const wasEditing = editing.value !== undefined;
         // Decided against the walk's queue before this add removes the tile from it.
@@ -169,6 +178,8 @@ export const useCapabilitySubmit = (host: SubmitHost) => {
                         useTerminalPanel().openFocused(line[`session`]);
                     }
                 });
+                forgetSignIns();
+                spentKeys(entry.id);
                 rememberSecrets(entry, answered);
                 await afterSave(slots, config);
             },
@@ -176,10 +187,6 @@ export const useCapabilitySubmit = (host: SubmitHost) => {
         if (ended?.state !== `done`) {
             form.unpressed(input.id);
             return;
-        }
-        // A key made for this form is spent once the connection is saved with it (SshKeyField keeps it until then).
-        for (const made of [...operationsUnder(sshKeyScope(entry.id)), ...operationsUnder(keyRequestScope(entry.id))]) {
-            dismissOperation(made.key);
         }
         if (!showing || selected.value?.id !== entry.id) {
             return;

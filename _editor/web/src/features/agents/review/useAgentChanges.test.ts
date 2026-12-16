@@ -4,9 +4,9 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 const stub = {
     // The app's one self-retiring receipt lane, so a test can tell an outcome from a failure by which channel it took.
-    said: [] as string[],
+    said: new Array<string>(),
     // Receipts for work that ended with nobody watching.
-    reported: [] as string[],
+    reported: new Array<string>(),
     // The shared sentence both land presses take, held here so a test proves this one passes it through rather than
     // inventing its own wording.
     nothingLanded: `Nothing to land: this conversation's branch holds no work your workspace doesn't already have.`,
@@ -14,15 +14,28 @@ const stub = {
     commits: new Array<unknown>(),
     // What the root repo's index already holds when a press reads it.
     staged: new Array<string>(),
+    // The fixes the review asked the sandbox to queue, by conversation, and what it asked to have dropped.
+    queuedFixes: new Array<string>(),
+    droppedFixes: new Array<unknown>(),
 };
 
 jest.mock("../../../workbench/notifications/notifications", () => ({
     useNotifications: () => ({
         say: (message: string) => stub.said.push(message),
         report: (receipt: { readonly title: string }) => stub.reported.push(receipt.title),
+        // The ledger's receipt for a run that ended unwatched waits its turn behind the one showing (operationRun.ts).
+        queue: (receipt: { readonly title: string }) => stub.reported.push(receipt.title),
     }),
 }));
-jest.mock("../../../lib/queryPersistence", () => ({ queryClient: { fetchQuery: jest.fn() }, UNPERSISTED: `unpersisted` }));
+// The sandbox's list of queued fixes is the one cache entry the review writes: a press amends it as the push would.
+jest.mock("../../../lib/queryPersistence", () => ({
+    queryClient: {
+        fetchQuery: jest.fn(),
+        setQueryData: (_key: unknown, change: (fixes: readonly QueuedFix[]) => readonly QueuedFix[]) => (heldFixes.value = change(heldFixes.value)),
+        invalidateQueries: jest.fn(async () => undefined),
+    },
+    UNPERSISTED: `unpersisted`,
+}));
 jest.mock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         git: {
@@ -41,13 +54,28 @@ jest.mock("../../../client/sandbox/sandboxRpc", () => ({
                 return { committed: true };
             },
         },
+        agents: {
+            queueFix: async ({ id }) => {
+                if (id === refusedQueue) {
+                    throw new Error(`This conversation no longer works on a branch of its own.`);
+                }
+                stub.queuedFixes.push(id);
+                return { id: `fix-${id}`, agent: id, queuedAt: 1, state: `waiting` };
+            },
+            queuedFixes: async () => ({ fixes: [...heldFixes.value] }),
+            dropQueuedFix: async (input) => {
+                stub.droppedFixes.push(input);
+                return { ok: true };
+            },
+        },
     }),
 }));
 jest.mock("../../../client/sandbox/useSandboxQuery", () => ({
-    useSandboxQuery: () => ({
+    useSandboxQuery: (options: { readonly queryKey: { readonly value: readonly unknown[] } }) => ({
         query: {
-            // What the daemon last answered for agents.diff, set per case; read at call time, like `cards` below.
-            data: answered,
+            // What the daemon last answered for agents.diff, or its list of queued fixes, set per case; read at call
+            // time, like `cards` below.
+            data: options.queryKey.value[0] === `agents.queuedFixes` ? heldFixes : answered,
             isFetching: { value: false },
             refetch: jest.fn(),
         },
@@ -73,15 +101,22 @@ import { forgetOperations } from "../../../workbench/operations/operations";
 import { askAgentToResolve, landAgent, type ResolveAsk } from "../../../models/fleet/agentActions";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { AgentChange, AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { QueuedFix } from "@intentic/sandbox-contract/schemas/queued-fix";
+import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
+import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { useAgentChanges } from "./useAgentChanges";
 import { startQueuedFixes } from "./queuedFix";
 
 const cards = shallowRef<ReadonlyMap<string, Pick<FleetAgent, "status" | "attention">>>(new Map());
 const answered = shallowRef<AgentChanges | undefined>(undefined);
+// The queued fixes the sandbox holds, as its pushed list reads.
+const heldFixes = shallowRef<readonly QueuedFix[]>([]);
+// The one conversation whose queue the sandbox refuses.
+const refusedQueue = `held-refused`;
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 
-// The queued fix and the ask's mark are finished by a runner above every route (WorkspaceRuntime), not by the review:
-// started here once, the same way, for the whole file.
+// The queued fix and the ask's mark are finished by a runner above every route (shell/editorRunners.ts), not by the
+// review: started here once, in a scope of its own as the registry starts it, for the whole file.
 effectScope(true).run(startQueuedFixes);
 
 afterEach(() => {
@@ -90,8 +125,11 @@ afterEach(() => {
     stub.reported.length = 0;
     stub.commits.length = 0;
     stub.staged.length = 0;
+    stub.queuedFixes.length = 0;
+    stub.droppedFixes.length = 0;
     cards.value = new Map();
     answered.value = undefined;
+    heldFixes.value = [];
 });
 
 it("isolates viewed files when agent ids name object prototype properties", () => {
@@ -234,107 +272,189 @@ it("drops the ask the moment the press turns out to have started no turn", async
     expect(stub.said).toEqual([`Nothing is blocking this any more: it's ready to land.`]);
 });
 
-// A fix pressed while a turn runs used to be a disabled button with the reason in a tooltip. Now it waits: nothing is
-// said into the running turn, and the ask goes the moment that turn ends, unless it was taken back first.
-it("queues a fix pressed mid-turn and asks once the turn ends", async () => {
-    cards.value = new Map([[`queued-1`, { status: `running`, attention: none }]]);
-    const changes = useAgentChanges(ref(`queued-1`));
+// A sandbox from before it held the queue: this window keeps it, and its runner asks.
+// compat(daemon<1.454.0): the agents.queueFix route
+describe("in a sandbox that does not hold the queue", () => {
+    const holding = new Set([`agents.queueFix`, `agents.queuedFixes`, `agents.dropQueuedFix`]);
+    beforeEach(() => setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !holding.has(name))));
+    afterEach(() => setDaemonRoutes(undefined));
+
+    // A fix pressed while a turn runs used to be a disabled button with the reason in a tooltip. Now it waits: nothing is
+    // said into the running turn, and the ask goes the moment that turn ends, unless it was taken back first.
+    it("queues a fix pressed mid-turn and asks once the turn ends", async () => {
+        cards.value = new Map([[`queued-1`, { status: `running`, attention: none }]]);
+        const changes = useAgentChanges(ref(`queued-1`));
+        mocked(askAgentToResolve).mockClear();
+        mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
+        await nextTick();
+
+        await changes.fixConflicts();
+        expect(changes.fixQueued.value).toBe(true);
+        expect(askAgentToResolve).not.toHaveBeenCalled();
+
+        cards.value = new Map([[`queued-1`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        await nextTick();
+        await nextTick();
+        expect(changes.fixQueued.value).toBe(false);
+        expect(askAgentToResolve).toHaveBeenCalledTimes(1);
+    });
+
+    // The review is a page the reader leaves, for the board or another agent's review. A fix queued there used to be asked by
+    // a watch inside the page, so it never went once the page closed; and the ask's mark came down only with the page open,
+    // so the review came back saying "Fixing…" with Fix and Land hidden until a reload.
+    it("asks a queued fix when its turn ends after the review was left, and lets the ask go with the turn it started", async () => {
+        cards.value = new Map([[`queued-4`, { status: `running`, attention: none }]]);
+        mocked(askAgentToResolve).mockClear();
+        mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
+        const left = effectScope();
+        const review = left.run(() => useAgentChanges(ref(`queued-4`)))!;
+        await nextTick();
+        await review.fixConflicts();
+        left.stop();
+
+        cards.value = new Map([[`queued-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        await nextTick();
+        await nextTick();
+        expect(askAgentToResolve).toHaveBeenCalledTimes(1);
+        expect(askAgentToResolve).toHaveBeenCalledWith(`queued-4`);
+
+        cards.value = new Map([[`queued-4`, { status: `running`, attention: none }]]);
+        await nextTick();
+        cards.value = new Map([[`queued-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        await nextTick();
+        const back = effectScope();
+        const again = back.run(() => useAgentChanges(ref(`queued-4`)))!;
+        expect(again.fixQueued.value).toBe(false);
+        expect(again.asked.value).toBe(false);
+        expect(askAgentToResolve).toHaveBeenCalledTimes(1);
+        back.stop();
+    });
+
+    it("lets an ask go with the turn it started though the review was closed when that turn ended", async () => {
+        mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
+        const left = effectScope();
+        await left.run(() => useAgentChanges(ref(`asked-4`)))!.askResolve();
+        cards.value = new Map([[`asked-4`, { status: `running`, attention: none }]]);
+        await nextTick();
+        left.stop();
+
+        cards.value = new Map([[`asked-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        await nextTick();
+        const back = effectScope();
+        expect(back.run(() => useAgentChanges(ref(`asked-4`)))!.asked.value).toBe(false);
+        back.stop();
+    });
+
+    // The queued ask is the review's own press, filed under its key: a refusal heard while nobody had the review open is a
+    // receipt, and the review opened again shows it on its error line.
+    it("files a queued fix's refusal where the review reads it, and says it to a reader who left", async () => {
+        cards.value = new Map([[`queued-5`, { status: `running`, attention: none }]]);
+        mocked(askAgentToResolve).mockResolvedValue({ kind: `refused`, why: `A rebase can't reach this.` });
+        const left = effectScope();
+        await left.run(() => useAgentChanges(ref(`queued-5`)))!.fixConflicts();
+        left.stop();
+
+        cards.value = new Map([[`queued-5`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        // The ask runs as a ledger run, whose end is several promise hops past the turn ending: a macrotask clears them all.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(stub.reported).toEqual([`Couldn't ask the agent to resolve it.`]);
+        const back = effectScope();
+        const again = back.run(() => useAgentChanges(ref(`queued-5`)))!;
+        expect(again.actionError.value).toMatchObject({ detail: `A rebase can't reach this.` });
+        expect(again.asked.value).toBe(false);
+        back.stop();
+    });
+
+    it("drops a queued fix that was cancelled before the turn ended", async () => {
+        cards.value = new Map([[`queued-2`, { status: `running`, attention: none }]]);
+        const changes = useAgentChanges(ref(`queued-2`));
+        mocked(askAgentToResolve).mockClear();
+        await nextTick();
+
+        await changes.fixConflicts();
+        changes.cancelFix();
+        expect(changes.fixQueued.value).toBe(false);
+
+        cards.value = new Map([[`queued-2`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+        await nextTick();
+        await nextTick();
+        expect(askAgentToResolve).not.toHaveBeenCalled();
+    });
+});
+
+// The queue used to be this window's, gone with a reload and unseen by any other window. The sandbox keeps it now and
+// asks at the turn's end itself: the review records the press there and draws "Queued", then "Fixing…", from its list.
+it("queues a fix pressed mid-turn with the sandbox, which asks it, and draws the review from its list", async () => {
+    cards.value = new Map([[`held-1`, { status: `running`, attention: none }]]);
     mocked(askAgentToResolve).mockClear();
-    mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
-    await nextTick();
+    const changes = useAgentChanges(ref(`held-1`));
 
     await changes.fixConflicts();
+    expect(stub.queuedFixes).toEqual([`held-1`]);
     expect(changes.fixQueued.value).toBe(true);
+
+    // The turn ends: the sandbox asks, not this window.
+    cards.value = new Map([[`held-1`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
+    await nextTick();
+    await nextTick();
     expect(askAgentToResolve).not.toHaveBeenCalled();
 
-    cards.value = new Map([[`queued-1`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    await nextTick();
+    heldFixes.value = [{ id: `fix-held-1`, agent: `held-1`, queuedAt: 1, state: `asked`, settledAt: 2 }];
     expect(changes.fixQueued.value).toBe(false);
-    expect(askAgentToResolve).toHaveBeenCalledTimes(1);
+    expect(changes.asked.value).toBe(true);
+    // The turn it started is over.
+    heldFixes.value = [];
+    expect(changes.asked.value).toBe(false);
 });
 
-// The review is a page the reader leaves, for the board or another agent's review. A fix queued there used to be asked by
-// a watch inside the page, so it never went once the page closed; and the ask's mark came down only with the page open,
-// so the review came back saying "Fixing…" with Fix and Land hidden until a reload.
-it("asks a queued fix when its turn ends after the review was left, and lets the ask go with the turn it started", async () => {
-    cards.value = new Map([[`queued-4`, { status: `running`, attention: none }]]);
-    mocked(askAgentToResolve).mockClear();
-    mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
-    const left = effectScope();
-    const review = left.run(() => useAgentChanges(ref(`queued-4`)))!;
-    await nextTick();
-    await review.fixConflicts();
-    left.stop();
-
-    cards.value = new Map([[`queued-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    await nextTick();
-    expect(askAgentToResolve).toHaveBeenCalledTimes(1);
-    expect(askAgentToResolve).toHaveBeenCalledWith(`queued-4`);
-
-    cards.value = new Map([[`queued-4`, { status: `running`, attention: none }]]);
-    await nextTick();
-    cards.value = new Map([[`queued-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    const back = effectScope();
-    const again = back.run(() => useAgentChanges(ref(`queued-4`)))!;
-    expect(again.fixQueued.value).toBe(false);
-    expect(again.asked.value).toBe(false);
-    expect(askAgentToResolve).toHaveBeenCalledTimes(1);
-    back.stop();
-});
-
-it("lets an ask go with the turn it started though the review was closed when that turn ended", async () => {
-    mocked(askAgentToResolve).mockResolvedValue({ kind: `sent` });
-    const left = effectScope();
-    await left.run(() => useAgentChanges(ref(`asked-4`)))!.askResolve();
-    cards.value = new Map([[`asked-4`, { status: `running`, attention: none }]]);
-    await nextTick();
-    left.stop();
-
-    cards.value = new Map([[`asked-4`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    const back = effectScope();
-    expect(back.run(() => useAgentChanges(ref(`asked-4`)))!.asked.value).toBe(false);
-    back.stop();
-});
-
-// The queued ask is the review's own press, filed under its key: a refusal heard while nobody had the review open is a
-// receipt, and the review opened again shows it on its error line.
-it("files a queued fix's refusal where the review reads it, and says it to a reader who left", async () => {
-    cards.value = new Map([[`queued-5`, { status: `running`, attention: none }]]);
-    mocked(askAgentToResolve).mockResolvedValue({ kind: `refused`, why: `A rebase can't reach this.` });
-    const left = effectScope();
-    await left.run(() => useAgentChanges(ref(`queued-5`)))!.fixConflicts();
-    left.stop();
-
-    cards.value = new Map([[`queued-5`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    await nextTick();
-    await nextTick();
-    expect(stub.reported).toEqual([`Couldn't ask the agent to resolve it.`]);
-    const back = effectScope();
-    const again = back.run(() => useAgentChanges(ref(`queued-5`)))!;
-    expect(again.actionError.value).toMatchObject({ detail: `A rebase can't reach this.` });
-    expect(again.asked.value).toBe(false);
-    back.stop();
-});
-
-it("drops a queued fix that was cancelled before the turn ended", async () => {
-    cards.value = new Map([[`queued-2`, { status: `running`, attention: none }]]);
-    const changes = useAgentChanges(ref(`queued-2`));
-    mocked(askAgentToResolve).mockClear();
-    await nextTick();
-
+it("takes a queued fix back from the sandbox, naming the one it queued", async () => {
+    cards.value = new Map([[`held-2`, { status: `running`, attention: none }]]);
+    const changes = useAgentChanges(ref(`held-2`));
     await changes.fixConflicts();
+
     changes.cancelFix();
     expect(changes.fixQueued.value).toBe(false);
+    expect(stub.droppedFixes).toEqual([{ id: `held-2`, fix: `fix-held-2` }]);
+});
 
-    cards.value = new Map([[`queued-2`, { status: `conflict`, attention: { ...none, conflict: true } }]]);
-    await nextTick();
-    await nextTick();
-    expect(askAgentToResolve).not.toHaveBeenCalled();
+it("keeps the sandbox's refusal of the queue on the review's error line", async () => {
+    cards.value = new Map([[refusedQueue, { status: `running`, attention: none }]]);
+    const changes = useAgentChanges(ref(refusedQueue));
+
+    await changes.fixConflicts();
+    expect(changes.fixQueued.value).toBe(false);
+    expect(changes.actionError.value).toMatchObject({
+        title: `Couldn't ask the agent to resolve it.`,
+        detail: `This conversation no longer works on a branch of its own.`,
+    });
+});
+
+// A fix the sandbox would not ask at the turn's end (only the person's own edits block it) is the review's own press
+// refused: a receipt to the reader wherever they are, the review's error line when opened, and then put away so the
+// next window to connect does not say it again. A clash that went meanwhile is good news, said once.
+it("says how a fix the sandbox held ended without asking, where the review reads it, and puts it away", async () => {
+    heldFixes.value = [{ id: `fix-held-3`, agent: `held-3`, queuedAt: 1, state: `refused`, why: `workspace`, files: 2, settledAt: 2 }];
+    // Its outcome is a ledger run, whose start and end settle over several promises: a macrotask lets all of them run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stub.reported).toEqual([`Couldn't ask the agent to resolve it.`]);
+    expect(useAgentChanges(ref(`held-3`)).actionError.value).toMatchObject({
+        detail: `A rebase can't reach this: all 2 blocked files are held by your own uncommitted edits. Commit them, then land again.`,
+    });
+    expect(stub.droppedFixes).toEqual([{ id: `held-3`, fix: `fix-held-3` }]);
+    expect(heldFixes.value).toEqual([]);
+
+    heldFixes.value = [{ id: `fix-held-4`, agent: `held-4`, queuedAt: 1, state: `withdrawn`, why: `resolved`, settledAt: 2 }];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stub.said).toEqual([`Nothing is blocking this any more: it's ready to land.`]);
+    expect(stub.reported).toHaveLength(1);
+});
+
+// Whoever pressed it hears how it went; another person's window leaves it for theirs.
+it("leaves an ending pressed by somebody else for their window", async () => {
+    heldFixes.value = [{ id: `fix-held-5`, agent: `held-5`, queuedAt: 1, by: `someone@example.com`, state: `failed`, reason: `Archived.`, settledAt: 2 }];
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(stub.reported).toEqual([]);
+    expect(stub.droppedFixes).toEqual([]);
 });
 
 // With no turn running there is nothing to wait for: the press is the ask.

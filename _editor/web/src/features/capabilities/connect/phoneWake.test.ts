@@ -1,11 +1,12 @@
 import type { PhoneSummary, PhoneWakeRegistration } from "@intentic/sandbox-contract/schemas/phone";
+import { effectScope, nextTick, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 // The default hand-over is the typed route's: the path, the id in it and the body come from the contract's table.
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
 jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
-const { registerPhoneWake } = await import(`./phoneWake`);
+const { followPhoneWake, registerPhoneWake, wakeOutcome } = await import(`./phoneWake`);
 
 // Making a phone wakeable from the editor: only a phone whose token nobody registered is registered, the relay's grant
 // reaches the sandbox as a relay channel, and a platform without an Android relay reads as unavailable, not broken.
@@ -73,4 +74,24 @@ test(`a platform with no Android relay is unavailable; any other failure is a fa
         throw new SandboxHttpError(403, `refused`);
     });
     expect(await registerPhoneWake(phone(`register`, `fcm-1`), { register: async () => grant, hand: refused })).toBe(`failed`);
+});
+
+test(`the session registers an existing token and a rotation with neither the page nor a dialog open`, async () => {
+    const peers = ref([phone(`register`, `first`)]);
+    const refresh = jest.fn(async () => undefined);
+    const register = jest.fn(async () => `ready` as const);
+    const session = effectScope();
+    session.run(() => followPhoneWake({ peers, refresh }, register));
+    for (const token of [`first`, `next`, `next`]) {
+        peers.value = [phone(`register`, token)];
+        await nextTick();
+        await Promise.resolve();
+    }
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(wakeOutcome(phone(`register`, `next`))).toBe(`ready`);
+    session.stop();
+    peers.value = [phone(`register`, `later`)];
+    await nextTick();
+    expect(register).toHaveBeenCalledTimes(2);
 });

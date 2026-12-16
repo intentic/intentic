@@ -169,5 +169,8 @@ export interface ByLine {
 export const replyThread = (threads: readonly S2sThreadSummary[]): string | undefined => threads.toSorted((a, b) => b.last.at - a.last.at)[0]?.id;
 
 /** The contact's threads with something unread: what opening its conversation marks read. */
-export const unreadThreadsOf = (threads: readonly S2sThread[]): string[] =>
-    threads.filter((thread) => thread.messages.some((message) => message.direction === `in` && !message.read)).map((thread) => thread.thread.id);
+export const unreadThreadsOf = (threads: readonly S2sThread[]): { id: string; last: string }[] =>
+    threads.flatMap(({ thread, messages }) => {
+        const last = messages.findLast((message) => message.direction === `in` && !message.read);
+        return last === undefined ? [] : [{ id: thread.id, last: last.id }];
+    });

@@ -143,6 +143,14 @@
                 "soon": "En quelques minutes, sans action de personne dans le sandbox.",
                 "owners": "Les propriétaires des sandboxes ne sont pas concernés."
             }
+        },
+        "working": {
+            "saving": "Enregistrement de la politique de {name}",
+            "adding": "Ajout de {email} à {name}",
+            "removing": "Retrait de {email} de {name}",
+            "binding": "Ajout d'une sandbox à {name}",
+            "releasing": "Libération d'une sandbox de {name}",
+            "creating": "Création de {name}"
         }
     },
     "a11yKit": {
@@ -8493,7 +8501,11 @@
             "restartsSandbox": "Redémarre le sandbox",
             "runs": "Exécute",
             "sandboxDoesntRecordCheckout": "Ce sandbox n'enregistre pas de quel checkout vient son image : il ne peut donc pas lancer la reconstruction pour vous. Lancez-la là-bas, et le recréer une fois avec",
-            "workKept": "/work est conservé. Rien d'autre sur cet appareil n'est touché."
+            "workKept": "/work est conservé. Rien d'autre sur cet appareil n'est touché.",
+            "settingRestart": "Choix du moment où le sandbox reconstruit redémarre",
+            "restartNotSet": "Impossible de choisir quand le sandbox reconstruit redémarre",
+            "cancelling": "Annulation de la reconstruction",
+            "notCancelled": "Impossible d’annuler la reconstruction"
         },
         "deviceAgent": {
             "connectToUpdate": "Connectez-le pour mettre à jour",
@@ -10756,7 +10768,12 @@
             "couldNotChangeSource": "Impossible de changer la source de version de {label}.",
             "couldNotRevert": "Impossible de rétablir {label}.",
             "couldNotUpdate": "Impossible de mettre à jour {label}.",
-            "onlySandboxMaintainerChange": "Seul un mainteneur du sandbox peut changer les moteurs d'agent que ce sandbox exécute."
+            "onlySandboxMaintainerChange": "Seul un mainteneur du sandbox peut changer les moteurs d'agent que ce sandbox exécute.",
+            "updated": "{label} mis à jour",
+            "reverted": "{label} rétabli",
+            "allUpdated": "Moteurs d'agent mis à jour",
+            "couldNotUpdateAll": "Impossible de mettre à jour les moteurs d'agent.",
+            "changingSource": "Changement de la source de version de {label}"
         },
         "useEnvironmentContents": {
             "addedWorkspace": "Ajouté pour cet espace de travail",
@@ -13532,7 +13549,8 @@
             "byHand": "Démarrée à la main",
             "raw": "Lu par {count} programme ici | Lu par {count} programmes ici",
             "stop": "Arrêter",
-            "transcript": "Transcription"
+            "transcript": "Transcription",
+            "stopping": "Arrêt d’une session d’écoute"
         },
         "deviceSound": {
             "title": "Son",
@@ -13645,7 +13663,8 @@
             "stoppedError": "Arrêtée par une erreur",
             "raw": "Lue par {count} programme ici | Lue par {count} programmes ici",
             "yourPreview": "Votre aperçu",
-            "kept": "Images"
+            "kept": "Images",
+            "stopping": "Arrêt d’une session d’observation"
         },
         "watchingSession": {
             "frames": "Images",
@@ -14309,13 +14328,16 @@
                 "onAbout": "Une fois par jour, une copie chiffrée de chaque sandbox : environ {size} sur ce disque, en gardant 10 % libre",
                 "off": "Désactivées. Activées, elles gardent une copie de chaque sandbox sur ce disque",
                 "offAbout": "Désactivées. Activées, elles gardent une copie de chaque sandbox sur ce disque : environ {size}",
-                "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}"
+                "failed": "Impossible de modifier les sauvegardes quotidiennes de {name}",
+                "turningOn": "Activation des sauvegardes quotidiennes sur {name}",
+                "turningOff": "Désactivation des sauvegardes quotidiennes sur {name}"
             },
             "delete": {
                 "header": "Supprimer la sauvegarde de {name} ?",
                 "detail": "Libère {size} sur {machine}. Les sauvegardes faites dans un dossier sont conservées.",
                 "failed": "Impossible de supprimer la sauvegarde de {name}",
-                "done": "Sauvegarde de {name} supprimée : {size} libérés"
+                "done": "Sauvegarde de {name} supprimée : {size} libérés",
+                "deleting": "Suppression de la sauvegarde de {name} sur {machine}"
             },
             "phase": {
                 "backingUp": "Sauvegarde en cours",
@@ -14392,6 +14414,9 @@
                 "kitConflicts": "{count} clé est maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle. | {count} clés sont maintenant sur cet ordinateur. Une autre clé était déjà là pour {names} et a été laissée telle quelle.",
                 "start": "Restaurer {count} sandbox | Restaurer {count} sandboxes"
             }
+        },
+        "autosaveNotice": {
+            "changedElsewhere": "Modifié aussi ailleurs : {fields}. Votre version a été enregistrée."
         }
     },
     "settings": {
@@ -15490,7 +15515,9 @@
         "operations": {
             "finished": "{what} — terminé",
             "show": "Afficher",
-            "gaveUp": "Attente abandonnée au bout de {seconds} secondes."
+            "gaveUp": "Attente abandonnée au bout de {seconds} secondes.",
+            "abandoned": "Plus de nouvelles de là où cela a été lancé, on ne sait donc pas comment cela s’est terminé.",
+            "recordLost": "Le sandbox en a perdu la trace."
         },
         "mobileMenu": {
             "away": " · absent",
@@ -15563,7 +15590,12 @@
             "pushServiceRefused": "Le service push de votre navigateur a refusé d'enregistrer ce navigateur, et rien côté sandbox ne peut y remédier. La cause habituelle est un VPN ou un pare-feu qui bloque la connexion push du navigateur.",
             "registerFailed": "L'enregistrement de cet appareil auprès de la plateforme a échoué. Vérifiez la connexion et réessayez.",
             "serviceRefusedDevice": "Le service push a refusé cet appareil : {error}",
-            "serviceSilent": "Le service push n'a pas répondu. Vérifiez la connexion du téléphone et réessayez."
+            "serviceSilent": "Le service push n'a pas répondu. Vérifiez la connexion du téléphone et réessayez.",
+            "turningOn": "Activation des notifications",
+            "turnedOn": "Notifications activées",
+            "turningOff": "Désactivation des notifications",
+            "turnedOff": "Notifications désactivées",
+            "testing": "Envoi d'une notification de test"
         },
         "phoneNotifications": {
             "reply": "Répondre",
@@ -15771,7 +15803,9 @@
                 "later": "Pas maintenant",
                 "openSetup": "Ouvrir Fenêtres des sandboxes",
                 "done": "Fait",
-                "toDo": "Pas encore"
+                "toDo": "Pas encore",
+                "starting": "Démarrage de {app}",
+                "started": "{app} a démarré"
             },
             "links": {
                 "cannotDraw": "Ouvert ici : {name} ne peut pas encore ouvrir de fenêtres sur cet écran",

@@ -409,7 +409,7 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/features/sandbox/devices/runners/deviceOps.ts": {
-        "count": 1063,
+        "count": 979,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/features/sandbox/devices/runners/deviceOps.ts#act#cognitive": {
@@ -417,7 +417,7 @@
         "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
     },
     "_editor/web/src/features/sandbox/devices/runners/deviceOps.ts#useDeviceOps#lines": {
-        "count": 685,
+        "count": 637,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/features/sandbox/devices/runners/deviceUpdateStages.ts#foldUpdateLine#cyclomatic": {
@@ -685,10 +685,6 @@
         "count": 658,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_editor/web/src/workbench/push/usePushNotifications.ts#usePushNotifications#lines": {
-        "count": 116,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_editor/web/src/workbench/window/floating.ts": {
         "count": 644,
         "why": "standing when the check arrived (2026-10-16)"
@@ -698,7 +694,7 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_extensions/approvals/src/ApprovalsView.vue": {
-        "count": 838,
+        "count": 830,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_extensions/automations/src/AutomationFields.vue": 1401,

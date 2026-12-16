@@ -1,5 +1,8 @@
 import { waitFor } from "@intentic/testing/bun";
 import { nextTick, ref } from "vue";
+import { queryClient } from "../../lib/queryPersistence";
+import { sandboxScopeOf } from "../../client/sandbox/scope/useSandboxScope";
+import { attentionKey } from "./useAttentionMine";
 import { inSetup } from "../../testing/inSetup";
 import { sandboxSummary } from "../../testing/sandboxSummary";
 import { type AttentionSource, useHomeAttention } from "./useHomeAttention";
@@ -21,7 +24,10 @@ const sourceOf = () => {
 const seam = (source: ReturnType<typeof sourceOf>): AttentionSource => ({ ...source, reachable: source.live });
 
 let stop = (): void => undefined;
-afterEach(() => stop());
+afterEach(() => {
+    stop();
+    queryClient.clear();
+});
 
 it(`lights the reconnected sandbox immediately and refreshes its attention without waiting for the poll`, async () => {
     const source = sourceOf();
@@ -122,4 +128,46 @@ it(`runs no clock while there is no other box to ask`, async () => {
     } finally {
         jest.useRealTimers();
     }
+});
+
+it(`shares the query with a second rail, ignores equal rosters and keeps polling when the first closes`, async () => {
+    const source = sourceOf();
+    source.read.mockResolvedValue({ needsYou: 1 });
+    const first = inSetup(() => useHomeAttention({}, seam(source)));
+    const second = inSetup(() => useHomeAttention({ everyMs: 45_000, skip: () => `b` }, seam(source)));
+    stop = second.stop;
+    await waitFor(() => expect(second.result.value.get(`a`)?.needsYou).toBe(1));
+    expect(second.result.value.has(`b`)).toBe(false);
+    source.sandboxes.value = [box(`a`), box(`b`)];
+    await nextTick();
+    expect(source.read).toHaveBeenCalledTimes(2);
+    queryClient.setQueryData(attentionKey(sandboxScopeOf(`a`)), { needsYou: 9, working: 2 });
+    await waitFor(() => expect(second.result.value.get(`a`)?.needsYou).toBe(9));
+    expect(first.result.value.get(`a`)).toEqual(second.result.value.get(`a`));
+    first.stop();
+    source.reachable.value = true;
+    await waitFor(() => expect(second.result.value.get(`a`)?.needsYou).toBe(1));
+    expect(source.read.mock.calls.at(-1)).toEqual([`a`, true]);
+});
+
+it(`refreshes on focus at the remaining reader's pace and removes the last focus listener`, async () => {
+    const source = sourceOf();
+    source.sandboxes.value = [box(`a`)];
+    source.read.mockResolvedValue({ needsYou: 1 });
+    const slow = inSetup(() => useHomeAttention({ everyMs: 45_000 }, seam(source)));
+    stop = slow.stop;
+    const fast = inSetup(() => useHomeAttention({}, seam(source)));
+    await waitFor(() => expect(fast.result.value.get(`a`)?.needsYou).toBe(1));
+    fast.stop();
+    await nextTick();
+    const queryKey = attentionKey(sandboxScopeOf(`a`));
+    await queryClient.invalidateQueries({ queryKey });
+    source.read.mockResolvedValue({ needsYou: 2 });
+    window.dispatchEvent(new Event(`focus`));
+    await waitFor(() => expect(slow.result.value.get(`a`)?.needsYou).toBe(2));
+    slow.stop();
+    await queryClient.invalidateQueries({ queryKey });
+    window.dispatchEvent(new Event(`focus`));
+    await nextTick();
+    expect(source.read).toHaveBeenCalledTimes(2);
 });

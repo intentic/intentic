@@ -1,6 +1,7 @@
-import type { BackupDeleted, DriveBackupFound, RecoveryKitOpened, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
+import type { DriveBackupFound, RecoveryKitOpened, SandboxBackupLine } from "@intentic/sandbox-contract/schemas/device-backups";
 import type { NoticeModel } from "@intentic/ui";
 import { messageOr, noticeFrom } from "@intentic/ui/async";
+import { formatBinaryBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, reactive } from "vue";
 import { backupFolderKey, storedValue, storeValue } from "../../../../app/storage/browserStorage";
@@ -10,14 +11,16 @@ import { acquireStreamSlot } from "../../../../lib/streamBudget";
 import { type BackupDoor, backupDoorOf, type BackupRun, foldRunLine, runCounts, startRun } from "../../../../models/sandbox/devices/backups/deviceBackups";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
-import { type OperationReport, type OperationView, useOperation } from "../../../../workbench/operations/operations";
+import { type OperationReport, type OperationView, useOperation, useOperations } from "../../../../workbench/operations/operations";
 
 // A COMPUTER'S BACKUPS, PRESSED FROM ITS PAGE (2026-12-15): each act is one route of `sandboxBackups`, sent through the
 // side whose agent backs up (deviceBackups.ts `backupDoorOf`). A backup onto a folder and a run of restores take minutes
 // to hours, so each is the operations ledger's (as a runner's build is), its stream folded into the run's progress
 // (deviceBackups.ts `foldRunLine`): leaving the page and coming back finds it still moving, and a receipt says how it
 // ended when nobody was there. The daemon runs them to their end whether or not a page reads (backgroundLines). The
-// switch, the kit and deleting one sandbox's backup on that disk are one call each.
+// switch and deleting one sandbox's backup on that disk are one call each, and ledger runs too (`backups/daily`,
+// `backups/delete/<slug>`): the page that pressed may be gone when the computer answers, and a second window must hold
+// the same switch and the same Delete. The kit is the reader's own question, answered in its dialog.
 
 /** A sandbox to back up or restore, by its slug and the name the reader knows it by. */
 export interface RunEntry {
@@ -45,11 +48,26 @@ const saveFile = (fileName: string, content: string): void => {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 };
 
+/** One sandbox's backup on the computer's own disk, as the reader picked it to delete. */
+export interface DeleteAsk {
+    readonly slug: string;
+    readonly name: string;
+}
+
+/** The deletes on one computer: whether one is out, the newest one's refusal under its row, and what the newest gave back. */
+export interface BackupDeletes {
+    readonly busy: ComputedRef<boolean>;
+    readonly failure: ComputedRef<{ readonly slug: string; readonly notice: NoticeModel } | undefined>;
+    readonly said: ComputedRef<string | undefined>;
+}
+
 export interface DeviceBackups {
     readonly door: ComputedRef<BackupDoor | undefined>;
     /** The daily round on or off, as last pressed here or as the computer says; undefined where it did not say. */
     readonly daily: ComputedRef<boolean | undefined>;
+    /** Turns the daily round on or off, as one run per computer; a press while one is out is refused. */
     readonly setDaily: (on: boolean) => Promise<void>;
+    readonly dailyRun: OperationView<void, NoticeModel>;
     readonly backups: BackupRunView;
     readonly restores: BackupRunView;
     readonly toFolder: (folder: string, sandboxes: readonly RunEntry[]) => void;
@@ -59,7 +77,8 @@ export interface DeviceBackups {
     readonly saveKit: (passphrase: string) => Promise<string>;
     readonly openKit: (content: string, passphrase: string) => Promise<RecoveryKitOpened>;
     /** Deletes the one backup the computer keeps of the sandbox on its own disk, then reads the computer again. */
-    readonly deleteHere: (slug: string) => Promise<BackupDeleted>;
+    readonly deleteHere: (ask: DeleteAsk) => Promise<void>;
+    readonly deletes: BackupDeletes;
     /** The folder last used on this computer from this browser, for the next backup or the restore after a reinstall. */
     readonly lastFolder: ComputedRef<string | undefined>;
 }
@@ -140,28 +159,74 @@ const restoreAll = async (ask: RunAsk, report: OperationReport<BackupRun>, start
 interface DailySwitch {
     readonly daily: ComputedRef<boolean | undefined>;
     readonly setDaily: (on: boolean) => Promise<void>;
+    readonly dailyRun: OperationView<void, NoticeModel>;
 }
 
-// The daily round's switch: what was last pressed here until the computer's facts agree, then the facts.
+// The daily round's switch: what was last pressed here until the computer's facts agree, then the facts. The press is a
+// run of its own per computer, so a page closed before the computer answers still has the answer said, and a press
+// from another window while it is out is refused rather than sent beside it.
 const useDailySwitch = (scope: SandboxScope, machine: () => MachineRow, door: ComputedRef<BackupDoor | undefined>, hostId: () => string): DailySwitch => {
     const said = (): boolean | undefined => door.value?.device.facts?.sandboxBackups;
     const daily = computed(() => dailyAsked.get(machine().key) ?? said());
+    const dailyRun = useOperation<void>(() => `devices/${machine().key}/backups/daily`);
     const setDaily = async (on: boolean): Promise<void> => {
-        const key = machine().key;
-        dailyAsked.set(key, on);
-        try {
-            await scope.rpc.sandboxBackups.daily({ hostId: hostId(), on });
-            await refreshDevices(scope);
-            // Once the computer says what was asked, its own reading speaks again.
-            if (dailyAsked.get(key) === said()) {
-                dailyAsked.delete(key);
-            }
-        } catch (error) {
-            dailyAsked.delete(key);
-            throw error;
-        }
+        const { key, label } = machine();
+        await dailyRun.run({
+            what: on ? t(`sandbox.deviceBackups.daily.turningOn`, { name: label }) : t(`sandbox.deviceBackups.daily.turningOff`, { name: label }),
+            // The switch says where it stands; only a refusal is worth a receipt.
+            quietWhen: () => true,
+            failed: (error) => noticeFrom(error, t(`sandbox.deviceBackups.daily.failed`, { name: label })),
+            task: async () => {
+                dailyAsked.set(key, on);
+                try {
+                    await scope.rpc.sandboxBackups.daily({ hostId: hostId(), on });
+                    await refreshDevices(scope);
+                    // Once the computer says what was asked, its own reading speaks again.
+                    if (dailyAsked.get(key) === said()) {
+                        dailyAsked.delete(key);
+                    }
+                } catch (error) {
+                    dailyAsked.delete(key);
+                    throw error;
+                }
+            },
+        });
     };
-    return { daily, setDaily };
+    return { daily, setDaily, dailyRun };
+};
+
+// Deleting one sandbox's backup on the computer's disk, a run per sandbox under the computer: the dialog that asked may
+// be closed and the page left by the time the computer answers.
+const useBackupDeletes = (scope: SandboxScope, machine: () => MachineRow, hostId: () => string): { deleteHere: (ask: DeleteAsk) => Promise<void>; deletes: BackupDeletes } => {
+    const under = (): string => `devices/${machine().key}/backups/delete`;
+    const runs = useOperations<string | undefined>(under);
+    const newest = computed(() => runs.all.value.at(-1));
+    const deletes: BackupDeletes = {
+        busy: runs.busy,
+        failure: computed(() => {
+            const run = newest.value;
+            return run?.state === `failed` && run.failure !== undefined ? { slug: run.key.slice(under().length + 1), notice: run.failure } : undefined;
+        }),
+        said: computed(() => (newest.value?.state === `done` ? newest.value.value : undefined)),
+    };
+    const deleteHere = async ({ slug, name }: DeleteAsk): Promise<void> => {
+        const label = machine().label;
+        await runs.run(slug, {
+            what: t(`sandbox.deviceBackups.delete.deleting`, { name, machine: label }),
+            failed: (error) => noticeFrom(error, t(`sandbox.deviceBackups.delete.failed`, { name })),
+            done: (sentence) => sentence,
+            task: async () => {
+                try {
+                    const answer = await scope.rpc.sandboxBackups.deleteHere({ hostId: hostId(), slug });
+                    return answer.result === `deleted` ? t(`sandbox.deviceBackups.delete.done`, { name, size: formatBinaryBytes(answer.bytes) }) : undefined;
+                } finally {
+                    // Its row says what is left there either way: a refusal may still have taken part of it.
+                    await refreshDevices(scope);
+                }
+            },
+        });
+    };
+    return { deleteHere, deletes };
 };
 
 export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
@@ -230,14 +295,7 @@ export function useDeviceBackups(machine: () => MachineRow): DeviceBackups {
             return kit.fileName;
         },
         openKit: (content, passphrase) => scope.rpc.sandboxBackups.openKit({ hostId: hostId(), content, passphrase }),
-        deleteHere: async (slug) => {
-            try {
-                return await scope.rpc.sandboxBackups.deleteHere({ hostId: hostId(), slug });
-            } finally {
-                // Its row says what is left there either way: a refusal may still have taken part of it.
-                await refreshDevices(scope);
-            }
-        },
+        ...useBackupDeletes(scope, machine, hostId),
         lastFolder,
     };
 }

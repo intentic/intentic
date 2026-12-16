@@ -100,6 +100,13 @@
         "passkeyUnsupported": "Ce navigateur ne peut pas utiliser de clés d’accès. Approuvez-le depuis un navigateur qui le peut.",
         "passkeyNoneHeld": "Vous n’avez pas encore de clé d’accès sur ce sandbox. Ajoutez-en une depuis Accès, puis approuvez-le."
     },
+    "bulk": {
+        "approving": "Approbation de {count} élément | Approbation de {count} éléments",
+        "holdingBack": "Retenue de {count} élément | Retenue de {count} éléments",
+        "approved": "{count} élément approuvé | {count} éléments approuvés",
+        "heldBack": "{count} élément retenu | {count} éléments retenus",
+        "refusedItem": "{item} : {reason}"
+    },
     "extension": {
         "approvals": "Approbations"
     },

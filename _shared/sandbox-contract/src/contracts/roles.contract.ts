@@ -1,14 +1,16 @@
 import { procedure } from "../protocol/route-meta.js";
 import {
+    RoleConflictSchema,
     RoleIdParamSchema,
     RoleKitSchema,
     RolePromptSchema,
-    RoleSchema,
     RoleSkillBodySchema,
     RoleSkillNameSchema,
     RoleSkillSchema,
     RolesListSchema,
+    RoleWriteSchema,
 } from "../schemas/roles.js";
+import { SavedSchema } from "../schemas/revisions.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // Named roles (RoleSchema): accounts each speaks for, where it opens, what it is told; what it may reach is the access
@@ -27,17 +29,18 @@ export const rolesContract = {
         })
         .meta({ guest: true })
         .output(RolesListSchema),
-    // Upsert by id, re-saving the same id edits that card.
+    // Upsert by id, re-saving the same id edits that card. CONFLICT when the card moved past the `revision` named.
     save: procedure
         .route({
             method: "POST",
             path: "/personas",
             summary: "Create or edit a role",
             description:
-                "Writes the whole card; sending an id that exists edits it. Nothing is connected, installed or spent by saving one, because a role only records a decision about accounts that already exist. It is stored as a file you can equally well edit by hand, which is why this writes the card whole rather than patching a field: a round trip through a screen should leave a change a reviewer recognises.",
+                "Writes the whole card; sending an id that exists edits it. Nothing is connected, installed or spent by saving one, because a role only records a decision about accounts that already exist. It is stored as a file you can equally well edit by hand, which is why this writes the card whole rather than patching a field: a round trip through a screen should leave a change a reviewer recognises. Name the revision you read the card at, and a card changed since by somebody else is refused with how it now stands instead of being written over.",
         })
-        .input(RoleSchema)
-        .output(OkSchema),
+        .input(RoleWriteSchema)
+        .output(SavedSchema)
+        .errors({ CONFLICT: { status: 409, message: "this role changed since it was read", data: RoleConflictSchema } }),
     // Never removes the account; an automation pinned to this id resolves as no accounts, and goes quiet.
     // Also deletes the role's kit folder (prompt + skills), rather than leaving it orphaned on disk.
     remove: procedure

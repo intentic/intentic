@@ -100,6 +100,13 @@
         "passkeyUnsupported": "Dieser Browser kann keine Passkeys verwenden. Genehmige es in einem Browser, der es kann.",
         "passkeyNoneHeld": "Du hast noch keinen Passkey für diese Sandbox. Füge unter „Zugriff“ einen hinzu und genehmige es dann."
     },
+    "bulk": {
+        "approving": "{count} Eintrag wird freigegeben | {count} Einträge werden freigegeben",
+        "holdingBack": "{count} Eintrag wird zurückgehalten | {count} Einträge werden zurückgehalten",
+        "approved": "{count} Eintrag freigegeben | {count} Einträge freigegeben",
+        "heldBack": "{count} Eintrag zurückgehalten | {count} Einträge zurückgehalten",
+        "refusedItem": "{item}: {reason}"
+    },
     "extension": {
         "approvals": "Genehmigungen"
     },

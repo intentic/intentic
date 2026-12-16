@@ -4,7 +4,7 @@ import { opt } from "../opt.js";
 import { ownerDenied } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
-import { enginesView, revertEngine, setChannel, updateEngine } from "./engines.js";
+import { enginesView, revertEngine, setChannel, updateAllEngines, updateEngine } from "./engines.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // Which version of each agent engine this sandbox runs, and where it comes from. Mounted beside /environment and
@@ -58,6 +58,16 @@ const createEnginesRoutes = (services: EnginesRoutesDeps) => ({
             return c.json({ error: error instanceof Error ? error.message : "the engine could not be installed" }, 502);
         }
     },
+    /** POST /engines/update-all */
+    updateAll: async (c: Context<AppEnv>): Promise<Response> => {
+        const denied = await ownerDenied(services, c);
+        if (denied !== undefined) {
+            return denied;
+        }
+        // Answered once the batch ends; a request dropped before then leaves the batch running (updateAllEngines).
+        const outcome = await updateAllEngines(services);
+        return c.json({ ...outcome, engines: await enginesView(services) });
+    },
     /** POST /engines/revert */
     revert: async (c: Context<AppEnv>): Promise<Response> => {
         const denied = await ownerDenied(services, c);
@@ -80,6 +90,7 @@ export const enginesRawRoutes = defineRawRoutes((services: EnginesRoutesDeps) =>
         "GET /engines": engines.view,
         "POST /engines/channel": engines.channel,
         "POST /engines/update": engines.update,
+        "POST /engines/update-all": engines.updateAll,
         "POST /engines/revert": engines.revert,
     };
 });

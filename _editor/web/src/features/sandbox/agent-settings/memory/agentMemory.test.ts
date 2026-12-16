@@ -3,7 +3,7 @@
 // Mounted, since what is under test is what the group offers and where a press goes.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, effectScope, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 
@@ -11,7 +11,9 @@ const tree = ref<readonly WorkspaceTreeEntry[]>([]);
 const loaded = ref(true);
 const files = new Map<string, string>();
 const readFile = jest.fn(async (path: string) => files.get(path));
-const saveText = jest.fn(async (path: string, text: string) => void files.set(path, text));
+const saveText = jest.fn(async (path: string, text: string): Promise<void> => {
+    files.set(path, text);
+});
 jest.mock(`../../../../models/workspace/tree/useWorkspaceTree`, () => ({
     useWorkspaceTree: () => ({ tree, hasSnapshot: computed(() => loaded.value), readFile, saveText }),
 }));
@@ -21,6 +23,7 @@ jest.mock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
 jest.mock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
 
 const { default: AgentMemory } = await import("./AgentMemory.vue");
+const { useMemoryDocument } = await import("./useMemoryDocument");
 
 const file = (path: string, size: number): WorkspaceTreeEntry => ({ name: `AGENTS.md`, path, type: `file`, size });
 
@@ -109,4 +112,40 @@ it(`brings memory over from another assistant in a dialog, then opens the file i
 
     expect(files.get(`AGENTS.md`)).toMatch(/^Be brief\.\n\n<!-- intentic:imported-memory:start -->\n## Imported memory\n\n## About me/u);
     expect(revealSideView).toHaveBeenCalledWith(`memory`, { path: `AGENTS.md` }, { keep: false });
+});
+
+it(`keeps an unwatched save refusal and holds a remounted tab until its retry lands without losing later edits`, async () => {
+    const page = () => useMemoryDocument(`project/AGENTS.md`);
+    const first = effectScope();
+    const opened = first.run(page)!;
+    await opened.load();
+    opened.draft.value = `first edit`;
+    const refused = Promise.withResolvers<void>();
+    saveText.mockImplementationOnce(() => refused.promise);
+    const pending = opened.commit(opened.draft.value);
+    first.stop();
+    refused.reject(new Error(`disk full`));
+    await pending;
+
+    const second = effectScope();
+    const retry = second.run(page)!;
+    await retry.load();
+    expect(retry.error.value?.detail).toContain(`disk full`);
+    expect(retry.draft.value).toBe(`first edit`);
+    const writing = Promise.withResolvers<void>();
+    saveText.mockImplementationOnce(() => writing.promise);
+    const written = retry.commit(retry.draft.value);
+    second.stop();
+    const third = effectScope();
+    const current = third.run(page)!;
+    expect(current.saving.value).toBe(true);
+    await current.commit(`duplicate`);
+    current.draft.value = `later edit`;
+    writing.resolve();
+    await written;
+    expect(current.onDisk.value).toBe(`first edit`);
+    expect(current.draft.value).toBe(`later edit`);
+    expect(current.error.value).toBeUndefined();
+    expect(current.saving.value).toBe(false);
+    third.stop();
 });

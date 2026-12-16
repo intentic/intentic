@@ -2,10 +2,11 @@
 // chat a menu acts on, where right-click is heard, which rows disable, and that a mass close never confirms.
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { createApp, h, nextTick } from "vue";
+import { createApp, effectScope, h, nextTick } from "vue";
 // Statically imported: this graph (app, PrimeVue, router, chat store) compiles too slowly for a hook's timeout,
 // but is fine at module load. bun.setup.ts installs the browser globals it needs before any file loads.
 import ChatTabs from "../ChatTabs.vue";
+import { startChatTabCommands } from "../chatTabCommands";
 import { installUi } from "@intentic/ui";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { useChat } from "../../../../models/conversations/run/useChat";
@@ -37,8 +38,10 @@ const { open } = (() => {
 let strip: HTMLElement;
 
 // Mounted once for the file: ChatTabs registers chat.* commands on mount and a duplicate id throws, so tests
-// reset the conversation list instead. installUi (not a stub Icon) since the menu is a real PrimeVue overlay.
+// reset the conversation list instead. installUi (not a stub Icon) since the menu is a real PrimeVue overlay. The chat's
+// other commands are a runner's, started beside it as the app starts it, since a row teaches its command's chord.
 beforeAll(() => {
+    effectScope(true).run(startChatTabCommands);
     strip = document.createElement(`div`);
     document.body.appendChild(strip);
     const app = createApp({ render: () => h(ChatTabs, { onClose: (ids: ReadonlySet<string>) => useChat().closeTabs(ids) }) });

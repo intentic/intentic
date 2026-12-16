@@ -9,10 +9,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useDriveRefusal } from "../session/driveRefusal";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { canArchive } from "../../../models/fleet/useAgents-fleet";
 import RailLane from "../../../components/RailLane.vue";
 import { toggleChatFloating, toggleChatTucked } from "../../../models/conversations/panel/chatPanelLayout";
-import { allTabs, needsYouQueue, othersOf, tabLabel, tabsInLane, toRightOf } from "./tabs";
+import { allTabs, tabLabel, tabsInLane } from "./tabs";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { SEARCH_SETTLE_MS } from "../../../models/conversations/run/useChat-sessions";
 import { useChatFloating } from "../../../models/conversations/panel/chatFloating";
@@ -48,16 +47,13 @@ const {
     conversations,
     active,
     activeId,
-    panes,
-    openBeside,
-    closePane,
     sessions,
     sessionsFailure,
     loadSessions,
     reopenClosed,
     hasClosed,
 } = useChat();
-const { agentById, rename, archive, fleet, open: openAgent } = useAgents();
+const { agentById, rename } = useAgents();
 const { floats } = useChatFloating();
 // The hover card and the accessible name, each with the shortcut. In its own window the same press brings it back.
 const shortcutTip = (title: string, command: string): Tip => ({ title, keys: commandShortcut(command) });
@@ -250,16 +246,6 @@ const waysOut = (): MenuItem[] => [
           ]),
 ];
 
-// The next chat waiting on the reader after the focused one, open or not (needsYouQueue): opening one reads it, so it
-// drops out and the next press goes on from the head of what is left.
-const nextNeedsYou = (): void => {
-    const queue = needsYouQueue(fleet.value);
-    const at = queue.findIndex((agent) => agent.id === activeId.value);
-    const next = queue[(at + 1) % Math.max(queue.length, 1)];
-    if (next !== undefined && next.id !== activeId.value) {
-        openAgent(next);
-    }
-};
 // One array for every closed menu, and the verbs above are read only while it is up: built unconditionally they
 // rebuild on every conversation change — a keystroke's worth — and a rebuilt model redraws the menu and its portal.
 const NO_ITEMS: MenuItem[] = [];
@@ -274,31 +260,9 @@ const onBarContextMenu = (event: MouseEvent): void => {
     barMenu.value?.show(event);
 };
 
-// Registered while this bar is mounted (desktop/mobile are exclusive). Uses the shell-wide tab chords, all
-// acting on the active chat; cycling emits `select`, the same path a card click takes.
+// Registered while this bar is mounted (desktop/mobile are exclusive): the three about the bar itself, its title, its
+// sheet and its menu's Share. The chat's other commands need no bar on screen and are a runner's (chatTabCommands.ts).
 let commandDisposables: readonly Disposable[] = [];
-const cycleTab = (delta: number): void => {
-    const list = conversations.value;
-    if (list.length < 2) {
-        return;
-    }
-    const index = list.findIndex((conversation) => conversation.conversationId === activeId.value);
-    const next = list[(index + delta + list.length) % list.length];
-    if (next !== undefined) {
-        emit(`select`, next.conversationId);
-    }
-};
-// Chord half of Open Beside: the next chat after the focused one not already in a column, else the first free
-// one, so repeats fill the window instead of reopening one chat.
-const splitBeside = (): void => {
-    const list = conversations.value;
-    const index = list.findIndex((conversation) => conversation.conversationId === activeId.value);
-    const free = (conversation: (typeof list)[number]): boolean => !panes.value.includes(conversation.conversationId);
-    const next = list.slice(index + 1).find(free) ?? list.find(free);
-    if (next !== undefined) {
-        openBeside(next.conversationId);
-    }
-};
 onMounted(() => {
     commandDisposables = [
         registerBuiltin(`chat.rename`, (): void => {
@@ -307,40 +271,7 @@ onMounted(() => {
             }
             beginRename();
         }),
-        registerBuiltin(`chat.closeTab`, () => emit(`close`, new Set([activeId.value]))),
         registerBuiltin(`chat.share`, shareActive),
-        registerBuiltin(`chat.closeOtherTabs`, (): void => {
-            const others = othersOf(activeId.value);
-            if (others.size > 0) {
-                emit(`close`, others);
-            }
-        }),
-        registerBuiltin(`chat.closeTabsToRight`, (): void => {
-            const toRight = toRightOf(activeId.value);
-            if (toRight.size > 0) {
-                emit(`close`, toRight);
-            }
-        }),
-        registerBuiltin(`chat.closeFinishedTabs`, (): void => {
-            const finished = tabsInLane(`finished`);
-            if (finished.size > 0) {
-                emit(`close`, finished);
-            }
-        }),
-        registerBuiltin(`chat.closeAllTabs`, () => emit(`close`, allTabs())),
-        registerBuiltin(`chat.archive`, (): void => {
-            const agent = agentById(activeId.value);
-            if (active.value.box.value === undefined && agent !== undefined && canArchive(agent)) {
-                void archive([agent.id]);
-            }
-        }),
-        registerBuiltin(`chat.reopenClosed`, () => void reopenClosed()),
-        registerBuiltin(`chat.nextNeedsYou`, () => nextNeedsYou()),
-        registerBuiltin(`chat.nextTab`, () => cycleTab(1)),
-        registerBuiltin(`chat.previousTab`, () => cycleTab(-1)),
-        registerBuiltin(`chat.splitView`, () => splitBeside()),
-        // Takes back the column; the chat stays open.
-        registerBuiltin(`chat.closePane`, () => closePane(activeId.value)),
         registerBuiltin(`chat.switchTab`, (): void => {
             listOpen.value = !listOpen.value;
         }),

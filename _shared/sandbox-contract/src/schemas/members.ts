@@ -4,6 +4,7 @@ import { kindsWhere } from "../policy/capabilities/capability-kinds.js";
 import type { CapabilityKind } from "./capabilities.js";
 import { entryId } from "./internal.js";
 import { type GrantedTier, GrantedTierSchema, type MemberTier, MemberTierSchema, withLegacyTier } from "./shared.js";
+import { RevisionSchema, STALE_WRITE } from "./revisions.js";
 import { ToolCeilingSchema } from "./tool-ceiling.js";
 
 // WHAT A PERSON MAY RUN BESIDES THEIR OWN WORK, one part of the sandbox at a time. Full access (the maintainer tier) holds
@@ -273,6 +274,9 @@ export const MemberRowSchema = z.object({
         .describe(
             "The parts of the sandbox they run besides their own work: people and access, secrets, the privacy shield, AI accounts of their own. Never on a maintainer, who runs every part. Absent means none.",
         ),
+    revision: RevisionSchema.optional().describe(
+        "The revision their row is stored at: a grant made from this copy names it (schemas/revisions.ts). Absent from a sandbox that keeps none.",
+    ),
 });
 export const MemberSchema = withLegacyTier(MemberRowSchema);
 export type Member = z.infer<typeof MemberRowSchema>;
@@ -307,6 +311,8 @@ export type MembersRoster = z.infer<typeof MembersRosterSchema>;
 // profile written over a row and a re-grade from an editor that predates rights keep what the person runs. A maintainer
 // holds every right and stores none. Rights ride beside a profile, never in one: like Full access, running part of the
 // sandbox is handed to a person, never through something shared.
+// `revision` names the row the grant was made from (GET /members): a row moved since is refused rather than written over
+// (MemberConflictSchema), so a second manager's change is never taken back unseen.
 export const MemberGrantSchema = z.object({
     email: z.string(),
     tier: GrantedTierSchema,
@@ -321,10 +327,22 @@ export const MemberGrantSchema = z.object({
     assistants: z.union([z.literal("all"), z.array(entryId).max(50)]).optional(),
     profile: entryId.optional(),
     manages: z.array(ManageRightSchema).max(10).optional(),
+    // (2026-12-16) Absent writes over whatever the row holds, as every grant before it did.
+    revision: RevisionSchema.optional(),
 });
 export type MemberGrant = z.infer<typeof MemberGrantSchema>;
 // The grant as the daemon reads it off the wire: an editor from before 2026-11-18 sends the tier as `role`.
 export const MemberGrantInputSchema = withLegacyTier(MemberGrantSchema);
+
+// A grant naming the `revision` of a row that has moved since writes nothing: POST /members answers 409 with this as its
+// `data`, carrying the row as it now stands, or none once the person was removed (schemas/revisions.ts).
+export const MemberConflictSchema = z.object({
+    reason: z.literal(STALE_WRITE),
+    current: withLegacyTier(MemberRowSchema.extend({ revision: RevisionSchema }))
+        .optional()
+        .describe("Their row as it is stored now, at its revision: move the grant onto it and send it again. Absent when they have been removed since."),
+});
+export type MemberConflict = z.infer<typeof MemberConflictSchema>;
 
 // GET /members/self: what the signed-in person may do here, for an editor that offers only what will be taken. The
 // owner reads as managing everything.

@@ -1,27 +1,11 @@
-import { errorMessage } from "@intentic/base/errors";
-import { ref, shallowRef } from "vue";
+import { t } from "@intentic/ui/i18n";
 import { useCameraApi } from "../../../models/sandbox/camera/cameraApi";
+import { type SessionStop, useSessionStops } from "../audio/sessionStop";
 
-// A watching session's Stop, for anyone who sees the sandbox: one press per session at a time, and the daemon's refusal
-// in its own words. The session leaving the running list is the watch's to show (watchingWatch.ts), not this press's.
+// A watching session's Stop, for anyone who sees the sandbox: one ledger run per session (`camera/stop/<id>`), which
+// every surface offering Stop reads (audio/sessionStop.ts), and the daemon's refusal in its own words.
 
-export const useWatchingStop = () => {
+export const useWatchingStop = (): SessionStop => {
     const api = useCameraApi();
-    const stopping = shallowRef<ReadonlySet<string>>(new Set());
-    const failure = ref<string | undefined>();
-    const stop = async (id: string): Promise<void> => {
-        if (stopping.value.has(id)) {
-            return;
-        }
-        failure.value = undefined;
-        stopping.value = new Set([...stopping.value, id]);
-        try {
-            await api.stop(id);
-        } catch (error) {
-            failure.value = errorMessage(error);
-        } finally {
-            stopping.value = new Set([...stopping.value].filter((held) => held !== id));
-        }
-    };
-    return { stopping, failure, stop };
+    return useSessionStops(`camera/stop`, (id) => api.stop(id), () => t(`sandbox.watching.stopping`));
 };

@@ -2,6 +2,7 @@ import { type IntenticApi, resetSandboxScope } from "@intentic/extension-api";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import { fakeSessionApi } from "@intentic/extension-api/session-testing";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
@@ -13,7 +14,7 @@ import { pushOf, startPush, usePush } from "./usePush.js";
 
 // A push from the history tab runs the repository's pre-push hook, minutes of it, and the tab is closed and reopened at
 // will meanwhile. These hold that the push and its refusal are not the tab's to lose: a reopened tab shows it running,
-// offers no second one, and says the refusal that landed while it was closed, once.
+// offers no second one, and says the refusal that landed while it was closed, once, after a receipt said it first.
 
 await registerExtensionMessages(extensionIdOf(manifest), messages);
 
@@ -22,14 +23,16 @@ type Git = IntenticApi[`sandbox`][`rpc`][`git`];
 const pushRun = (over: Partial<PushRun> = {}): PushRun => ({ status: `idle`, repo: `root`, command: `git push`, output: ``, ...over });
 
 // The daemon's two push routes for one repository: a start that answers when the test lets it, and a state read of
-// whatever the test last set.
+// whatever the test last set. The host's operations ledger is the session fake's.
 const fakeDaemon = () => {
+    const session = fakeSessionApi();
     const started = Promise.withResolvers<{ ok: true }>();
     const state = { now: pushRun() };
     const push = jest.fn(() => started.promise);
     const pushState = jest.fn(() => Promise.resolve(state.now));
     bindHost(
         unstubbed<IntenticApi>(`host`, {
+            ...session.api,
             sandbox: unstubbed<IntenticApi[`sandbox`]>(`sandbox`, {
                 rpc: unstubbed<IntenticApi[`sandbox`][`rpc`]>(`rpc`, { git: unstubbed<Git>(`git`, { push, pushState }) }),
                 readKey: (procedure, input) => [procedure, input, `sandbox`],
@@ -37,7 +40,7 @@ const fakeDaemon = () => {
             }),
         }),
     );
-    return { state, push, pushState, start: () => started.resolve({ ok: true }) };
+    return { state, push, pushState, receipts: session.receipts, start: () => started.resolve({ ok: true }) };
 };
 
 // One history tab on `repo`, as it sets up; `close` is the tab going.
@@ -69,6 +72,7 @@ test(`a refusal that lands after the tab closed waits for the next tab, which sa
     daemon.start();
     await pushing;
     expect(pushOf(`root`)).toEqual({ branch: `feature`, running: false, refusal: `Push was refused: pre-push hook exited 1` });
+    expect(daemon.receipts).toEqual([{ tone: `problem`, title: `Push was refused: pre-push hook exited 1` }]);
 
     const reopened = openTab(`root`);
     expect(reopened.running.value).toBe(false);
@@ -95,7 +99,23 @@ test(`a tab reopened while its push runs shows it running and sends no second on
     await pushing;
     expect(reopened.running.value).toBe(false);
     expect(reopened.refusal.value).toBeUndefined();
+    expect(daemon.receipts).toEqual([]);
     reopened.close();
+});
+
+test(`a push that goes with no tab open says so in a receipt, and no tab says anything after`, async () => {
+    const daemon = fakeDaemon();
+    const pushing = startPush(`root`, `feature`);
+    daemon.state.now = pushRun({ status: `passed` });
+    daemon.start();
+    await pushing;
+    expect(daemon.receipts).toEqual([{ tone: `done`, title: `Pushed feature` }]);
+    expect(pushOf(`root`)).toBeUndefined();
+
+    const tab = openTab(`root`);
+    expect(tab.running.value).toBe(false);
+    expect(tab.refusal.value).toBeUndefined();
+    tab.close();
 });
 
 // After a reload nothing in the window remembers the press; the daemon still has the run.
@@ -124,4 +144,5 @@ test(`a push still going when the sandbox is switched is not followed into the n
     await pushing;
     expect(daemon.pushState).not.toHaveBeenCalled();
     expect(pushOf(`root`)).toBeUndefined();
+    expect(daemon.receipts).toEqual([]);
 });

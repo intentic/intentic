@@ -3,7 +3,7 @@ import { t } from "@intentic/ui/i18n";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import type { NoticeModel } from "@intentic/ui";
-import { type OperationView, useOperation } from "../../../../workbench/operations/operations";
+import { operationKey, type OperationView, useOperation } from "../../../../workbench/operations/operations";
 import { storageCategoryLabel } from "./storageCategories";
 
 // The one clean of the sandbox's storage, whoever presses it: the Disk card (one category from its page, several ticked
@@ -15,6 +15,10 @@ import { storageCategoryLabel } from "./storageCategories";
 
 // The tag of a run over several checkouts, or several categories, at once: every press waits on it.
 export const PRESSING_MANY = `*`;
+
+// The ledger's key for the clean, typed: whoever reads or starts it holds a result per category, so a caller filing
+// another shape here no longer compiles.
+const STORAGE_CLEAN = operationKey<readonly StorageCleanResult[]>()(() => `sandbox/storage/clean`);
 
 // Each category in turn, the daemon's own clean for each; the first refusal ends the run, and says why. Aimed through the
 // caller's scope, read at the press, so a clean keeps going to the sandbox it was pressed in.
@@ -33,22 +37,22 @@ export interface StorageClean {
 }
 
 export const useStorageClean = (): StorageClean => {
-    const cleaning = useOperation<readonly StorageCleanResult[]>(`sandbox/storage/clean`);
+    const cleaning = useOperation(STORAGE_CLEAN());
     const scope = useSandboxScope();
     const clean = async (categories: readonly StorageCategoryId[]): Promise<boolean> => {
         const [first] = categories;
-        if (cleaning.busy.value || first === undefined) {
+        if (first === undefined) {
             return false;
         }
         const { rpc } = scope;
         const label = categories.length === 1 ? storageCategoryLabel(first) : t(`sandbox.useSandboxStorage.categories`, { count: categories.length }, categories.length);
-        await cleaning.run({
+        const started = await cleaning.start({
             what: t(`sandbox.useSandboxStorage.cleaning`, { category: label }),
             tag: categories.length === 1 ? first : PRESSING_MANY,
             failed: t(`sandbox.useSandboxStorage.couldntClean`, { category: label }),
             task: () => cleanEach(rpc, categories),
         });
-        return true;
+        return started.kind !== `refused`;
     };
     return { cleaning, clean };
 };

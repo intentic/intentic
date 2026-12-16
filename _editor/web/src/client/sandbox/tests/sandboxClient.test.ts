@@ -115,6 +115,15 @@ it("passes an ordinary 400 through with the daemon's own words", async () => {
     expect(error.message).toBe(`workspaceMapHoldout must be between 0 and 1`);
 });
 
+// A hand-written route's refusal that carries a record beside its words (the roster's stale grant) keeps it whole.
+it("keeps what a refusal carries under data beside its words", async () => {
+    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints() });
+    const current = { email: `ada@example.com`, tier: `viewer`, revision: `r2` };
+    const error = await sandboxError(json(409, { error: `their access changed since it was read`, data: { reason: `stale`, current } }), { method: `POST`, path: `/members` });
+    expect(error).toMatchObject({ status: 409, message: `their access changed since it was read`, data: { reason: `stale`, current } });
+    expect((await sandboxError(json(409, { error: `taken` }), { method: `POST`, path: `/members` })).data).toBeUndefined();
+});
+
 // A path the contract does not declare has no route name, so no drift reading: its refusal is the daemon's own.
 it("stays silent about drift for a path outside the contract, like /health", async () => {
     setDaemonRoutes(

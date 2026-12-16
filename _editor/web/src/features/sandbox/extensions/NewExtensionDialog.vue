@@ -2,10 +2,7 @@
 import { Button, ui, Modal, Notice } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
-import { useOperation } from "../../../workbench/operations/operations";
-import { startAgent } from "../../../models/fleet/agentActions";
-import { extensionBrief } from "../../../models/sandbox/extensionBrief";
-import { SECTION } from "./extensionWork";
+import { type CreatedExtension, useExtensionCreation } from "./extensionCreation";
 
 // Creates a running extension, not a project: the dialog only asks for a name, and further decisions are made by
 // editing the two files it writes. Publisher defaults to `workspace`, a placeholder to replace before publishing
@@ -14,8 +11,8 @@ import { SECTION } from "./extensionWork";
 const t = useT();
 
 const open = defineModel<boolean>({ required: true });
-const emit = defineEmits<{ created: [{ id: string; dir: string }] }>();
-const { create } = defineProps<{ create: (publisher: string, name: string) => Promise<{ id: string; dir: string }> }>();
+const emit = defineEmits<{ created: [CreatedExtension] }>();
+const { create } = defineProps<{ create: (publisher: string, name: string) => Promise<CreatedExtension> }>();
 
 // Mirrors the manifest schema's slug rule: `name` becomes a directory, so a rejected value can't be written.
 const SLUG = /^[a-z0-9][a-z0-9-]*$/u;
@@ -23,9 +20,10 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/u;
 const publisher = ref(`workspace`);
 const name = ref(``);
 const wish = ref(``);
-// Kept in the operations ledger, not here: the creation writes a directory and hands the wish to an agent, and both
-// must happen whether or not this dialog, or the section behind it, is still open when the write lands.
-const creation = useOperation<{ id: string; dir: string }>(`${SECTION}/create`);
+// Kept in the operations ledger, not here: the creation writes a directory, hands the wish to an agent and reloads the
+// host, and all three must happen whether or not this dialog, or the section behind it, is still open when the write
+// lands (extensionCreation.ts).
+const { creation, start } = useExtensionCreation((publisher, slug) => create(publisher, slug));
 const busy = creation.busy;
 const failure = creation.failure;
 
@@ -51,29 +49,18 @@ const publisherProblem = computed(() => slugProblem(cleanPublisher.value));
 const nameProblem = computed(() => slugProblem(cleanSlug.value));
 
 // A wish hands off to an ordinary agent chat, not an isolated run, since a first draft benefits from the author's
-// corrections; `wish` is the author's own words, untouched, which extensionBrief turns into the agent's brief.
+// corrections; `wish` is the author's own words, untouched, which extensionBrief turns into the agent's brief. Only the
+// way to the new extension's page rides the emit, since it only matters to a reader still here.
 const submit = async (): Promise<void> => {
     // Re-entry drops: the keyboard path reaches this directly, and each call writes a directory.
     if (busy.value || !ready.value) {
         return;
     }
-    const [publisherName, slug, said] = [cleanPublisher.value, cleanSlug.value, wish.value.trim()];
-    const id = `${publisherName}.${slug}`;
-    const ended = await creation.run({
-        what: t(`sandbox.newExtensionDialog.creating`, { id }),
-        done: () => t(`sandbox.newExtensionDialog.created`, { id }),
-        failed: t(`sandbox.newExtensionDialog.couldNotCreate`),
-        task: async () => {
-            const made = await create(publisherName, slug);
-            if (said !== ``) {
-                startAgent(extensionBrief({ ...made, wish: said }));
-            }
-            return made;
-        },
-    });
+    const ended = await start(cleanPublisher.value, cleanSlug.value, wish.value.trim());
     if (ended?.state === `done` && ended.value !== undefined) {
         creation.dismiss();
         open.value = false;
+        // allow(view-lifetime): the write, the agent and the host reload are the creation run's (extensionCreation.ts); the emit only reveals the new extension's page to a reader still on this section, and one who left has nothing to be shown.
         emit(`created`, ended.value);
     }
 };

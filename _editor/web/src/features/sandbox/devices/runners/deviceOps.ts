@@ -4,8 +4,10 @@ import { runningShape } from "@intentic/ui/sandbox-resources";
 import { rollbackToPrompt, sandboxVerbPrompt, VERB_LABEL } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, type ComputedRef, type Ref, ref } from "vue";
+import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { type Operation, useOperations } from "../../../../workbench/operations/operations";
-import { opsScope, ROW } from "./deviceOpKeys";
+import { batchPressed } from "../batch/deviceBatchRun";
+import { LIST, listKeyOf, opsScope, ROW } from "./deviceOpKeys";
 import { agentFallback, sandboxFallback, syncFallback } from "./deviceFallback";
 import { agentRefusal, type AgentRun, agentRunAsked, agentRunDoing, type LinksAsked } from "../../../../models/sandbox/devices/agentRun";
 import { type DeviceUpdateRun, foldUpdateLine, isStagedVerb, settleUpdateRun, startUpdateRun } from "./deviceUpdateStages";
@@ -121,15 +123,6 @@ const VERB_WORKING = {
 } satisfies Readonly<Record<SandboxVerb, ((name: string) => string) | undefined>>;
 const verbWorking = (verb: SandboxVerb, name: string): string | undefined => VERB_WORKING[verb]?.(name);
 
-// The same, over several rows at once: "Stopping 3 sandboxes".
-const batchWorking = (verb: Exclude<BatchVerb, `remove`>, count: number): string =>
-    ({
-        start: t(`sandbox.deviceOps.batchWorkingStart`, { count }, count),
-        stop: t(`sandbox.deviceOps.batchWorkingStop`, { count }, count),
-        restart: t(`sandbox.deviceOps.batchWorkingRestart`, { count }, count),
-        update: t(`sandbox.deviceOps.batchWorkingUpdate`, { count }, count),
-    })[verb];
-
 const syncWorking = (command: SyncCommand): string =>
     ({
         "mirror-off": t(`sandbox.deviceOps.workingMirrorOff`),
@@ -146,27 +139,10 @@ const syncWorking = (command: SyncCommand): string =>
 /** A run's words said away from the machine's card, so they name the machine. */
 const doingOn = (doing: string, machine: string): string => t(`sandbox.deviceOps.doingOn`, { doing, machine });
 
-// A batch's one answer, in the verb's own tense: "3 sandboxes stopped", "1 sandbox didn't stop".
-const batchDone = (verb: Exclude<BatchVerb, `remove`>, count: number): string =>
-    ({
-        start: t(`sandbox.deviceOps.batchStarted`, { count }, count),
-        stop: t(`sandbox.deviceOps.batchStopped`, { count }, count),
-        restart: t(`sandbox.deviceOps.batchRestarted`, { count }, count),
-        update: t(`sandbox.deviceOps.batchUpdated`, { count }, count),
-    })[verb];
-
-const batchRefused = (verb: Exclude<BatchVerb, `remove`>, count: number, machine: string): string =>
-    ({
-        start: t(`sandbox.deviceOps.batchDidntStart`, { count, machine }, count),
-        stop: t(`sandbox.deviceOps.batchDidntStop`, { count, machine }, count),
-        restart: t(`sandbox.deviceOps.batchDidntRestart`, { count, machine }, count),
-        update: t(`sandbox.deviceOps.batchDidntUpdate`, { count, machine }, count),
-    })[verb];
-
 /** The device's own sentence, whatever shape it arrived in. */
 const refusalText = (error: unknown): string => (error instanceof Error ? error.message : t(`sandbox.deviceOps.didntSayWhy`));
 
-/** A run that ended in an answer the page files as a failure (a refusal the machine sent, a batch that half worked). */
+/** A run that ended in an answer the page files as a failure (a refusal the machine sent, a removal that half worked). */
 class RunRefused extends Error {
     constructor(readonly failure: OpFailure) {
         super(failure.notice.title);
@@ -307,7 +283,8 @@ export interface DeviceOps {
     readonly removing: ComputedRef<boolean>;
 
     // One verb over every ticked row that can take it (deviceRows.ts `batchActions`), one row at a time, with one
-    // answer for the whole list under `listKey` — the rows it was about may be the ones that just left.
+    // answer for the whole list under `listKey` — the rows it was about may be the ones that just left. The sandbox runs
+    // it (batch/deviceBatchRun.ts), so it goes on whatever becomes of this page.
     readonly runBatch: (action: BatchAction) => void;
     readonly confirmingBatch: Ref<BatchAction | undefined>;
     readonly batchPrompt: ComputedRef<BatchPrompt | undefined>;
@@ -349,11 +326,15 @@ export interface DeviceOps {
     readonly runRevoke: () => Promise<void>;
 }
 
-/** Where a run is: a container verb's stage card, a batch's count and the row it reached, the port a switch is about. */
-interface DeviceProgress {
+/**
+ * Where a run is: a container verb's stage card, a batch's count and the sandbox it reached (by its slug; a removal's by
+ * its row, since a row it lets go of may hold no container), the port a switch is about.
+ */
+export interface DeviceProgress {
     readonly staged?: DeviceUpdateRun;
     readonly batch?: BatchProgress;
     readonly row?: string;
+    readonly slug?: string | undefined;
     readonly port?: number;
 }
 
@@ -363,6 +344,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
     // The sandbox serving this page, by its container slug on the machine: the daemon's own hostname, same
     // derivation the switcher and setup CLI use.
     const { daemonUrl } = useSandbox();
+    const sandbox = useSandboxScope();
     const ownSlug = computed(() => (daemonUrl.value === undefined ? undefined : new URL(daemonUrl.value).hostname.split(`.`)[0]));
 
     const switchKey = (environment: DeviceRow): string => `${environment.device.key}:switches`;
@@ -378,7 +360,6 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
     // under the environment's access. The newest run is the page's one answer line, as a single slot always was.
     const scope = (): string => opsScope(machine().key);
     const ops = useOperations<OpOutcome | undefined, OpFailure, DeviceProgress>(scope);
-    const LIST = `list`;
     const SYNC = (key: string): string => `sync/${key}`;
     const ACCESS = (key: string): string => `access/${key}`;
     const subOf = (operation: DeviceOperation): string => operation.key.slice(scope().length + 1);
@@ -408,7 +389,8 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             return own.tag as SandboxVerb;
         }
         const batch = runningAt(LIST);
-        return batch !== undefined && batch.tag !== `remove` && batch.progress?.row === group.sandboxId ? (batch.tag as SandboxVerb) : undefined;
+        const reached = batch?.progress?.slug !== undefined && batch.progress.slug === group.sandbox?.slug;
+        return batch !== undefined && batch.tag !== `remove` && reached ? (batch.tag as SandboxVerb) : undefined;
     };
     const verbRunning = (group: DeviceSandboxGroup): boolean => runningVerb(group) !== undefined;
     // A log tail is read after its op ends, unlike every other op whose lines were only progress, so its pane stays
@@ -440,7 +422,7 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
     // The rows one press asked to let go of, and the one key their answer lands under: a run over four rows has one
     // reason it went wrong, said once, rather than four notices under four rows nobody pressed.
     const confirmingRemoval = ref<readonly DeviceSandboxGroup[] | undefined>();
-    const listKey = `${machine().key}:list`;
+    const listKey = listKeyOf(machine().key);
     const confirmingBatch = ref<BatchAction | undefined>();
     const reshaping = ref<{ group: DeviceSandboxGroup } | undefined>();
     const confirmingUnpair = ref<{ environment: DeviceRow; group: DeviceSandboxGroup } | undefined>();
@@ -746,64 +728,14 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
         }
     };
 
-    // A container verb over several rows: one at a time through the one door, a refusal on one row never stopping the
-    // rest, and one answer for the run. No row here is the sandbox serving the page (`batchable`), so nothing severs.
+    // A container verb over several rows, run by the sandbox (deviceBatchRun.ts): a refusal on one row never stops the
+    // rest, and there is one answer for the run. No row here is the sandbox serving the page (`batchable`), so nothing severs.
     const runContainerBatch = async (verb: Exclude<BatchVerb, `remove`>, groups: readonly DeviceSandboxGroup[]): Promise<void> => {
         const hostId = door();
         if (hostId === undefined || working.value || groups.length === 0) {
             return;
         }
-        const label = machine().label;
-        const batchWords = batchWorking(verb, groups.length);
-        const what = doingOn(batchWords, label);
-        await ops.run(LIST, {
-            what,
-            tag: verb,
-            progress: { batch: { verb, done: 0, total: groups.length } },
-            failed: refusedAs(listKey, t(`sandbox.deviceOps.didntWorkOnDevice`)),
-            done: (answer) => answer?.message,
-            task: async (report) => {
-                const endMark = markRun(machine(), groups, batchWords, what);
-                let settled = 0;
-                const refused: string[] = [];
-                try {
-                    for (const [index, group] of groups.entries()) {
-                        const slug = group.sandbox?.slug;
-                        if (slug === undefined) {
-                            refused.push(`${group.title}: ${t(`sandbox.deviceOps.noContainerHere`)}`);
-                            continue;
-                        }
-                        report.progress((previous) => ({ ...previous, row: group.sandboxId }));
-                        // one row at a time: every row goes through the same door
-                        const refusal = await manageDeviceSandbox(hostId, slug, OP[verb]).then(
-                            () => undefined,
-                            (error: unknown) => refusalText(error),
-                        );
-                        if (refusal === undefined) {
-                            settled += 1;
-                        } else {
-                            refused.push(`${group.title}: ${refusal}`);
-                        }
-                        report.progress((previous) => ({ ...previous, row: undefined, batch: { verb, done: index + 1, total: groups.length } }));
-                    }
-                } finally {
-                    endMark();
-                    // Always, including after a refusal: a run that stopped halfway still changed the machine.
-                    refetch();
-                }
-                if (refused.length === 0) {
-                    return { key: listKey, message: `${label}: ${batchDone(verb, settled)}.` };
-                }
-                throw new RunRefused({
-                    key: listKey,
-                    notice: {
-                        tone: `warning`,
-                        title: batchRefused(verb, refused.length, label),
-                        detail: [...refused, ...(settled === 0 ? [] : [`${batchDone(verb, settled)}.`])].join(` · `),
-                    },
-                });
-            },
-        });
+        await ops.run(LIST, batchPressed({ scope: sandbox, machine: machine(), hostId, verb, groups, refetch }));
     };
 
     // Remove asks with its own dialog (both halves, named per effect), Update asks because each sandbox goes offline
@@ -852,7 +784,10 @@ export function useDeviceOps(machine: () => MachineRow, refetch: () => void): De
             return sandboxesWorking(machine().key);
         }
         if (subOf(now) === LIST) {
-            return now.progress?.row === undefined ? [] : [now.progress.row];
+            const slug = now.progress?.slug;
+            const reached = slug === undefined ? undefined : machine().groups.find((group) => group.sandbox?.slug === slug)?.sandboxId;
+            const row = now.progress?.row ?? reached;
+            return row === undefined ? [] : [row];
         }
         const group = machine().groups.find((candidate) => subOf(now) === ROW(candidate) || subOf(now) === SYNC(rowKey(candidate)));
         return group === undefined || now.tag === `logs` ? [] : [group.sandboxId];

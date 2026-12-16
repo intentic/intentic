@@ -3,9 +3,9 @@
      it reads first and is the same in a docked panel, a wide column and a phone, none of which has a header of the
      pane's own. A conversation nobody sealed, in a house where none can be, draws nothing at all. -->
 <script setup lang="ts">
-import { messageOr } from "@intentic/ui/async";
+import { useSealPress } from "../../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useAuth } from "../../../../client/auth/useAuth";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
 import { setPrivate } from "../../../../models/fleet/presses/sealPresses";
@@ -44,19 +44,9 @@ const pill = computed(() => {
 });
 const opens = computed(() => openingsOf(seal.value));
 
-const busy = ref(false);
-const failure = ref<string>();
-const change = async (next: { readonly private: boolean; readonly readers: readonly string[] }): Promise<void> => {
-    busy.value = true;
-    failure.value = undefined;
-    try {
-        await setPrivate(conversation.value.conversationId, next.private, next.private ? next.readers : undefined);
-    } catch (error) {
-        failure.value = messageOr(error, t(`chat.seal.saveFailed`));
-    } finally {
-        busy.value = false;
-    }
-};
+const { busy, failure, progress, press } = useSealPress(() => conversation.value.conversationId);
+const change = (next: { readonly private: boolean; readonly readers: readonly string[] }) =>
+    press({ kind: `set` }, t(`chat.seal.saveFailed`), () => setPrivate(conversation.value.conversationId, next.private, next.private ? next.readers : undefined));
 </script>
 
 <template>
@@ -67,7 +57,7 @@ const change = async (next: { readonly private: boolean; readonly readers: reado
                 :private="seal !== undefined"
                 :readers="addedReaders(seal)"
                 :busy="busy"
-                :error="failure"
+                :error="progress?.kind === `set` ? failure : undefined"
                 @change="change"
             />
         </div>

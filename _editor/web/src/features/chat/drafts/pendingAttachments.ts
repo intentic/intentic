@@ -1,10 +1,4 @@
 import { sandboxShallowRef } from "@intentic/extension-api";
-import { watch } from "vue";
-
-// Files handed to a chat from outside its composer (the desktop app's "Ask an agent about this", localHandoffArrival.ts),
-// waiting for that chat's composer to take them. A composer is a per-pane composable (useChatAttachments), so the file
-// cannot be attached from where it arrives: it is queued here under the conversation it is for, and the composer showing
-// that conversation takes it on mount, or when it lands, through its own `attach` like a drop or a paste.
 
 export interface QueuedAttachment {
     readonly conversationId: string;
@@ -30,26 +24,4 @@ export const takeQueuedAttachments = (conversationId: string): readonly QueuedAt
     return taken;
 };
 
-/**
- * A composer's half: takes what is queued for its conversation into `attach`, on mount and whenever the queue or its
- * conversation changes, once it can take files at all (`reachable`: an upload needs the daemon).
- */
-export const useQueuedAttachments = (composer: {
-    readonly conversationId: () => string;
-    readonly reachable: () => boolean;
-    readonly attach: (file: File) => void;
-}): void => {
-    watch(
-        [queue, composer.conversationId, composer.reachable],
-        ([, conversationId, reachable]) => {
-            if (!reachable) {
-                return;
-            }
-            for (const entry of takeQueuedAttachments(conversationId)) {
-                composer.attach(entry.file);
-                entry.taken?.();
-            }
-        },
-        { immediate: true },
-    );
-};
+export const attachmentsWaiting = (): boolean => queue.value.length > 0;

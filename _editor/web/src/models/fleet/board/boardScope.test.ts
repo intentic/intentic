@@ -4,7 +4,7 @@ import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/auto
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { t } from "@intentic/ui/i18n";
-import { type EffectScope, effectScope, nextTick, ref, shallowRef } from "vue";
+import { type EffectScope, effectScope, ref, shallowRef } from "vue";
 import { projectScope } from "../../../app/projectScope";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../useAgents-fleet";
@@ -137,9 +137,9 @@ describe(`the owner segments`, () => {
 });
 
 describe(`the board's scope`, () => {
-    const scopeOf = (fleet: FleetAgent[], over: { runs?: WorkflowRun[]; held?: AutomationApproval[]; roles?: Role[] } = {}) => {
+    const scopeOf = (fleet: FleetAgent[], over: { shared?: boolean; runs?: WorkflowRun[]; held?: AutomationApproval[]; roles?: Role[] } = {}) => {
         const agents = { fleet: shallowRef(fleet), lanes: shallowRef(laneGroups(fleet)), heldWakes: shallowRef(over.held ?? []) };
-        const sharedAccess = ref(true);
+        const sharedAccess = ref(over.shared ?? true);
         const effects = effectScope();
         running.push(effects);
         const scope = effects.run(() =>
@@ -197,13 +197,18 @@ describe(`the board's scope`, () => {
         expect(scope.ownerOptions.value.map((option) => option.value)).toEqual([`everyone`, ME, ADA]);
     });
 
-    it(`drops the owner filter once nobody else can hold work here`, async () => {
-        const { scope, sharedAccess } = scopeOf([inShop]);
+    it(`shows everyone if access stops being shared while the board is open or closed`, () => {
+        const { scope, sharedAccess } = scopeOf([inShop, elsewhere]);
         scope.ownerScope.value = ADA;
-
         sharedAccess.value = false;
-        await nextTick();
+        expect(scope.ownerScope.value).toBe(`everyone`);
+        expect(scope.boardLanes.value.finished).toContain(elsewhere);
 
-        expect(ownerFilter.value).toBeUndefined();
+        sharedAccess.value = true;
+        scope.ownerScope.value = ADA;
+        running.pop()?.stop();
+        const reopened = scopeOf([elsewhere], { shared: false });
+        expect(reopened.scope.ownerScope.value).toBe(`everyone`);
+        expect(reopened.scope.boardLanes.value.finished).toEqual([elsewhere]);
     });
 });

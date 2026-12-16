@@ -100,6 +100,13 @@
         "passkeyUnsupported": "This browser cannot use passkeys. Approve it from a browser that can.",
         "passkeyNoneHeld": "You have no passkey on this sandbox yet. Add one from Access, then approve it."
     },
+    "bulk": {
+        "approving": "Approving {count} item | Approving {count} items",
+        "holdingBack": "Holding back {count} item | Holding back {count} items",
+        "approved": "Approved {count} item | Approved {count} items",
+        "heldBack": "Held back {count} item | Held back {count} items",
+        "refusedItem": "{item}: {reason}"
+    },
     "extension": {
         "approvals": "Approvals"
     },

@@ -10,7 +10,7 @@ import { onScreen } from "../../../../workbench/window/onScreen";
 // is armed at the press and ends at whichever comes first: the sandbox answering on what the swap aimed at, or a
 // deadline below, which ends it with the words for not knowing. It belongs to no view: a press's follow runs inside the
 // operation that ran the swap, so walking away mid-swap leaves it watching, and a rebuild the sandbox started by itself
-// is followed for as long as its card is open.
+// is followed by the session (idleRebuildWatch.ts).
 
 // A stream that died while the sandbox never went quiet was not the cutover: lost contact, once this runs out.
 const CUTOVER_GRACE_MS = 60_000;

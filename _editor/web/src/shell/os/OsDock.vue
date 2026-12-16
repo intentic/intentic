@@ -177,14 +177,14 @@ watch(
     { immediate: true },
 );
 
-const startApp = async (entry: LauncherApp): Promise<void> => {
+// The start is the ledger's (osLauncher.ts): a failure reaches the reader as its receipt, and its end follows them only
+// while they are still where they pressed, so nothing here waits on it.
+const startApp = (entry: LauncherApp): void => {
     if (drawing.value === false) {
         setupOpen.value = true;
         return;
     }
-    if (!(await dock.start(entry, current.value)) && dock.failure.value !== undefined) {
-        report({ tone: `problem`, title: t(`shell.os.dock.startFailed`, { app: entry.app.name }), detail: dock.failure.value });
-    }
+    void dock.start(entry, () => current.value);
 };
 const appTip = (entry: LauncherApp): TooltipValue => ({
     title: entry.app.name,

@@ -9,10 +9,10 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
 import { sandboxAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
-import { type ByLine, type ChatPartner, replyThread, type TimelineEntry, timelineOf, unreadThreadsOf } from "../../../models/messages/conversations";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { type ByLine, type ChatPartner, replyThread, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
+import { showTimeline } from "../../../models/messages/messageReads";
 import { tasksOfContact } from "../../../models/messages/messagesView";
-import { threadsChanged, useContactTasks, useConversation } from "../../../models/messages/useMessages";
+import { useContactTasks, useConversation } from "../../../models/messages/useMessages";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { chatParked } from "../../../models/conversations/panel/chatPanelLayout";
 import { sandboxBeside } from "../../../models/home/masterRail";
@@ -39,7 +39,6 @@ const props = defineProps<{
 const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
-const api = useMessagesApi();
 const route = useRoute();
 const router = useRouter();
 const { canShip } = useTier();
@@ -94,25 +93,8 @@ const byLine = (by: S2sSentBy | undefined): ByLine | undefined => {
     return by.email.toLowerCase() === user.value?.email.toLowerCase() ? undefined : { text: t(`sandbox.messages.chat.byPerson`, { person: by.email }) };
 };
 
-// Read once seen, every thread with something unread, once per answer that has some: a refetch while it stays open marks
-// what arrived since.
-watch(
-    threads,
-    async (shown) => {
-        const unread = unreadThreadsOf(shown);
-        if (unread.length === 0) {
-            return;
-        }
-        try {
-            await Promise.all(unread.map((id) => api.markRead(id)));
-            await threadsChanged();
-            // allow(silent-catch): left unread, the next read of the conversation tries again; nothing the reader asked for failed.
-        } catch {
-            return;
-        }
-    },
-    { immediate: true },
-);
+const visible = ref(false);
+showTimeline(threads, visible);
 
 // THE TIMELINE'S SCROLL: at the newest message on opening, and following new ones while the reader is near the bottom.
 // Measured before the new entries are drawn (`pre`), so a reader scrolled up to read is left there; moved once they are
@@ -132,7 +114,7 @@ const toNewest = (behavior: ScrollBehavior = `auto`): void => {
     scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior });
 };
 watch(
-    () => [entries.value.length, loaded.value.state] as const,
+    [() => entries.value.length, () => loaded.value.state],
     async ([count]) => {
         const element = scroller.value;
         const near = element === null || nearBottom(element);
@@ -152,7 +134,8 @@ watch(
 );
 let resized: ResizeObserver | undefined;
 onMounted(() => {
-    resized = new ResizeObserver(() => {
+    resized = new ResizeObserver(([timeline]) => {
+        visible.value = timeline !== undefined && timeline.contentRect.width > 0 && timeline.contentRect.height > 0;
         if (atBottom.value) {
             toNewest();
         }
@@ -192,9 +175,9 @@ const pillBelow = computed(() => !mobile.value && chatParked.value && sandboxBes
 const infoOpen = computed(() => route.query[`info`] !== undefined);
 const toggleInfo = (): void => void router.replace({ query: { ...route.query, info: infoOpen.value ? undefined : `1` } });
 // A sent message lands in the timeline once the daemon has filed it; bring the reader to it.
-const sent = async (): Promise<void> => {
+const sent = (): void => {
     opened = false;
-    await threadsChanged();
+    toNewest();
 };
 </script>
 
@@ -307,7 +290,6 @@ const sent = async (): Promise<void> => {
                 :threads="summaries"
                 class="ui-softscroll min-h-0 w-full shrink-0 overflow-y-auto pt-4 @3xl:w-80 @3xl:border-l @3xl:border-line-subtle @3xl:pl-4"
                 @close="toggleInfo"
-                @removed="emit(`closed`)"
             />
         </div>
 

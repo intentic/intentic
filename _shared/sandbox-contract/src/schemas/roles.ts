@@ -7,6 +7,7 @@ import { entryId } from "./internal.js";
 import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeSchema } from "./settings.js";
 import { ceilingWords, ExtensionIdSchema, intersectCeilings, type ToolCeiling } from "./tool-ceiling.js";
 import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
+import { RevisionSchema, STALE_WRITE } from "./revisions.js";
 // THE SHELVES A TURN HOLDS, fully resolved: no card carries them any more. A card's limits are an access profile that
 // lists it (schemas/access-profiles.ts `roles`), held like every other limit in the principal chain, so a turn's shelves
 // are the full toolbox under the ceiling of everything it acts for, its role's profile included (roles.ts
@@ -288,13 +289,36 @@ export const RoleIdParamSchema = z.object({ id: entryId.describe("Which role.") 
 // `connected` is what makes a freshly cloned workspace honest: every role shows even though most can't act yet. An
 // id with no capability at all is `connected: false` too.
 export const RolesListSchema = z.object({
-    roles: z.array(RoleSchema).describe("The characters an agent can wear."),
+    roles: z
+        .array(
+            RoleSchema.extend({
+                revision: RevisionSchema.optional().describe("The revision the card is stored at: a save made from this copy names it. Absent from a sandbox that keeps none."),
+            }),
+        )
+        .describe("The characters an agent can wear."),
     connected: z
         .array(z.string())
         .describe(
             "Which accounts are actually connected right now, so a role naming one that has since been disconnected can be shown as broken rather than as working.",
         ),
 });
+export type RolesList = z.infer<typeof RolesListSchema>;
+
+// A save of the whole card (schemas/revisions.ts): the card, and the revision of it the save was made from.
+export const RoleWriteSchema = RoleSchema.extend({
+    revision: RevisionSchema.optional().describe(
+        "The revision of the card this save was made from (`roles.list`). When the card has moved since, nothing is written and the refusal carries it as it now stands. Leave it out to write the card whatever it holds, as a save always did.",
+    ),
+});
+export type RoleWrite = z.infer<typeof RoleWriteSchema>;
+// What a save made from a card that has moved since is refused with (409): the card now, or none once it was removed.
+export const RoleConflictSchema = z.object({
+    reason: z.literal(STALE_WRITE),
+    current: RoleSchema.extend({ revision: RevisionSchema })
+        .optional()
+        .describe("The card as it is stored now, at its revision: move the change onto it and save again. Absent when the card has been removed since."),
+});
+export type RoleConflict = z.infer<typeof RoleConflictSchema>;
 // One route for the kit's prompt and skills, one folder and one screen. Skills come back as name/description only; an
 // empty prompt means no PROMPT.md yet, sent as "" since the field is a textarea.
 export const RoleKitSchema = z.object({

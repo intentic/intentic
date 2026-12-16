@@ -348,7 +348,7 @@ const openMenu = (event: Event, commit: GitCommit): void => {
 };
 
 // The open dialog, and the answer of a press made in one: that dialog's own, or the tab's line once it is gone.
-const dialog = useDialogAction<{ kind: ActionKind; commit: GitCommit }>();
+const dialog = useDialogAction<{ kind: ActionKind; commit: GitCommit }>(repoRef);
 const { pending, acting, error: actionError, outcome: actionOutcome } = dialog;
 const nameInput = ref(``);
 const resetMode = ref<"soft" | "mixed" | "hard">(`mixed`);
@@ -513,7 +513,7 @@ const runPending = (): Promise<void> => {
             openSha.value = undefined; // HEAD moved / history rewrote: the open detail may be stale
         }
         return undefined;
-    }, t(`useAsyncAction.actionFailed`));
+    }, { what: actionWords(target.kind).header, failed: t(`useAsyncAction.actionFailed`) });
 };
 </script>
 

@@ -1,14 +1,12 @@
+import { QuestionDraftSchema, type QuestionDraft } from "@intentic/sandbox-contract/schemas/composer-drafts";
 import { sandboxValue } from "@intentic/extension-api";
 import { type Ref, ref } from "vue";
 import { z } from "zod";
 import type { PendingAttachment } from "./useChatAttachments";
 import { questionDraftKey, removeStoredValue, storedJson, storedKeys, storeJson } from "../../../app/storage/browserStorage";
 
-// Picks for an AskUserQuestion card, kept outside its component so they survive a reload while the run (daemon-side)
-// stays parked. Keyed by requestId, matching the replayed frame, so a draft finds its own card and no other. Dropped
-// once the card stops being pending; the age sweep below catches the ones a closed tab left behind, and sign-out every
-// one (lib/browserStorage.ts).
-
+// Older daemons have no question draft routes. Only those still use browser storage. The current daemon
+// holds the answer on the pending request, with one copy per reader (session/questionDrafts.ts).
 const key = questionDraftKey;
 const PREFIX = key(``);
 
@@ -17,21 +15,6 @@ const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Free-text row's stand-in in `selections`, NUL-prefixed against agent labels; persisted, so kept stable.
 export const OTHER_LABEL = `\u0000other`;
-
-export interface QuestionDraft {
-    // Selected option label(s) per question index; OTHER_LABEL stands for the free-text row.
-    readonly selections: Record<number, string[]>;
-    // Typed text for the free-text row, per question index; not a pick until OTHER_LABEL is selected.
-    readonly otherTexts: Record<number, string>;
-    // Files uploaded for the free-text row, per question index; like its text, part of the answer only once Other is picked.
-    readonly otherFiles?: Record<number, readonly DraftFile[]>;
-}
-
-// An uploaded file, as the composer's sent chips carry it: workspace-relative, so a reload draws it from disk.
-export interface DraftFile {
-    readonly name: string;
-    readonly path: string;
-}
 
 // As much of a live question as replaying a draft into it needs: which picks that card would still accept.
 export interface DraftQuestionShape {
@@ -47,17 +30,11 @@ const EMPTY: QuestionDraft = { selections: {}, otherTexts: {} };
 
 // A stored draft as this build reads it back. Every field but the age is optional, as older builds wrote fewer of them;
 // one of the wrong shape (another build's, a hand edit) is no draft at all rather than a card drawn from garbage.
-const StoredDraftSchema = z.object({
-    selections: z.record(z.string(), z.array(z.string())).optional(),
-    otherTexts: z.record(z.string(), z.string()).optional(),
-    otherFiles: z.record(z.string(), z.array(z.object({ name: z.string(), path: z.string() }))).optional(),
-    savedAt: z.number().optional(),
-});
-
+const StoredDraftSchema = QuestionDraftSchema.partial().extend({ savedAt: z.number().optional() });
 
 // A draft replays into a live card, so only picks that card would still accept survive: the first still-legal
 // pick per question, the rest dropped. Typed text always survives; it is the Other row's payload, not a pick.
-const normalize = (draft: QuestionDraft, questions: readonly DraftQuestionShape[]): QuestionDraft => {
+export const normalizeAnswer = (draft: QuestionDraft, questions: readonly DraftQuestionShape[]): QuestionDraft => {
     const selections: Record<number, string[]> = {};
     questions.forEach((question, index) => {
         const legal = (draft.selections[index] ?? []).filter(
@@ -79,7 +56,7 @@ export const readQuestionDraft = (requestId: string, questions: readonly DraftQu
     if (stored === undefined) {
         return EMPTY;
     }
-    return normalize(
+    return normalizeAnswer(
         {
             selections: stored.selections ?? {},
             otherTexts: stored.otherTexts ?? {},

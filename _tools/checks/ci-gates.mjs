@@ -78,6 +78,7 @@ export const CI_REPORTED = {
     layout: "directory tidiness (ratcheted)",
     "daemon-doors": "which client reaches a route (ratcheted)",
     "sandbox-scope": "which sandbox a read names (ratcheted)",
+    "view-lifetime": "a write a closing view can lose or repeat; the product works while the view stays open, and a new site is charged to the change that adds it (ratcheted)",
     "primitive-tiers": "hand-rolled copies of shared helpers (ratcheted)",
     "dependency-text": "matching on another program's wording (ratcheted)",
     "format-tiers": "which formatter a number goes through (ratcheted)",

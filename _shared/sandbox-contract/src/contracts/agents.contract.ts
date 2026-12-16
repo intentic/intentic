@@ -16,6 +16,7 @@ import { AgentKeepWarmSchema } from "../schemas/keep-warm.js";
 import { AgentProceedSchema } from "../schemas/proceed-without-asking.js";
 import { AgentAutoApproveSchema } from "../schemas/auto-approve.js";
 import { ConversationPromptSchema } from "../schemas/system-prompt.js";
+import { agentsQueuedFixContract } from "./agents-queued-fix.contract.js";
 
 // Every registered conversation-agent (AgentSummarySchema); an unknown {id} is NOT_FOUND across this whole family.
 // `archive` is the non-destructive counterpart to `discard` (worktree committed, entry kept); `purge` is `discard`
@@ -380,6 +381,8 @@ export const agentsContract = {
         })
         .input(AgentIdSchema)
         .output(AgentConflictsSchema),
+    // A fix pressed while the conversation's turn runs, which the sandbox asks once that turn ends.
+    ...agentsQueuedFixContract,
     // Costs a `git log` per repo: ask only once `diff` reports something absorbed. Reading a file here reuses
     // `fileDiff`.
     history: procedure

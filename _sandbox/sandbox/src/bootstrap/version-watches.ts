@@ -4,6 +4,7 @@ import { startAutoUpdate } from "./update-when-quiet.js";
 import { refreshReleaseNotes, startReleaseNotesCheck } from "../system/updates/release-notes.js";
 import { onLatestVersion, startVersionCheck } from "../system/updates/version-check.js";
 import { autoUpdater } from "../system/updates/auto-update.js";
+import { startUpdateDownloadFeed } from "../system/updates/update-download-feed.js";
 import { onRuntimeChange, publishRuntimeChange } from "../seams/runtime-feed.js";
 import type { BootPhase } from "./boot-phase.js";
 
@@ -39,6 +40,13 @@ export const startVersionWatches = (phase: BootPhase): void => {
 
     const releaseNotesCheck = traits.containerUpdates ? startReleaseNotesCheck() : undefined;
     shutdown.push(() => releaseNotesCheck?.stop());
+
+    // What the machine says of the next update (a download starting, moving on, ending; one staged or given up on) reaches
+    // every window as it lands, rather than when an update card next asks.
+    const stopDownloadFeed = traits.containerUpdates
+        ? startUpdateDownloadFeed({ historyRoot: services.config.historyRoot, publish: () => publishRuntimeChange("update-download") })
+        : undefined;
+    shutdown.push(() => stopDownloadFeed?.());
 
     // Takes a downloaded update by itself at a quiet moment; decides for itself whether this container is one it can.
     startAutoUpdate(phase);

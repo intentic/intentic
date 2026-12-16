@@ -30,7 +30,7 @@ export const fencedMembers = (store: MembersStore, holder: Pick<OrgPolicyHolder,
         const [members, policy] = await Promise.all([store.list(), holder.current()]);
         return members.filter((member) => orgAdmits(policy, member.email));
     },
-    add: (email, grant) => store.add(email, grant),
+    add: (email, grant, base) => store.add(email, grant, base),
     remove: (email) => store.remove(email),
 });
 

@@ -7,9 +7,10 @@ import "@intentic/testing/dom";
 import type { EnvironmentRebuildWait } from "@intentic/sandbox-contract/schemas/environment";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, defineComponent, effectScope, h, nextTick, ref } from "vue";
 import { useOsPreference } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
+import { activeSandboxScope, SANDBOX_SCOPE } from "../../../../client/sandbox/scope/useSandboxScope";
 import * as useDevicesOriginal from "../../../../models/sandbox/devices/useDevices";
 import { oneLiner } from "../../../../app/environments/scriptCommand";
 import { DEV_SANDBOX_IMAGE } from "@intentic/sandbox-contract/policy/overlay-lint";
@@ -42,18 +43,20 @@ const swapServingSandbox = jest.fn(async (_hostId: string, _slug: string, _op: s
 // The machine this page can ask directly; undefined is one it cannot reach, where the command is the way.
 const hostRunning = ref<string | undefined>(`host-1`);
 jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning }));
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sb1`), reachable }) }));
+const scope = { ...activeSandboxScope, id: ref(`sb1`), reachable };
 jest.mock(`../../../../parts/sandbox/ConnectDeviceHint.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // The rebuild the sandbox holds for idle agents, and whether it can: off, as an older sandbox answers.
 const idleWait = ref<EnvironmentRebuildWait | undefined>(undefined);
 const waitsForAgents = ref(false);
 const askIdle = jest.fn(async (_host: string, _hash: string): Promise<void> => undefined);
 const cancelIdle = jest.fn(async (): Promise<void> => undefined);
-jest.mock(`./useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait: idleWait, supported: waitsForAgents, ask: askIdle, cancel: cancelIdle }) }));
+jest.mock(`./useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait: idleWait, slug: ref(`work`), followWait: () => undefined, supported: waitsForAgents, ask: askIdle, cancel: cancelIdle }) }));
 
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
-const { forgetOperations } = await import("../../../../workbench/operations/operations");
+const { operationAt, forgetOperations } = await import("../../../../workbench/operations/operations");
 const { forgetSwapFollows } = await import("./swapFollow");
+const { startIdleRebuildWatch } = await import("./idleRebuildWatch");
+const { useNotifications } = await import("../../../../workbench/notifications/notifications");
 const { default: HostRecreate } = await import("./HostRecreate.vue");
 
 let app: App | undefined;
@@ -77,6 +80,7 @@ const mount = (hash?: string, gilded = false): HTMLElement => {
     document.body.append(el);
     const action = hash === undefined ? `Update` : `Rebuild`;
     app = createApp({ render: () => h(HostRecreate, { slug: `work`, action, hash, gilded, onBack: () => (backs += 1) }) });
+    app.provide(SANDBOX_SCOPE, scope);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
@@ -116,7 +120,13 @@ const cutover = async (flush: () => Promise<void> = settle): Promise<void> => {
 
 const shown = (): string => document.body.textContent ?? ``;
 
+let session: ReturnType<typeof effectScope>;
+beforeEach(() => {
+    session = effectScope();
+    session.run(() => startIdleRebuildWatch(scope));
+});
 afterEach(() => {
+    session.stop();
     jest.useRealTimers();
     app?.unmount();
     app = undefined;
@@ -420,6 +430,21 @@ it(`watches a rebuild the sandbox started by itself land, as it does one pressed
     swappedOnto(`approved`);
     await cutover();
     expect(backs).toBe(1);
+});
+
+it(`follows an idle rebuild without a card and reports the landing after the card closes`, async () => {
+    useNotifications().dismissReceipt();
+    idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `rebuilding`, waitingOn: [] };
+    await settle();
+    expect(operationAt(`sandbox/work/swap`)?.state).toBe(`running`);
+    mount(`approved`);
+    app?.unmount();
+    app = undefined;
+    swappedOnto(`approved`);
+    await cutover();
+    expect(operationAt(`sandbox/work/swap`)?.value).toEqual({ landed: true });
+    expect(useNotifications().receipt.value?.tone).toBe(`done`);
+    expect(restartExpected(`sb1`)).toBeUndefined();
 });
 
 // A rebuild the device refused or failed never took the sandbox down: the page stops waiting for it to come back, and

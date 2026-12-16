@@ -101,7 +101,7 @@ export const mergeProcesses = (...lists: readonly (readonly ProcessReport[])[]):
 // switcher's list) carries its own runs, rather than a second tile with the same letters under the divider. While such a
 // run works its sandbox's tile wears the spinning mark; a run that asks something of the reader, or failed, keeps its tile
 // in the group, since that tile is the way to the page that answers it. A setup that finished needs no news tile at all:
-// its sandbox's tile is the news, marked ready until opened (settledSetups, RailProcesses.vue).
+// its sandbox's tile is the news, marked ready until opened (settledSetups, shell/rail/processHousekeeping.ts).
 
 /**
  * Whether a run is drawn on its sandbox's own tile (one of `tiled`) rather than in the group: while it works, and a setup
@@ -119,7 +119,8 @@ export const sandboxRunOf = (reports: readonly ProcessReport[], sandboxId: strin
 
 /**
  * The setups that finished for a sandbox the reader already has (on this rail, or the one the shell is in): put away by
- * the rail as they finish, rather than standing as a tile that says "done" beside the sandbox it made.
+ * the main window as they finish (shell/rail/processHousekeeping.ts), rather than standing as a tile that says "done"
+ * beside the sandbox it made.
  */
 export const settledSetups = (reports: readonly ProcessReport[], tiled: ReadonlySet<string>, active: string | undefined): readonly ProcessReport[] =>
     reports.filter(

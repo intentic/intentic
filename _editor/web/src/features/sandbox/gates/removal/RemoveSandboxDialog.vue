@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { SANDBOX_RECOVERY_DAYS as RECOVERY_DAYS, type SandboxSummary } from "@intentic/api-contract";
+import type { SandboxSummary } from "@intentic/api-contract";
 import { sandboxSubdomain } from "@intentic/sandbox-contract/ids/hostnames";
 import { oneLinerFits } from "@intentic/constants";
 import { Button, type CommandOs, Meter, Modal, Notice, toneInk } from "@intentic/ui";
-import { type NoticeModel, noticeFrom, useNow } from "@intentic/ui/async";
+import { type NoticeModel, useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import RunCommand from "../../../../components/RunCommand.vue";
 import StagedProgress from "../../../../components/progress/StagedProgress.vue";
@@ -13,29 +13,12 @@ import type { ProgressStep, ProgressStatus } from "../../../../components/progre
 import { useProgress } from "../../../../components/progress/useProgress";
 import { oneLiner } from "../../../../app/environments/scriptCommand";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevices";
 import { DELETED_PATH } from "../../../../lib/routes/home";
 import { sandboxIdFromToken } from "../../../../models/sandbox/sandboxIdFromToken";
-import { useNotifications } from "../../../../workbench/notifications/notifications";
-import { dismissOperation, useOperation } from "../../../../workbench/operations/operations";
-import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
-import type { MachineDoor } from "../../live/sandboxDoors";
-import {
-    enterStep,
-    expectedMs,
-    finishStep,
-    graceSecondsLeft,
-    latestLine,
-    REMOVAL_GIVE_UP_MS,
-    REMOVAL_GRACE_MS,
-    removalKey,
-    type RemovalProgress,
-    removalSteps,
-    type RemovalStep,
-    startProgress,
-    stepsLeft,
-    stepWeight,
-} from "./removalPlan";
+import { useOperation } from "../../../../workbench/operations/operations";
+import { removalGrace, startRemovalGrace, stopRemovalGrace } from "../../../../models/sandbox/removeSandbox";
+import { graceSecondsLeft, latestLine, REMOVAL_GRACE_MS, removalKey, type RemovalProgress, removalSteps, type RemovalStep, stepWeight } from "./removalPlan";
+import { removalDoorOf, type RemovalSeams, runRemoval } from "./removalRun";
 import RemovalTakes from "./RemovalTakes.vue";
 import { openWorkspacePath } from "../switcherPlace";
 import { useRemovalDoor } from "./useRemovalDoor";
@@ -52,7 +35,9 @@ import { useRemovalDoor } from "./useRemovalDoor";
 // The confirm stays in one place throughout and is held while anything runs ("Removing in 4 s", "Removing…"), so a
 // second press, or a tenth, lands on a button that does nothing. The run itself lives in the operations ledger under the
 // account, not the open sandbox: removing the sandbox on screen switches to another one, and the run must still be
-// there to read. Closing the dialog while it works does not stop it; its end is announced wherever the reader is.
+// there to read. Closing the dialog while it works does not stop it; its end is announced wherever the reader is. The
+// countdown is the window's too (models/sandbox/removeSandbox.ts), and so is the run it starts (removalRun.ts): the
+// dialog can go mid-countdown and the removal still starts when it ends.
 
 const t = useT();
 
@@ -63,15 +48,10 @@ const { target, removeRow } = defineProps<{
     removeRow: (target: SandboxSummary) => Promise<void>;
 }>();
 
-const emit = defineEmits<{
-    close: [];
-    /** Opens the dialog again on this sandbox: a failure announced while it was closed offers the way back. */
-    reopen: [target: SandboxSummary];
-}>();
+const emit = defineEmits<{ close: [] }>();
 
 const sandbox = useSandbox();
 const router = useRouter();
-const { report: notify } = useNotifications();
 
 // The sandbox the dialog DRAWS: the last one it was opened on, kept while it closes so the fade-out shows the moment it
 // closed on rather than flipping back to the question, and kept after, so reopening it on the same sandbox finds the run
@@ -140,27 +120,17 @@ const runProgress = computed(() => run.value?.progress);
 
 // The machine the run deletes on, as it was when the run began: the door is looked up afresh on every open, and a
 // container the run already put away is no longer listed there, so a retry still needs to know where it was.
-const runDoor = ref<MachineDoor | undefined>(undefined);
-const runSlug = ref<string | undefined>(undefined);
-const runMachine = computed(() => runDoor.value?.machineLabel);
+const runDoor = computed(() => removalDoorOf(shown.value?.id));
+const runMachine = computed(() => runDoor.value?.door?.machineLabel);
 
-// THE GRACE: when the press becomes the removal, while that is still ahead.
-const graceEndsAt = ref<number | undefined>(undefined);
-let graceTimer: ReturnType<typeof setTimeout> | undefined;
+// THE GRACE: when the press becomes the removal, while that is still ahead. Kept by the window, not by this dialog.
+const graceEndsAt = computed(() => {
+    const counting = removalGrace.value;
+    return counting !== undefined && counting.id === shown.value?.id ? counting.endsAt : undefined;
+});
 const now = useNow(() => graceEndsAt.value !== undefined, 200);
 const graceSeconds = computed(() => (graceEndsAt.value === undefined ? 0 : graceSecondsLeft(graceEndsAt.value, now.value)));
 const graceShare = computed(() => (graceEndsAt.value === undefined ? 0 : Math.max(0, (graceEndsAt.value - now.value) / REMOVAL_GRACE_MS)));
-const stopGrace = (): void => {
-    clearTimeout(graceTimer);
-    graceTimer = undefined;
-    graceEndsAt.value = undefined;
-};
-// Leaving the shell (the setup page, once the last sandbox is gone) takes this dialog away while a run may still end.
-let mounted = true;
-onUnmounted(() => {
-    mounted = false;
-    stopGrace();
-});
 
 type Phase = `ask` | `grace` | `working` | `failed` | `done`;
 const phase = computed<Phase>(() => {
@@ -177,12 +147,12 @@ const phase = computed<Phase>(() => {
     return state === `done` ? `done` : `ask`;
 });
 
-// A fresh question on every opening: the box that destroys files starts unticked, and no countdown carries over.
+// A fresh question on every opening: the box that destroys files starts unticked. A countdown carries over only to the
+// same sandbox's dialog shown again (removeSandbox.ts drops it for another's).
 watch(
     () => target?.id,
     () => {
         alsoDeleteThere.value = false;
-        stopGrace();
     },
 );
 
@@ -227,122 +197,13 @@ watch(phase, (next) => {
 
 const failedOn = computed(() => (phase.value === `failed` ? runProgress.value?.stage : undefined));
 
-// THE WORK. Every step is safe to ask for twice (removalPlan.ts), so a retry runs what is left and nothing else.
-interface Plan {
-    readonly row: SandboxSummary;
-    readonly steps: readonly RemovalStep[];
-    readonly done: readonly RemovalStep[];
-    readonly door: MachineDoor | undefined;
-    readonly slug: string | undefined;
-}
-
-const deleteThere = async (row: SandboxSummary, door: MachineDoor, slug: string, line: (text: string) => void): Promise<void> => {
-    const doing = t(`sandbox.deviceOps.workingRemove`, { name: row.name });
-    // The machine's card and the Devices tile carry it while the reader looks elsewhere.
-    const endMark = beginDeviceWork({
-        machine: door.machineKey,
-        sandboxes: [row.id],
-        doing,
-        what: t(`sandbox.deviceOps.doingOn`, { doing, machine: door.machineLabel }),
-    });
-    try {
-        // Carried by the door itself where it can (this computer, through the app, from a local window), else by whichever
-        // of the owner's sandboxes reaches that machine. When that is the box being deleted, its daemon dies relaying the
-        // call, so the stream ends instead of answering; that is the removal landing, and only a refusal the device sent
-        // still counts as a failure.
-        await (door.carry?.(slug) ??
-            manageDeviceSandbox(door.hostId, slug, `remove`, {
-                severing: door.severs,
-                at: door.relay === sandbox.activeSandboxId.value ? undefined : door.relay,
-                onLine: line,
-            }));
-    } finally {
-        endMark();
-    }
-};
-
-// One step of a plan: the container out there, or the account row.
-const runStep = async (plan: Plan, step: RemovalStep, line: (text: string) => void): Promise<void> => {
-    if (step === `account`) {
-        await removeRow(plan.row);
-        return;
-    }
-    if (plan.door === undefined || plan.slug === undefined) {
-        throw new Error(t(`sandbox.removeSandbox.machineGone`));
-    }
-    await deleteThere(plan.row, plan.door, plan.slug, line);
-};
-
-// The app's sentence for a step that failed: whose step it was, in the reader's words.
-const failedSentence = (plan: Plan, step: RemovalStep): string => {
-    if (step === `device`) {
-        return t(`sandbox.sandboxSwitcher.couldntDeleteThere`, { machine: plan.door?.machineLabel ?? `` });
-    }
-    return plan.row.tier === `owner`
-        ? t(`sandbox.removeSandbox.couldntRemove`, { name: plan.row.name })
-        : t(`sandbox.removeSandbox.couldntLeave`, { name: plan.row.name });
-};
-
-// How it ended, said once: a receipt with the way to Recently deleted, or (with the dialog shut or on another sandbox)
-// the failure where the reader is, with the way back to the retry.
-const announce = (row: SandboxSummary, outcome: { readonly state: string; readonly failure: NoticeModel | undefined }): void => {
-    const watching = mounted && target?.id === row.id;
-    const ownRow = row.tier === `owner`;
-    if (outcome.state === `done`) {
-        if (watching) {
-            emit(`close`);
-        } else {
-            // Nobody will open a dialog on a row that is gone, so the run is put away here rather than on the next open.
-            dismissOperation(removalKey(row.id));
-        }
-        notify({
-            tone: `done`,
-            title: ownRow ? t(`sandbox.removeSandbox.removed`, { name: row.name }) : t(`sandbox.removeSandbox.left`, { name: row.name }),
-            detail: ownRow ? t(`sandbox.removeSandbox.removedDetail`, { count: RECOVERY_DAYS }, RECOVERY_DAYS) : undefined,
-            actions: ownRow
-                ? [{ label: t(`sandbox.removeSandbox.openDeleted`), run: () => void openWorkspacePath(router, DELETED_PATH) }]
-                : undefined,
-        });
-        return;
-    }
-    if (!watching && outcome.failure !== undefined) {
-        notify({
-            tone: `problem`,
-            title: outcome.failure.title,
-            detail: outcome.failure.detail,
-            actions: [{ label: t(`shell.operations.show`), run: () => emit(`reopen`, row) }],
-        });
-    }
-};
-
-const execute = async (plan: Plan): Promise<void> => {
-    const { row } = plan;
-    runDoor.value = plan.door;
-    runSlug.value = plan.slug;
-    let at: RemovalStep = plan.steps[0] ?? `account`;
-    const left = stepsLeft(plan);
-    const begun = (): RemovalProgress => startProgress(plan.steps, plan.done, Date.now());
-    const outcome = await removal.run({
-        what: row.tier === `owner` ? t(`sandbox.removeSandbox.removing`, { name: row.name }) : t(`sandbox.removeSandbox.leaving`, { name: row.name }),
-        progress: begun(),
-        expectedMs: expectedMs(left),
-        giveUpMs: left.includes(`device`) ? REMOVAL_GIVE_UP_MS : undefined,
-        // Said by announce(), in the reader's own place whether the dialog is open or not.
-        quiet: true,
-        failed: (error) => noticeFrom(error, failedSentence(plan, at)),
-        task: async (report) => {
-            for (const step of left) {
-                at = step;
-                report.progress((previous) => enterStep(previous ?? begun(), step, Date.now()));
-                await runStep(plan, step, report.line);
-                report.progress((previous) => finishStep(previous ?? begun(), step));
-            }
-        },
-    });
-    if (outcome !== undefined) {
-        announce(row, outcome);
-    }
-};
+// THE WORK, the window's (removalRun.ts): every step is safe to ask for twice, so a retry runs what is left. What it
+// reaches beyond the sandbox is taken at the press, so the countdown's end needs nothing of this dialog.
+const seams = (): RemovalSeams => ({
+    removeRow,
+    onScreen: () => sandbox.activeSandboxId.value,
+    openDeleted: () => void openWorkspacePath(router, DELETED_PATH),
+});
 
 // The press: the countdown starts, and only its end starts the work.
 const begin = (): void => {
@@ -350,20 +211,14 @@ const begin = (): void => {
     if (row === undefined || phase.value !== `ask`) {
         return;
     }
-    const door = cleanupDoor.value;
-    const slug = cleanupSlug.value;
-    const steps = plannedSteps.value;
-    graceEndsAt.value = Date.now() + REMOVAL_GRACE_MS;
-    graceTimer = setTimeout(() => {
-        graceTimer = undefined;
-        graceEndsAt.value = undefined;
-        void execute({ row, steps, done: [], door, slug });
-    }, REMOVAL_GRACE_MS);
+    const plan = { row, steps: plannedSteps.value, done: [], door: cleanupDoor.value, slug: cleanupSlug.value };
+    const reach = seams();
+    startRemovalGrace(row.id, REMOVAL_GRACE_MS, () => void runRemoval(plan, reach));
 };
 
 // Taken back inside the grace: nothing happened, so there is nothing to say beyond the dialog going.
 const undo = (): void => {
-    stopGrace();
+    stopRemovalGrace();
     emit(`close`);
 };
 
@@ -376,7 +231,10 @@ const retry = (accountOnly: boolean): void => {
         return;
     }
     const steps = accountOnly ? removalSteps(false) : previous.steps;
-    void execute({ row, steps, done: previous.done, door: cleanupDoor.value ?? runDoor.value, slug: cleanupSlug.value ?? runSlug.value });
+    void runRemoval(
+        { row, steps, done: previous.done, door: cleanupDoor.value ?? runDoor.value?.door, slug: cleanupSlug.value ?? runDoor.value?.slug },
+        seams(),
+    );
 };
 
 // Esc, the mask or the corner's cross: inside the grace it is Undo; while the work runs it only hides the dialog.

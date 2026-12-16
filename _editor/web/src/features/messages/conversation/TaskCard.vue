@@ -7,7 +7,7 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { taskName } from "../../../models/messages/messagesView";
-import { taskKey, useTaskDecision } from "../../../models/messages/useTaskDecision";
+import { useTaskDecision } from "../../../models/messages/useTaskDecision";
 
 // A TASK THE CONTACT HANDED THIS SANDBOX, standing in its conversation at the moment it was asked: what it is called,
 // how it stands, and the conversation it opened here. One waiting for the owner shows its words as the asker wrote them
@@ -17,7 +17,7 @@ import { taskKey, useTaskDecision } from "../../../models/messages/useTaskDecisi
 const props = defineProps<{ task: S2sContactTask; manages: boolean }>();
 
 const t = useT();
-const { deciding, notice, decide } = useTaskDecision();
+const { deciding, notice, decide } = useTaskDecision(() => props.task);
 const held = computed(() => props.task.state === `held`);
 
 const STATES = {
@@ -44,8 +44,8 @@ const STATES = {
         <p class="text-sm font-semibold text-content">{{ taskName(task) ?? t(`sandbox.messages.tasks.aTask`) }}</p>
         <blockquote v-if="held && task.task" class="whitespace-pre-wrap break-words border-l-2 border-line-strong pl-3 text-sm text-content">{{ task.task }}</blockquote>
         <div v-if="held && manages" class="flex flex-wrap items-center justify-end gap-2">
-            <Button :label="t(`sandbox.messages.tasks.decline`)" size="small" tier="quiet" tone="danger" :disabled="deciding !== undefined" data-decline @click="decide(task, false)" />
-            <Button tier="accent" size="small" :label="t(`sandbox.messages.tasks.allow`)" :loading="deciding === taskKey(task)" :disabled="deciding !== undefined" data-allow @click="decide(task, true)">
+            <Button :label="t(`sandbox.messages.tasks.decline`)" size="small" tier="quiet" tone="danger" :disabled="deciding" data-decline @click="decide(false)" />
+            <Button tier="accent" size="small" :label="t(`sandbox.messages.tasks.allow`)" :loading="deciding" :disabled="deciding" data-allow @click="decide(true)">
                 <template #icon><Icon name="check" /></template>
             </Button>
         </div>

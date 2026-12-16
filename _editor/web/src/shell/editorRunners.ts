@@ -1,0 +1,157 @@
+import { type App, onScopeDispose } from "vue";
+import type { Router } from "vue-router";
+import { localFace } from "../app/environments/local";
+import { activeSandboxId } from "../app/storage/activeSandbox";
+import { useAuth } from "../client/auth/useAuth";
+import { useTier } from "../client/sandbox/useTier";
+import { sandboxScopeOf } from "../client/sandbox/scope/useSandboxScope";
+import { startPresentationSync } from "../client/presentation/presentationSync";
+import { HANDOFF_ROUTE } from "../features/auth/handoffSpent";
+import { startFleetNotices } from "../features/agents/board/view/boardNotices";
+import { startQueuedFixes } from "../features/agents/review/queuedFix";
+import { startQueuedAttachments } from "../features/chat/session/chatAttachments";
+import { startQuestionDrafts } from "../features/chat/session/questionDrafts";
+import { startWindowSteps } from "../features/browsers/windowSteps";
+import { startChatQueues } from "../features/chat/session/chatQueues";
+import { startIdleRebuildWatch } from "../features/capabilities/connect/hosts/idleRebuildWatch";
+import { followPhoneWake } from "../features/capabilities/connect/phoneWake";
+import { startLocalModelWatch } from "../features/sandbox/models/localModelWatch";
+import { startVerificationWatch } from "../features/sandbox/models/useAccountVerification";
+import { PEER_DOORS, usePeerConnect } from "../models/sandbox/devices/usePeerConnect";
+import { startChatTabCommands } from "../features/chat/tabs/chatTabCommands";
+import { startRestartWatch } from "../features/sandbox/live/restartWatch";
+import { declareDeviceBatches } from "../features/sandbox/devices/batch/deviceBatchRun";
+import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
+import { startBackgroundDownload } from "../features/sandbox/overview/version/backgroundDownload";
+import { startHandoverWatch } from "../features/sandbox/placement/handoverWatch";
+import { startRememberingSandboxes } from "../features/sandbox/recovery/rememberSandboxes";
+import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";
+import { startQueuedCommits } from "../features/workspace/changes/commit/queuedCommit";
+import { windowRole } from "../lib/windows/windowRole";
+import { startMessageReads } from "../models/messages/messageReads";
+import { startRecordedFailures } from "../models/changes/actionRuns";
+import { startPushVerdicts } from "../models/changes/pushVerdicts";
+import { pushSandboxOf } from "../models/workspace/push/pushOperation";
+import { startSettingUpRelease } from "../models/sandbox/live/settingUp";
+import { startOperationReattach } from "../workbench/operations/operations";
+import { type Runner, startRunners } from "../workbench/runtime/runners";
+import { startBrowserTab } from "./browser-tab/browserTab";
+import { startBrowserAgents } from "./browserAgents";
+import { startNotificationSources } from "./notifications/notificationSources";
+import { startProcessHousekeeping } from "./rail/processHousekeeping";
+import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackgroundLoader";
+
+// EVERY RUNNER THE EDITOR STARTS, with how long it runs (workbench/runtime/runners.ts says what each lifetime is). Work
+// that belongs to no screen is declared here, never started from a component's setup: a component's lifetime is the
+// screen's, and the work would end, or start twice, with it.
+const EDITOR_RUNNERS: readonly Runner[] = [
+    // Every standing fact and open question the app can float, declared once (shell/notifications/notificationSources.ts).
+    { name: `notification-sources`, lifetime: `window`, start: () => startNotificationSources() },
+    // A card in a docked or popped-out chat can be pressed without ever opening the board.
+    { name: `fleet-notices`, lifetime: `window`, start: startFleetNotices },
+    { name: `message-reads`, lifetime: `window`, start: startMessageReads },
+    // What this device remembers of the account's sandboxes, for when the platform cannot list them (features/sandbox/recovery).
+    { name: `remembered-sandboxes`, lifetime: `window`, start: () => startRememberingSandboxes() },
+    { name: `presentation-sync`, lifetime: `window`, start: () => startPresentationSync() },
+    // The browser view tells an agent at work in its window from one that is done by the agent's own turn, which the board
+    // knows and the view can't import; handed across here. Wherever the browser view can be drawn, a popped-out one too.
+    { name: `browser-agents`, lifetime: `window`, start: () => startBrowserAgents() },
+    // A browser window taken over, or pointed at, stays so in whichever editor window draws it next (a Browsers popped
+    // out or docked back), and a take-over ends with the agent's turn whether or not anything draws it.
+    { name: `browser-steps`, lifetime: `window`, start: () => onScopeDispose(startWindowSteps()) },
+    // The chat's commands (next needing you, reopen, close…), whether or not its tab strip is drawn: on a phone, or with
+    // the chat folded away, a chord or the palette still reaches them.
+    { name: `chat-tab-commands`, lifetime: `window`, start: () => startChatTabCommands() },
+    // A popped-out chat has its own open conversations, including the ones with no pane on screen.
+    { name: `chat-queues`, lifetime: `window`, start: () => startChatQueues() },
+    { name: `chat-attachments`, lifetime: `window`, start: () => startQueuedAttachments() },
+    { name: `question-drafts`, lifetime: `window`, start: () => startQuestionDrafts() },
+    // What a finished process of the desktop app leaves to do (the new sandbox's tile, a setup put away), in the main
+    // window whether or not a rail is drawn: below the phone breakpoint, for a guest, signed out, with no sandbox yet.
+    { name: `process-housekeeping`, lifetime: `window`, start: () => startProcessHousekeeping() },
+    // A sandbox set up from a page that closed before its check-in was counted, let go of once the sandbox answers.
+    { name: `setting-up-release`, lifetime: `window`, start: () => startSettingUpRelease((sandboxId) => sandboxScopeOf(sandboxId).reachable.value) },
+
+    // Reads ahead for screens not yet open, so it can't be tied to any one of them. Only where those screens can open: a
+    // popped-out window's links all go to the main window.
+    {
+        name: `background-loader`,
+        lifetime: `session`,
+        start: () => {
+            startBackgroundLoader();
+            onScopeDispose(stopBackgroundLoader);
+        },
+    },
+    // Work started before a reload, or in a window since closed, found again and followed as runs (operations.ts). It
+    // follows the sandbox on screen itself, and the main window is the one that takes a closed window's runs over.
+    { name: `operation-reattach`, lifetime: `session`, start: () => onScopeDispose(startOperationReattach()) },
+    // A batch over one machine's sandboxes runs in the sandbox (features/sandbox/devices/batch/deviceBatchRun.ts): its
+    // family is declared with the session, before the look above, so a reload on any screen follows one still going.
+    { name: `device-batches`, lifetime: `session`, start: () => void declareDeviceBatches() },
+    // Follows the runs that end in this sandbox being replaced: the restart reaches the reader wherever they are, so what
+    // explains it cannot live on the card that started it.
+    { name: `restart-watch`, lifetime: `session`, start: () => startRestartWatch() },
+    // A move of this sandbox to another computer goes quiet at its handover and comes back on the other one (or on the old
+    // one, if it failed): followed from here, since the page that pressed it is gone while the gate draws the move. It
+    // follows the move across the sandbox on screen changing, so it is the session's.
+    { name: `handover-watch`, lifetime: `session`, start: () => startHandoverWatch() },
+    // The browser tab tells what needs the reader, what finished while they were away and whether work is under way, in
+    // its title, its icon and (when they asked for it) a sound. A popped-out window names itself (FloatingSection.vue).
+    { name: `browser-tab`, lifetime: `session`, start: () => startBrowserTab() },
+
+    { name: `phone-wake`, lifetime: `sandbox`, start: () => followPhoneWake({ ...usePeerConnect(PEER_DOORS.phone), canShip: useTier().canShip }) },
+    { name: `idle-rebuild`, lifetime: `sandbox`, start: () => startIdleRebuildWatch() },
+    { name: `local-model`, lifetime: `sandbox`, start: () => startLocalModelWatch() },
+    { name: `account-verification`, lifetime: `sandbox`, start: () => startVerificationWatch() },
+    // Reports a landing's commit message being drafted; the walk-away happens off the Changes panel itself.
+    { name: `drafting-receipts`, lifetime: `sandbox`, start: () => startDraftingReceipts() },
+    // A push's verdict wherever the reader is: a push this window did not send followed as it starts and its refusal
+    // asked about, the ones the sandbox still holds brought back, and a standing verdict settled whichever copy it is about.
+    {
+        name: `push-verdicts`,
+        lifetime: `sandbox`,
+        start: ({ sandboxId }) => {
+            if (sandboxId !== undefined) {
+                startPushVerdicts(pushSandboxOf(sandboxId));
+            }
+        },
+    },
+    // A git action's failure the sandbox still records (a fetch, pull, discard or commit the reader walked away from, then
+    // reloaded), back on its row as the reader arrives.
+    {
+        name: `git-failures`,
+        lifetime: `sandbox`,
+        start: ({ sandboxId }) => {
+            if (sandboxId !== undefined) {
+                startRecordedFailures(sandboxId);
+            }
+        },
+    },
+    // A Commit queued on its message goes when the message lands, wherever the reader has gone since the press.
+    { name: `queued-commits`, lifetime: `sandbox`, start: ({ app }) => startQueuedCommits(app) },
+    // So does a conflict fix pressed mid-turn, once that turn ends; and the review's "Fixing…" comes down with the turn the
+    // fix started, wherever the reader has gone since the press.
+    { name: `queued-fixes`, lifetime: `sandbox`, start: () => startQueuedFixes() },
+    // A sandbox updating itself at a quiet moment counts down where the reader is, so they can stop it, and the silence of
+    // its restart is named as one. The version it left from is that sandbox's, never the next one's.
+    { name: `auto-update-watch`, lifetime: `sandbox`, start: () => startAutoUpdateWatch() },
+    // An update on offer is downloaded now rather than within the machine's next few hours, whether or not anybody opens
+    // the update card, and asked for once across every window of the browser.
+    { name: `update-download`, lifetime: `sandbox`, start: () => startBackgroundDownload() },
+];
+
+// A session, for the runners: someone signed in with a sandbox open, in a window on the workspace (not one on a folder of
+// this computer, which keeps only its file stream: local/LocalRuntime.vue), and not the desktop app's sign-in tab in the
+// reader's own browser, a hand-off that exists to be closed.
+const sessionOpen = (router: Pick<Router, `currentRoute`>): boolean =>
+    useAuth().user.value !== null &&
+    activeSandboxId.value !== undefined &&
+    localFace() === undefined &&
+    router.currentRoute.value.name !== HANDOFF_ROUTE;
+
+/**
+ * Starts every runner of the editor in `app`, each for its lifetime in this window; answers their stop. `router` is the
+ * app's, handed in: the router's own module imports the shell.
+ */
+export const startEditorRunners = (app: App, router: Pick<Router, `currentRoute`>): (() => void) =>
+    startRunners(app, EDITOR_RUNNERS, { role: windowRole, session: () => sessionOpen(router), sandboxId: () => activeSandboxId.value });

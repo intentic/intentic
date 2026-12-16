@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from "vue";
+import { computed, onUnmounted, watch } from "vue";
 import { boxNameOf } from "../../../models/fleet/fleetScope";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { placeConversation } from "./pane/composerControls";
@@ -7,9 +7,9 @@ import { type BoxFleet, otherBoxes, subscribe as watchOtherBoxes } from "../../.
 import { useRunners } from "../../../models/sandbox/devices/useRunners";
 import { runnerTitle } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { Button, SectionHeader } from "@intentic/ui";
-import { moveAgentHere, startAgent } from "../../../models/fleet/agentActions";
+import { startAgent } from "../../../models/fleet/agentActions";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
-import { messageOr } from "@intentic/ui/async";
+import { useMoveHere } from "../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { useFleetAdvice } from "./fleet/fleetAdvice";
 import { draftFleet } from "./fleet/fleetPlacement";
@@ -110,18 +110,13 @@ const startElsewhere = (): void => {
 // A conversation latched to a runner can still come here with its work (the sandbox's runners/move-here.ts): the way on
 // when that runner cannot take its turns any more, rather than a new agent told to pick the work up from this one.
 const movable = computed(() => settled.value && picked.value === undefined && pickedRunner.value !== undefined && supportsRoute(`agents.moveHere`));
-const moveFailure = ref<string | undefined>();
-// Its button locks itself while the press is under way (Button.vue).
-const moveHere = async (): Promise<void> => {
-    moveFailure.value = undefined;
-    try {
-        await moveAgentHere(conversation.conversationId);
-        conversation.runner.value = undefined;
+const { busy: moving, failure, operation, press: moveHere } = useMoveHere(() => conversation);
+const moveFailure = computed(() => failure.value?.detail ?? failure.value?.title);
+watch(() => operation.value?.state, (state) => {
+    if (state === `done`) {
         emit(`selected`);
-    } catch (error) {
-        moveFailure.value = messageOr(error, t(`chat.chatPlacementMenu.moveHereFailed`));
     }
-};
+});
 
 // A pick here is the person's, which no automatic placement moves again (fleetAdvice.ts autoPlacement).
 const place = (at: { box?: string; runner?: string }): void => {
@@ -144,7 +139,7 @@ const place = (at: { box?: string; runner?: string }): void => {
         </div>
         <p class="px-2.5 pb-2 pt-2 text-2xs text-subtle">{{ movable ? t(`chat.chatPlacementMenu.fixedNoteRunner`) : t(`chat.chatPlacementMenu.fixedNote`) }}</p>
         <div class="mx-2.5 mb-1.5 flex flex-wrap gap-1.5">
-            <Button v-if="movable" size="small" tier="accent" :label="t(`chat.chatPlacementMenu.moveHere`)" @click="moveHere">
+            <Button v-if="movable" size="small" tier="accent" :label="t(`chat.chatPlacementMenu.moveHere`)" :loading="moving" :disabled="moving" @click="moveHere()">
                 <template #icon><Icon name="box" /></template>
             </Button>
             <Button size="small" :tier="movable ? `boring` : `accent`" :label="t(`chat.words.newAgent`)" @click="startElsewhere">

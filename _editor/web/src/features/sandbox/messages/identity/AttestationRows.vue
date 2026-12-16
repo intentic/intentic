@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { S2sAttestationRow, S2sClaims } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Button, ConfirmDialog, DisclosureRow, Notice, RowGroup, RowNote } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { useOperations } from "../../../../workbench/operations/operations";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
@@ -65,26 +65,24 @@ const shown = computed((): readonly Shown[] =>
 const opened = ref<string>();
 
 const asking = ref(false);
-const busy = ref<string>();
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
+const removals = useOperations(`messages/remove-attestation`);
+const { busy } = removals;
+const notice = computed(() => removals.all.value.at(-1)?.failure);
 const removing = shallowRef<Shown>();
 const remove = async (): Promise<void> => {
-    const target = removing.value;
-    if (target === undefined || busy.value !== undefined) {
+    const id = removing.value?.row.id;
+    if (id === undefined || busy.value) {
         return;
     }
-    busy.value = target.row.id;
-    notice.value = undefined;
-    try {
-        await api.removeAttestation(target.row.id);
-        await identityChanged();
-        removing.value = undefined;
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.attestations.removeFailed`));
-        removing.value = undefined;
-    } finally {
-        busy.value = undefined;
-    }
+    await removals.run(id, {
+        what: t(`sandbox.messages.attestations.remove`),
+        failed: t(`sandbox.messages.attestations.removeFailed`),
+        task: async () => {
+            await api.removeAttestation(id);
+            await identityChanged();
+        },
+    });
+    removing.value = undefined;
 };
 </script>
 
@@ -117,7 +115,7 @@ const remove = async (): Promise<void> => {
                     <Avatar :size="mark" :name="each.title" v-bind="sandboxAvatar(each.fingerprint, each.address ?? each.title)" />
                 </template>
                 <template #control>
-                    <Button :label="t(`sandbox.messages.attestations.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy !== undefined" @click="removing = each" />
+                    <Button :label="t(`sandbox.messages.attestations.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="removing = each" />
                 </template>
                 <template #below>
                     <div class="flex flex-col gap-1.5">
@@ -139,7 +137,7 @@ const remove = async (): Promise<void> => {
             :confirm-label="t(`sandbox.messages.attestations.remove`)"
             confirm-icon="trash"
             destructive
-            :loading="busy !== undefined"
+            :loading="busy"
             @confirm="remove"
             @cancel="removing = undefined"
         />

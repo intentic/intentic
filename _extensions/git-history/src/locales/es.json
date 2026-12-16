@@ -140,6 +140,8 @@
         "couldntAbort": "No se ha podido abortar: inténtalo en un terminal."
     },
     "usePush": {
+        "pushFinished": "Envío terminado",
+        "pushed": "{branch} enviado",
         "pushing": "Enviando…",
         "pushingBranch": "Enviando {branch}…"
     },

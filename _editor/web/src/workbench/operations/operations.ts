@@ -1,284 +1,110 @@
-import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
-import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef, getCurrentInstance, hasInjectionContext, type MaybeRefOrGetter, onScopeDispose, shallowReactive, toValue, watch } from "vue";
+import type { NoticeModel } from "@intentic/ui/async";
+import { computed, type ComputedRef, getCurrentInstance, hasInjectionContext, type MaybeRefOrGetter, onScopeDispose, toValue, watch } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import type { Expectation, Progress } from "../../components/progress/progress";
+import { reloadOnHotUpdate } from "../../app/hotReload";
+import type { Progress } from "../../components/progress/progress";
 import { useProgress } from "../../components/progress/useProgress";
-import { beginHubWork, injectHubSection } from "../hub/hubWork";
-import { useNotifications } from "../notifications/notifications";
+import { uuid } from "../../lib/uuid";
+import { windowRole } from "../../lib/windows/windowRole";
+import { injectHubSection } from "../hub/hubWork";
+import { forgetQueuedReceipts } from "../notifications/notifications";
+import { type AnyOperationKey, keyText } from "./operationKeys";
+import { ACCOUNT_SCOPE, OperationLedger, placeOf, within } from "./operationLedger";
+import type { Operation, OperationFailure, OperationStart, RunOptions, StartContext } from "./operationRun";
+import { shareLedgerAcrossWindows } from "./operationWindows";
+import type { RecordDoors } from "./operationRecords";
+import { sandboxRecordDoors } from "./recordDoors";
 
 // Keep long-running work by subject key outside views, sharing progress/logs/results across navigation within its originating sandbox.
 // account/ keys use ACCOUNT_SCOPE across sandboxes. Retain outcomes until seen and left; unseen completions raise receipts linking back.
 // Mounted hub views badge their rows while running. expectedMs/giveUpMs feed the shared progress model.
 // At giveUpMs abort the task signal and settle failed with the starter's failure, regardless of later task activity.
+// A key is a string or a typed family's (operationKeys.ts); a start under a busy key does what its BusyMode says, in this
+// window or against a run in another (operationWindows.ts); families that can find their work again are asked to at the
+// session's start (`startOperationReattach`). A run that asks for it (`record`) is backed by the sandbox's record of the
+// work, which a reload, another window and another computer follow under the scopes `findRecordsUnder` declares
+// (operationRecords.ts).
 
-export type OperationState = `running` | `done` | `failed`;
+export { ACCOUNT_SCOPE };
+export { OperationGaveUp } from "./operationRun";
+export type { BusyMode, Operation, OperationFailure, OperationReport, OperationStart, RunOptions } from "./operationRun";
+export { operationKey } from "./operationKeys";
+export type { AnyOperationKey, ReattachContext } from "./operationKeys";
+export { findRecordsUnder } from "./operationRecords";
 
-/** The app's own sentence for a failure, or a view's richer shape that carries one. */
-export type OperationFailure = NoticeModel | { readonly notice: NoticeModel };
-
-export interface Operation<T = unknown, F extends OperationFailure = NoticeModel, P = string> {
-    readonly key: string;
-    /** Present tense, as a hub row says it: "Adding runner omen". */
-    readonly what: string;
-    /** The starter's own word for which of its acts this is, where one subject takes several (a container's verbs). */
-    readonly tag: string | undefined;
-    readonly state: OperationState;
-    /** The work's own output, as it streamed; kept after a failure as the record of how far it got. */
-    readonly lines: readonly string[];
-    /** Where it is now, for work that reports a step (a line, a stage card) rather than, or beside, a log. */
-    readonly progress: P | undefined;
-    readonly value: T | undefined;
-    readonly failure: F | undefined;
-    readonly startedAt: number;
-    readonly endedAt: number | undefined;
-    /** How long it should take, as its starter declared; undefined where nothing can say. */
-    readonly expectedMs: number | undefined;
-    /** When the ledger stops waiting on it and ends it as failed; undefined for work that never gives up by itself. */
-    readonly giveUpMs: number | undefined;
-    /** Start order across the ledger: two runs begun in one millisecond still have a newer one. */
-    readonly order: number;
-}
-
-/** The error a run's `failed` is handed when the ledger gave up on it: its message says after how long. */
-export class OperationGaveUp extends Error {
-    constructor(readonly afterMs: number) {
-        super(t(`shell.operations.gaveUp`, { seconds: Math.round(afterMs / 1000) }));
-    }
-}
-
-interface Entry extends Operation<unknown, OperationFailure, unknown> {
-    readonly sandboxId: string | undefined;
-    /** Somebody has had the outcome on screen; the last of its views to close takes it away. */
-    readonly seen: boolean;
-    /** Put away only by hand (RunOptions.keep). */
-    readonly kept: boolean;
-}
-
-/** What the task is handed to report through, in place of a component's own refs. */
-export interface OperationReport<P = string> {
-    /** Appends one line of the work's own output. */
-    readonly line: (text: string) => void;
-    /** Replaces where it is now, or folds the next step into it. */
-    readonly progress: (next: P | ((previous: P | undefined) => P)) => void;
-    /** The lines heard so far. */
-    readonly lines: () => readonly string[];
-    /** Aborted when the ledger gives up on the run (RunOptions.giveUpMs): work that can stop, stops. */
-    readonly signal: AbortSignal;
-}
-
-export interface RunOptions<T, F extends OperationFailure, P = string> extends Expectation {
-    /** Present tense, for the hub row while it runs and the receipt after: "Adding runner omen". */
-    readonly what: string;
-    readonly tag?: string;
-    /** Where it starts, for progress drawn from the first moment (a stage card on its first step). */
-    readonly progress?: P;
-    /** The app's sentence for a failure (made a notice with the cause as its detail), or a view's own shape. */
-    readonly failed: ((error: unknown, lines: readonly string[]) => F) | (NoticeModel extends F ? string : never);
-    readonly task: (report: OperationReport<P>) => Promise<T>;
-    /** Past tense, for the receipt raised when it ends unwatched: "Runner omen added". Undefined falls back to `what`. */
-    readonly done?: (value: T) => string | undefined;
-    /** No receipt: for work whose end shows itself where the reader is anyway (a list row, the chat). */
-    readonly quiet?: boolean;
-    /** No receipt for this outcome: the work went on somewhere that tells its own end (a move of the page's own sandbox). */
-    readonly quietWhen?: (value: T) => boolean;
-    /**
-     * Kept until put away by hand, even once read: for an answer that can never be asked for again (a minted token,
-     * recovery codes, a link to pass on), which a reader who looked away to fetch a password manager must still find.
-     */
-    readonly keep?: boolean;
-}
-
-// The most of a run's output kept: a build that prints for an hour must not grow a view's memory for an hour.
-const LINES_KEPT = 500;
-
-// Keyed `<sandbox>\0<key>`. Each entry is replaced whole on every change, so a reader tracks the map, not the entry.
-// allow(module-state): work in flight and its outcomes, each stamped with the sandbox it began on, outliving every view
-const entries = shallowReactive(new Map<string, Entry>());
-// How many mounted views watch each scope (a key, and every key under `<key>/`). Not reactive: read only when a run ends.
-const watching = new Map<string, number>();
-let started = 0;
-
-const SEPARATOR = `\u0000`;
-/**
- * The first segment of a key that is the account's rather than a sandbox's (a plan change, an account export): filed
- * once for every sandbox, so billing reached from any of them reads the same move and none of them can start a second.
- */
-export const ACCOUNT_SCOPE = `account`;
-const ACCOUNT_STAMP = `\u0001${ACCOUNT_SCOPE}`;
-const stampOf = (key: string): string | undefined =>
-    key === ACCOUNT_SCOPE || key.startsWith(`${ACCOUNT_SCOPE}/`) ? ACCOUNT_STAMP : activeSandboxId.value;
-const addressOf = (key: string, sandboxId: string | undefined = stampOf(key)): string => `${sandboxId ?? ``}${SEPARATOR}${key}`;
-const within = (scope: string, address: string): boolean => address === scope || address.startsWith(`${scope}/`);
-const watched = (address: string): boolean => [...watching.keys()].some((scope) => within(scope, address));
-
-const noticeOf = (failure: OperationFailure): NoticeModel => (`notice` in failure ? failure.notice : failure);
+// allow(module-state): this window's ledger: work in flight and its outcomes, each stamped with the sandbox it began on, outliving every view
+const ledger = new OperationLedger(uuid());
+shareLedgerAcrossWindows(ledger, windowRole);
+ledger.keepRecords(sandboxRecordDoors);
 
 /** The run behind `key` on the sandbox on screen, running or ended and not yet put away. */
-export const operationAt = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(key: string): Operation<T, F, P> | undefined =>
-    entries.get(addressOf(key)) as Operation<T, F, P> | undefined;
+export const operationAt = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(key: AnyOperationKey<T, F, P>): Operation<T, F, P> | undefined =>
+    ledger.entries.get(placeOf(keyText(key)).address) as Operation<T, F, P> | undefined;
 
 /** Every run under `scope` on the sandbox on screen, oldest first. */
 export const operationsUnder = <T = unknown, F extends OperationFailure = NoticeModel, P = string>(scope: string): readonly Operation<T, F, P>[] => {
-    const address = addressOf(scope);
-    return ([...entries.entries()].filter(([at]) => within(address, at)).map(([, entry]) => entry) as Operation<T, F, P>[]).toSorted(
+    const { address } = placeOf(scope);
+    return ([...ledger.entries.entries()].filter(([at]) => within(address, at)).map(([, entry]) => entry) as Operation<T, F, P>[]).toSorted(
         (a, b) => a.order - b.order,
     );
 };
 
 /** Whether anything under `scope` (the key itself, or any key below `<scope>/`) is running on the sandbox on screen. */
 export const operationRunning = (scope: string): boolean => {
-    const address = addressOf(scope);
-    return [...entries.entries()].some(([at, entry]) => entry.state === `running` && within(address, at));
+    const { address } = placeOf(scope);
+    return [...ledger.entries.entries()].some(([at, entry]) => entry.state === `running` && within(address, at));
 };
 
-/** Puts an ended run's outcome away. A running one stays: the work has not stopped because a notice was closed. */
-export const dismissOperation = (key: string): void => {
-    const address = addressOf(key);
-    if (entries.get(address)?.state !== `running`) {
-        entries.delete(address);
-    }
-};
-
-interface StartContext {
-    /** The hub row to mark while it runs. */
-    readonly hub?: string;
-    /** Takes the reader back to where it was started, offered on the receipt. */
-    readonly back?: () => void;
-}
+/** Puts an ended run's outcome away, in every window. A running one stays: the work has not stopped because a notice was closed. */
+export const dismissOperation = <T, F extends OperationFailure, P>(key: AnyOperationKey<T, F, P>): void => ledger.dismiss(placeOf(keyText(key)).address);
 
 /**
- * Starts `task` under `key` unless a run under that key is already going, in which case it is left alone and this
- * answers undefined. Never throws: a failure is kept as the run's outcome. Answers the ended run.
+ * Starts `options.task` under `key`, unless a run under that key is already going (here or in another window), in which
+ * case it does what `options.busy` says: `refuse` (the default), `queue` or `coalesce`. Never throws: a failure is kept
+ * as the run's outcome. Answers what the start came to (OperationStart), once the run it names has ended.
  */
-export const startOperation = async <T, F extends OperationFailure = NoticeModel, P = string>(
-    key: string,
+export const runOperation = <T, F extends OperationFailure = NoticeModel, P = string>(
+    key: AnyOperationKey<T, F, P>,
     options: RunOptions<T, F, P>,
     context: StartContext = {},
-): Promise<Operation<T, F, P> | undefined> => {
-    const sandboxId = stampOf(key);
-    const address = addressOf(key, sandboxId);
-    if (entries.get(address)?.state === `running`) {
-        return undefined;
-    }
-    started += 1;
-    let entry: Entry = {
-        key,
-        what: options.what,
-        tag: options.tag,
-        state: `running`,
-        lines: [],
-        progress: options.progress,
-        value: undefined,
-        failure: undefined,
-        startedAt: Date.now(),
-        endedAt: undefined,
-        expectedMs: options.expectedMs,
-        giveUpMs: options.giveUpMs,
-        order: started,
-        sandboxId,
-        seen: false,
-        kept: options.keep === true,
-    };
-    entries.set(address, entry);
-    // Writes land only while this run is still the one filed there; one put away by a test seam writes nowhere.
-    const update = (patch: Partial<Entry>): void => {
-        if (entry.state !== `running`) {
-            return;
-        }
-        const current = entries.get(address) === entry;
-        entry = { ...entry, ...patch };
-        if (current) {
-            entries.set(address, entry);
-        }
-    };
-    const abort = new AbortController();
-    const report: OperationReport<P> = {
-        line: (text) => update({ lines: [...entry.lines, text].slice(-LINES_KEPT) }),
-        progress: (next) =>
-            update({ progress: typeof next === `function` ? (next as (previous: P | undefined) => P)(entry.progress as P | undefined) : next }),
-        lines: () => entry.lines,
-        signal: abort.signal,
-    };
-    const unmark = context.hub === undefined ? undefined : beginHubWork(context.hub, options.what);
-    const settle = (patch: Partial<Entry>): Operation<T, F, P> => {
-        const seen = watched(address);
-        update({ ...patch, endedAt: Date.now(), seen });
-        if (!seen && options.quiet !== true) {
-            announce(entry, options, context.back);
-        }
-        return entry as Operation<T, F, P>;
-    };
-    // The give-up races the task: whichever ends first is the run's outcome, and the other is never heard.
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    const givenUp =
-        options.giveUpMs === undefined
-            ? undefined
-            : new Promise<never>((_, reject) => {
-                  const after = options.giveUpMs ?? 0;
-                  deadline = setTimeout(() => {
-                      const error = new OperationGaveUp(after);
-                      abort.abort(error);
-                      reject(error);
-                  }, after);
-              });
-    try {
-        const value = await (givenUp === undefined ? options.task(report) : Promise.race([options.task(report), givenUp]));
-        return settle({ state: `done`, value });
-    } catch (error) {
-        const failure = typeof options.failed === `string` ? noticeFrom(error, options.failed) : options.failed(error, entry.lines);
-        return settle({ state: `failed`, failure });
-    } finally {
-        clearTimeout(deadline);
-        unmark?.();
-    }
-};
+): Promise<OperationStart<T, F, P>> => ledger.start(placeOf(keyText(key)), options, context, (started) => started);
 
-// A receipt for work that ended with nobody watching: the reader learns it ended wherever they are, with a way back.
-const announce = <T, F extends OperationFailure, P>(entry: Entry, options: RunOptions<T, F, P>, back: (() => void) | undefined): void => {
-    const actions = back === undefined ? undefined : [{ label: t(`shell.operations.show`), run: back }];
-    if (entry.state === `failed` && entry.failure !== undefined) {
-        const notice = noticeOf(entry.failure);
-        useNotifications().report({ tone: `problem`, title: notice.title, detail: notice.detail, actions });
-        return;
-    }
-    const value = entry.value as T;
-    if (options.quietWhen?.(value) === true) {
-        return;
-    }
-    const said = typeof value === `string` && value !== `` ? value : undefined;
-    const title = options.done?.(value);
-    useNotifications().report({
-        tone: `done`,
-        title: title ?? t(`shell.operations.finished`, { what: entry.what }),
-        detail: title === undefined ? said : undefined,
-        actions,
-    });
-};
+/**
+ * runOperation as it answered before busy modes: the ended run, or undefined when it was refused. Answered in the
+ * microtask the run is filed as ended in, as runOperation is.
+ */
+export const startOperation = <T, F extends OperationFailure = NoticeModel, P = string>(
+    key: AnyOperationKey<T, F, P>,
+    options: RunOptions<T, F, P>,
+    context: StartContext = {},
+): Promise<Operation<T, F, P> | undefined> =>
+    ledger.start(placeOf(keyText(key)), options, context, (started) => (started.kind === `refused` ? undefined : started.run));
 
-// A view comes onto the screen over `address`: what already ended there is now seen.
-const watchAddress = (address: string): void => {
-    watching.set(address, (watching.get(address) ?? 0) + 1);
-    for (const [at, entry] of entries) {
-        if (within(address, at) && entry.state !== `running` && !entry.seen) {
-            entries.set(at, { ...entry, seen: true });
-        }
-    }
-};
-
-// A view leaves: once nobody watches a scope, the outcomes read there are put away. Running work stays, unseen ones too.
-const unwatch = (address: string): void => {
-    const left = (watching.get(address) ?? 1) - 1;
-    if (left > 0) {
-        watching.set(address, left);
-        return;
-    }
-    watching.delete(address);
-    for (const [at, entry] of entries) {
-        if (within(address, at) && entry.state !== `running` && entry.seen && !entry.kept && !watched(at)) {
-            entries.delete(at);
-        }
-    }
+/**
+ * Asks every family that can find its work again (operationKey's `reattach`) what still goes in the sandbox on screen,
+ * now and each time another comes on screen, and files what it follows as runs: work started before a reload, or in a
+ * window since closed, is busy here again. The sandbox's records under the declared scopes are followed as they are
+ * claimed, too, so work started on another computer is busy here while it runs. For the session's one runner; answers
+ * its stop.
+ */
+export const startOperationReattach = (): (() => void) => {
+    let look: AbortController | undefined;
+    const stop = watch(
+        activeSandboxId,
+        (sandboxId) => {
+            look?.abort();
+            look = new AbortController();
+            if (sandboxId !== undefined) {
+                void ledger.reattach(sandboxId, look.signal);
+                void ledger.followRecords(sandboxId, look.signal);
+            }
+        },
+        { immediate: true },
+    );
+    return () => {
+        stop();
+        look?.abort();
+    };
 };
 
 // The app's router as the component's app holds it, read rather than imported: this ledger is workbench and knows no
@@ -296,7 +122,10 @@ export interface Operations<T, F extends OperationFailure, P = string> {
     readonly all: ComputedRef<readonly Operation<T, F, P>[]>;
     /** Whether anything under the scope runs: one flow at a time is the usual rule on one subject. */
     readonly busy: ComputedRef<boolean>;
+    /** Starts under `<scope>/<sub>`; the ended run, or undefined when refused (`start` says more). */
     readonly run: (sub: string | undefined, options: RunOptions<T, F, P>) => Promise<Operation<T, F, P> | undefined>;
+    /** Starts under `<scope>/<sub>`, answering what the start came to (runOperation). */
+    readonly start: (sub: string | undefined, options: RunOptions<T, F, P>) => Promise<OperationStart<T, F, P>>;
     readonly dismiss: (sub?: string) => void;
 }
 
@@ -305,38 +134,35 @@ export interface Operations<T, F extends OperationFailure, P = string> {
  * container). Watching the scope for as long as the view is mounted is what makes an outcome ended in its absence
  * wait for it, and one read in its presence go with it.
  */
-export const useOperations = <T = void, F extends OperationFailure = NoticeModel, P = string>(
-    scope: MaybeRefOrGetter<string>,
-): Operations<T, F, P> => {
+export const useOperations = <T = void, F extends OperationFailure = NoticeModel, P = string>(scope: MaybeRefOrGetter<string>): Operations<T, F, P> => {
     const hub = hasInjectionContext() ? injectHubSection() : undefined;
     const router = routerOf();
     const keyOf = (sub: string | undefined): string => (sub === undefined ? toValue(scope) : `${toValue(scope)}/${sub}`);
+    const contextOf = (): StartContext => {
+        const from = router?.currentRoute.value.fullPath;
+        return { hub: hub?.value, back: router === undefined || from === undefined ? undefined : () => void router.push(from) };
+    };
 
     // Moves with the scope (another device's page reusing this component) and with the sandbox on screen.
-    const address = computed(() => addressOf(toValue(scope)));
+    const address = computed(() => placeOf(toValue(scope)).address);
     watch(
         address,
         (next, previous) => {
             if (previous !== undefined) {
-                unwatch(previous);
+                ledger.unwatch(previous);
             }
-            watchAddress(next);
+            ledger.watch(next);
         },
         { immediate: true },
     );
-    onScopeDispose(() => unwatch(address.value));
+    onScopeDispose(() => ledger.unwatch(address.value));
 
     return {
         at: (sub) => operationAt<T, F, P>(keyOf(sub)),
         all: computed(() => operationsUnder<T, F, P>(toValue(scope))),
         busy: computed(() => operationRunning(toValue(scope))),
-        run: (sub, options) => {
-            const from = router?.currentRoute.value.fullPath;
-            return startOperation(keyOf(sub), options, {
-                hub: hub?.value,
-                back: router === undefined || from === undefined ? undefined : () => void router.push(from),
-            });
-        },
+        run: (sub, options) => startOperation(keyOf(sub), options, contextOf()),
+        start: (sub, options) => runOperation(keyOf(sub), options, contextOf()),
         dismiss: (sub) => dismissOperation(keyOf(sub)),
     };
 };
@@ -369,15 +195,16 @@ export interface OperationView<T, F extends OperationFailure, P = string> {
     readonly failure: ComputedRef<F | undefined>;
     /** The answer of a run that ended well, until it is put away. */
     readonly value: ComputedRef<T | undefined>;
+    /** Starts the run; the ended run, or undefined when refused (`start` says more). */
     readonly run: (options: RunOptions<T, F, P>) => Promise<Operation<T, F, P> | undefined>;
+    /** Starts the run, answering what the start came to (runOperation). */
+    readonly start: (options: RunOptions<T, F, P>) => Promise<OperationStart<T, F, P>>;
     readonly dismiss: () => void;
 }
 
 /** A view's door to the one run behind `key`: `useAsyncAction`'s busy-and-notice, kept beyond the view. */
-export const useOperation = <T = void, F extends OperationFailure = NoticeModel, P = string>(
-    key: MaybeRefOrGetter<string>,
-): OperationView<T, F, P> => {
-    const family = useOperations<T, F, P>(key);
+export const useOperation = <T = void, F extends OperationFailure = NoticeModel, P = string>(key: MaybeRefOrGetter<AnyOperationKey<T, F, P>>): OperationView<T, F, P> => {
+    const family = useOperations<T, F, P>(() => keyText(toValue(key)));
     const operation = computed(() => family.at());
     return {
         operation,
@@ -388,12 +215,20 @@ export const useOperation = <T = void, F extends OperationFailure = NoticeModel,
         failure: computed(() => operation.value?.failure),
         value: computed(() => (operation.value?.state === `done` ? operation.value.value : undefined)),
         run: (options) => family.run(undefined, options),
+        start: (options) => family.start(undefined, options),
         dismiss: () => family.dismiss(),
     };
 };
 
 /** Test seam: the ledger is module state, and a run left in it would follow one test into the next. */
 export const forgetOperations = (): void => {
-    entries.clear();
-    watching.clear();
+    ledger.forget();
+    ledger.keepRecords(sandboxRecordDoors);
+    forgetQueuedReceipts();
 };
+
+/** Test seam: a suite's stand-in for the sandboxes' record doors (recordDoors.ts), until `forgetOperations`. */
+export const keepOperationRecords = (doors: RecordDoors): void => ledger.keepRecords(doors);
+
+// One ledger per window: a hot update must not leave a second one talking to the other windows beside the first.
+reloadOnHotUpdate(import.meta.url, import.meta.hot);

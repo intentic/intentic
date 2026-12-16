@@ -70,6 +70,9 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "git-backup": [`git.backup`],
     // A standing yes written by a card or taken back, outside any need's answer: only the Allowed list reads them.
     grants: [`needs.grants`],
+    // A step promised for later that the sandbox holds moved (the `intents` domain): a commit queued on its message, a
+    // conflict fix queued on a turn, each pressed, taken back, made or ended.
+    intents: [`git.queuedCommits`, `agents.queuedFixes`],
     // Local model weights moving: a download's bytes and its end (the `local-models` domain).
     "local-model-fit": [`endpoints.localModelFit`],
     "loop-designs": [`loops.designs`],
@@ -150,6 +153,9 @@ export const HOSTED_PLAN = family(`hosted-plan`);
 export const SANDBOX_TRASH = family(`sandbox-trash`);
 // The organisations the account is in, with its role in each: the account's access map draws them beside the account.
 export const ACCOUNT_ORGS = family(`account-orgs`);
+// Settings ▸ Organisation's own reads: the organisations the account is in, whole, and one of them in detail by its id.
+export const ORG_LIST = family(`org-list`);
+export const ORG_DETAIL = family(`org-detail`);
 
 // ---- sandbox surfaces ----
 

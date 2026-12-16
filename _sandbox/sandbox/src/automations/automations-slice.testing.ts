@@ -1,19 +1,27 @@
 import { type ArchivedConversation, liveThread, type ThreadSession, type ThreadSessionsStore } from "../sessions/thread-sessions.js";
 import type { AutomationsSlice } from "./automations-slice.js";
-import { announcingSaves, type AutomationRecord, type AutomationsStore, switchedTo } from "./automations-store.js";
+import { announcingSaves, type AutomationRecord, automationRevision, type AutomationsStore, manifestEntry, switchedTo } from "./automations-store.js";
+import { holdsAt } from "../store/record-revision.js";
 
 // The automations slice as route suites stand it up (harness/route-services.testing.ts). Not part of the build.
 
 // An in-memory automations store so the fire route is testable without the fs.
 export const memoryAutomationsStore = (initial: AutomationRecord[] = []): AutomationsStore => {
     let automations = [...initial];
+    const upsertAt = async (automation: Automation, base: string | undefined): Promise<string> => {
+        const current = automations.find((existing) => existing.id === automation.id);
+        holdsAt(current === undefined ? undefined : manifestEntry(current), base);
+        const written = switchedTo(automation, automation.enabled);
+        automations = [...automations.filter((existing) => existing.id !== automation.id), { ...written, runs: current?.runs ?? [] }];
+        return automationRevision(written);
+    };
     return announcingSaves({
         list: async () => automations,
         get: async (id) => automations.find((automation) => automation.id === id),
         upsert: async (automation) => {
-            const runs = automations.find((existing) => existing.id === automation.id)?.runs ?? [];
-            automations = [...automations.filter((existing) => existing.id !== automation.id), { ...switchedTo(automation, automation.enabled), runs }];
+            await upsertAt(automation, undefined);
         },
+        upsertAt,
         setEnabled: async (id, enabled, quarantined) => {
             const existing = automations.find((automation) => automation.id === id);
             if (existing === undefined) {

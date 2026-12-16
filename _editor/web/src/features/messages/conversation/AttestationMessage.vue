@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import type { S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, Notice } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref } from "vue";
 import { useTier } from "../../../client/sandbox/useTier";
 import ClaimsList from "../../../parts/messages/ClaimsList.vue";
 import { carriedFrom, vouchFacts } from "../../../models/messages/attestations";
-import { useMessagesApi } from "../../../models/messages/messagesApi";
-import { identityChanged, useAttestations } from "../../../models/messages/useMessages";
+import { useAcceptAttestation } from "../../../models/messages/messageWrites";
+import { useAttestations } from "../../../models/messages/useMessages";
 import VouchForm from "../contacts/VouchForm.vue";
 
 // AN ATTESTATION IN A THREAD, inside its message: what a request asks to be vouched for, or what a vouch says and until
@@ -20,7 +19,6 @@ import VouchForm from "../contacts/VouchForm.vue";
 const props = defineProps<{ message: S2sThreadMessage; contactName: string }>();
 
 const t = useT();
-const api = useMessagesApi();
 const { canShip } = useTier();
 const { attestations } = useAttestations(computed(() => canShip.value && props.message.kind === `attestation.issued` && props.message.direction === `in`));
 
@@ -30,23 +28,7 @@ const received = computed(() => props.message.direction === `in` && canShip.valu
 const carried = computed(() => carriedFrom(attestations.value, props.message.id));
 
 const vouching = ref(false);
-const adding = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
-const add = async (): Promise<void> => {
-    if (adding.value) {
-        return;
-    }
-    adding.value = true;
-    notice.value = undefined;
-    try {
-        await api.acceptAttestation(props.message.id);
-        await identityChanged();
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.attestations.addFailed`));
-    } finally {
-        adding.value = false;
-    }
-};
+const { add, adding, notice } = useAcceptAttestation(() => props.message.id);
 </script>
 
 <template>

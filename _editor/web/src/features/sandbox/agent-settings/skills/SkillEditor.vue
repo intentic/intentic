@@ -167,7 +167,7 @@ const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;
                 autocomplete="off"
                 :aria-describedby="describedBy(`name`)"
                 :aria-invalid="shown(`name`) !== undefined"
-                :disabled="disabled"
+                :disabled="disabled || saving"
                 class="ui-field-box mt-1 w-full max-w-80 font-mono"
                 :class="shown(`name`) === undefined ? `` : `ui-field-error-box`"
                 @input="onName"
@@ -237,7 +237,7 @@ const PROBLEM = `flex items-center gap-1.5 text-xs text-danger`;
             <span class="ml-auto min-w-0 text-2xs" :class="error === undefined ? `text-subtle` : `text-danger`">
                 {{ error ?? (skill !== undefined && dirty ? t(`ui.markdownDocument.notSavedYet`) : ``) }}
             </span>
-            <Button size="small" tier="quiet" :label="t(`ui.action.cancel`)" @click="emit(`cancel`)" />
+            <Button size="small" tier="quiet" :disabled="saving" :label="t(`ui.action.cancel`)" @click="emit(`cancel`)" />
             <Button
                 tier="accent"
                 size="small"

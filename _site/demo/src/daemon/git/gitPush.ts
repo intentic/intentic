@@ -1,7 +1,10 @@
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitPushes } from "@intentic/sandbox-contract/schemas/git/git-pushes";
+import type { GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import type { GitActionResult, GitPublishFileResult } from "@intentic/sandbox-contract/schemas/git/git-history";
 import { REMOTE_REPOS, writeFile } from "../../fixture/workspace";
 import { checkpoint } from "./checkpoints";
+import { gitView, viewKey } from "./gitView";
 import { addCommit, graphOf, isAncestor, moveHead, onlyIn, REMOTE, refsMoved, type Repo, tipOf } from "./gitGraph";
 import { replay } from "./gitRewrite";
 
@@ -77,7 +80,11 @@ export const pull = async (id: string): Promise<GitActionResult> => {
     return { ok: true } as const;
 };
 
+// Each copy's pushes are its own, as the daemon keeps a set per view: keyed by the copy, then the repository, with the
+// copy each was pushed from for `git.pushes`.
+const runKey = (id: string): string => `${viewKey()}\0${id}`;
 const runs = new Map<string, PushRun>();
+const pushedFrom = new Map<string, GitView | undefined>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 const idle = (repo: string): PushRun => ({ status: `idle`, repo, command: ``, output: `` });
@@ -108,48 +115,59 @@ const settle = (repo: Repo, branch: string, running: PushRun): PushRun => {
 
 const refused = (id: string, reason: string): PushRun => {
     const now = Date.now();
-    return { status: `error`, repo: id, command: `git push`, startedAt: now, finishedAt: now, output: ``, reason };
+    return { status: `error`, repo: id, command: `git push`, startedAt: now, finishedAt: now, output: ``, reason, sentBy: `push` };
 };
 
 /** POST /git/{repo}/push: starts the run and answers at once; a second start while one runs joins it. */
 export const startPush = (id: string, branch: string | undefined) => {
     const repo = graphOf(id);
-    if (runs.get(id)?.status === `running`) {
+    const key = runKey(id);
+    if (runs.get(key)?.status === `running`) {
         return { ok: true } as const;
     }
+    pushedFrom.set(key, gitView());
     const name = branch ?? repo.head.branch;
     if (name === undefined || !repo.branches.has(name)) {
-        runs.set(id, refused(id, name === undefined ? `no branch checked out` : `${name} is not a local branch`));
+        runs.set(key, refused(id, name === undefined ? `no branch checked out` : `${name} is not a local branch`));
         return { ok: true } as const;
     }
     if (!repo.hasRemote) {
-        runs.set(id, refused(id, `no remote configured`));
+        runs.set(key, refused(id, `no remote configured`));
         return { ok: true } as const;
     }
     const command = `git push ${repo.upstreams.has(name) ? `` : `-u `}${REMOTE} ${name}`;
-    const running: PushRun = { status: `running`, repo: id, command, startedAt: Date.now(), output: `` };
-    runs.set(id, running);
+    const running: PushRun = { status: `running`, repo: id, command, startedAt: Date.now(), output: ``, sentBy: `push` };
+    runs.set(key, running);
     timers.set(
-        id,
+        key,
         setTimeout(() => {
-            timers.delete(id);
-            runs.set(id, settle(repo, name, running));
+            timers.delete(key);
+            runs.set(key, settle(repo, name, running));
             refsMoved(id);
         }, PUSH_MS),
     );
     return { ok: true } as const;
 };
 
-export const pushState = (id: string): PushRun => runs.get(id) ?? idle(id);
+export const pushState = (id: string): PushRun => runs.get(runKey(id)) ?? idle(id);
+
+/** Every copy's last push of each repository, running or settled (`git.pushes`); none before the first. */
+export const everyPush = (): GitPushes => ({
+    pushes: [...runs].map(([key, run]) => {
+        const view = pushedFrom.get(key);
+        return view === undefined ? { run } : { view, run };
+    }),
+});
 
 /** Stops a push still going; nothing reaches the remote. A settled one is left as it settled. */
 export const cancelPush = (id: string) => {
-    const timer = timers.get(id);
-    const running = runs.get(id);
+    const key = runKey(id);
+    const timer = timers.get(key);
+    const running = runs.get(key);
     if (timer !== undefined && running !== undefined) {
         clearTimeout(timer);
-        timers.delete(id);
-        runs.set(id, { ...running, status: `cancelled`, finishedAt: Date.now() });
+        timers.delete(key);
+        runs.set(key, { ...running, status: `cancelled`, finishedAt: Date.now() });
     }
     return { ok: true } as const;
 };

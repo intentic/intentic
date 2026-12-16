@@ -8,9 +8,6 @@ import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "./client/auth/useAuth";
 import { HANDOFF_ROUTE } from "./features/auth/handoffSpent";
 import { useSandbox } from "./client/sandbox/useSandbox";
-import { startNotificationSources } from "./shell/notifications/notificationSources";
-import { startRememberingSandboxes } from "./features/sandbox/recovery/rememberSandboxes";
-import { startPresentationSync } from "./client/presentation/presentationSync";
 import NotificationHost from "./workbench/notifications/NotificationHost.vue";
 import SignInWall from "./features/sandbox/gates/SignInWall.vue";
 import SignInDialog from "./features/auth/SignInDialog.vue";
@@ -33,12 +30,6 @@ const local = localFace() !== undefined;
 // runtime mounted there opened the sandbox's event stream, its queries and a chat panel in it, restored tabs included.
 const route = useRoute();
 const workspaceTab = computed(() => route.name !== HANDOFF_ROUTE);
-
-/* Every standing fact and open question the app can float, declared once from the root (composables/notificationSources.ts). */
-startNotificationSources();
-// What this device remembers of the account's sandboxes, for when the platform cannot list them (features/sandbox/recovery).
-startRememberingSandboxes();
-startPresentationSync();
 
 // The desktop app's workspace asks for a sign-in in a dialog over the view rather than on /login (features/auth/signInDialog.ts).
 const signsInInPlace = desktopWorkspace();

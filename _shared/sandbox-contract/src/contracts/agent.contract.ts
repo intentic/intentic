@@ -30,6 +30,7 @@ import {
     StopTurnSchema,
 } from "../schemas/providers/plan-limits.js";
 import { ChooseHandoffSchema } from "../schemas/providers/handoff.js";
+import { QuestionDraftReadSchema, QuestionDraftStateSchema, QuestionDraftWriteSchema } from "../schemas/composer-drafts.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // A turn executes as a detached daemon-side run. `run` starts it, or says the message into the running turn, or queues it
@@ -60,6 +61,26 @@ export const agentContract = {
         .meta({ floor: "viewer", guest: true, stream: true, control: "read" })
         .input(AttachTurnSchema)
         .output(streamOf(AttachFrameSchema)),
+    questionDraft: procedure
+        .route({
+            method: "GET",
+            path: "/agent/question-draft",
+            summary: "Read your partial answer to a pending question",
+            description: "Only you can read your picks, words and files. The answer disappears when the question settles.",
+        })
+        .meta({ floor: "collaborator", guest: true, control: "editor" })
+        .input(QuestionDraftReadSchema)
+        .output(QuestionDraftStateSchema),
+    writeQuestionDraft: procedure
+        .route({
+            method: "POST",
+            path: "/agent/question-draft",
+            summary: "Keep your partial answer to a pending question",
+            description: "Shares your draft across your devices without submitting it. A stale write returns the newer answer with conflict set.",
+        })
+        .meta({ floor: "collaborator", guest: true, control: "editor" })
+        .input(QuestionDraftWriteSchema)
+        .output(QuestionDraftStateSchema),
     reply: procedure
         .route({
             method: "POST",

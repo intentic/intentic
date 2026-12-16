@@ -15,7 +15,7 @@ import type { OrpcContext } from "../app-env.js";
 import { testConfig } from "../env.config.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { createAutomationsRoutes } from "./automations.routes.js";
-import { fileAutomationsStore } from "./automations-store.js";
+import { automationRevision, fileAutomationsStore } from "./automations-store.js";
 import { installWatchKinds } from "./watch/watch-kinds.testing.js";
 
 // Run now's REFUSALS, which are the half a by-hand fire can get wrong without anyone noticing: the fire it
@@ -347,4 +347,52 @@ test("an automation that listens for messages only ever starts an agent", async 
     await expect(
         call(routes.upsert, { ...automation("chat", { kind: "listener", provider: "ci" }), target: { kind: "notify" } }, { context }),
     ).rejects.toThrow(/can only start an agent/);
+});
+
+// Every setting on an automation's page saves it whole (sandbox-contract schemas/revisions.ts): a save names the revision
+// the list gave, and an automation that moved since (another window's edit, the sandbox switching it off for failing) is
+// refused with how it now stands, nothing written. A save naming none is taken as every save before revisions was.
+describe("a save made from the revision the list gave", () => {
+    const nightly = automation("nightly", { kind: "schedule", cron: "0 3 * * *" });
+    const listed = async (routes: ReturnType<typeof createAutomationsRoutes>) =>
+        (await call(routes.list, undefined, { context })).automations.find((entry) => entry.id === "nightly");
+
+    test("is written, and answers the revision the list then reads", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, nightly, { context });
+        const read = await listed(routes);
+        const saved = await call(routes.upsert, { ...nightly, prompt: "sweep twice", revision: read?.revision }, { context });
+        expect(saved).toEqual({ ok: true, revision: (await listed(routes))?.revision });
+        expect(saved.revision).not.toBe(read?.revision);
+        expect((await services.automations.get("nightly"))?.prompt).toBe("sweep twice");
+    });
+
+    test("is refused with the automation as it stands once the sandbox switched it off, and keeps it off", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, nightly, { context });
+        const read = await listed(routes);
+        const mark = { at: 1, failures: 3 };
+        await services.automations.setEnabled("nightly", false, mark);
+        const stale = await call(routes.upsert, { ...nightly, prompt: "sweep twice", revision: read?.revision }, { context }).catch((error: unknown) => error);
+        expect(stale).toMatchObject({
+            status: 409,
+            data: { reason: "stale", current: { ...nightly, enabled: false, quarantined: mark, revision: (await listed(routes))?.revision } },
+        });
+        const kept = await services.automations.get("nightly");
+        expect(kept).toMatchObject({ prompt: nightly.prompt, enabled: false, quarantined: mark });
+        // Its runs are no part of it: a run landing moves no revision, so it never refuses a save.
+        await services.automations.recordRun("nightly", { at: 2, outcome: "skipped" });
+        expect((await listed(routes))?.revision).toBe(automationRevision(kept ?? nightly));
+    });
+
+    test("naming none writes it whole over whatever it holds, as a save always did", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, nightly, { context });
+        await services.automations.setEnabled("nightly", false);
+        await call(routes.upsert, { ...nightly, prompt: "sweep twice" }, { context });
+        expect(await services.automations.get("nightly")).toMatchObject({ prompt: "sweep twice", enabled: true });
+    });
 });

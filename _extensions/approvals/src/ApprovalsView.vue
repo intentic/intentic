@@ -39,11 +39,12 @@ import { countdownWords, limitOf, postsATitle } from "./postText";
 import PostText from "./PostText.vue";
 import ScheduleControl from "./ScheduleControl.vue";
 import { approveWithPasskey, passkeyCosignOf } from "./passkeyApprove";
+import { BULK, headlineOf as headline, startBulk } from "./writes/bulkRun";
 import { useApprovals } from "./useApprovals";
 import { useHeldWakes, waitingOf } from "./useHeldWakes";
 import { useHookRequests, waitingHooksOf } from "./useHookRequests";
 import { usePlatformCatalog } from "./usePlatformCatalog";
-import { usePostEdit } from "./usePostEdit";
+import { usePostEdit } from "./writes/usePostEdit";
 import { t } from "./i18n.js";
 
 // Where an empty queue points: what agents ask while they work is answered on the board, from each agent's card.
@@ -53,7 +54,7 @@ const agentsLink = appLink(host().href(host().links.agents()), () => host().navi
 // instant: it starts a one-minute hold with a live countdown and a way to call it back. Sections are ordered by what's
 // owed: broken, needs review, about to happen, scheduled, done.
 
-const { approvals, invalid, loaded, save, remove } = useApprovals();
+const { approvals, invalid, loaded, save, remove, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
 const { hookSets, ledgerUnreadable, error: hooksError, approve: approveHooks, dismiss: dismissHooks } = useHookRequests();
 // The list queries know they failed and nothing else; this page knows what the user came for. A queue that never
@@ -263,15 +264,17 @@ const patch = <T extends ApprovalSummary>(item: T, changes: Partial<T>): Promise
         await save.mutateAsync({ ...item, ...changes });
     }, t(`approvalsView.couldntUpdateIt`));
 
-// One post editable at a time, saved as typed (usePostEdit.ts): a second open field is a second thing to track, and the
-// row shouldn't need a Save button.
-const edit = usePostEdit(async (post, changes) => void (await save.mutateAsync({ ...post, ...changes })));
+// One post editable at a time, saved as typed (writes/usePostEdit.ts): a second open field is a second thing to track, and the
+// row shouldn't need a Save button. The words and their write are the window's, so leaving the page loses neither.
+const edit = usePostEdit(reread);
 
-// Flushes pending keystrokes before acting, so approving right after a fix doesn't publish the pre-edit text.
+// Flushes pending keystrokes before acting, so approving right after a fix doesn't publish the pre-edit text; words the
+// daemon refused stop it, said beside them (`edit.refusal`).
 const settled = (act: () => Promise<unknown>): Promise<void> =>
     run(async () => {
-        await edit.flush();
-        await act();
+        if (await edit.flush()) {
+            await act();
+        }
     }, t(`approvalsView.couldntUpdateIt`));
 
 // (2026-11-28) A passkey's yes, its assertion posted with it (passkeyApprove.ts); the only one an item requiring it gets.
@@ -283,17 +286,16 @@ const approve = (item: ApprovalSummary): Promise<void> =>
 // Approve-all skips an item that requires a passkey: it waits for its own press.
 const approvableAll = computed(() => needsReview.value.filter((item) => passkeyCosignOf(item) !== `required`));
 
-// Snapshots the list before looping: each approval removes a row from `needsReview`, which would shrink underneath a
-// live read.
-const approveAll = (): Promise<void> => {
-    const queue = approvableAll.value;
+// The two bulk presses are one run of the window's ledger (writes/bulkRun.ts), not a loop in this page: they go on, and say how
+// they ended, after the reader has gone. Each takes a snapshot, since every write moves a row out of the list it came from.
+const bulk = host().operations.use(BULK());
+const bulkNotice = computed<NoticeModel | undefined>(() => {
+    const failure = bulk.failure.value;
+    return failure === undefined ? undefined : { tone: `danger`, title: failure.title, detail: failure.detail };
+});
+const approveAll = (): void => {
     approvingAll.value = false;
-    return run(async () => {
-        await edit.flush();
-        for (const item of queue) {
-            await save.mutateAsync({ ...item, status: `approved` });
-        }
-    }, t(`approvalsView.couldntApproveEverything`));
+    void startBulk(`approve`, approvableAll.value, reread);
 };
 
 const reject = (item: ApprovalSummary): Promise<void> => {
@@ -311,14 +313,7 @@ const closeEdit = (): Promise<void> => run(() => edit.close(), t(`approvalsView.
 // clearing it would fire instantly, with no second hold to stop it.
 const holdBack = (item: ApprovalSummary): Promise<void> => patch(item, { status: `proposed`, scheduledAt: undefined });
 
-const holdBackAll = (): Promise<void> => {
-    const queue = holding.value;
-    return run(async () => {
-        for (const item of queue) {
-            await save.mutateAsync({ ...item, status: `proposed`, scheduledAt: undefined });
-        }
-    }, t(`approvalsView.couldntHoldBack`));
-};
+const holdBackAll = (): void => void startBulk(`hold`, holding.value, reread);
 
 // One line at the top covers the case where the eye has moved on from the row itself. `info`, not `warning`: nothing's
 // wrong. A fixed `key` keeps each tick as one notice, not a new one per second.
@@ -336,17 +331,15 @@ const goingAheadNotice = computed<NoticeModel | undefined>(() => {
             count === 1
                 ? t(`approvalsView.goesAheadOne`, { item: headline(soonest), when })
                 : t(`approvalsView.goAheadMany`, { count, when }, count),
-        action: { label: count === 1 ? t(`approvalsView.holdItBack`) : t(`approvalsView.holdThemBack`), run: () => void holdBackAll() },
+        action: bulk.busy.value ? undefined : { label: count === 1 ? t(`approvalsView.holdItBack`) : t(`approvalsView.holdThemBack`), run: holdBackAll },
         key: `approvals-going-ahead`,
     };
 });
 
-// One-line name for a confirm list or aria-label: a post's title or opening line; an action's summary.
-const headline = (item: ApprovalSummary): string => (isPost(item) ? (item.title ?? item.content.split(`\n`)[0] ?? item.id) : item.summary);
 
 // Post length against the platform's limit: going over doesn't make a worse post, it makes no post.
 const OVERSIZED = 280;
-// Counts off the live field while editing (usePostEdit.ts), so the number tracks each keystroke instead of a stale
+// Counts off the live field while editing (writes/usePostEdit.ts), so the number tracks each keystroke instead of a stale
 // editor footer.
 const lengthOf = (item: ApprovalSummary): string | undefined => {
     if (!isPost(item)) {
@@ -387,7 +380,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
     <SplitView :title="t(`approvalsView.approvals`)" scroll="page" :scroll-key="railScope">
         <!-- Whole-page banners: the countdown speaks for every slice, and an unparsed file has no slice to belong to. -->
         <template #strips>
-            <NoticeStack :of="[actionError, listNotice, heldNotice, hooksNotice, goingAheadNotice]" />
+            <NoticeStack :of="[actionError, edit.refusal.value, bulkNotice, listNotice, heldNotice, hooksNotice, goingAheadNotice]" />
             <Notice v-if="invalid.length > 0" tone="warning">
                 {{ t(`approvalsView.invalidFiles`, { count: invalid.length }, invalid.length) }}
                 <span class="font-mono">{{ invalid.join(", ") }}</span>
@@ -511,7 +504,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                 v-if="canShip"
                                 type="button"
                                 :class="ui.textButton()"
-                                :disabled="save.isPending.value"
+                                :disabled="save.isPending.value || bulk.busy.value"
                                 @click="approvingAll = true"
                             >
                                 {{ t(`approvalsView.approveAll`, { count: approvableAll.length }) }}
@@ -823,7 +816,6 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                 :description="t(`approvalsView.eachGoesAheadOn`)"
                 :destructive="false"
                 :items="approvableAll"
-                :loading="save.isPending.value"
                 @cancel="approvingAll = false"
                 @confirm="approveAll"
             >

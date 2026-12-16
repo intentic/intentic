@@ -1,5 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { createApp } from "../../app.js";
+import { MemberConflictSchema, MembersRosterSchema } from "@intentic/sandbox-contract/schemas/members";
 import { clientFor, postJson, proven } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { memoryAreasStore } from "../../harness/route-stores.testing.js";
@@ -41,7 +42,7 @@ test("a guest grant names at least one area, and the areas it names exist", asyn
 
     const granted = await postJson(app, "/members", { email: "Dee@Example.com", tier: "guest", areas: ["support"] });
     expect(granted.status).toBe(200);
-    expect(await granted.json()).toEqual({ members: [{ email: "dee@example.com", tier: "guest", areas: ["support"] }] });
+    expect(await granted.json()).toEqual({ members: [{ email: "dee@example.com", tier: "guest", areas: ["support"], revision: expect.any(String) }] });
 });
 
 // A guest reaches its assistants and nothing else, so a fence holding none is a sign-in to a chat that answers
@@ -62,7 +63,7 @@ test("a home-only grant needs no area, carries its answer to landing, and that a
     const { app, members } = await ownerApp();
     const granted = await postJson(app, "/members", { email: "Bo@Example.org", tier: "guest", agents: "home", lands: true });
     expect(granted.status).toBe(200);
-    expect(await granted.json()).toEqual({ members: [{ email: "bo@example.org", tier: "guest", agents: "home", lands: true }] });
+    expect(await granted.json()).toEqual({ members: [{ email: "bo@example.org", tier: "guest", agents: "home", lands: true, revision: expect.any(String) }] });
     // Fenced to an area no card works in is no stranding here: their home is who they talk to.
     expect((await postJson(app, "/members", { email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"] })).status).toBe(200);
     expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "guest", agents: "home", areas: ["finance"] }]);
@@ -77,11 +78,11 @@ test("a home-only grant needs no area, carries its answer to landing, and that a
 test("a grant carries a member's email sign-in, a re-grade without it keeps it, and the owner can take it back", async () => {
     const { app } = await ownerApp();
     const allowed = await postJson(app, "/members", { email: "Bo@Example.org", tier: "viewer", emailSignIn: true });
-    expect(await allowed.json()).toEqual({ members: [{ email: "bo@example.org", tier: "viewer", emailSignIn: true }] });
+    expect(await allowed.json()).toEqual({ members: [{ email: "bo@example.org", tier: "viewer", emailSignIn: true, revision: expect.any(String) }] });
     const regraded = await postJson(app, "/members", { email: "bo@example.org", tier: "collaborator" });
-    expect(await regraded.json()).toEqual({ members: [{ email: "bo@example.org", tier: "collaborator", emailSignIn: true }] });
+    expect(await regraded.json()).toEqual({ members: [{ email: "bo@example.org", tier: "collaborator", emailSignIn: true, revision: expect.any(String) }] });
     const withdrawn = await postJson(app, "/members", { email: "bo@example.org", tier: "collaborator", emailSignIn: false });
-    expect(await withdrawn.json()).toEqual({ members: [{ email: "bo@example.org", tier: "collaborator" }] });
+    expect(await withdrawn.json()).toEqual({ members: [{ email: "bo@example.org", tier: "collaborator", revision: expect.any(String) }] });
     expect((await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", emailSignIn: "yes" })).status).toBe(400);
 });
 
@@ -289,4 +290,53 @@ test("someone given People & access manages the roster within its bounds, and Fu
     expect((await postJson(full, "/members", { email: "max@example.com", tier: "collaborator", agents: "run", manages: ["secrets"] })).status).toBe(200);
     expect((await members.list()).find((member) => member.email === "max@example.com")).toMatchObject({ tier: "collaborator", manages: ["secrets"] });
     expect((await members.list()).find((member) => member.email === "new@example.com")).toMatchObject({ tier: "viewer", manages: ["people"] });
+});
+
+// A person's access is granted whole from the row the Access screen read (sandbox-contract schemas/revisions.ts): a grant
+// names the revision the roster gave, and a row another manager or a second window changed since is answered 409 with
+// how it now stands, nothing written. A grant naming none is taken as every grant before revisions was.
+describe("a grant made from the revision the roster gave", () => {
+    const rowOf = async (app: Awaited<ReturnType<typeof ownerApp>>["app"], email: string) =>
+        MembersRosterSchema.parse(await (await app.request("/members")).json()).members.find((member) => member.email === email);
+
+    test("is written, and its answer carries the row at the revision the roster then reads", async () => {
+        const { app } = await ownerApp();
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" });
+        const read = await rowOf(app, "bo@example.org");
+        const granted = await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", emailSignIn: true, revision: read?.revision });
+        expect(granted.status).toBe(200);
+        const answered = MembersRosterSchema.parse(await granted.json()).members[0];
+        expect(answered).toEqual({ email: "bo@example.org", tier: "viewer", emailSignIn: true, revision: (await rowOf(app, "bo@example.org"))?.revision });
+        expect(answered?.revision).not.toBe(read?.revision);
+    });
+
+    test("is refused with the row as it stands once somebody else changed it, and writes nothing", async () => {
+        const { app, members } = await ownerApp();
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" });
+        const read = await rowOf(app, "bo@example.org");
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", areas: ["support"] });
+        const stale = await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", emailSignIn: true, revision: read?.revision });
+        expect(stale.status).toBe(409);
+        const now = await rowOf(app, "bo@example.org");
+        expect(MemberConflictSchema.parse((await stale.json()).data)).toEqual({ reason: "stale", current: { email: "bo@example.org", tier: "viewer", areas: ["support"], revision: now?.revision ?? "" } });
+        expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "viewer", areas: ["support"] }]);
+    });
+
+    test("is refused, not granted back, once the person was removed since", async () => {
+        const { app, members } = await ownerApp();
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" });
+        const read = await rowOf(app, "bo@example.org");
+        await members.remove("bo@example.org");
+        const stale = await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", revision: read?.revision });
+        expect(stale.status).toBe(409);
+        expect(MemberConflictSchema.parse((await stale.json()).data).current).toBeUndefined();
+        expect(await members.list()).toEqual([]);
+    });
+
+    test("naming none writes over whatever the row holds, as a grant always did", async () => {
+        const { app, members } = await ownerApp();
+        await postJson(app, "/members", { email: "bo@example.org", tier: "viewer", areas: ["support"] });
+        expect((await postJson(app, "/members", { email: "bo@example.org", tier: "viewer" })).status).toBe(200);
+        expect(await members.list()).toEqual([{ email: "bo@example.org", tier: "viewer" }]);
+    });
 });

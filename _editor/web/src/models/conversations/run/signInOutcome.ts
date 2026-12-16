@@ -10,6 +10,8 @@ import { providerReady } from "../../providers/access";
 import { keysBeside } from "../../providers/providerCatalog";
 import { translatorAccounts } from "../../providers/providerAccounts";
 import { error } from "../accounts/useChat-accounts";
+import { SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
+import { queryClient } from "../../../lib/queryPersistence";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 
 // HOW A SIGN-IN ENDED, as the two records every surface that reports one reads (the chat's strip, Sandbox ▸ Models, the
@@ -112,6 +114,8 @@ export const holdModelsView = (): (() => void) => {
 export const landSignIn = (provider: AgentProvider, arrival: SignInArrival = {}): void => {
     const landing = { provider, at: Date.now(), refreshed: arrival.refreshed === true, tab: tripped } satisfies SignInLanding;
     signInLanded.value = arrival.who === undefined || arrival.who === `` ? landing : { ...landing, who: arrival.who };
+    // Connecting a personal account grants its use to this member, including from the chat's sign-in strip.
+    void queryClient.invalidateQueries({ queryKey: SANDBOX_SELF_ACCESS.of() });
     if (!modelsOnScreen.value) {
         const name = providerSpec(provider)?.accountLabel ?? providerLabel(provider);
         const title = landing.refreshed ? t(`connect.landed.refreshedTitle`, { provider: name }) : t(`connect.landed.title`, { provider: name });

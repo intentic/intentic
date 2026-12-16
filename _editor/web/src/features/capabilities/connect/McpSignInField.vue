@@ -3,18 +3,20 @@
      store. The sandbox registers itself, holds the tokens and renews them; nobody pastes one. Laid out like the Google
      and Microsoft sign-ins, so they read as one experience. "Paste a token instead" brings the box back. -->
 <script setup lang="ts">
+import { mcpField, type SignInSubject } from "../../../models/capabilities/signIn/fieldSignIn";
 import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { stashedToken } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { McpAuthCheck } from "@intentic/sandbox-contract/schemas/mcp-sign-in";
 import { BrandMark, Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { grantedScopes, type McpGrant, type McpSignInCalls, SANDBOX_MCP_CALLS, storedSignIn, useMcpSignIn } from "../../../models/capabilities/signIn/mcpSignIn";
+import { computed, ref } from "vue";
+import { grantedScopes, type McpSignInCalls, SANDBOX_MCP_CALLS, storedSignIn } from "../../../models/capabilities/signIn/mcpSignIn";
 
 const t = useT();
 
 const {
+    subject,
     field,
     values,
     instance,
@@ -24,6 +26,7 @@ const {
     lead = false,
     calls = SANDBOX_MCP_CALLS,
 } = defineProps<{
+    subject: SignInSubject;
     field: CapabilityField;
     /** The form's live answers: this row writes its own field (the stash marker) and reads `url`. */
     values: Record<string, string>;
@@ -43,11 +46,11 @@ const {
 
 const emit = defineEmits<{ left: []; paste: [] }>();
 
-const { phase, problem, begin, cancel } = useMcpSignIn(calls);
+if (stashedToken(values[field.key]) === undefined) {
+    values[field.key] = ``;
+}
+const { phase, problem, fresh, begin, cancel } = mcpField.use(subject, values, () => emit(`left`), calls);
 
-// The last sign-in here: it counts only while the form still holds its marker.
-const grant = ref<McpGrant>();
-const fresh = computed(() => (grant.value !== undefined && values[field.key] === grant.value.marker ? grant.value : undefined));
 // The connection's own sign-in, while the form keeps it (a blank answer).
 const kept = computed(() => (stored && (values[field.key] ?? ``) === `` ? storedSignIn(instance) : undefined));
 const shown = computed(() => fresh.value ?? kept.value);
@@ -61,33 +64,10 @@ const server = computed(() => shown.value?.server ?? auth?.server);
 // The server's own mark, where its address names a brand simple-icons carries (mcp.linear.app is Linear); the plug
 // glyph otherwise.
 const logo = computed(() => URL.parse(url.value)?.hostname.split(`.`).at(-2));
-let showing = true;
-
-const signIn = async (): Promise<void> => {
+const signIn = () => {
     const id = clientId.value.trim();
-    const made = await begin({ url: url.value, clientId: id === `` ? undefined : id, keeping: instance?.id });
-    if (made === undefined || !showing) {
-        return;
-    }
-    values[field.key] = made.marker;
-    grant.value = made;
-    emit(`left`);
+    return begin({ url: url.value, clientId: id === `` ? undefined : id, keeping: instance?.id });
 };
-
-// What the box held before this row stood in for it (a token typed for another address) is not this sign-in.
-onMounted(() => {
-    if (stashedToken(values[field.key]) === undefined) {
-        values[field.key] = ``;
-    }
-});
-// A marker is nothing to show in the box that comes back when this row goes.
-onBeforeUnmount(() => {
-    showing = false;
-    cancel();
-    if (stashedToken(values[field.key]) !== undefined) {
-        values[field.key] = ``;
-    }
-});
 
 const status = computed(() => {
     if (stored && kept.value === undefined && fresh.value === undefined) {

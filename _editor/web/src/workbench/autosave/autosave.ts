@@ -14,6 +14,8 @@ import { shallowReactive } from "vue";
 // only the newest, so two writes for one thing never race and none is turned away. Leaving the page (`pagehide`) sends
 // whatever still waits, best effort, since nothing after it is sure to run. What a key's last write came to is kept per
 // sandbox: a view opened again reads a refusal it was not there to hear, and the next change to that key is its retry.
+// A write that landed over a change made elsewhere to a field it changed too says which (`clashed`), the same way and
+// as long: the reader's value is what was stored, and they are the one who should know whose it replaced.
 //
 // A sandbox switch drops what waits for the sandbox being left rather than sending it: the writes go through the
 // active sandbox's doors, which by the time a switch is heard already point at the next one, where it would land on
@@ -25,11 +27,21 @@ export type AutosaveRecord =
     | { readonly state: `waiting` }
     | { readonly state: `saving` }
     /** The last write was refused, with what refused it; kept until the key's next change. */
-    | { readonly state: `failed`; readonly error: unknown };
+    | { readonly state: `failed`; readonly error: unknown }
+    /**
+     * The last write landed, over a change made elsewhere to fields it changed too, which it names as its writer does
+     * (rebase.ts `clashedFields`); kept until the key's next change.
+     */
+    | { readonly state: `clashed`; readonly fields: readonly string[] };
+
+/** How a write says it landed over a change made elsewhere to these fields of its own. */
+export type ClashNote = (fields: readonly string[]) => void;
 
 interface Slot {
     /** The newest change not yet sent, as the write that sends it. */
-    next: (() => Promise<void>) | undefined;
+    next: ((clashed: ClashNote) => Promise<void>) | undefined;
+    /** Fields a write here landed over a change made elsewhere to, said once nothing newer waits behind it. */
+    clashed: readonly string[];
     timer: ReturnType<typeof setTimeout> | undefined;
     /** A write is on its way; the change after it waits for it to land. Set and cleared synchronously, never by a later tick. */
     busy: boolean;
@@ -62,6 +74,7 @@ const slotOf = (key: string): Slot => {
     }
     const slot: Slot = {
         next: undefined,
+        clashed: [],
         timer: undefined,
         busy: false,
         sending: Promise.resolve(),
@@ -72,22 +85,38 @@ const slotOf = (key: string): Slot => {
     return slot;
 };
 
+// What a key's write landed as once nothing newer waits: quiet, or over a change made elsewhere to fields of its own.
+const landed = (key: string, slot: Slot): void => {
+    const fields = slot.clashed;
+    slot.clashed = [];
+    if (fields.length === 0) {
+        slot.records.delete(key);
+        return;
+    }
+    slot.records.set(key, { state: `clashed`, fields });
+};
+
 // Sends the newest change, then whatever arrived while it was on its way and is past its own delay. A failure is kept
 // only when nothing newer waits: every write here is the thing whole, so the newer one carries the refused change too.
+// Fields a write landed over are gathered until then too, so a change made while it was on its way does not unsay them.
 const drain = async (key: string, slot: Slot): Promise<void> => {
     slot.busy = true;
+    const clashed: ClashNote = (fields) => {
+        slot.clashed = [...new Set([...slot.clashed, ...fields])];
+    };
     try {
         while (slot.next !== undefined && slot.timer === undefined && slot.same()) {
             const write = slot.next;
             slot.next = undefined;
             slot.records.set(key, { state: `saving` });
             try {
-                await write();
+                await write(clashed);
                 if (slot.next === undefined) {
-                    slot.records.delete(key);
+                    landed(key, slot);
                 }
             } catch (error) {
                 if (slot.next === undefined) {
+                    slot.clashed = [];
                     slot.records.set(key, { state: `failed`, error });
                 }
             }
@@ -110,12 +139,13 @@ const send = (key: string, slot: Slot): Promise<void> => {
 
 /**
  * Saves `value` under `key` through `write` once `delayMs` pass with no newer value for the key. The write's own
- * outcome is the record (`autosaveOf`): it throws to be refused.
+ * outcome is the record (`autosaveOf`): it throws to be refused, and tells `clashed` of fields it landed over a change
+ * made elsewhere to.
  */
-export const autosave = <T, Answer>(key: string, value: T, write: (value: T) => Promise<Answer>, delayMs: number): void => {
+export const autosave = <T, Answer>(key: string, value: T, write: (value: T, clashed: ClashNote) => Promise<Answer>, delayMs: number): void => {
     const slot = slotOf(key);
-    slot.next = async () => {
-        await write(value);
+    slot.next = async (clashed) => {
+        await write(value, clashed);
     };
     clearTimeout(slot.timer);
     slot.timer = setTimeout(() => void send(key, slot), delayMs);
@@ -135,6 +165,7 @@ export const forgetAutosave = (key: string): void => {
         clearTimeout(slot.timer);
         slot.timer = undefined;
         slot.next = undefined;
+        slot.clashed = [];
     }
     records.value.delete(key);
 };

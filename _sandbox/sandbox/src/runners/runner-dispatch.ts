@@ -371,7 +371,7 @@ const noteCards = (runnerId: string, conversationId: string) => (event: AgentEve
         if (event.kind === "resolved") {
             forgetRemoteRequest(requestId);
         } else {
-            noteRemoteRequest(requestId, { runnerId, conversationId });
+            noteRemoteRequest(requestId, { runnerId, conversationId, question: event.kind === "question" });
         }
     }
     return [event];

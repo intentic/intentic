@@ -64,7 +64,7 @@ test("the lock holds without a signed-in caller too: the owner's own tools and t
     const authRoot = mkdtempSync(join(tmpdir(), "org-locks-"));
     const orgPolicy = createOrgPolicyHolder({ authRoot, logger: createLogger(testConfig) });
     const client = clientFor(createApp(services({ orgPolicy })));
-    expect(await client.areas.save({ id: "finance", folders: ["finance"] })).toEqual({ ok: true });
+    expect(await client.areas.save({ id: "finance", folders: ["finance"] })).toEqual({ ok: true, revision: expect.any(String) });
     await orgPolicy.accept(policy(1, { areas: "locked" }));
     expect(await errorCode(client.areas.save({ id: "finance", folders: ["finance", "payroll"] }))).toBe("FORBIDDEN");
 });

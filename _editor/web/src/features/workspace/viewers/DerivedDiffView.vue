@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { DerivedDiff, DerivedSide, DiffSourceQuery } from "@intentic/sandbox-contract/schemas/diff";
 import { Button, EmptyState, formatElapsed, Notice } from "@intentic/ui";
-import { messageOr, useLatest, useNow } from "@intentic/ui/async";
+import { useNow } from "@intentic/ui/async";
 import { basename } from "@intentic/ui/path";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { formatOf } from "@intentic/ui/file-format";
+import { useOperation } from "../../../workbench/operations/operations";
 import ConversionNotes, { type ConversionNote } from "./ConversionNotes.vue";
-import { readDerivedDiff } from "./derivedDiff";
+import { DERIVED_DIFF, readDerivedDiff } from "./derivedDiff";
 import ProseDiffView from "./ProseDiffView.vue";
 import { sheetsOfMarkdown } from "./table/tableDiff";
 import TableDiffView from "./table/TableDiffView.vue";
@@ -25,55 +26,49 @@ const emit = defineEmits<{ sides: [] }>();
 
 const t = useT();
 
-const result = ref<DerivedDiff>();
-const loading = ref(false);
-const error = ref<string>();
+// The render is kept in the operations ledger under the diff it is of, not in this pane, as DerivedTextView's is: it runs
+// in a child process for as long as it takes, and a pane closed and opened again over it finds it still under way (or
+// its answer, or why it failed) rather than asking for it a second time.
+const rendering = useOperation(() => DERIVED_DIFF(source, at));
+const result = computed(() => rendering.value.value);
+const loading = rendering.busy;
+const error = computed(() => {
+    const failed = rendering.failure.value;
+    return failed === undefined ? undefined : (failed.detail ?? failed.title);
+});
 
-// A render runs in a child process this pane cannot see into; elapsed time is what tells working from hung.
-const busySince = ref(0);
-const ticking = ref(false);
-const now = useNow(ticking);
-const startClock = (): void => {
-    busySince.value = Date.now();
-    ticking.value = true;
-};
-const stopClock = (): void => {
-    ticking.value = false;
-};
+// A render runs in a child process this pane cannot see into; elapsed time is what tells working from hung. Timed from
+// when it was asked for, which may be before this pane opened over it.
+const now = useNow(loading);
+const busySince = computed(() => rendering.operation.value?.startedAt ?? 0);
 // Never below zero: the shared clock may not have ticked since this wait began.
 const waitedMs = computed(() => Math.max(0, now.value - busySince.value));
 const waited = computed(() => (busySince.value === 0 ? `` : formatElapsed(waitedMs.value / 1000)));
 // Past this, the wait is long enough that a reader wants to know they are allowed to walk away from it.
 const longWait = computed(() => waitedMs.value >= 20_000);
 
-const latest = useLatest();
+// Asks for the render; one already under way for this diff is the one waited on (the ledger refuses a second).
 const load = (): void => {
-    const isLatest = latest();
-    loading.value = true;
-    error.value = undefined;
-    result.value = undefined;
-    startClock();
-    readDerivedDiff(source, at).then(
-        (answer) => {
-            if (!isLatest()) {
-                return;
-            }
-            result.value = answer;
-            loading.value = false;
-            stopClock();
-        },
-        (err: unknown) => {
-            if (!isLatest()) {
-                return;
-            }
-            loading.value = false;
-            stopClock();
-            error.value = messageOr(err, t(`workspace.derivedDiffView.couldNotRenderVersions`));
-        },
-    );
+    void rendering.run({
+        what: t(`workspace.derivedTextView.rendering`, { name: basename(path) }),
+        failed: t(`workspace.derivedDiffView.couldNotRenderVersions`),
+        // Asked for by opening the diff, so its end is the pane's to show.
+        quiet: true,
+        task: () => readDerivedDiff(source, at),
+    });
 };
-// Keyed on the query's content: the same object rebuilt for the same diff is not a new diff.
-watch(() => [JSON.stringify(source), at] as const, load, { immediate: true });
+// Keyed on the query's content: the same object rebuilt for the same diff is not a new diff. A render this diff already
+// has, going or ended, is not asked for again.
+// allow(view-lifetime): a read this pane asks for to draw itself, nothing promised: once it has gone nothing is owed, and a render already asked for goes on under its key, where the pane opened again finds it
+watch(
+    () => [JSON.stringify(source), at] as const,
+    () => {
+        if (rendering.operation.value === undefined) {
+            load();
+        }
+    },
+    { immediate: true },
+);
 
 const text = (side: DerivedSide | undefined): string => (side?.present === true ? side.content : ``);
 const before = computed(() => text(result.value?.before));

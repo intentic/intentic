@@ -62,6 +62,7 @@ import DesktopTab from "../../features/desktop/DesktopTab.vue";
 import { useDesktopQuery } from "../../features/desktop/desktopQuery";
 import { appAddress, deskEntries, deskWindowOf, desktopAddress, windowLabel } from "../../features/desktop/runnerDesktops";
 import { usePorts } from "../../models/sandbox/environment/usePorts";
+import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { useTier } from "../../client/sandbox/useTier";
 import { runViewLink, useRunReachable } from "../../models/runs/runView";
 import { navigation } from "../../workbench/navigation/navigation";
@@ -72,6 +73,7 @@ import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
 import PageToolsMenu from "../../features/browsers/devtools/PageToolsMenu.vue";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
 import { usePointing } from "../../features/browsers/pointing/usePointing";
+import { handBackWindow, pointStoreOf, takeOverWindow, windowTakenOver } from "../../features/browsers/windowSteps";
 import { chatTarget } from "../../features/browsers/pointing/chatHandoff";
 import PointLayer from "../../features/browsers/pointing/PointLayer.vue";
 import PointPanel from "../../features/browsers/pointing/PointPanel.vue";
@@ -161,7 +163,14 @@ const selected = computed<string | undefined>(() => {
 const view = useBrowserView(selected, { visible: computed(() => seen.value && webInFront.value) });
 // Point mode: the person shows the agent an element or an area of the page (pointing/), which takes no input meanwhile.
 const pictureSize = computed(() => ({ width: view.viewWidth.value, height: view.viewHeight.value }));
-const pointing = usePointing({ view: { inspect: view.inspect, capture: view.capture, size: () => pictureSize.value }, picture: () => shownPicture.value });
+// Each window's session is kept beyond this view (windowSteps.ts), under the sandbox this view stands in: popped out or
+// docked back, its picks are still there.
+const sandbox = useSandboxScope().id;
+const pointing = usePointing({
+    view: { inspect: view.inspect, capture: view.capture, size: () => pictureSize.value },
+    picture: () => shownPicture.value,
+    store: pointStoreOf({ sandbox: () => sandbox.value, window: () => selected.value }),
+});
 // The window as the newer of its two copies has it: the browsers list's, or the one its own socket sent.
 const current = computed(() => freshestWindow(windows.value.find((session) => session.name === selected.value), view.session.value));
 // Its pages in the strip's order, a tab just dragged already at its new place (tabVerbs.ts).
@@ -172,13 +181,9 @@ const showWindow = (name: string): void => showTab({ kind: `web`, session: name 
 
 // The agent is driving this window, and the person has not stepped in.
 const agentDriving = computed(() => current.value !== undefined && agentDrives(current.value));
-const tookOver = ref(false);
-// A fresh turn starting in a window the person had taken over gets the window back: its agent is about to act in it.
-watch(agentDriving, (driving, before) => {
-    if (driving && before === false) {
-        tookOver.value = false;
-    }
-});
+// Stepped in, per window and beyond this view (windowSteps.ts), so a Browsers popped out or docked back keeps the window
+// the person's. The turn it was taken from ending gives it back to the agent's next one, which its runner sees to.
+const tookOver = computed(() => windowTakenOver(sandbox.value, selected.value));
 // Everything the person does to the page goes through only when this is true; the view sends nothing otherwise.
 const interactive = computed(() => current.value !== undefined && !pointing.on.value && (!agentDriving.value || tookOver.value));
 // Re-said on every window change too: the view resets its own gate whenever it dials another window.
@@ -944,13 +949,19 @@ const tools = useWindowTools({ window: current, page: activePage, usable: intera
 // Stepping in while an agent drives, and handing the window back to it. Escape is not an exit, keyIntent forwards it
 // to the page.
 const takeOver = (): void => {
+    const window = current.value;
+    if (window === undefined) {
+        return;
+    }
     pointing.stop();
-    tookOver.value = true;
+    takeOverWindow(sandbox.value, window.name, window.owner ?? ``);
     watchHint.value = false;
     stageEl.value?.focus();
 };
 const handBack = (): void => {
-    tookOver.value = false;
+    if (selected.value !== undefined) {
+        handBackWindow(sandbox.value, selected.value);
+    }
 };
 // Pointing and taking over are one or the other: pointing hands a window taken over back, taking over ends pointing.
 const togglePointing = (): void => {
@@ -958,7 +969,7 @@ const togglePointing = (): void => {
         pointing.stop();
         return;
     }
-    tookOver.value = false;
+    handBack();
     watchHint.value = false;
     pointing.start();
 };
@@ -1045,12 +1056,12 @@ const menuOpen = ref(false);
 const menuTrigger = ref<HTMLElement | undefined>();
 const queueOpen = ref(false);
 
-// Everything tied to the window being left behind (picked page, a tab on its way, a step-in, draft note, open menus)
-// resets with it.
+// Everything tied to the window being left behind (picked page, a tab on its way, draft note, open menus) resets with
+// it. A step-in and a Point session are the window's own (windowSteps.ts), found again on coming back to it; only the
+// gesture under way here goes.
 watch(selected, () => {
     pickedPage.value = undefined;
-    tookOver.value = false;
-    pointing.reset();
+    pointing.leave();
     helpNote.value = ``;
     helpOpen.value = true;
     watchHint.value = false;
@@ -1703,7 +1714,6 @@ const { floats } = useBrowsersFloating();
                     :phone="framesPhone(pin) ? phone : undefined"
                     :compact="compact"
                     :actions="previewActions"
-                    @open="(id) => showTab({ kind: `preview`, id })"
                     @close="unpinTab(pin)"
                 />
             </div>

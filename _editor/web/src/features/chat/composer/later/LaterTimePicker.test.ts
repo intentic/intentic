@@ -1,7 +1,4 @@
-// Mounts the send-later picker and holds it to the one promise that replaced its Set button: a pick is kept the moment
-// the reader leaves it, and dropped only by going back. Leaving is focus moving out, the panel closing under it, or
-// Enter in the time; going back is its own button or Escape. Opening it and leaving again books nothing, and neither
-// does a time the sandbox would not hold.
+// A send is booked by a gesture, never by the picker leaving the screen.
 import "@intentic/testing/dom";
 import { type App, createApp, h, nextTick } from "vue";
 import LaterTimePicker from "./LaterTimePicker.vue";
@@ -58,6 +55,7 @@ const type = async (field: HTMLInputElement, text: string): Promise<void> => {
 };
 // Focus leaving the picker for the page beyond it, as a Tab out of the panel or a press on the composer does.
 const leave = async (from: HTMLElement): Promise<void> => {
+    from.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Tab`, bubbles: true }));
     from.dispatchEvent(new FocusEvent(`focusout`, { bubbles: true, relatedTarget: outside }));
     await nextTick();
 };
@@ -86,12 +84,22 @@ describe(`the send-later picker`, () => {
         expect(commit.mock.calls).toEqual([[at(10, 20, 18)]]);
     });
 
-    it(`keeps the pick when the panel closes under it`, async () => {
+    it(`drops the pick when the panel closes under it without a gesture`, async () => {
+        const { host, commit } = mount();
+        const day = dayButton(host, at(10, 16));
+        day.click();
+        await nextTick();
+        day.dispatchEvent(new FocusEvent(`focusout`, { bubbles: true, relatedTarget: outside }));
+        app?.unmount();
+        app = undefined;
+        expect(commit).not.toHaveBeenCalled();
+    });
+
+    it(`keeps a pick on an outside press, even when focus does not move`, async () => {
         const { host, commit } = mount();
         dayButton(host, at(10, 16)).click();
         await nextTick();
-        app?.unmount();
-        app = undefined;
+        outside?.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
         expect(commit.mock.calls).toEqual([[at(10, 16, 9)]]);
     });
 

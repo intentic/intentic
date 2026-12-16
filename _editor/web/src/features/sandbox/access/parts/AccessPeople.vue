@@ -337,6 +337,7 @@ watch(
                         :email="selectedMember.email"
                         :pending="selectedMember.status !== `accepted`"
                         :initial="accessOf(selectedMember)"
+                        :revision="grantOf(selectedMember.email)?.revision"
                         :busy="busy"
                         :notice="panelNotice"
                         :bounds="boundsOf(selectedMember)"

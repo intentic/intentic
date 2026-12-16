@@ -1,5 +1,5 @@
 import type { InviteDelivery, InviteRecord } from "@intentic/api-contract";
-import type { ManageRight, MemberGrant } from "@intentic/sandbox-contract/schemas/members";
+import { type ManageRight, MemberConflictSchema, type MemberGrant } from "@intentic/sandbox-contract/schemas/members";
 import { clipboardOf, type NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
@@ -8,9 +8,10 @@ import { computed, type ComputedRef, effectScope, ref, type Ref, watch } from "v
 import { grantMember, revokeMember } from "../../../../client/sandbox/useMembers";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../../lib/useApi";
-import { autosave, forgetAutosave } from "../../../../workbench/autosave/autosave";
+import { autosave, type ClashNote, forgetAutosave } from "../../../../workbench/autosave/autosave";
+import { type Held, type Landed, type Standing, writeOnRevision } from "../../../../workbench/autosave/revisionWrite";
 import { operationRunning, type RunOptions, useOperation } from "../../../../workbench/operations/operations";
-import { type AccessDraft, draftGrant, draftProblem } from "../accessGrant";
+import { type AccessDraft, draftGrant, draftOf, draftProblem } from "../accessGrant";
 import { useRoleReach } from "../useRoleReach";
 
 // THE ROSTER WRITES ARE THE SANDBOX'S, NOT THE PEOPLE TAB'S. An invite, a resend, a re-grade and a revoke are each two
@@ -69,6 +70,26 @@ const sameRights = (recorded: readonly ManageRight[] | undefined, granted: reado
 const grantOnDaemon = async (grant: MemberGrant, refused: string): Promise<void> => {
     try {
         await grantMember(grant);
+    } catch (err) {
+        throw new DaemonRefused(refused, { cause: err });
+    }
+};
+
+// A person's access written from their panel's draft, naming the revision of the row it stands on (revisionWrite.ts):
+// refused as made from a row since replaced, it is moved onto the row as stored and written once more. The answer is
+// the daemon's whole roster, the row as it now stands among it.
+const accessOnDaemon = async (target: string, draft: AccessDraft, from: Standing<AccessDraft>, refused: string): Promise<Landed<AccessDraft>> => {
+    try {
+        return await writeOnRevision(draft, from, {
+            conflict: MemberConflictSchema,
+            draftOf: (row) => draftOf(row, row.tier),
+            send: async (next, revision) => {
+                const grant = draftGrant(target, next);
+                const { members } = await grantMember(revision === undefined ? grant : { ...grant, revision });
+                const row = members.find((member) => member.email === target.toLowerCase());
+                return { base: row === undefined ? next : draftOf(row, row.tier), revision: row?.revision };
+            },
+        });
     } catch (err) {
         throw new DaemonRefused(refused, { cause: err });
     }
@@ -275,10 +296,12 @@ const inviteWrites = ({ writes, sandboxId, namesOf, clearNotice }: WriteContext)
 });
 
 // Changes what a person holds with the same two-write, daemon-first order as an invite: the whole grant to the daemon,
-// then the tier and rights to the platform's record when either moved. Applies on the person's next request.
+// then the tier and rights to the platform's record when either moved. Applies on the person's next request. The grant
+// names the revision of the row the draft stands on, read from `held` when its turn comes; what it changed that was
+// changed elsewhere too goes to `clashed`.
 const saveWrite =
     ({ writes, sandboxId, namesOf, clearNotice, members, fencesUnknown, grantsUnread, localNotice }: WriteContext) =>
-    async (target: string, draft: AccessDraft): Promise<boolean> => {
+    async (target: string, draft: AccessDraft, held: Held<AccessDraft>, clashed: ClashNote): Promise<boolean> => {
         const id = sandboxId();
         if (id === undefined || draftProblem(draft, namesOf(draft.see).length) !== undefined) {
             return false;
@@ -288,7 +311,6 @@ const saveWrite =
             localNotice.value = grantsUnread.value;
             return false;
         }
-        const grant = draftGrant(target, draft);
         const outcome = await inTurn(() =>
             writes.run({
                 what: t(`sandbox.sandboxAccess.changingAccessOf`, { email: target }),
@@ -296,10 +318,12 @@ const saveWrite =
                 // Quiet: the panel's own Saved is the answer.
                 quiet: true,
                 task: async () => {
-                    // Read when its turn comes: the write it waited behind may have moved the record.
+                    // Read when its turn comes: the write it waited behind may have moved the record, and the row.
                     const recorded = members.value.find((member) => member.email === target);
                     // Same split as the invite: only the first of the two writes can be a sandbox that isn't answering.
-                    await grantOnDaemon(grant, t(`sandbox.sandboxAccess.couldntChangeRole`));
+                    const landed = await accessOnDaemon(target, draft, held.standing, t(`sandbox.sandboxAccess.couldntChangeRole`));
+                    clashed(landed.clashed);
+                    const grant = draftGrant(target, landed.written);
                     if (recorded?.tier === grant.tier && sameRights(recorded.manages, grant.manages)) {
                         return {};
                     }
@@ -360,14 +384,15 @@ export function useRosterWrites(deps: RosterWritesDeps) {
     // write is on its way waits behind it, only the newest is sent, and what it came to is what their panel says. A
     // write is one at a time across the roster too (`inTurn`), so a save behind an invite waits for it rather than being
     // turned away.
-    const savePerson = (target: string, draft: AccessDraft): void => {
+    // The draft stands on `held`, the panel's: the row it was read from and that row's revision, which the write names.
+    const savePerson = (target: string, draft: AccessDraft, held: Held<AccessDraft>): void => {
         autosave(
             personWriteKey(target),
             draft,
-            async (next) => {
+            async (next, clashed) => {
                 // What refused it is said on the panel already (the ledger's failure, or the tab's own notice); the
                 // record has only to hold that it did not land.
-                if (!(await saveAccess(target, next))) {
+                if (!(await saveAccess(target, next, held, clashed))) {
                     throw new Error(`access of ${target} not saved`);
                 }
             },

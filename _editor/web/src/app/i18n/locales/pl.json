@@ -143,6 +143,14 @@
                 "soon": "W ciągu kilku minut, bez udziału nikogo w sandboxie.",
                 "owners": "Nie dotyczy właścicieli sandboxów."
             }
+        },
+        "working": {
+            "saving": "Zapisywanie zasad {name}",
+            "adding": "Dodawanie {email} do {name}",
+            "removing": "Usuwanie {email} z {name}",
+            "binding": "Dodawanie sandboxa do {name}",
+            "releasing": "Zwalnianie sandboxa z {name}",
+            "creating": "Zakładanie {name}"
         }
     },
     "a11yKit": {
@@ -7769,7 +7777,11 @@
             "restartsSandbox": "Restartuje sandbox",
             "runs": "Uruchamia",
             "sandboxDoesntRecordCheckout": "Ten sandbox nie zapisuje, z jakiego checkoutu wziął się jego obraz, więc nie może uruchomić przebudowy za Ciebie. Uruchom ją tam, a jednorazowe odtworzenie go przez",
-            "workKept": "/work zostaje zachowane. Nic innego na tym urządzeniu nie zostaje ruszone."
+            "workKept": "/work zostaje zachowane. Nic innego na tym urządzeniu nie zostaje ruszone.",
+            "settingRestart": "Ustawianie, kiedy przebudowany sandbox się zrestartuje",
+            "restartNotSet": "Nie udało się ustawić, kiedy przebudowany sandbox się zrestartuje",
+            "cancelling": "Anulowanie przebudowy",
+            "notCancelled": "Nie udało się anulować przebudowy"
         },
         "devRebuildProgress": {
             "cantReadLogAt": "Nie da się teraz odczytać dziennika — sama kompilacja nie jest tym dotknięta. {hiccup}",
@@ -10184,7 +10196,12 @@
             "couldNotChangeSource": "Nie udało się zmienić źródła wersji {label}.",
             "couldNotRevert": "Nie udało się przywrócić poprzedniej wersji {label}.",
             "couldNotUpdate": "Nie udało się zaktualizować {label}.",
-            "onlySandboxMaintainerChange": "Tylko opiekun sandboxa może zmienić, jakie silniki agentów uruchamia ten sandbox."
+            "onlySandboxMaintainerChange": "Tylko opiekun sandboxa może zmienić, jakie silniki agentów uruchamia ten sandbox.",
+            "updated": "Zaktualizowano {label}",
+            "reverted": "Przywrócono poprzednią wersję {label}",
+            "allUpdated": "Zaktualizowano silniki agentów",
+            "couldNotUpdateAll": "Nie udało się zaktualizować silników agentów.",
+            "changingSource": "Zmienianie źródła wersji {label}"
         },
         "useEnvironmentContents": {
             "addedWorkspace": "Dodane dla tej przestrzeni roboczej",
@@ -12808,7 +12825,8 @@
             "byHand": "Uruchomiona ręcznie",
             "raw": "Czyta {count} program tutaj | Czytają {count} programy tutaj | Czyta {count} programów tutaj",
             "stop": "Zatrzymaj",
-            "transcript": "Transkrypcja"
+            "transcript": "Transkrypcja",
+            "stopping": "Zatrzymywanie sesji słuchania"
         },
         "deviceSound": {
             "title": "Dźwięk",
@@ -12921,7 +12939,8 @@
             "stoppedError": "Zatrzymana przez błąd",
             "raw": "Czyta {count} program tutaj | Czytają {count} programy tutaj | Czyta {count} programów tutaj",
             "yourPreview": "Twój podgląd",
-            "kept": "Klatki"
+            "kept": "Klatki",
+            "stopping": "Zatrzymywanie sesji obserwacji"
         },
         "watchingSession": {
             "frames": "Klatki",
@@ -13585,13 +13604,16 @@
                 "onAbout": "Raz dziennie jedna zaszyfrowana kopia każdego sandboxa: około {size} na tym dysku, z zachowaniem 10% wolnego miejsca",
                 "off": "Wyłączone. Po włączeniu na tym dysku będzie jedna kopia każdego sandboxa",
                 "offAbout": "Wyłączone. Po włączeniu na tym dysku będzie jedna kopia każdego sandboxa: około {size}",
-                "failed": "Nie udało się zmienić codziennych kopii na {name}"
+                "failed": "Nie udało się zmienić codziennych kopii na {name}",
+                "turningOn": "Włączanie codziennych kopii na {name}",
+                "turningOff": "Wyłączanie codziennych kopii na {name}"
             },
             "delete": {
                 "header": "Usunąć kopię sandboxa {name}?",
                 "detail": "Zwalnia {size} na {machine}. Kopie zrobione do folderu zostają.",
                 "failed": "Nie udało się usunąć kopii sandboxa {name}",
-                "done": "Usunięto kopię sandboxa {name}: zwolniono {size}"
+                "done": "Usunięto kopię sandboxa {name}: zwolniono {size}",
+                "deleting": "Usuwanie kopii sandboxa {name} na {machine}"
             },
             "phase": {
                 "backingUp": "Kopiowanie",
@@ -13668,6 +13690,9 @@
                 "kitConflicts": "{count} klucz jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} klucze są teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian. | {count} kluczy jest teraz na tym komputerze. Dla {names} był tu już inny klucz i został bez zmian.",
                 "start": "Przywróć {count} sandbox | Przywróć {count} sandboxy | Przywróć {count} sandboxów"
             }
+        },
+        "autosaveNotice": {
+            "changedElsewhere": "Zmienione też gdzie indziej: {fields}. Zapisano twoją wersję."
         }
     },
     "settings": {
@@ -14955,7 +14980,12 @@
             "pushServiceRefused": "Usługa push Twojej przeglądarki odmówiła zarejestrowania tej przeglądarki i nic po stronie sandboxa tego nie naprawi. Zwykle przyczyną jest VPN lub zapora blokująca połączenie push przeglądarki.",
             "registerFailed": "Nie udało się zarejestrować tego urządzenia na platformie. Sprawdź połączenie i spróbuj ponownie.",
             "serviceRefusedDevice": "Usługa push odrzuciła to urządzenie: {error}",
-            "serviceSilent": "Usługa push nie odpowiedziała. Sprawdź połączenie telefonu i spróbuj ponownie."
+            "serviceSilent": "Usługa push nie odpowiedziała. Sprawdź połączenie telefonu i spróbuj ponownie.",
+            "turningOn": "Włączanie powiadomień",
+            "turnedOn": "Powiadomienia włączone",
+            "turningOff": "Wyłączanie powiadomień",
+            "turnedOff": "Powiadomienia wyłączone",
+            "testing": "Wysyłanie powiadomienia testowego"
         },
         "phoneNotifications": {
             "reply": "Odpowiedz",
@@ -14972,7 +15002,9 @@
         "operations": {
             "finished": "{what} — gotowe",
             "show": "Pokaż",
-            "gaveUp": "Przestano czekać po {seconds} s."
+            "gaveUp": "Przestano czekać po {seconds} s.",
+            "abandoned": "Brak wieści z miejsca, w którym to uruchomiono, więc nie wiadomo, jak się skończyło.",
+            "recordLost": "Sandbox stracił to z oczu."
         },
         "statusBar": {
             "portsPublic": "Port {port} publiczny | {count} porty publiczne | {count} portów publicznych",
@@ -15047,7 +15079,9 @@
                 "later": "Nie teraz",
                 "openSetup": "Otwórz Okna sandboxów",
                 "done": "Gotowe",
-                "toDo": "Jeszcze nie"
+                "toDo": "Jeszcze nie",
+                "starting": "Uruchamianie {app}",
+                "started": "Uruchomiono {app}"
             },
             "links": {
                 "cannotDraw": "Otwarto tutaj: {name} nie może jeszcze otwierać okien na tym ekranie",

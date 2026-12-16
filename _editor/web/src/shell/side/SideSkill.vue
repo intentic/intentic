@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import SkillPage from "../../features/sandbox/agent-settings/skills/SkillPage.vue";
-import { SKILL_SIDE_VIEW, SkillSideInputSchema, skillSideInput } from "../../features/sandbox/agent-settings/skills/skillSide";
+import { SKILL_SIDE_VIEW, SkillSideInputSchema } from "../../features/sandbox/agent-settings/skills/skillSide";
 import { FILE_SIDE_VIEW, fileSideInput } from "../../workbench/side/sideFileInput";
-import { closeTabs, keepTab, openBeside, type SideInput, sideTabId } from "../../workbench/side/sideTabs";
+import { closeTabs, keepTab, type SideInput, sideTabId } from "../../workbench/side/sideTabs";
 import { revealSideView } from "../../workbench/side/sideViews";
 
 // A skill's page beside the section: opened from Settings as a look the next press replaces, kept once something is typed
@@ -22,8 +22,6 @@ const openFile = (path: string): void => {
     keep();
     revealSideView(FILE_SIDE_VIEW, fileSideInput(path, undefined));
 };
-
-const onSaved = (name: string): void => openBeside(SKILL_SIDE_VIEW, skillSideInput(name, name), { keep: true, replace: tabId.value });
 </script>
 
 <template>
@@ -34,7 +32,6 @@ const onSaved = (name: string): void => openBeside(SKILL_SIDE_VIEW, skillSideInp
         :name="parsed.name"
         @edited="keep"
         @open-file="openFile"
-        @saved="onSaved"
         @gone="closeTabs(new Set([tabId]))"
     />
 </template>

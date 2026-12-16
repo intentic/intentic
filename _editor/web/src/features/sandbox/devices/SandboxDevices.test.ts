@@ -14,6 +14,9 @@ import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 import * as usePeerConnectOriginal from "../../../models/sandbox/devices/usePeerConnect";
 import * as useDevicesOriginal from "../../../models/sandbox/devices/useDevices";
+import type { DeviceBatchAsk, DeviceBatchLine } from "@intentic/sandbox-contract/schemas/device-batches";
+import { AsyncIteratorClass } from "@orpc/client";
+import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Import chain touches the app's environment and a media query at module eval; jsdom covers both (see
 // daemonRestart.test.ts).
@@ -224,6 +227,42 @@ jest.mock(`../../../models/sandbox/devices/useRunners`, () => ({
 }));
 
 const { boardRoute, deviceRoute } = await import("../../../models/sandbox/devices/deviceLinks");
+const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../client/sandbox/scope/useSandboxScope");
+const { manageDeviceSandbox: sendVerb } = await import("../../../models/sandbox/devices/useDevices");
+
+// The sandbox runs a batch (deviceBatchRun.ts): this one runs each sandbox's op through the same recorder a single verb
+// goes through, so `verbCalls`, `holdVerb` and `releaseVerb` read a batch as they read a row. Each request it was sent is
+// kept, and `batchRoutes` off is a daemon from before the batch, where the page runs the ops itself.
+const batchesAsked: DeviceBatchAsk[] = [];
+let batchRoutes = true;
+const daemonBatches = {
+    start: async (ask: DeviceBatchAsk) => {
+        batchesAsked.push(ask);
+        async function* lines(): AsyncGenerator<DeviceBatchLine> {
+            yield { kind: `begun`, batch: { batchId: `b1`, ...ask, startedAt: 0 } };
+            for (const [index, slug] of ask.slugs.entries()) {
+                yield { kind: `started`, slug, index, count: ask.slugs.length };
+                yield { kind: `settled`, slug, message: await sendVerb(ask.id, slug, ask.op) };
+            }
+            yield { kind: `done`, settled: ask.slugs, refused: [] };
+        }
+        // As the typed client hands a stream over: one line per pull.
+        const said = lines();
+        return new AsyncIteratorClass<DeviceBatchLine, unknown, void>(
+            async () => {
+                const next = await said.next();
+                return next.done === true ? { done: true, value: undefined } : { done: false, value: next.value };
+            },
+            async () => undefined,
+        );
+    },
+};
+// The page's sandbox as it finds it (useSandboxScope): the active one, its batches answered above.
+const pageScope = {
+    ...activeSandboxScope,
+    rpc: fakeSandboxRpc({ deviceBatches: daemonBatches }),
+    supportsRoute: (name: string) => (name.startsWith(`deviceBatches.`) ? batchRoutes : activeSandboxScope.supportsRoute(name)),
+};
 const { devicesWorking, forgetDeviceWork, settleAgentRuns } = await import("../../../models/sandbox/devices/deviceWork");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { default: SandboxDevices } = await import("./SandboxDevices.vue");
@@ -242,6 +281,7 @@ const mount = (rows: Device[], at: Record<string, string> = {}): HTMLElement => 
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(SandboxDevices) });
+    app.provide(SANDBOX_SCOPE, pageScope);
     app.component(`Icon`, IconStub);
     // Records what each tooltip holds instead of dropping it: this page keeps the long form of a sentence on
     // hover (a shell and home directory, why a machine is silent), so what is NOT on screen is testable too.
@@ -346,6 +386,8 @@ afterEach(() => {
     verbCalls.length = 0;
     holdVerb = false;
     releaseVerb = undefined;
+    batchesAsked.length = 0;
+    batchRoutes = true;
     flow.length = 0;
     agentCalls.length = 0;
     agentAnswer = () => Promise.resolve(AGENT_UPDATED);
@@ -2030,7 +2072,8 @@ it(`draws no batch bar over a single removable row`, () => {
     expect(el.querySelector(`button[aria-label="More actions"]`)).not.toBeNull();
 });
 
-// Three power verbs just run, one row at a time through the one door, and the list gets one answer for all of them.
+// Three power verbs just run, one row at a time through the one door, and the list gets one answer for all of them. The
+// sandbox runs them, as one request, so a closed tab does not stop the batch after the first.
 it(`stops every ticked running sandbox on one press, and says so once`, async () => {
     granted();
     const el = mount([busyMachine()]);
@@ -2041,9 +2084,9 @@ it(`stops every ticked running sandbox on one press, and says so once`, async ()
     expect(labels(el)).toEqual(expect.arrayContaining([`Start 1`, `Stop 2`, `Restart 2`, `Update`, `Remove`]));
 
     rowButton(el, `Stop 2`)?.click();
-    await settle();
+    await waitFor(() => expect(el.textContent ?? ``).toContain(`radarsu-rog: 2 sandboxes stopped.`));
+    expect(batchesAsked).toEqual([{ id: `host-1`, op: `stop`, slugs: [`sandbox-bce57bb9fe3b`, `sandbox-0738cd6b5027`] }]);
     expect(verbCalls.map((call) => `${call.op}:${call.slug}`)).toEqual([`stop:sandbox-bce57bb9fe3b`, `stop:sandbox-0738cd6b5027`]);
-    expect(el.textContent ?? ``).toContain(`radarsu-rog: 2 sandboxes stopped.`);
     // The ticks went with the press, and the picking with them: the picture opens again on a press.
     expect(el.textContent ?? ``).not.toContain(`selected`);
     expect(rowButton(el, `Select`)?.textContent?.trim()).toBe(`Select`);
@@ -2062,8 +2105,22 @@ it(`shows translated progress while a batch stop is still running`, async () => 
 
     holdVerb = false;
     releaseVerb?.();
-    await settle();
+    await waitFor(() => expect(el.textContent ?? ``).toContain(`radarsu-rog: 2 sandboxes stopped.`));
     expect([...el.querySelectorAll(`[role="status"]`)].map((status) => status.textContent)).not.toContain(`Stopping 1 of 2…`);
+});
+
+// compat(daemon<1.454.0): a daemon without the batch routes is still sent each sandbox's op, one after another.
+it(`on a daemon from before the batch, sends each ticked sandbox's op from the page`, async () => {
+    granted();
+    batchRoutes = false;
+    const el = mount([busyMachine()]);
+    await startSelecting(el);
+    boxes(el)[0]?.click();
+    await nextTick();
+    rowButton(el, `Stop 2`)?.click();
+    await waitFor(() => expect(el.textContent ?? ``).toContain(`radarsu-rog: 2 sandboxes stopped.`));
+    expect(batchesAsked).toEqual([]);
+    expect(verbCalls.map((call) => `${call.op}:${call.slug}`)).toEqual([`stop:sandbox-bce57bb9fe3b`, `stop:sandbox-0738cd6b5027`]);
 });
 
 // An update takes each sandbox offline while it restarts, so it asks first, naming every row.
@@ -2080,8 +2137,8 @@ it(`asks before updating several sandboxes, naming each`, async () => {
     expect(everything()).toContain(`sandbox-4c64429cade7`);
 
     dialogButton(`Update`)?.click();
-    await settle();
-    expect(verbCalls.map((call) => call.op)).toEqual([`update`, `update`, `update`]);
+    await waitFor(() => expect(verbCalls.map((call) => call.op)).toEqual([`update`, `update`, `update`]));
+    expect(batchesAsked.map((ask) => ask.op)).toEqual([`update`]);
 });
 
 // one PC, two doors

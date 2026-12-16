@@ -1,6 +1,6 @@
 import { GitViewQuerySchema, type GitView } from "@intentic/sandbox-contract/schemas/git/git-view";
 import { errorMessage } from "@intentic/base/errors";
-import { REQUEST_ID_HEADER } from "@intentic/sandbox-contract/protocol/headers";
+import { REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import type { sandboxContract } from "@intentic/sandbox-contract";
 import { type ClientContext, type ClientLink, createORPCClient, type InferClientInputs, type InferClientOutputs, ORPCError } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
@@ -12,7 +12,7 @@ import { folderRefusal } from "./daemon/folderRefusal";
 import { routeRefusalText, staleDaemonReason, supportsRouteAt } from "./useDaemonRoutes";
 import { useSandbox } from "./useSandbox";
 import { sandboxAuthenticatedFetch, SandboxUnaddressedError } from "./sandboxAuthFetch";
-import { refusalText, SandboxHttpError, wordsOf } from "./sandboxHttpError";
+import { RefusalDataSchema, refusalText, SandboxHttpError, wordsOf } from "./sandboxHttpError";
 import { currentSandboxTarget, type SandboxTarget, targetFor } from "./sandboxTarget";
 import { type ContractModule, loadContract } from "./daemon/contract";
 import { reasonOfAnswer } from "./access/accessReason";
@@ -38,6 +38,11 @@ export interface SandboxCallContext {
     // comments the event iterator swallows, so a stream's frames alone cannot tell a quiet turn from a dead connection;
     // the bytes can.
     readonly heard?: () => void;
+    // The record this call does the work of (a run's `OperationReport.undertaking`): the daemon holds it while it serves
+    // the call and settles it with the call's end, where the route serves records; any other route leaves it unread.
+    // Such a call is long work by its own word, so it waits for its answer as `deadline: false` does: the record, pushed
+    // to every window, says whether it still goes.
+    readonly undertaking?: string | undefined;
 }
 
 export type SandboxRpc = ContractRouterClient<typeof sandboxContract, SandboxCallContext>;
@@ -78,7 +83,8 @@ const refusalBody = (error: ORPCError<string, unknown>): unknown => {
 // (routeRefusalText), or, for an access refusal, the person's access in the app's words wherever its message is drawn,
 // not the daemon's "maintainer access required" (access/accessWords.ts).
 const daemonRefusal = (error: ORPCError<string, unknown>, route: string | undefined): SandboxHttpError => {
-    const said = wordsOf(refusalBody(error));
+    const body = refusalBody(error);
+    const said = wordsOf(body);
     const access = reasonOfAnswer(error.status, said);
     if (access !== undefined) {
         // The active daemon refused what the editor thought the person could do: its record of their access is stale.
@@ -88,7 +94,7 @@ const daemonRefusal = (error: ORPCError<string, unknown>, route: string | undefi
         return new SandboxHttpError(error.status, accessWords(access).note, said);
     }
     const routes = route === undefined ? undefined : routeRefusalText(route, error.status, said);
-    return new SandboxHttpError(error.status, routes ?? refusalText(error.status, said), said);
+    return new SandboxHttpError(error.status, routes ?? refusalText(error.status, said), said, RefusalDataSchema.safeParse(body).data?.data);
 };
 
 // What a failed call throws: a refusal (above), and anything that never got an answer (a dead tunnel, an abort) as it was.
@@ -122,9 +128,12 @@ const linkOptions: OpenAPILinkOptions<SandboxCallContext> = {
         if (requestId !== undefined) {
             headers.set(REQUEST_ID_HEADER, requestId);
         }
+        if (context.undertaking !== undefined) {
+            headers.set(UNDERTAKING_HEADER, context.undertaking);
+        }
         const answer = trackPerf(`rpc.request`, { path: new URL(request.url).pathname, method: request.method, requestId }, () =>
             sandboxAuthenticatedFetch(new Request(request, { headers }), targetOf(context), {
-                deadline: context.deadline !== false,
+                deadline: context.deadline !== false && context.undertaking === undefined,
                 background: context.background === true,
             }),
         );

@@ -247,6 +247,7 @@
         "unnamed": "Bez nazwy"
     },
     "markdownDocument": {
+        "couldntSave": "Nie udało się zapisać tego dokumentu.",
         "document": "Dokument",
         "notSavedYet": "Jeszcze nie zapisano",
         "overLimit": "{over} znak ponad limit {max} znaków | {over} znaki ponad limit {max} znaków | {over} znaków ponad limit {max} znaków",

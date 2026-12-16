@@ -3,22 +3,14 @@
 import { composingKey, isModEnter } from "@intentic/ui/keys";
 import { growTextarea, Icon, type IconName, useDevice } from "@intentic/ui";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
-import { type ComponentPublicInstance, computed, inject, nextTick, reactive, ref, type Ref, watch } from "vue";
-import {
-    answerStarted,
-    clearQuestionDraft,
-    type DraftFile,
-    forgetQuestionFiles,
-    OTHER_LABEL,
-    questionFiles,
-    readQuestionDraft,
-    writeQuestionDraft,
-} from "../../drafts/questionDraft";
+import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
+import { openQuestion, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
+import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
 import { claimDrop, type PendingAttachment, useChatAttachments } from "../../drafts/useChatAttachments";
 import ChatAttachmentStrip from "../../composer/ChatAttachmentStrip.vue";
 import { PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
+import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { uuid } from "../../../../lib/uuid";
 import ChatCard, { CARD_ANSWERS_WITHHELD } from "../../../../components/ChatCard.vue";
 import ChatDecisionButton from "../../../../components/ChatDecisionButton.vue";
 import ChatDocumentBody from "./ChatDocumentBody.vue";
@@ -41,9 +33,6 @@ const { mobile } = useDevice();
 // A multi-question card takes a generic title, since no one of its asks can stand for the rest.
 const title = computed(() => (card.value.questions.length > 1 ? t(`chat.chatQuestionCard.fewQuestions`) : (card.value.questions[0]?.question ?? ``)));
 
-// Picks and typed text, keyed by question index; "Other" is an ordinary option label, not parallel state.
-const selections = ref<Record<number, string[]>>({});
-const otherTexts = ref<Record<number, string>>({});
 // One free-text field per row, indexed so picking a row can focus its caret.
 const otherInputs = ref<Record<number, HTMLTextAreaElement | undefined>>({});
 // Manual textarea auto-grow, as in the composer: reset to one line, then grow to content.
@@ -57,38 +46,41 @@ const setOtherInput = (index: number, el: Element | ComponentPublicInstance | nu
     void nextTick(() => growOther(field));
 };
 
-// Files for each Other row (a screenshot of what was meant), uploaded the moment they arrive like the composer's, and
-// to the same place: this conversation's own box. Without a pane around the card there is nowhere to upload them, so
-// the row offers no attaching at all. The lists are the card's request's rather than this drawing's (questionFiles), as
-// the composer's are its conversation's: an upload outlives the card that started it.
 const pane = inject(PANE_VIEW, undefined);
+const scope = useSandboxScope();
 const { reachable } = useSandbox();
 const paneConnected = computed(() => pane?.connected.value === true);
 const canAttach = computed(() => pane !== undefined && reachable.value && paneConnected.value);
-const box = computed(() => pane?.conversation.value.box.value);
-interface RowFiles {
-    readonly files: Ref<PendingAttachment[]>;
-    readonly staging: ReturnType<typeof useChatAttachments>;
-}
-const rows = new Map<string, RowFiles>();
-const rowFiles = (index: number): RowFiles => {
-    const requestId = card.value.requestId;
-    const at = `${requestId}:${index}`;
-    const known = rows.get(at);
-    if (known !== undefined) {
-        return known;
-    }
-    // A settled card takes no files; one drawn in the history files nothing a page must keep.
-    const files = card.value.status === `pending` ? questionFiles(requestId, index) : ref<PendingAttachment[]>([]);
-    const row = { files, staging: useChatAttachments({ attachments: files, reachable, connected: paneConnected, at: box }) };
-    rows.set(at, row);
-    return row;
-};
-// Every row of the card's questions, which are fixed; the draft watch below reads each one's list.
-const cardRows = (): [number, RowFiles][] => card.value.questions.map((_, index) => [index, rowFiles(index)]);
-// Made up front, so the draft watch below reads lists that already exist rather than making them as it reads.
-cardRows();
-const filesOf = (index: number): PendingAttachment[] => rowFiles(index).files.value;
+const box = computed(() => pane?.conversation.value.box.value ?? scope.at());
+
+// Cards can be redrawn or reused. Only a pending question the reader can answer borrows its session's draft.
+const answer = shallowRef<QuestionAnswer>();
+watch(
+    [() => card.value.requestId, () => card.value.status, choosing, box, scope.id],
+    ([id, status, editing, at, sandboxId], _, onCleanup) => {
+        if (!editing) {
+            answer.value = undefined;
+            if (status !== `pending`) {
+                releaseQuestion(id, at, true);
+            }
+            return;
+        }
+        const held = openQuestion(id, card.value.questions, at, sandboxId);
+        answer.value = held;
+        onCleanup(() => {
+            held.readers.value -= 1;
+        });
+    },
+    { immediate: true },
+);
+const selections = computed(() => answer.value?.selections.value ?? {});
+const otherTexts = computed(() => answer.value?.otherTexts.value ?? {});
+const rows = computed(() => (answer.value?.files ?? []).map((files) => ({
+    files,
+    staging: useChatAttachments({ attachments: files, reachable, connected: paneConnected, at: box }),
+})));
+const rowFiles = (index: number) => rows.value[index]!;
+const filesOf = (index: number): PendingAttachment[] => rows.value[index]?.files.value ?? [];
 // The pickers behind each row's paperclip.
 const filePickers = ref<Record<number, HTMLInputElement | undefined>>({});
 const setFilePicker = (index: number, el: Element | ComponentPublicInstance | null): void => {
@@ -109,59 +101,6 @@ const onOtherDrop = (index: number, event: DragEvent): void => {
     claimDrop(event);
 };
 const removeFile = (index: number, file: PendingAttachment): void => rowFiles(index).staging.remove(file);
-// What the draft keeps: only files that finished uploading, since an upload does not outlive the page that started it.
-const draftFiles = (): Record<number, DraftFile[]> =>
-    Object.fromEntries(
-        cardRows()
-            .map(
-                ([index, row]) =>
-                    [index, row.files.value.filter((file) => file.status === `done`).map(({ name, path }) => ({ name, path }))] as const,
-            )
-            .filter(([, files]) => files.length > 0),
-    );
-// Restored from a draft: already on disk, so drawn by path, removable like any other. Joined to what the row already
-// holds rather than replacing it: a card drawn again finds its uploads still going, or landed while it was away.
-const restoreFiles = (stored: Record<number, readonly DraftFile[]>): void => {
-    for (const [index, files] of Object.entries(stored)) {
-        const row = rowFiles(Number(index)).files;
-        const held = new Set(row.value.map((file) => file.path));
-        const restored = files
-            .filter(({ path }) => !held.has(path))
-            .map(({ name, path }) => reactive<PendingAttachment>({ id: uuid(), name, path, status: `done`, progress: 1 }));
-        if (restored.length > 0) {
-            row.value = [...row.value, ...restored];
-        }
-    }
-};
-// Every row's file list as one value, so a finished upload or a removal reaches the draft like a keystroke does.
-const fileState = computed(() => cardRows().map(([, row]) => row.files.value.map((file) => `${file.path}:${file.status}`).join(`|`)).join(`#`));
-
-// Loads the draft when a pending card appears; clears it once the card settles (answered, dismissed, cancelled).
-watch(
-    () => [card.value.requestId, card.value.status] as const,
-    ([requestId, status]) => {
-        if (status !== `pending`) {
-            clearQuestionDraft(requestId);
-            forgetQuestionFiles(requestId);
-            return;
-        }
-        // Normalizes the stored draft to picks the current card accepts (questionDraft.normalize).
-        const draft = readQuestionDraft(requestId, card.value.questions);
-        selections.value = draft.selections;
-        otherTexts.value = draft.otherTexts;
-        restoreFiles(draft.otherFiles ?? {});
-    },
-    { immediate: true },
-);
-
-// Both refs are replaced wholesale on every edit (see toggleOption/setOther), so a shallow watch sees them all.
-watch([selections, otherTexts, fileState], ([picks, texts]) => {
-    if (card.value.status !== `pending`) {
-        return;
-    }
-    writeQuestionDraft(card.value.requestId, { selections: picks, otherTexts: texts, otherFiles: draftFiles() });
-});
-
 const isSelected = (index: number, label: string): boolean => (selections.value[index] ?? []).includes(label);
 
 // Toggles a pick for any row including Other: single-select replaces, multi-select accumulates, re-click clears.
@@ -174,7 +113,7 @@ const toggleOption = (question: AskQuestion, index: number, label: string): void
         : current.includes(label)
           ? []
           : [label];
-    selections.value = { ...selections.value, [index]: next };
+    answer.value!.selections.value = { ...selections.value, [index]: next };
     // Focuses the Other field once it renders.
     if (label === OTHER_LABEL && next.includes(OTHER_LABEL)) {
         void nextTick(() => otherInputs.value[index]?.focus());
@@ -194,7 +133,7 @@ const pickedCount = (index: number): number => (selections.value[index] ?? []).l
 
 const otherValue = (index: number): string => otherTexts.value[index] ?? ``;
 const setOther = (index: number, value: string): void => {
-    otherTexts.value = { ...otherTexts.value, [index]: value };
+    answer.value!.otherTexts.value = { ...otherTexts.value, [index]: value };
 };
 const onOtherInput = (index: number, event: Event): void => {
     const el = event.target as HTMLTextAreaElement;
@@ -249,9 +188,9 @@ const submitAnswers = async (): Promise<void> => {
 // Dismiss ends the turn and drops whatever was picked, so with an answer under way it asks once first; picking again
 // takes the question back off the table.
 const confirmingDismiss = ref(false);
-watch([selections, otherTexts, fileState], () => (confirmingDismiss.value = false));
+watch(() => JSON.stringify(answer.value?.snapshot()), () => (confirmingDismiss.value = false));
 const dismiss = async (): Promise<void> => {
-    if (!confirmingDismiss.value && answerStarted({ selections: selections.value, otherTexts: otherTexts.value, otherFiles: draftFiles() })) {
+    if (!confirmingDismiss.value && answer.value !== undefined && answerStarted(answer.value.snapshot())) {
         confirmingDismiss.value = true;
         return;
     }

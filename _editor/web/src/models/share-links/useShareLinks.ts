@@ -28,6 +28,8 @@ export function useShareLinks() {
         error,
         loaded,
         retry: (): void => void query.refetch(),
+        /** The list once the sandbox has answered: at once when it has, else the read under way (or one begun now). */
+        answered: (): Promise<ShareLinksList> => queryClient.ensureQueryData({ queryKey, queryFn: () => scope.rpc.shareLinks.list() }),
         invalidate: async (): Promise<void> => {
             await queryClient.invalidateQueries({ queryKey });
         },

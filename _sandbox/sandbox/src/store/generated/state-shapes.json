@@ -962,7 +962,7 @@
   "history:product-usage.json": [
     {
       "type": "{ days?: Record<string, { counts?: Record<string, number>; extensionCalls?: Record<string, Record<string, number>> }>; through?: string }",
-      "since": "unreleased"
+      "since": "v1.454.0"
     }
   ],
   "history:project-deliveries.json": [

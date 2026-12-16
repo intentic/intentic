@@ -17,6 +17,8 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { type App, createApp, effectScope, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { forgetHubWork, hubWorkKey, hubWorkRunning } from "../../../../workbench/hub/hubWork";
+import { operationAt } from "../../../../workbench/operations/operations";
+import { useNotifications } from "../../../../workbench/notifications/notifications";
 
 const hostId = ref<string | undefined>(`host-1`);
 // The device list's own read: answered unless a test holds it back.
@@ -46,7 +48,12 @@ jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSe
 const idleWait = ref<{ phase: string; waitingOn: string[] } | undefined>(undefined);
 const askIdle = jest.fn();
 const withdrawIdle = jest.fn();
-jest.mock(`./useDevSwapWhenIdle`, () => ({ useDevSwapWhenIdle: () => ({ wait: idleWait, ask: askIdle, withdraw: withdrawIdle }) }));
+jest.mock(`./useDevSwapWhenIdle`, () => ({
+    useDevSwapWhenIdle: () => ({ wait: idleWait }),
+    askSwapWhenIdle: askIdle,
+    withdrawSwapWhenIdle: withdrawIdle,
+    swapWhenIdleAsked: () => idleWait.value !== undefined,
+}));
 
 const { default: DevRebuild } = await import("./DevRebuild.vue");
 // The same module instance the card uses, so a test can put a run in flight without driving the confirm dialog first.
@@ -276,6 +283,34 @@ it(`confirms first, then puts the run where the offer was`, async () => {
     // spinning beside the card that already says the same thing — the single spinner is the running step's.
     expect(buttonSaying(`Rebuild from checkout`)).toBeUndefined();
     expect(el.querySelectorAll(`[data-spin]`)).toHaveLength(1);
+});
+
+// LEAVING ENVIRONMENT BEFORE THE START ANSWERS. The card used to wait for the start and then ask the sandbox to hold
+// the restart for an idle fleet itself: a reader who left in between had that ask sent from a component already gone,
+// and its refusal written into it. The timing travels with the start now, which asks once the build is under way.
+it(`asks for the idle wait picked in the confirmation after the card is gone, and tells a refusal to the reader`, async () => {
+    const slug = nextSlug();
+    mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
+    let answer: ((result: typeof started) => void) | undefined;
+    runDeviceCommand.mockImplementation((_host: string, command: string) =>
+        command === `dev-rebuild` ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(log(`1`, `#12 [builder 4/9] RUN pnpm install`)),
+    );
+    askIdle.mockRejectedValueOnce(new Error(`the sandbox is not keeping waits`));
+    buttonSaying(`Rebuild from checkout`)?.click();
+    await nextTick();
+    buttonSaying(`Rebuild now`)?.click();
+    await nextTick();
+
+    // The reader leaves Environment while the machine is still answering the start.
+    app?.unmount();
+    app = undefined;
+    answer?.(started);
+    await settleUi();
+
+    expect(askIdle).toHaveBeenCalledWith(`host-1`);
+    expect(operationAt(`environment/dev-rebuild/${slug}/policy`)?.state).toBe(`failed`);
+    expect(useNotifications().receipt.value?.detail).toBe(`the sandbox is not keeping waits`);
+    useNotifications().dismissReceipt();
 });
 
 // THE COST NOBODY CAN SEE FROM HERE. The build interrupts nothing, so the only moment this is worth saying is the

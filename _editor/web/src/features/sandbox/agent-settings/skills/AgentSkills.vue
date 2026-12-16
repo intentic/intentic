@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import { Await, Button, Card, Icon, Modal, Row, SearchBar, Section, useDevice } from "@intentic/ui";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { useCapabilities } from "../../../../models/capabilities/useCapabilities";
@@ -12,6 +12,7 @@ import { useSkills } from "../../environment/useSkills";
 import ShelfSkeleton from "./ShelfSkeleton.vue";
 import SkillChip from "./SkillChip.vue";
 import SkillPage from "./SkillPage.vue";
+import { createdInSheet } from "./skillSave";
 import { NEW_SKILL } from "./skillDrafts";
 import { bySection, matchesSkill, type SkillShelf, shelfLabel, shelvesOf } from "./skillList";
 import { SKILL_SIDE_VIEW, skillSideInput } from "./skillSide";
@@ -53,6 +54,12 @@ const shelves = computed<SkillShelf[]>(() => {
 
 // The page a phone shows over this list, since it has no side panel to put one in.
 const sheet = ref<{ readonly id: string; readonly name: string } | undefined>();
+
+watch(createdInSheet, (name) => {
+    if (name !== undefined && sheet.value?.id === NEW_SKILL) {
+        sheet.value = { id: name, name };
+    }
+});
 
 // A new skill is opened kept: it is being written, and the next press elsewhere must not throw it away.
 const open = (id: string, name: string): void => {
@@ -155,7 +162,6 @@ const openFileFromSheet = (path: string): void => {
                     :name="sheet.name"
                     host="sheet"
                     @gone="sheet = undefined"
-                    @saved="(name: string) => (sheet = { id: name, name })"
                     @open-file="openFileFromSheet"
                 />
             </Modal>

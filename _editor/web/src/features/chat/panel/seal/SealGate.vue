@@ -5,7 +5,7 @@
      they are asked to agree to. Its work stays the team's: what it has to land is offered as it is in any chat. -->
 <script setup lang="ts">
 import { Avatar, Button } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
+import { useSealPress } from "../../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAuth } from "../../../../client/auth/useAuth";
@@ -34,23 +34,13 @@ const pending = computed(() => seal.value?.pending);
 const mine = computed(() => isOpener(pending.value, user.value?.email ?? undefined));
 const approving = computed(() => pending.value !== undefined && !mine.value && seal.value?.canApprove === true);
 
-const busy = ref(false);
-const failure = ref<string>();
-const run = async (task: () => Promise<void>, fallback: string): Promise<void> => {
-    busy.value = true;
-    failure.value = undefined;
-    try {
-        await task();
-    } catch (error) {
-        failure.value = messageOr(error, fallback);
-    } finally {
-        busy.value = false;
-    }
-};
-const ask = (): Promise<void> => run(() => askToRead(conversationId), t(`chat.seal.gate.askFailed`));
-const answer = (agree: boolean): Promise<void> => {
+const { busy, failure, progress, press } = useSealPress(() => conversationId);
+const ask = () => press({ kind: `ask` }, t(`chat.seal.gate.askFailed`), () => askToRead(conversationId));
+const answer = (agree: boolean): void => {
     const open = pending.value;
-    return open === undefined ? Promise.resolve() : run(() => answerOpening(conversationId, open.id, agree), t(`chat.seal.openings.answerFailed`));
+    if (open !== undefined) {
+        void press({ kind: `approve`, row: open.id, agree }, t(`chat.seal.openings.answerFailed`), () => answerOpening(conversationId, open.id, agree));
+    }
 };
 
 const opening = ref(false);
@@ -80,8 +70,8 @@ const landStrip = computed(() =>
                 <p class="font-medium text-content">{{ t(`chat.seal.gate.approveAsk`, { name: fullName(pending), author: name }) }}</p>
                 <q class="text-muted">{{ pending.reason }}</q>
                 <div class="flex flex-wrap items-center gap-2">
-                    <Button tier="accent" :loading="busy" :disabled="busy" @click="answer(true)">{{ t(`chat.seal.openings.approve`) }}</Button>
-                    <Button tier="boring" :disabled="busy" @click="answer(false)">{{ t(`chat.seal.openings.refuse`) }}</Button>
+                    <Button tier="accent" :loading="busy && progress?.kind === `approve` && progress.agree" :disabled="busy" @click="answer(true)">{{ t(`chat.seal.openings.approve`) }}</Button>
+                    <Button tier="boring" :loading="busy && progress?.kind === `approve` && !progress.agree" :disabled="busy" @click="answer(false)">{{ t(`chat.seal.openings.refuse`) }}</Button>
                 </div>
             </div>
             <template v-else>
@@ -89,12 +79,12 @@ const landStrip = computed(() =>
                     <Icon name="clock" class="shrink-0 text-xs" />{{ t(`chat.seal.gate.asked`, { name }) }}
                 </span>
                 <!-- The one step this page asks for, until the owner unfolds the other door: then that form's confirm is the step. -->
-                <Button v-else :tier="opening ? `boring` : `accent`" :loading="busy" :disabled="busy" @click="ask">{{ t(`chat.seal.gate.ask`, { name }) }}</Button>
+                <Button v-else :tier="opening ? `boring` : `accent`" :loading="busy && progress?.kind === `ask`" :disabled="busy" @click="ask">{{ t(`chat.seal.gate.ask`, { name }) }}</Button>
                 <!-- The owner's quiet door, which only unfolds: nothing is sent until its Open press. -->
                 <Button v-if="seal?.canOpen === true && !opening" tier="quiet" @click="opening = true">{{ t(`chat.seal.gate.openWithout`) }}</Button>
                 <SealOpenForm v-if="seal?.canOpen === true && opening" :conversation-id="conversationId" :author="name" @cancel="opening = false" />
             </template>
-            <p v-if="failure !== undefined" role="alert" class="text-xs text-danger">{{ failure }}</p>
+            <p v-if="failure !== undefined && (progress?.kind !== `open` || !opening)" role="alert" class="text-xs text-danger">{{ failure }}</p>
 
             <ChatLandStrip v-if="agent !== undefined && landStrip !== undefined" :agent="agent" :strip="landStrip" class="w-full" />
         </div>

@@ -88,7 +88,7 @@ const UPDATE_FILES: ReadonlySet<string> = new Set([
 
 /**
  * Calls `changed` whenever one of the update files on `historyRoot` is written or removed, ic's through `docker exec`
- * included; answers the stop, or undefined when the directory cannot be watched.
+ * included, with its name when the platform said it; answers the stop, or undefined when the directory cannot be watched.
  */
-export const watchUpdateMarkers = (historyRoot: string, changed: () => void): (() => void) | undefined =>
+export const watchUpdateMarkers = (historyRoot: string, changed: (name: string | undefined) => void): (() => void) | undefined =>
     watchFileChanges(historyRoot, UPDATE_FILES, changed);

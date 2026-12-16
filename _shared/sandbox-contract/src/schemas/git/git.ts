@@ -120,6 +120,10 @@ export const PushSchema = GitRepoParamSchema.extend({
 // transport: it never got there (credentials, unreachable host); a retry is the only useful button.
 export const PushRefusalSchema = z.enum(["hook", "remote", "transport"]);
 export type PushRefusal = z.infer<typeof PushRefusalSchema>;
+// What sent a push: a person's Push in a review, who is asked about a refusal, or backing up (the back-up rule by itself,
+// or a Back up now), whose own status reports a refusal and tries again where it can.
+export const PushSentBySchema = z.enum(["push", "backup"]);
+export type PushSentBy = z.infer<typeof PushSentBySchema>;
 // A push runs this repo's pre-push hook (minutes of output); it streams like `CommandRunSchema`, never held open on the
 // request, since the browser's header deadline is seconds.
 export const PushRunSchema = CommandRunSchema.extend({
@@ -130,6 +134,9 @@ export const PushRunSchema = CommandRunSchema.extend({
         .describe("Why not, in git's own words: the last verdict line, for a row that has room for one line. The whole tail is `output`."),
     refusedBy: PushRefusalSchema.optional().describe(
         "Who refused a failed push: this repository's own pre-push hook (what it printed is about the code), the remote (pull first), or the transport (credentials, network: retry). Absent while it runs and for a push that went.",
+    ),
+    sentBy: PushSentBySchema.optional().describe(
+        "What sent it: `push`, a Push pressed in a review, whose presser is asked about a refusal; `backup`, backing up (the back-up rule by itself, or Back up now), whose own status reports a refusal and retries where it can. Absent from a sandbox too old to say.",
     ),
 });
 export type PushRun = z.infer<typeof PushRunSchema>;

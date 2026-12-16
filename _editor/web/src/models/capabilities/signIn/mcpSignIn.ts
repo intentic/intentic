@@ -132,7 +132,7 @@ export interface McpGrant {
 export type McpSignInPhase = `idle` | `starting` | `waiting`;
 
 // Where the person approves: a window of its own, opened in the press itself so no blocker sees one opened after an await.
-const POPUP = `intentic-mcp-sign-in`;
+const POPUP = `_blank`;
 const POPUP_FEATURES = `popup,width=520,height=720`;
 
 // The approval window, by what the sign-in does with it: send it to the authorization server, and close it if let go.
@@ -212,6 +212,5 @@ export const useMcpSignIn = (
         }
     };
 
-    onScopeDispose(cancel);
     return { phase, problem, begin, cancel };
 };

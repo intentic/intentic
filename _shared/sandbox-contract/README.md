@@ -70,6 +70,19 @@ flowchart LR
   and never reads as out of date. (2026-12-07) The hello also names the runtime domains the daemon pushes on
   `runtimeChanged` (`pushes`, every `RUNTIME_DOMAIN_BINDINGS` entry): a page keeps a timer on a read only while the
   daemon it talks to does not push that read's domain (the editor's `floorUnlessPushed`).
+- (2026-12-16) Undertakings (`contracts/undertakings.contract.ts`, `schemas/undertakings.ts`) are the daemon's record of
+  long work a client started: a runner registration, a batch over devices. A client claims a key (`claim`). A second
+  claim of a running key is refused, or joins the running one if the client asks (`join`). The claimant renews its
+  lease and reports progress and lines (`report`), and settles the record with a value or a refusal (`settle`). A
+  record whose lease runs out is `abandoned`. A settled record is kept ten minutes. Every client reads the records
+  with `list` and hears them move on the `undertakings` runtime domain. Reading takes a viewer, writing a
+  collaborator; an extension's own token may claim only keys under `ext/<its id>/` (`extensionUndertakingRoot`). The
+  editor's operations ledger backs a run with one when its options ask (`record`). Where the work is one request,
+  the client names the record on it in `UNDERTAKING_HEADER` (`protocol/headers.ts`) with its lease as the value. A
+  route that serves records holds the record while it serves the request, and settles it with the answer, or with
+  the refusal worded by `undertakingFailure` under the claim's `failed` sentence. The claimant's own settle after
+  that changes nothing. A claim answer carries `serves` only from a daemon that does this, and a client names no
+  record on a request to any other daemon, whose preflight would refuse the header.
 - (2026-11-28) Attestations: one sandbox's signed word about another, carried in the other's identity document
   (`S2sAttestationSchema`, the identity document's `attestations`). `signAttestation` makes a `sandbox-vouch` under a
   key set for the sign domain `attestation`; `verifyAttestation(attestation, document, { now, trustedIssuers })` checks

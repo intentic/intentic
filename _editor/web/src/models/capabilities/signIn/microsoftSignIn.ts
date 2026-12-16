@@ -43,8 +43,8 @@ export type SignInPhase =
 
 const IDLE: SignInPhase = { kind: `idle` };
 
-// One form's sign-in: start, show the code, and wait with the sandbox until it ends. A newer start, a cancel or a
-// closed form ends the wait; a late answer for an attempt that was let go is dropped.
+// One form's sign-in: start, show the code, and wait with the sandbox until it ends. A newer start or a cancel
+// ends the wait; a late answer for an attempt that was let go is dropped.
 export const useDeviceSignIn = (calls: DeviceSignInCalls) => {
     const phase = shallowRef<SignInPhase>(IDLE);
     const problem = ref<string>();

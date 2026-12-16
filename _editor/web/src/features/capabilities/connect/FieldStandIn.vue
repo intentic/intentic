@@ -8,6 +8,7 @@ import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { McpAuthCheck } from "@intentic/sandbox-contract/schemas/mcp-sign-in";
 import type { StoredSecrets } from "../../../models/capabilities/form";
+import { type SignInContext, signInForm } from "../../../models/capabilities/signIn/fieldSignIn";
 import type { FormStandIn } from "../model/fieldStandIns";
 import SshKeyField from "../../../parts/capabilities/SshKeyField.vue";
 import CertificateRequestField from "../../../parts/capabilities/CertificateRequestField.vue";
@@ -19,8 +20,9 @@ import MicrosoftSignInField from "./MicrosoftSignInField.vue";
 import { computed } from "vue";
 
 // Handed whole by the form (model/fieldStandIns.ts), which decides the kind.
-const { kind, tile, field, values, instance, mcpCheck, kept, alarm, lead = false } = defineProps<{
+const { kind, tile, field, values, instance, mcpCheck, kept, alarm, signIn, lead = false } = defineProps<{
     kind: FormStandIn;
+    signIn?: SignInContext | undefined;
     /** The tile, for a sign-in that sends the form's config the way the probe does. */
     tile: CapabilityCatalogEntry;
     field: CapabilityField;
@@ -40,6 +42,13 @@ const emit = defineEmits<{ left: []; paste: [] }>();
 const entry = computed(() => tile.id);
 const connection = computed(() => instance?.id);
 const stored = computed(() => kept.has(field.key));
+const subject = computed(() => ({
+    form: signInForm(entry.value, connection.value, signIn?.need),
+    field: field.key,
+    signIn,
+    publicFields: tile.fields.filter((item) => !item.secret).map((item) => item.key),
+}));
+const rowKey = computed(() => JSON.stringify([subject.value.form, field.key]));
 </script>
 
 <template>
@@ -67,6 +76,8 @@ const stored = computed(() => kept.has(field.key));
     />
     <GoogleSignInField
         v-else-if="kind === `googleSignIn`"
+        :key="rowKey"
+        :subject="subject"
         :field="field"
         :values="values"
         :stored="stored"
@@ -79,12 +90,16 @@ const stored = computed(() => kept.has(field.key));
     <!-- An MCP server that names an OAuth sign-in: the sandbox signs in and keeps the tokens (mcpSignIn.ts). -->
     <McpSignInField
         v-else-if="kind === `mcpSignIn`"
+        :key="rowKey"
+        :subject="subject"
         v-bind="{ field, values, instance, auth: mcpCheck, stored, alarm, lead }"
         @left="emit(`left`)"
         @paste="emit(`paste`)"
     />
     <MicrosoftSignInField
         v-else-if="kind === `microsoftSignIn`"
+        :key="rowKey"
+        :subject="subject"
         :tile="tile"
         :field="field"
         :values="values"

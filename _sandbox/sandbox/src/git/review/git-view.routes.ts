@@ -7,9 +7,9 @@ import { gitImplementer } from "../index.routes.js";
 import { gitViewKey } from "./git-view.js";
 import { opt } from "../../opt.js";
 
-export const gitRoutesInViews = (services: Pick<Services, "agents">, build: (view?: GitView) => ReturnType<typeof routesInView>) => {
-    const shared = build();
-    const views = new Map<string, ReturnType<typeof routesInView>>();
+// `routesFor` answers a copy's routes, built once per copy by the caller, which keeps them (git.routes.ts createGitRoutes).
+export const gitRoutesInViews = (services: Pick<Services, "agents">, routesFor: (view: GitView | undefined) => ReturnType<typeof routesInView>["routes"]) => {
+    const shared = routesFor(undefined);
     return gitImplementer().use(async ({ context, path, next, signal }, input, output) => {
         const parsed = GitViewQuerySchema.safeParse(input ?? {});
         if (!parsed.success) {
@@ -24,11 +24,7 @@ export const gitRoutesInViews = (services: Pick<Services, "agents">, build: (vie
         if (key === "" || view === undefined) {
             return next();
         }
-        let routes = views.get(key);
-        if (routes === undefined) {
-            routes = build(view);
-            views.set(key, routes);
-        }
+        const routes = routesFor(view);
         const name = path.at(-1);
         const route = name === undefined ? undefined : getRouter(routes, [name]);
         if (!isProcedure(route)) {

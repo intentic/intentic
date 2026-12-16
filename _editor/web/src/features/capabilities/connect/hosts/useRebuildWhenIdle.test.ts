@@ -68,7 +68,8 @@ it(`offers the wait only where the sandbox says it can`, () => {
 
 it(`re-reads the environment while a rebuild waits or runs, and stops once it is settled`, async () => {
     jest.useFakeTimers();
-    use();
+    const idle = use();
+    idle.followWait();
     await advanceTimersByTimeAsync(10_000);
     expect(refetch).not.toHaveBeenCalled();
 

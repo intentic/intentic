@@ -2,7 +2,7 @@ import { STATE_DIR } from "@intentic/constants";
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { type Area, AreaSchema } from "@intentic/sandbox-contract/schemas/areas";
 import { defineDocument } from "../store/evolution/documents.js";
-import type { IdListStore } from "../store/plain-files/id-list-file.js";
+import type { RevisedIdListStore } from "../store/plain-files/id-list-file.js";
 import { openIdList } from "../store/open-document.js";
 import { stateRelPath } from "../state-paths.js";
 
@@ -10,7 +10,7 @@ import { stateRelPath } from "../state-paths.js";
 // Unlike roles it IS a security boundary, and what keeps it one is not the file's permissions but the fence itself:
 // reaching `.intentic/config/areas.json` requires a fence that admits `.intentic`, which no fenced member is given.
 
-export type AreasStore = IdListStore<Area>;
+export type AreasStore = RevisedIdListStore<Area>;
 
 // Called slices until 2026-09-20.
 export const areasDocument = defineDocument({

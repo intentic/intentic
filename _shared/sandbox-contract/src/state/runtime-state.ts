@@ -76,6 +76,12 @@ const RUNTIME_DOMAINS = [
     // An automatic update started waiting, changed what it waits on, began counting down or handed itself to the
     // machine: what every page needs to hear before the sandbox goes quiet under it, wherever the reader is.
     { domain: "update", invalidates: [["update"]] },
+    // (2026-12-16) What the machine says of this sandbox's next update moved: a download started, went on to its next step
+    // or ended (`ic` wrote, removed or stopped refreshing update-preparing.json), one was staged or given up on, or the
+    // owner skipped a release. /info carries all of it; the download's percent within a step is not pushed, so only an
+    // update card drawing the bar reads it on a timer. A daemon that names this domain is one a window need not poll
+    // to hear a download start (update cards before it re-read every half minute).
+    { domain: "update-download", invalidates: [["update"]] },
 
     // The disk watch's level moved or it removed build output to make room (system/resources/storage/disk-pressure.ts):
     // the attention row and the Storage card read it, and no file under /work changes when the history volume fills.
@@ -134,9 +140,19 @@ const RUNTIME_DOMAINS = [
     // a problem was met, handed to an agent or cleared. The Save panel, the attention list and `backup status` read it.
     { domain: "backup", invalidates: [["git-backup"]] },
 
+    // A step a person promised for later, held by the sandbox, moved: a commit queued on its message or a conflict fix
+    // queued on a turn was pressed, taken back, made, or withdrawn (schemas/git/queued-commit.ts, schemas/queued-fix.ts).
+    // Every window draws "Queued" from it and hears how it ended, wherever its reader is.
+    { domain: "intents", invalidates: [["intents"]] },
+
     // A rebuild or a checkout's swap waiting for the agents to go idle moved on (hosts/idle/): handed to the device, let
     // through, failed, withdrawn. /environment carries it; the agents it still waits on ride the roster's own frames.
     { domain: "environment", invalidates: [["environment"]] },
+
+    // Long work a client started moved (schemas/undertakings.ts): claimed, reported, settled, or abandoned by a claimant
+    // that stopped renewing. No cached read: the editor's operations ledger follows each record it shows on this frame,
+    // which is how a reload, another window or another computer sees a run still going and hears how it ended.
+    { domain: "undertakings", invalidates: [["undertakings"]] },
 ] as const satisfies readonly RuntimeDomainBinding[];
 
 export const RUNTIME_DOMAIN_BINDINGS: readonly RuntimeDomainBinding[] = RUNTIME_DOMAINS;

@@ -13,9 +13,11 @@ import { z } from "zod";
 import { drop, fold, isJsonObject, type JsonObject, nested, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument, openEntries } from "../store/open-document.js";
+import type { JsonFile } from "../store/json-file.js";
 import { defineStep } from "../store/evolution/state-steps.js";
 import { stateRelPath } from "../state-paths.js";
 import { parseJsonOr } from "@intentic/base/json";
+import { holdsAt, revisionOf } from "../store/record-revision.js";
 
 // The sandbox-owned automations manifest and the run ledger beside it; the scheduler polls the manifest, the
 // /automations routes edit it.
@@ -189,6 +191,10 @@ export interface AutomationsStore {
     readonly get: (id: string) => Promise<AutomationRecord | undefined>;
     // Upsert by id (re-adding the same id edits its config); an edit keeps the existing run history.
     readonly upsert: (automation: Automation) => Promise<void>;
+    // The same, made only while the automation is still stored at revision `base` (StaleRevision when it moved or went,
+    // checked in the same update as the write; store/record-revision.ts), any when undefined. Answers the revision it is
+    // stored at after (`automationRevision`).
+    readonly upsertAt: (automation: Automation, base: string | undefined) => Promise<string>;
     // Atomically change one switch on the current record. `missing` when there is no such id, `unchanged` when it already
     // stood that way: a caller that tells somebody about the switch tells them only when this call moved it. A switch-off
     // the sandbox made itself for failing says so with `quarantined`, kept until the next switch-on (`switchedTo`).
@@ -220,6 +226,11 @@ export const announcingSaves = (store: Omit<AutomationsStore, "onSaved">): Autom
             await store.upsert(automation);
             saved();
         },
+        upsertAt: async (automation, base) => {
+            const revision = await store.upsertAt(automation, base);
+            saved();
+            return revision;
+        },
         setEnabled: async (id, enabled, quarantined) => {
             const outcome = await store.setEnabled(id, enabled, quarantined);
             if (outcome === "changed") {
@@ -237,6 +248,16 @@ export const announcingSaves = (store: Omit<AutomationsStore, "onSaved">): Autom
 };
 
 export type SwitchOutcome = "missing" | "unchanged" | "changed";
+
+// The manifest's own part of an automation as a store hands it back: what a revision is taken over and a stale write's
+// refusal carries. Its runs and what its check saw live in their own files, and moving them moves no revision.
+export const manifestEntry = (record: Automation & Partial<Pick<AutomationRecord, "runs" | "watch">>): Automation => {
+    const { runs: _runs, watch: _watch, ...automation } = record;
+    return automation;
+};
+
+/** The revision an automation is stored at (sandbox-contract schemas/revisions.ts): of its manifest entry, its runs aside. */
+export const automationRevision = (record: Automation & Partial<Pick<AutomationRecord, "runs" | "watch">>): string => revisionOf(manifestEntry(record));
 
 export type Quarantine = NonNullable<Automation["quarantined"]>;
 
@@ -279,6 +300,37 @@ export const fileAutomationsStore = (
     watchPath = join(dirname(runsPath), "automation-watch.json"),
 ): AutomationsStore => announcingSaves(automationFiles(path, runsPath, watchPath));
 
+// The entries less one id's, unchanged by reference when it held none, so clearing what is not there writes nothing.
+const without = <T>(entries: Readonly<Record<string, T>>, id: string): Readonly<Record<string, T>> => {
+    if (entries[id] === undefined) {
+        return entries;
+    }
+    const { [id]: _gone, ...rest } = entries;
+    return rest;
+};
+
+// Writes an automation whole, refused when `base` names a revision of it that is no longer stored (record-revision.ts);
+// answers the revision it is stored at now. A new automation starts with no history even if its id was used before;
+// this only fires in the gap `remove` can't close, a run recorded against an id mid-removal.
+const writingAt =
+    (file: JsonFile<Automation[]>, forget: (id: string) => Promise<void>) =>
+    async (automation: Automation, base: string | undefined): Promise<string> => {
+        let existed = false;
+        let revision = "";
+        await file.update((automations) => {
+            const current = automations.find((record) => record.id === automation.id);
+            holdsAt(current, base);
+            existed = current !== undefined;
+            const written = switchedTo(automation, automation.enabled);
+            revision = automationRevision(AutomationSchema.safeParse(written).data ?? written);
+            return [...automations.filter((record) => record.id !== automation.id), written];
+        });
+        if (!existed) {
+            await forget(automation.id);
+        }
+        return revision;
+    };
+
 const automationFiles = (path: string, runsPath: string, watchPath: string): Omit<AutomationsStore, "onSaved"> => {
     // One entry at a time: a single automation this build cannot read is skipped and kept, never the whole manifest.
     const file = openEntries(automationsDocument, path);
@@ -288,15 +340,12 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
     const ledger = openDocument(automationRunsDocument, runsPath, { fallback: (): RunLedger => ({}) });
     // Unreadable reads as never checked: the next check records a baseline again rather than stopping the watch.
     const watches = openDocument(automationWatchDocument, watchPath, { fallback: (): Record<string, WatchState> => ({}) });
-    const dropWatch = async (id: string): Promise<void> => {
-        await watches.update((current) => {
-            if (current[id] === undefined) {
-                return current;
-            }
-            const { [id]: _dropped, ...rest } = current;
-            return rest;
-        });
+    // What an id's runs and its watch left behind, cleared.
+    const forget = async (id: string): Promise<void> => {
+        await ledger.update((runs) => without(runs, id));
+        await watches.update((current) => without(current, id));
     };
+    const upsertAt = writingAt(file, forget);
     return {
         list: async () => withRuns(await file.read(), await ledger.read(), await watches.read()),
         get: async (id) => {
@@ -304,26 +353,9 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
             return automation === undefined ? undefined : joined(automation, await ledger.read(), await watches.read());
         },
         upsert: async (automation) => {
-            let existed = false;
-            await file.update((automations) => {
-                existed = automations.some((record) => record.id === automation.id);
-                return [...automations.filter((record) => record.id !== automation.id), switchedTo(automation, automation.enabled)];
-            });
-            // A new automation starts with no history even if its id was used before; this only fires in the gap
-            // `remove` can't close, a run recorded against an id mid-removal.
-            // Unchanged by reference when there's nothing to clear, so an ordinary edit or first-time add writes
-            // nothing here.
-            if (!existed) {
-                await ledger.update((runs) => {
-                    if (runs[automation.id] === undefined) {
-                        return runs;
-                    }
-                    const { [automation.id]: _stale, ...rest } = runs;
-                    return rest;
-                });
-                await dropWatch(automation.id);
-            }
+            await upsertAt(automation, undefined);
         },
+        upsertAt,
         setEnabled: async (id, enabled, quarantined) => {
             let outcome: SwitchOutcome = "missing";
             await file.update((automations) => {
@@ -351,14 +383,7 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
             // The manifest goes first: a crash between the two writes leaves an orphan history nothing can see.
             // The other order would leave a live automation whose past had already been erased.
             if (removed) {
-                await ledger.update((runs) => {
-                    if (runs[id] === undefined) {
-                        return runs;
-                    }
-                    const { [id]: _dropped, ...rest } = runs;
-                    return rest;
-                });
-                await dropWatch(id);
+                await forget(id);
             }
             return removed;
         },

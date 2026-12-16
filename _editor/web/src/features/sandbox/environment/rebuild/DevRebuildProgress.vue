@@ -7,6 +7,7 @@ import type { Progress } from "../../../../components/progress/progress";
 import type { ProgressStatus } from "../../../../components/progress/stagedSteps";
 import { type DevRebuildStage, reweigh } from "./devRebuildStages";
 import type { TimedStep } from "./rebuildHistory";
+import type { SwapPolicy as RestartTiming } from "./devRebuildRun";
 import { type DevRebuildRun, outOfContact, rebuildRunning } from "./useDevRebuild";
 import { useT } from "@intentic/ui/i18n";
 import { environmentBuildFix } from "./buildFix";
@@ -24,7 +25,7 @@ import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
 // own." each repeated the heading or the steps above them. The heading says where the run is, the steps say how far it
 // got, and the head line holds the one thing to do (Restart now, Fix with agent) or the one choice (when it restarts).
 
-export type SwapPolicy = "built" | "idle" | "manual";
+export type SwapPolicy = RestartTiming;
 
 const t = useT();
 

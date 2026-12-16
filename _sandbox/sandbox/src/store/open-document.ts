@@ -6,7 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import type { z } from "zod";
 import { type Conversion, convertDocument, type Granularity, isJsonObject } from "./evolution/conversions.js";
 import type { DocumentSpec } from "./evolution/documents.js";
-import { type IdListStore, idListFile } from "./plain-files/id-list-file.js";
+import { idListFile, type RevisedIdListStore } from "./plain-files/id-list-file.js";
 import { type JsonDir, jsonDir } from "./plain-files/json-dir.js";
 import { type JsonEntriesOptions, type JsonFile, type JsonFileOptions, jsonEntries, jsonFile } from "./json-file.js";
 import type { IdKeys } from "./evolution/passthrough.js";
@@ -177,7 +177,7 @@ export const openIdList = <D extends AnyDocument<"entries", false>>(
     spec: D,
     path: string,
     onInvalid?: (id: string, reason: string) => void,
-): IdListStore<DocumentUnit<D> & { readonly id: string }> => {
+): RevisedIdListStore<DocumentUnit<D> & { readonly id: string }> => {
     if (spec.directory || spec.granularity !== "entries") {
         throw layoutError(spec, "a list of entries");
     }

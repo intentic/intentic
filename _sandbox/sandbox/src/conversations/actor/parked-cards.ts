@@ -19,6 +19,7 @@ type Waiter = (reply: AgentReply, fromUser: boolean, caller: Caller | undefined,
 export type MayAnswer = (caller: Caller | undefined) => string | undefined;
 
 interface Parked {
+    readonly kind: AgentReply["kind"];
     readonly settle: Waiter;
     // Settles it with its abort stand-in, as if its turn had died; `reason` is for the log line only.
     readonly abort: (reason?: string) => void;
@@ -29,6 +30,12 @@ interface Parked {
 // it. One raised on none (the runtime's own plan and permission cards) waits in the conversationless bucket, which no
 // dispose reaches: its waiter's own signal, the turn's, is what bounds it.
 const PARKED: Holding<Parked> = { name: "parked cards", dropped: (parked) => parked.abort("its conversation let its cards go") };
+
+// An opaque key for a draft. The last reference goes away with the waiter, including on an abort or disposal.
+export const parkedQuestion = (conversations: Pick<ConversationActors, "holdings">, id: string): object | undefined => {
+    const card = conversations.holdings(PARKED).get(id);
+    return card?.kind === "question" ? card : undefined;
+};
 
 export interface RequestOptions {
     readonly mayAnswer?: MayAnswer;
@@ -437,7 +444,7 @@ export const parkedCards = (
                     cancelled ??= reason;
                     settle(onAbort, false, undefined);
                 };
-                parked.hold(conversationId, id, { settle, abort, mayAnswer: options?.mayAnswer });
+                parked.hold(conversationId, id, { kind, settle, abort, mayAnswer: options?.mayAnswer });
                 log(
                     { ...about, ...(restored ? { restored: true } : {}), ...(options?.alwaysAsks === true ? { alwaysAsks: true } : {}) },
                     `card: ${kind} raised`,

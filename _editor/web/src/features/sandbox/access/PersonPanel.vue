@@ -17,7 +17,9 @@ import ReachPicker from "./ReachPicker.vue";
 import { useRoleReach } from "./useRoleReach";
 import { personWriteKey } from "./parts/useRosterWrites";
 import { autosaveOf, flushAutosave } from "../../../workbench/autosave/autosave";
+import { clashNotice } from "../../../workbench/autosave/autosaveNotice";
 import { rebasedDraft, sameDraft } from "../../../workbench/autosave/rebase";
+import type { Held } from "../../../workbench/autosave/revisionWrite";
 import { useT } from "@intentic/ui/i18n";
 
 // ONE PERSON'S ACCESS, opened under their tile: first whether they manage the sandbox (full access, every answer below at
@@ -36,6 +38,7 @@ const {
     email,
     pending,
     initial,
+    revision,
     busy = false,
     notice,
     bounds = OPEN_BOUNDS,
@@ -45,12 +48,15 @@ const {
     pending: boolean;
     // What the daemon holds for them, as it holds it now: the panel opens on it, and follows it where it was not changed here.
     initial: AccessDraft;
+    // The revision of the daemon's row `initial` was read from, which a save made from it names; absent for a person the
+    // daemon holds no row for.
+    revision?: string | undefined;
     busy?: boolean;
     notice?: NoticeModel | undefined;
     // What the person editing may change here; the owner and Full access may change everything.
     bounds?: PanelBounds;
 }>();
-const emit = defineEmits<{ save: [email: string, draft: AccessDraft]; remove: [email: string]; resend: [email: string] }>();
+const emit = defineEmits<{ save: [email: string, draft: AccessDraft, held: Held<AccessDraft>]; remove: [email: string]; resend: [email: string] }>();
 
 const draft = ref<AccessDraft>(initial);
 const { available: profilesAvailable, profiles } = useAccessProfiles();
@@ -81,6 +87,24 @@ const problem = computed(() => draftProblem(draft.value, namesOf(draft.value.see
 // is read from there, so it is the sandbox's answer, never the moment the write was asked for; a refusal stays said,
 // this panel opened again included, until the next change, which is its retry.
 const written = computed(() => autosaveOf(personWriteKey(email)));
+// What each answer is called on screen, for a change made elsewhere to one the reader changed too.
+const ACCESS_FIELDS = new Map([
+    [`manage`, () => t(`sandbox.sandboxAccess.accessSection`)],
+    [`profile`, () => t(`sandbox.accessProfiles.title`)],
+    [`tools`, () => t(`sandbox.accessProfiles.title`)],
+    [`assistants`, () => t(`sandbox.accessProfiles.title`)],
+    [`agents`, () => t(`sandbox.sandboxAccess.agentsSection`)],
+    [`lands`, () => t(`sandbox.sandboxAccess.homeLands`)],
+    [`see`, () => t(`sandbox.sandboxAccess.seeSection`)],
+    [`edit`, () => t(`sandbox.sandboxAccess.editSection`)],
+    [`manages`, () => t(`sandbox.sandboxAccess.rightsSection`)],
+    [`aiAccounts`, () => t(`sandbox.sandboxAccess.aiAccountsSection`)],
+    [`credentials`, () => t(`sandbox.sandboxAccess.reachSection`)],
+    [`emailSignIn`, () => t(`sandbox.sandboxAccess.signInWithCode`)],
+]);
+// A refusal is said by the tab (`notice`); what this panel says itself is a change of the reader's that replaced one
+// made elsewhere.
+const panelNotice = computed(() => notice ?? clashNotice(written.value, (field) => ACCESS_FIELDS.get(field)?.() ?? field));
 // The grant last handed on, so a change that comes back to it (a switch flipped twice) sends nothing new.
 let handed = JSON.stringify(draftGrant(email, initial));
 watch(draft, () => {
@@ -89,26 +113,29 @@ watch(draft, () => {
         return;
     }
     handed = grant;
-    emit(`save`, email, draft.value);
+    emit(`save`, email, draft.value, held);
 });
 // Closing the panel sends what still waits at once rather than a moment later.
 onBeforeUnmount(() => void flushAutosave(personWriteKey(email)));
 
-// The daemon's row the draft stands on: the one it opened on, moved whenever the roster brings this person back changed.
-// Every save sends their whole grant from the draft, so a draft left as it opened would hand back, at the next change
-// here, what another manager, a second window or an agent changed meanwhile. The answers this panel has not changed
-// follow the roster (workbench/autosave/rebase.ts); the ones it changed keep their value. The roster holding the row
-// already, only what this panel changed on top of it is left to hand on: a draft that only followed it hands on
-// nothing, and one carrying a change of its own hands it on again, rebased, in place of the write still waiting.
-let base = initial;
+// The daemon's row the draft stands on and its revision: the one it opened on, moved whenever the roster brings this
+// person back changed, a save of this panel's included. Every save sends their whole grant from the draft, so a draft
+// left as it opened would hand back, at the next change here, what another manager, a second window or an agent changed
+// meanwhile. The answers this panel has not changed follow the roster (workbench/autosave/rebase.ts); the ones it changed
+// keep their value. The roster holding the row already, only what this panel changed on top of it is left to hand on:
+// a draft that only followed it hands on nothing, and one carrying a change of its own hands it on again, rebased, in
+// place of the write still waiting. A save names the revision when it goes, so one made from a row since replaced is
+// moved onto the row as stored instead of taking it back (revisionWrite.ts).
+const held: Held<AccessDraft> = { standing: { base: initial, revision } };
 watch(
-    () => initial,
-    (stored) => {
+    () => [initial, revision] as const,
+    ([stored, at]) => {
+        const { base } = held.standing;
+        held.standing = { base: stored, revision: at };
         if (sameDraft(stored, base)) {
             return;
         }
         const moved = rebasedDraft(stored, base, draft.value);
-        base = stored;
         handed = JSON.stringify(draftGrant(email, stored));
         if (!sameDraft(moved, draft.value)) {
             draft.value = moved;
@@ -125,7 +152,7 @@ const status = computed((): SaveStatus => {
     if (problem.value !== undefined || notice !== undefined || written.value?.state === `failed`) {
         return { text: t(`sandbox.sandboxAccess.notSaved`), tone: `warning` };
     }
-    if (busy || written.value !== undefined) {
+    if (busy || (written.value !== undefined && written.value.state !== `clashed`)) {
         return { text: t(`sandbox.sandboxAccess.saving`), tone: `muted` };
     }
     return { text: t(`sandbox.sandboxAccess.saved`), tone: `success` };
@@ -283,7 +310,7 @@ const signInId = useId();
             </div>
         </div>
 
-        <Notice v-if="notice" :of="notice" />
+        <Notice v-if="panelNotice" :of="panelNotice" />
         <p v-else-if="problem !== undefined" class="text-xs text-warning">{{ PROBLEMS[problem]() }}</p>
         <p v-if="lockLine" class="text-xs text-muted">{{ lockLine }}</p>
 

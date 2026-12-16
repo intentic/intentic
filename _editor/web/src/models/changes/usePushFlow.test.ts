@@ -1,7 +1,7 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { PushRun, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import { workspaceView, type ViewScope } from "../../app/workspaceScope";
-import { computed, ref, toValue, type MaybeRefOrGetter, type Ref } from "vue";
+import { scopeKey, workspaceView, type ViewScope } from "../../app/workspaceScope";
+import { computed, effectScope, ref, type Ref } from "vue";
 import { freshImport } from "@intentic/testing/bun";
 import { refusalSummary } from "../workspace/push/refusalSummary";
 
@@ -24,23 +24,30 @@ jest.mock(`../workspace/changes/useWorkspaceLive`, () => {
 });
 
 jest.mock(`./useChanges`, () => {
-    // One of each, shared like the real module's singletons; a fresh spy per call would give the flow a different
-    // `syncAll` than the one under assertion.
+    // One of each, shared like the real module's singletons, and the same whichever copy the flow reads: the flow reads
+    // useChanges's module-level halves, each named with the copy it is about, which `sentViews` records for a send.
     const actionBusy = ref(false);
     const failures = ref(new Map<string, { action: string; detail: string; run?: PushRun }>());
-    let selected: MaybeRefOrGetter<ViewScope> = {};
     const sentViews: ViewScope[] = [];
-    const syncAll = jest.fn(async () => { sentViews.push(toValue(selected)); });
-    return { COMMIT_SCOPE: `commit`, sentViews, useChanges: (view?: MaybeRefOrGetter<ViewScope>) => {
-        if (view !== undefined) { selected = view; }
-        const dismissFailure = (scope: string): void => {
-            const next = new Map(failures.value);
-            next.delete(scope);
-            failures.value = next;
-        };
-        return { actionBusy, failures, syncAll, dismissFailure };
-    } };
-
+    // What a send asked to push, apart from the copy, so a case can say what went without saying where.
+    const pushed = jest.fn(async (_targets: readonly unknown[]) => undefined);
+    const dismissFailure = (scope: string): void => {
+        const next = new Map(failures.value);
+        next.delete(scope);
+        failures.value = next;
+    };
+    return {
+        COMMIT_SCOPE: `commit`,
+        sentViews,
+        git: { actionBusy, failures, syncAll: pushed },
+        actionBusyIn: () => actionBusy.value,
+        actionFailuresIn: () => failures.value,
+        dismissFailure,
+        syncAll: async (targets: readonly unknown[], view: ViewScope) => {
+            sentViews.push(view);
+            await pushed(targets);
+        },
+    };
 });
 
 // Push runs live behind useChanges (mocked above); this seam only tracks the terminal a refused push ran in,
@@ -77,15 +84,17 @@ const load = async () => {
     // As with the seams above: the stamp is the mock's own, so each case opens on a tree nobody has written to.
     live.quietTree();
     const module = await freshImport<typeof import("./usePushFlow")>("./usePushFlow", import.meta.url);
-    // The flow captures useChanges on its first call; singletons carry over from the last case.
-    // SAFETY: the mock above exports this recording beside the real module's names.
-    const { sentViews } = changes as typeof changes & { sentViews: ViewScope[] };
-    sentViews.length = 0;
-    // SAFETY: the mock above owns writable refs; useChanges exposes computed refs in production.
-    const git = changes.useChanges() as Omit<ReturnType<typeof changes.useChanges>, `actionBusy` | `failures`> & {
-        actionBusy: Ref<boolean>;
-        failures: Ref<ReadonlyMap<string, { action: string; detail: string; run?: PushRun }>>;
+    // Singletons carry over from the last case.
+    // SAFETY: the mock above exports these recordings and writable refs beside the real module's names.
+    const { sentViews, git } = changes as typeof changes & {
+        sentViews: ViewScope[];
+        git: {
+            actionBusy: Ref<boolean>;
+            failures: Ref<ReadonlyMap<string, { action: string; detail: string; run?: PushRun }>>;
+            syncAll: ReturnType<typeof jest.fn>;
+        };
     };
+    sentViews.length = 0;
     git.actionBusy.value = false;
     git.failures.value = new Map();
     return {
@@ -96,6 +105,7 @@ const load = async () => {
         flow: module.usePushFlow(),
         // The same module a second caller would reach; the flow is module-level, so it hands back one instance.
         usePushFlow: module.usePushFlow,
+        settleStandingVerdict: module.settleStandingVerdict,
     };
 };
 
@@ -468,4 +478,42 @@ test(`settling leaves a later failure in the same repo standing`, async () => {
 
     expect(flow.held.value).toBeUndefined();
     expect(git.failures.value.get(`intentic`)).toEqual(later);
+});
+
+// The Changes panel settled a verdict about a conversation's copy only while it showed that copy, and the rail only the
+// shared tree's: a refusal from an agent's copy kept its badge and the chat strip's held verdict after the repo was pushed
+// from a terminal, once the reader had left the panel. The session's runner reads the copy the verdict is about.
+test(`a verdict about an agent's copy is settled by a read of that copy, with no panel on it`, async () => {
+    const loaded = await load();
+    const { flow } = loaded;
+    const copy = { agent: `wise-fern-usz1` };
+    workspaceView.value = copy;
+    await pushRefused(loaded);
+    flow.dismiss();
+    // The reader left for the shared tree.
+    workspaceView.value = {};
+
+    const reads = new Map<string, Ref<readonly RepoChanges[]>>([
+        [scopeKey({}), ref([listed({ ahead: 0 })])],
+        [scopeKey(copy), ref([listed({ ahead: 2 })])],
+    ]);
+    const asked: ViewScope[] = [];
+    const scope = effectScope();
+    scope.run(() =>
+        loaded.settleStandingVerdict((view) => ({
+            repos: computed(() => {
+                asked.push(view());
+                return reads.get(scopeKey(view()))?.value ?? [];
+            }),
+        })),
+    );
+    // The shared tree's repo has nothing to send; the verdict is not about it.
+    expect(flow.held.value).toMatchObject({ push: { view: copy } });
+    expect(asked.at(-1)).toEqual(copy);
+
+    // Pushed from a terminal in the agent's copy.
+    reads.get(scopeKey(copy))!.value = [listed({ ahead: 0 })];
+    await flush();
+    expect(flow.held.value).toBeUndefined();
+    scope.stop();
 });

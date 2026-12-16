@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { S2S_NOTE_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import { Button, Notice, Picker, type PickerOption, ui } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { useVouch } from "../../../../models/messages/messageWrites";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, watch } from "vue";
 import ClaimsFields from "../../../../parts/messages/ClaimsFields.vue";
 import { claimsFrom, fieldsFrom } from "../../../../models/messages/attestations";
 import { type S2sAttestationAskInput, useMessagesApi } from "../../../../models/messages/messagesApi";
-import { threadsChanged, useContacts } from "../../../../models/messages/useMessages";
+import { useContacts } from "../../../../models/messages/useMessages";
 
 // ASK A CONTACT TO VOUCH for this sandbox: one of its accepted contacts that is a sandbox as itself, the claims it is
 // asked to vouch for, and a note on how it could check. The ask goes into that contact's thread; whatever comes back
@@ -24,36 +24,26 @@ const options = computed<readonly PickerOption<string>[]>(() => askable.value.ma
 const chosen = ref<string>();
 const fields = ref(fieldsFrom());
 const note = ref(``);
-const sending = ref(false);
-const notice = shallowRef<ReturnType<typeof noticeFrom>>();
+const { send, sending, notice, sent } = useVouch(() => chosen.value, true);
 const nameOf = (id: string): string => askable.value.find((contact) => contact.id === id)?.name ?? id;
 
-const submit = async (): Promise<void> => {
+const submit = (): void => {
     const contact = chosen.value;
     if (contact === undefined || sending.value) {
         return;
     }
-    sending.value = true;
-    notice.value = undefined;
-    try {
-        const ask: S2sAttestationAskInput = { contact, claims: claimsFrom(fields.value) };
-        const said = note.value.trim();
-        if (said !== ``) {
-            ask.note = said;
-        }
-        const outcome = await api.askVouch(ask);
-        await threadsChanged();
-        if (outcome.state === `refused`) {
-            notice.value = noticeFrom(new Error(outcome.reason), t(`sandbox.messages.attestations.askFailed`, { name: nameOf(contact) }));
-            return;
-        }
-        emit(`done`);
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`sandbox.messages.attestations.askFailed`, { name: nameOf(contact) }));
-    } finally {
-        sending.value = false;
+    const ask: S2sAttestationAskInput = { contact, claims: claimsFrom(fields.value) };
+    const said = note.value.trim();
+    if (said !== ``) {
+        ask.note = said;
     }
+    void send(() => api.askVouch(ask), nameOf(contact));
 };
+watch([chosen, sent], ([contact, done], [previous]) => {
+    if (done && contact === previous) {
+        emit(`done`);
+    }
+});
 </script>
 
 <template>
@@ -63,6 +53,7 @@ const submit = async (): Promise<void> => {
             <span class="w-28 shrink-0 text-xs text-muted">{{ t(`sandbox.messages.attestations.contact`) }}</span>
             <Picker
                 v-model="chosen"
+                :disabled="sending"
                 :options="options"
                 variant="input"
                 :aria-label="t(`sandbox.messages.attestations.contact`)"

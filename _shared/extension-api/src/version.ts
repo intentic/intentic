@@ -255,4 +255,40 @@
 // 2.75.0 (2026-12-15) records the CI feed's `item` frame in `@intentic/sandbox-contract/schemas/ci`: an issue or pull
 // request that moved on a workspace forge, heard by a backend declaring `ci` (`api.events.onCi`). Additive: a backend
 // built before it skips the frame it cannot read.
-export const extensionApiVersion = "2.75.0";
+// 2.76.0 (2026-12-16) gives a view the session primitives the editor's own views keep work and saves in, so an extension
+// stops keeping its own store for them. `api.operations` files work under a key of the extension's own in the editor's
+// operations ledger (`start`, `at`, `under`, `running`, `dismiss`, `watch`, `use`): it outlives the view that started
+// it, is busy in every window (`busy`: refuse, queue or coalesce), and raises a receipt when it ends with no view
+// watching. `api.autosave` holds a per-record queued save the host sends after its delay and on pagehide, its failure
+// kept per sandbox (`save`, `flush`, `forget`, `of`). `api.notify` raises the app's receipts (`report`, `queue`). The
+// host namespaces every key under the extension's id. The package exports `operationKey` (a family of typed keys) and
+// `rebasedDraft`, `sameDraft` and `sameValue`, the editor's pure rule for moving a draft onto the stored record, and
+// `@intentic/extension-api/session-testing` holds `fakeSessionApi`, the three on a ledger a suite drives. Additive: an
+// extension that uses none of it is unchanged; one that does sets `engines.intentic` to `^2.76.0`. The recorded surface
+// grows `api` and `moduleExports`.
+// 2.77.0 (2026-12-16) lets a run outlive the page: `record` on `OperationOptions` (`OperationRecord`, its `leaseMs`) has
+// the sandbox keep a record of the run beside the window's ledger. A reload, another browser or another computer is
+// handed it as running, with its progress and lines, and cannot start its key a second time; it settles with the
+// record, or ends as abandoned once its window stops renewing the claim for `leaseMs`. `fakeSessionApi({ records })`
+// shares one `fakeRecords()` between sessions, so a suite stands a second session for a reload or a second computer.
+// `OPERATION_RECORD_LEASE_MS` names the lease's default and bounds. Additive: a host that keeps no records runs it as
+// the window's own, as before. The recorded surface grows `moduleExports`.
+// 2.78.0 (2026-12-16) names the revision a role, an area, a person's row and an automation are stored at, and checks a
+// whole-record save against it: `revision` on what `@intentic/sandbox-contract/schemas/roles` and `.../automations`
+// list, `RoleWriteSchema` and `RoleConflictSchema` beside them, and two new subpaths, `.../schemas/revisions` (`Saved`,
+// `staleRefusal`) and `.../schemas/automation-revisions` (`AutomationWriteSchema`, `AutomationConflictSchema`). A save
+// that names a revision the record has moved past is refused (409) with the record as it now stands. Additive: a save
+// naming none is taken as before. The recorded roles and automations digests move. The package exports `clashedFields`,
+// the fields a draft and the stored record each changed from the base to different values, so an editor can say which
+// change of the reader's replaced one made elsewhere; the recorded surface grows `moduleExports`.
+// 2.79.0 (2026-12-16) lets the sandbox settle a run's record itself: a task whose work is one sandbox request names its
+// record on it, `api.sandbox.rpc.<group>.<call>(input, recordedCall(report.undertaking))`
+// (`OperationReport.undertaking`), and a route that serves records (registering a CI runner, the first) holds the
+// record while it serves the request and settles it with the answer, or with the refusal under `OperationRecord.failed`
+// (the run's `failed` sentence unless said). A page reloaded meanwhile reads how the work ended, not that nobody knows,
+// and a lease need not stretch to the work's length. The page's own settle while the request is served, or after,
+// changes nothing, and the call waits for its answer however long the work takes. `fakeRecords().serve` stands for the
+// sandbox serving such a request, and `fakeSessionApi().unload()` for the page gone. Additive: with no record, or a
+// host or sandbox that serves none, `report.undertaking` is undefined and `recordedCall` adds nothing to the call. The
+// recorded surface grows `moduleExports`.
+export const extensionApiVersion = "2.79.0";

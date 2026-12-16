@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import { SEAL_OPEN_HOURS, SEAL_REASON_MAX, SEAL_REASON_MIN } from "@intentic/sandbox-contract/schemas/seal";
 import { Button, ui } from "@intentic/ui";
-import { messageOr } from "@intentic/ui/async";
+import { useSealPress } from "../../session/chatPresses";
 import { useT } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 import { computed, ref } from "vue";
@@ -28,20 +28,10 @@ const ready = computed(() => length.value >= SEAL_REASON_MIN && length.value <= 
 // A day from the press, as the daemon counts it (from the second person's yes, where one is needed).
 const until = computed(() => formatUntil(Date.now() + SEAL_OPEN_HOURS * 3_600_000));
 
-const busy = ref(false);
-const failure = ref<string>();
-const confirm = async (): Promise<void> => {
-    if (!ready.value || busy.value) {
-        return;
-    }
-    busy.value = true;
-    failure.value = undefined;
-    try {
-        await openWithoutAsking(conversationId, reason.value.trim());
-    } catch (error) {
-        failure.value = messageOr(error, t(`chat.seal.open.failed`));
-    } finally {
-        busy.value = false;
+const { busy, progress, failure, press } = useSealPress(() => conversationId);
+const confirm = (): void => {
+    if (ready.value) {
+        void press({ kind: `open` }, t(`chat.seal.open.failed`), () => openWithoutAsking(conversationId, reason.value.trim()));
     }
 };
 </script>
@@ -77,11 +67,11 @@ const confirm = async (): Promise<void> => {
             <template v-if="house?.twoPerson === true"> {{ t(`chat.seal.open.twoPerson`) }}</template>
         </p>
 
-        <p v-if="failure !== undefined" role="alert" class="text-xs text-danger">{{ failure }}</p>
+        <p v-if="failure !== undefined && progress?.kind === `open`" role="alert" class="text-xs text-danger">{{ failure }}</p>
 
         <div class="flex flex-wrap items-center justify-end gap-2">
             <Button tier="quiet" :disabled="busy" @click="emit(`cancel`)">{{ t(`ui.action.cancel`) }}</Button>
-            <Button type="submit" tier="accent" tone="danger" class="whitespace-nowrap" :label="t(`chat.seal.open.confirm`)" :loading="busy" :disabled="!ready || busy" />
+            <Button type="submit" tier="accent" tone="danger" class="whitespace-nowrap" :label="t(`chat.seal.open.confirm`)" :loading="busy && progress?.kind === `open`" :disabled="!ready || busy" />
         </div>
     </form>
 </template>

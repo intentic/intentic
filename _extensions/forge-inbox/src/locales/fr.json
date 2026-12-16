@@ -82,7 +82,9 @@
             "header": "Fusionner {ref} ?",
             "description": "La fusionne dans {base} sur {host}, en tant que compte connecté.",
             "confirm": "Fusionner",
-            "done": "{ref} fusionnée."
+            "done": "{ref} fusionnée.",
+            "what": "Fusion de {ref}",
+            "failed": "Impossible de fusionner {ref}."
         },
         "close": {
             "header": "Fermer {ref} ?",
@@ -90,19 +92,25 @@
             "confirm": "Fermer sans commentaire",
             "withComment": "Commenter et fermer",
             "fixedIn": "Corrigé dans {sha}.",
-            "done": "{ref} fermée."
+            "done": "{ref} fermée.",
+            "what": "Fermeture de {ref}",
+            "failed": "Impossible de fermer {ref}."
         },
         "comment": {
             "header": "Commenter {ref}",
             "description": "Publié sur {host} en tant que compte connecté, visible par tous ceux qui peuvent lire le projet.",
             "confirm": "Publier le commentaire",
-            "done": "Commentaire publié sur {ref}."
+            "done": "Commentaire publié sur {ref}.",
+            "what": "Commentaire sur {ref}",
+            "failed": "Impossible de commenter {ref}."
         },
         "reopen": {
             "header": "Rouvrir {ref} ?",
             "description": "La rouvre sur {host}, en tant que compte connecté.",
             "confirm": "Rouvrir",
-            "done": "{ref} rouverte."
+            "done": "{ref} rouverte.",
+            "what": "Réouverture de {ref}",
+            "failed": "Impossible de rouvrir {ref}."
         }
     },
     "evidence": {

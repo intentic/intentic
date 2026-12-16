@@ -3,17 +3,18 @@
 // schema would refuse. jsdom: renders and reads the mounted DOM.
 import "@intentic/testing/dom";
 import { STATE_DIR, WORKSPACE_ROOT as root } from "@intentic/constants";
-import type { Area } from "@intentic/sandbox-contract/schemas/areas";
+import type { Area, AreasList, AreaWrite } from "@intentic/sandbox-contract/schemas/areas";
 import type { MemberSelf } from "@intentic/sandbox-contract/schemas/members";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { IconStub } from "@intentic/ui/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { type App, computed, createApp, h, nextTick, ref, ref as shallow } from "vue";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
-const areas = ref<Area[]>([]);
+import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+const areas = ref<AreasList[`areas`]>([]);
 // Upserts like the real route: creating an area opens it immediately, so a mock that didn't add the row would leave
 // the creation test asserting against a page that never redrew.
-const save = jest.fn<(area: Area) => Promise<unknown>>().mockImplementation(async (area) => {
+const save = jest.fn<(area: AreaWrite) => Promise<unknown>>().mockImplementation(async (area) => {
     areas.value = [...areas.value.filter((entry) => entry.id !== area.id), area];
     return { ok: true };
 });
@@ -235,6 +236,44 @@ it(`keeps what changed elsewhere in the open area when the reader's own change s
     await pickFolder(el, `docs`);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0]![0]).toEqual({ id: `support`, label: `Support desk`, brief: `Tickets and replies`, folders: [`web/support`, `docs`] });
+});
+
+// Each save names the revision of the area its draft stands on. One refused as made from a copy since replaced is moved
+// onto the area the refusal hands back and saved once more, naming it: a folder added elsewhere stays, unsaid, and a
+// line both sides wrote keeps the reader's, which is the one thing said.
+const staleArea = (current: Area & { revision: string }): SandboxHttpError =>
+    new SandboxHttpError(409, `this area changed since it was read`, {}, { reason: `stale`, current });
+const storedAt = (revision: string) => async (area: Area) => {
+    areas.value = [...areas.value.filter((entry) => entry.id !== area.id), { ...area, revision }];
+    return { ok: true, revision };
+};
+
+it(`moves a save refused as stale onto the area as stored, and saves it once more`, async () => {
+    areas.value = [{ id: `support`, label: `Support desk`, folders: [`web/support`], revision: `r1` }];
+    save.mockRejectedValueOnce(staleArea({ id: `support`, label: `Support desk`, folders: [`web/support`, `web/faq`], revision: `r2` }));
+    save.mockImplementationOnce(storedAt(`r3`));
+    const el = mount();
+    await openRow(el, `Support desk`);
+
+    await type(el.querySelector<HTMLInputElement>(`input[id="area-brief-support"]`)!, `Tickets`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(save.mock.calls[0]![0]).toEqual({ id: `support`, label: `Support desk`, brief: `Tickets`, folders: [`web/support`], revision: `r1` });
+    expect(save.mock.calls[1]![0]).toEqual({ id: `support`, label: `Support desk`, brief: `Tickets`, folders: [`web/support`, `web/faq`], revision: `r2` });
+    await waitFor(() => expect(el.textContent).toContain(`web/faq`));
+    expect(el.textContent).not.toContain(`changed elsewhere`);
+});
+
+it(`says which of the reader's changes replaced one made elsewhere to the area`, async () => {
+    areas.value = [{ id: `support`, label: `Support desk`, folders: [`web/support`], revision: `r1` }];
+    save.mockRejectedValueOnce(staleArea({ id: `support`, label: `Support desk`, brief: `Theirs`, folders: [`web/support`], revision: `r2` }));
+    save.mockImplementationOnce(storedAt(`r3`));
+    const el = mount();
+    await openRow(el, `Support desk`);
+
+    await type(el.querySelector<HTMLInputElement>(`input[id="area-brief-support"]`)!, `Mine`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(save.mock.calls[1]![0]).toMatchObject({ brief: `Mine`, revision: `r2` });
+    await waitFor(() => expect(el.textContent).toContain(`Also changed elsewhere: What it is. Your version was saved.`));
 });
 
 it(`refuses to create an area until it has both a name and a folder, then opens it`, async () => {

@@ -133,7 +133,7 @@ const EXAMPLE = `{
             </Notice>
             <Notice v-if="actions.sandboxFailure.value !== undefined" tone="danger" size="sm">
                 {{ actions.sandboxFailure.value.text }}
-                <template #actions><FixWithAgent :fix="actions.sandboxFailure.value.fix" /></template>
+                <template v-if="actions.sandboxFailure.value.fix !== undefined" #actions><FixWithAgent :fix="actions.sandboxFailure.value.fix" /></template>
             </Notice>
             <Notice v-if="actions.failure.value !== undefined" tone="danger" size="sm">{{ actions.failure.value }}</Notice>
         </template>

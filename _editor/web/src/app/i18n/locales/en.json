@@ -143,6 +143,14 @@
                 "soon": "Within minutes, with nobody in the sandbox acting.",
                 "owners": "Sandbox owners are not affected."
             }
+        },
+        "working": {
+            "saving": "Saving the policy of {name}",
+            "adding": "Adding {email} to {name}",
+            "removing": "Removing {email} from {name}",
+            "binding": "Adding a sandbox to {name}",
+            "releasing": "Releasing a sandbox from {name}",
+            "creating": "Starting {name}"
         }
     },
     "a11yKit": {
@@ -8493,7 +8501,11 @@
             "restartsSandbox": "Restarts the sandbox",
             "runs": "Runs",
             "sandboxDoesntRecordCheckout": "This sandbox doesn't record which checkout its image came from, so it can't start the rebuild for you. Run it there, and recreating it once with",
-            "workKept": "/work is kept. Nothing else on that device is touched."
+            "workKept": "/work is kept. Nothing else on that device is touched.",
+            "settingRestart": "Setting when the rebuilt sandbox restarts",
+            "restartNotSet": "Couldn't set when the rebuilt sandbox restarts",
+            "cancelling": "Cancelling the rebuild",
+            "notCancelled": "Couldn't cancel the rebuild"
         },
         "deviceAgent": {
             "connectToUpdate": "Connect it to update",
@@ -10756,7 +10768,12 @@
             "couldNotChangeSource": "Could not change {label} version source.",
             "couldNotRevert": "Could not revert {label}.",
             "couldNotUpdate": "Could not update {label}.",
-            "onlySandboxMaintainerChange": "Only a sandbox maintainer can change which agent engines this sandbox runs."
+            "onlySandboxMaintainerChange": "Only a sandbox maintainer can change which agent engines this sandbox runs.",
+            "updated": "{label} updated",
+            "reverted": "{label} reverted",
+            "allUpdated": "Agent engines updated",
+            "couldNotUpdateAll": "Could not update the agent engines.",
+            "changingSource": "Changing {label} version source"
         },
         "useEnvironmentContents": {
             "addedWorkspace": "Added for this workspace",
@@ -13532,7 +13549,8 @@
             "byHand": "Started by hand",
             "raw": "Read by {count} program here | Read by {count} programs here",
             "stop": "Stop",
-            "transcript": "Transcript"
+            "transcript": "Transcript",
+            "stopping": "Stopping a listening session"
         },
         "deviceSound": {
             "title": "Sound",
@@ -13645,7 +13663,8 @@
             "stoppedError": "Stopped by an error",
             "raw": "Read by {count} program here | Read by {count} programs here",
             "yourPreview": "Your preview",
-            "kept": "Frames"
+            "kept": "Frames",
+            "stopping": "Stopping a watching session"
         },
         "watchingSession": {
             "frames": "Frames",
@@ -14309,13 +14328,16 @@
                 "onAbout": "Once a day, one encrypted copy of each sandbox: about {size} on this disk, leaving 10% of it free",
                 "off": "Off. Turning it on keeps one copy of each sandbox on this disk",
                 "offAbout": "Off. Turning it on keeps one copy of each sandbox on this disk: about {size}",
-                "failed": "Couldn't change {name}'s daily backups"
+                "failed": "Couldn't change {name}'s daily backups",
+                "turningOn": "Turning on daily backups on {name}",
+                "turningOff": "Turning off daily backups on {name}"
             },
             "delete": {
                 "header": "Delete {name}'s backup?",
                 "detail": "Gives back {size} on {machine}. Backups made to a folder are kept.",
                 "failed": "Couldn't delete {name}'s backup",
-                "done": "Deleted {name}'s backup: {size} given back"
+                "done": "Deleted {name}'s backup: {size} given back",
+                "deleting": "Deleting {name}'s backup on {machine}"
             },
             "phase": {
                 "backingUp": "Backing up",
@@ -14392,6 +14414,9 @@
                 "kitConflicts": "{count} key is on this computer now. A different key was already here for {names}, and was left as it is. | {count} keys are on this computer now. A different key was already here for {names}, and was left as it is.",
                 "start": "Restore {count} sandbox | Restore {count} sandboxes"
             }
+        },
+        "autosaveNotice": {
+            "changedElsewhere": "Also changed elsewhere: {fields}. Your version was saved."
         }
     },
     "settings": {
@@ -15490,7 +15515,9 @@
         "operations": {
             "finished": "{what} — done",
             "show": "Show",
-            "gaveUp": "Stopped waiting after {seconds} seconds."
+            "gaveUp": "Stopped waiting after {seconds} seconds.",
+            "abandoned": "No word came from where it was started, so how it ended is not known.",
+            "recordLost": "The sandbox lost track of it."
         },
         "mobileMenu": {
             "away": " · away",
@@ -15563,7 +15590,12 @@
             "pushServiceRefused": "Your browser's push service refused to register this browser, nothing on the sandbox side can fix it. A VPN or firewall blocking the browser's push connection is the usual cause.",
             "registerFailed": "Registering this device with the platform failed. Check the connection and try again.",
             "serviceRefusedDevice": "The push service refused this device: {error}",
-            "serviceSilent": "The push service did not answer. Check the phone's connection and try again."
+            "serviceSilent": "The push service did not answer. Check the phone's connection and try again.",
+            "turningOn": "Turning on notifications",
+            "turnedOn": "Notifications on",
+            "turningOff": "Turning off notifications",
+            "turnedOff": "Notifications off",
+            "testing": "Sending a test notification"
         },
         "phoneNotifications": {
             "reply": "Reply",
@@ -15771,7 +15803,9 @@
                 "later": "Not now",
                 "openSetup": "Open Sandbox windows",
                 "done": "Done",
-                "toDo": "Not yet"
+                "toDo": "Not yet",
+                "starting": "Starting {app}",
+                "started": "{app} started"
             },
             "links": {
                 "cannotDraw": "Opened here: {name} can't open windows on this screen yet",

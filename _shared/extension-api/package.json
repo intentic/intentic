@@ -51,6 +51,17 @@
                 "default": "./dist/runtime.js"
             }
         },
+        "./session-testing": {
+            "types": "./dist/session/fake-session.d.ts",
+            "import": {
+                "@intentic/src": "./src/session/fake-session.ts",
+                "default": "./dist/session/fake-session.js"
+            },
+            "require": {
+                "@intentic/src": "./src/session/fake-session.ts",
+                "default": "./dist/session/fake-session.js"
+            }
+        },
         "./testing": {
             "types": "./dist/testing.d.ts",
             "import": {

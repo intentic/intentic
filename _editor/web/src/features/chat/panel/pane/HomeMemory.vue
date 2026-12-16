@@ -8,7 +8,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { usePaneView } from "../../../../models/conversations/panel/useChat-view";
-import { clearHomeHistory, ownHome, startFreshHome, useHomeMemory } from "../../../../models/home/homeMemory";
+import { useMemoryPress } from "../../session/chatPresses";
+import { ownHome, useHomeMemory } from "../../../../models/home/homeMemory";
 import { useSandboxSession } from "../../../../client/session/sandboxSession";
 import { useAudience } from "../../../../app/useAudience";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -57,38 +58,18 @@ const hint = computed((): Tip => {
 
 const open = ref(false);
 const trigger = ref<HTMLElement>();
-const refusal = ref<string>();
-// A refusal belongs to the press that met it: opening the panel again starts clean.
-const toggle = (): void => {
-    open.value = !open.value;
-    refusal.value = undefined;
-};
+const { starting, clearing, refusal, press } = useMemoryPress(() => conversation.value);
 // Both presses are refused while a turn writes to the record (the daemon's rewind lease), so they wait for it here.
 const working = computed(() => turnInFlight(card));
 const pending = computed(() => (reading.value?.kind === `pending` ? reading.value.why : undefined));
 
-const starting = ref(false);
-const startFresh = async (): Promise<void> => {
-    if (starting.value) {
-        return;
-    }
-    starting.value = true;
-    refusal.value = await startFreshHome(conversation.value);
-    starting.value = false;
-    open.value = refusal.value !== undefined;
-};
-
 const confirming = ref(false);
-const clearing = ref(false);
-const clear = async (): Promise<void> => {
-    if (clearing.value) {
-        return;
+const run = async (action: `start` | `clear`): Promise<void> => {
+    const result = await press(action);
+    if (result !== undefined) {
+        confirming.value = false;
+        open.value = result.state === `failed`;
     }
-    clearing.value = true;
-    refusal.value = await clearHomeHistory(conversation.value);
-    clearing.value = false;
-    confirming.value = false;
-    open.value = refusal.value !== undefined;
 };
 </script>
 
@@ -103,7 +84,7 @@ const clear = async (): Promise<void> => {
             :aria-label="label"
             data-home-memory
             v-tooltip.top="hint"
-            @click="toggle"
+            @click="open = !open"
         >
             <!-- The ring the context reading draws, filled against the budget instead: what a narrow strip keeps. -->
             <ProgressRing v-if="reading.kind === `fill`" :value="reading.percent" class="text-accent" />
@@ -125,14 +106,15 @@ const clear = async (): Promise<void> => {
                         :label="t(`chat.homeMemory.startFresh`)"
                         :disabled="working || pending !== undefined || clearing"
                         :loading="starting"
-                        @click="startFresh"
+                        @click="run(`start`)"
                     />
                     <Button
                         size="small"
                         tier="quiet"
                         tone="danger"
                         :label="t(`chat.homeMemory.clear`)"
-                        :disabled="working || starting"
+                        :loading="clearing"
+                        :disabled="working || starting || clearing"
                         @click="confirming = true"
                     />
                 </div>
@@ -148,7 +130,7 @@ const clear = async (): Promise<void> => {
             confirm-icon="trash"
             :loading="clearing"
             @cancel="confirming = false"
-            @confirm="clear"
+            @confirm="run(`clear`)"
         />
     </template>
 </template>

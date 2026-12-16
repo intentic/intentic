@@ -1,6 +1,5 @@
-import { invalidatePushedQueries } from "../../lib/pushInvalidation";
 import { sandboxRef, sandboxScopeGuard } from "@intentic/extension-api";
-import { messageOr, type NoticeModel } from "@intentic/ui/async";
+import type { NoticeModel } from "@intentic/ui/async";
 import type {
     PushRun,
     CommitResult,
@@ -12,18 +11,16 @@ import type {
     RepoTarget,
 } from "@intentic/sandbox-contract/schemas/git/git";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
-import { computed, watch, toValue, type MaybeRefOrGetter } from "vue";
+import { computed, toValue, type MaybeRefOrGetter } from "vue";
 import { isShared, scopeKey, SHARED_SCOPE, type ViewScope } from "../../app/workspaceScope";
 import { withinScope } from "../../app/projectScope";
-import { useChat } from "../conversations/run/useChat";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
-import { throttleTrailing } from "../../lib/throttleTrailing";
 import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { rereadCheckoutAsItsAgentWorks } from "./checkoutReread";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
-import { useTier } from "../../client/sandbox/useTier";
 import { refusalSummary } from "../workspace/push/refusalSummary";
+import { sendPush } from "../workspace/push/pushOperation";
 import { outgoingWork } from "../workspace/push/outgoingWork";
 import { landingAgents, landingLineOf, landingNow, type LandingAgent } from "./landing";
 import { landEnded } from "./landEnded";
@@ -36,95 +33,36 @@ import { commitFix, pushFix, syncFix } from "./gitFixes";
 import type { AgentFix } from "../fixes/agentFix";
 import { agentReviewPrefixes, GIT_LOG, rpcKey, rpcPrefix, workingReviewKeys } from "../../lib/queryKeys";
 import { t } from "@intentic/ui/i18n";
-import { accessWords } from "../../client/sandbox/access/accessWords";
 import { dismissOperation, operationAt, startOperation } from "../../workbench/operations/operations";
+import { rereadAsTurnsEnd } from "./turnEndRefresh";
+import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, PushRefused, runBatch } from "./actionRuns";
 
-// VSCode's SCM model over real repos: `staged` is index-vs-HEAD, `unstaged` is worktree-vs-index; a path can be on
-// both.
-// No partial commit — a subset is staged, then the whole index is recorded, since git has one selection mechanism
-// already.
-// No client watermark: the reviewed line is the commit boundary. Module-level singletons so badge, panel and workspace
-// agree.
+rereadAsTurnsEnd();
 
-// Refreshes the review and timeline when any turn ends, across every conversation, not just the active tab's.
-// Kept at module scope, not inside useChanges(), since a watch there dies when the shell component unmounts.
-const { conversations } = useChat();
-const turnsRunning = computed(() => conversations.value.filter((conversation) => conversation.turn.streaming.value).length);
-// Throttled: several agents ending turns at once would otherwise trigger a rescan each, collapsed into one.
-// Same window as the file-watcher's own refresh (systemEvents).
-const TURN_END_REFRESH_MS = 1000;
-const refreshReviewable = throttleTrailing(() => {
-    // The timeline is cheap and a land's own commits belong on it; the review is neither, so it waits (see below).
-    if (!landingNow.value) {
-        for (const queryKey of workingReviewKeys) {
-            void invalidatePushedQueries(queryClient, { queryKey });
-        }
-    }
-    void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
-}, TURN_END_REFRESH_MS);
-watch(turnsRunning, (now, was) => {
-    if (now < was) {
-        refreshReviewable();
-    }
-});
+// A file can have both staged and unstaged changes. A partial selection is staged before committing the whole index.
+// The reviewed line is the commit boundary. Badge, panel and workspace share this module's state.
 
-// Every mutation here reports through runBatch: one busy span, and a failure filed under its own scope (a repo,
-// or COMMIT_SCOPE) rather than one shared panel-wide error line.
-export interface ActionFailure {
-    // The verb that failed, in the user's terms ("Fetch failed", "Discard failed").
-    readonly action: string;
-    // git's own account of why, verbatim.
-    readonly detail: string;
-    // The settled push run, when the verb was a push; absent for every other verb, which fails inside its own request.
-    readonly run?: PushRun | undefined;
-    // What a Fix with agent press asks (gitFixes.ts), for a failure only judgment settles: a sync that conflicts, a push
-    // or commit refused. Absent for the verbs a retry or a reread answers (stage, discard, fetch).
-    readonly fix?: AgentFix | undefined;
-}
+// Every mutation here reports through runBatch (actionRuns.ts): one busy span, and a failure filed under its own scope (a
+// repo, or COMMIT_SCOPE) rather than one shared panel-wide error line, as a run every window shows.
+export { type ActionFailure, actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure } from "./actionRuns";
 
-// Thrown when a push settles as refused, so the batch below files its run alongside the failure message.
-class PushRefused extends Error {
-    constructor(readonly run: PushRun) {
-        super(refusalSummary(run));
-    }
-}
-
-// The commit box spans every repo, so its failures cannot belong to any one of them.
-export const COMMIT_SCOPE = `commit`;
-
-interface ScopedTask {
-    readonly scope: string;
-    readonly action: string;
-    readonly run: () => Promise<void>;
-    // The fix a failure of this task asks for, from git's own reason and the push run when there was one.
-    readonly fix?: (reason: string, run: PushRun | undefined) => AgentFix | undefined;
-}
-
-// A busy span and per-repo failures over one sandbox's repositories; a switch starts the panel clean.
-// `discarding` is the repos THIS tab has a discard running in, from the press until its request answers: the daemon
-// reports the same fact sandbox-wide (GitChanges.discarding), and the two are read together (useChanges).
-const states = sandboxRef(() => new Map<string, { busy: boolean; failures: ReadonlyMap<string, ActionFailure>; discarding: readonly string[] }>());
-const actionState = (view: ViewScope) => {
-    const key = scopeKey(view);
-    if (!states.value.has(key)) { states.value.set(key, { busy: false, failures: new Map(), discarding: [] }); }
-    return states.value.get(key)!;
+// The repos THIS tab has a discard running in, from the press until its request answers: the daemon reports the same fact
+// sandbox-wide (GitChanges.discarding), and the two are read together (useChanges). A switch starts it clean.
+const discards = sandboxRef(() => new Map<string, readonly string[]>());
+const discardingHere = (view: ViewScope): readonly string[] => discards.value.get(scopeKey(view)) ?? [];
+const setDiscarding = (view: ViewScope, repos: readonly string[]): void => {
+    discards.value.set(scopeKey(view), repos);
 };
-// Signed-in member's tier on the active sandbox, read once for the module; runBatch checks it before sending.
-const { canShip } = useTier();
 
 /** What a press said as it was pressed (its label, and the count beside it), which it keeps saying while its work runs. */
 export interface PressFace {
     readonly label: string;
     readonly count: number;
+    /** A commit pressed in one chat's ship strip. Other chats can have work in the same repository. */
+    readonly chatId?: string;
 }
 
-/**
- * A commit this tab pressed, from before the request leaves until it ends: which repos, and the press as pressed. It is
- * a run in the operations ledger like every other press whose work outlives a glance (COMMIT_RUN), carried as that
- * run's progress, so the repos dimmed, the bar's line and the button's face are all read from the one record, never
- * held apart (a face held by a computed's previous value, a line suppressed by a flag another component emitted), and a
- * second press while one runs is refused by the ledger instead of clearing the first one's record when it ends.
- */
+/** The repos and original press shared by the commit bar and ship strip while the ledger holds the run. */
 export interface CommitPress {
     readonly repos: readonly string[];
     readonly face: PressFace;
@@ -136,67 +74,6 @@ const commitRunKey = (view: ViewScope): string => `${COMMIT_RUN}${isShared(view)
 const commitPress = (view: ViewScope): CommitPress | undefined => {
     const run = operationAt<void, NoticeModel, CommitPress>(commitRunKey(view));
     return run?.state === `running` ? run.progress : undefined;
-};
-
-const dismissFailure = (scope: string, view: ViewScope): void => {
-    const state = actionState(view);
-    if (!state.failures.has(scope)) {
-        return;
-    }
-    const next = new Map(state.failures);
-    next.delete(scope);
-    state.failures = next;
-};
-
-// Runs per-scope tasks concurrently under one busy span; a failure is filed per scope without cancelling the rest.
-// `settle` runs unawaited, since holding busy across a slow rescan would freeze the panel with no explanation.
-const runBatch = async (tasks: readonly ScopedTask[], settle: () => Promise<unknown>, view: ViewScope): Promise<void> => {
-    const state = actionState(view);
-    if (state.busy) {
-        return;
-    }
-    // A member below maintainer tier is refused here, before anything is sent, filed as an ordinary per-scope failure in
-    // the words every access refusal uses. The save panel offers them none of these presses (SavePanel.vue).
-    if (!canShip.value) {
-        state.failures = new Map([
-            ...state.failures,
-            ...tasks.map((task): [string, ActionFailure] => [
-                task.scope,
-                { action: task.action, detail: accessWords({ kind: `tier`, floor: `maintainer` }).note },
-            ]),
-        ]);
-        return;
-    }
-    state.busy = true;
-    // Clears every scope up front, not per task, so a second repo committing under COMMIT_SCOPE doesn't erase the
-    // first's failure.
-    const scopes = new Set(tasks.map((task) => task.scope));
-    state.failures = new Map([...state.failures].filter(([scope]) => !scopes.has(scope)));
-    // A batch outlasting a switch reports to nobody: its failures, its busy span and its settling (dropping buffers,
-    // rescanning) were the outgoing sandbox's.
-    const current = sandboxScopeGuard();
-    try {
-        await Promise.all(
-            tasks.map(async (task) => {
-                try {
-                    await task.run();
-                } catch (caught) {
-                    if (current()) {
-                        const detail = messageOr(caught, t(`workspace.useChanges.gitGaveNoReason`));
-                        const run = caught instanceof PushRefused ? caught.run : undefined;
-                        state.failures = new Map(state.failures).set(task.scope, { action: task.action, detail, run, fix: task.fix?.(detail, run) });
-                    }
-                }
-            }),
-        );
-    } finally {
-        if (current()) {
-            state.busy = false;
-        }
-    }
-    if (current()) {
-        void settle();
-    }
 };
 
 // One row's diff: `side` is required since a partially staged file has different staged/unstaged content.
@@ -251,21 +128,27 @@ const applyCommitResult = async (repo: string, result: CommitResult, view: ViewS
 // deadline, and the run's guardrail asks before a commit would sweep thousands of files into history.
 // No refetch on the happy path — each commit's own answer is spliced in directly; a refusal falls back to a full read.
 // Answers whether any repo recorded a commit: a "Commit all" over nothing but scratch stages nothing, and git's
-// `committed: false` is then the only sign the typed message went nowhere.
-const commitRepos = async (groups: readonly RepoTarget[], message: string, stageFirst: boolean, face: PressFace, view: ViewScope = SHARED_SCOPE): Promise<boolean> => {
+// `committed: false` is then the only sign the typed message went nowhere. `onRecorded` is the press's own ending (the
+// box's message cleared), run by the commit's run once a commit is recorded and nothing refused, whether or not the
+// surface that pressed is still open, and never once the reader has switched sandbox.
+type CommitPressArgs = [groups: readonly RepoTarget[], message: string, stageFirst: boolean, face: PressFace, onRecorded?: () => void];
+const commitRepos = async (view: ViewScope, ...[groups, message, stageFirst, face, onRecorded]: CommitPressArgs): Promise<boolean> => {
     let recorded = false;
     const key = commitRunKey(view);
+    const current = sandboxScopeGuard();
     const ended = await startOperation<void, NoticeModel, CommitPress>(key, {
         what: t(`workspace.useChanges.committing`),
         progress: { repos: groups.map((group) => group.repo), face, viewKey: scopeKey(view) },
-        // runBatch files a commit's failure under COMMIT_SCOPE, where the panel draws it; the run itself never throws.
+        // The panel draws runBatch failures under COMMIT_SCOPE. The ship strip reads its own run, including across windows.
         failed: t(`workspace.useChanges.commitFailed`),
         // The panel is where a commit ends, and its rows say so: no receipt.
         quiet: true,
-        task: () =>
-            runBatch(
+        task: async () => {
+            await runBatch(
                 groups.map((group) => ({
                     scope: COMMIT_SCOPE,
+                    part: group.repo,
+                    recorded: true,
                     action: t(`workspace.useChanges.commitFailed`),
                     run: async (): Promise<void> => {
                         const run = await runIndexJob(
@@ -281,15 +164,23 @@ const commitRepos = async (groups: readonly RepoTarget[], message: string, stage
                     fix: (reason: string): AgentFix =>
                         commitFix({ repo: group.repo, title: t(`workspace.reviewPanel.in`, { action: t(`workspace.useChanges.commitFailed`), repo: group.repo }), reason, message }),
                 })),
-                () => (actionState(view).failures.has(COMMIT_SCOPE) ? invalidateChanges() : Promise.resolve()),
+                () => (actionFailuresIn(view).has(COMMIT_SCOPE) ? invalidateChanges() : Promise.resolve()),
                 view,
-            ),
+            );
+            const refusal = actionFailuresIn(view).get(COMMIT_SCOPE);
+            if (refusal === undefined && recorded && current()) {
+                onRecorded?.();
+            }
+            if (face.chatId !== undefined && (refusal !== undefined || !recorded)) {
+                throw new Error(refusal?.detail ?? t(`chat.chatShipStrip.nothingCommitted`));
+            }
+        },
     });
-    // Put away once read here: the press is over. Only this run, should another sandbox be on screen by now.
-    if (ended !== undefined && operationAt(key) === ended) {
+    // A ship strip can be gone by now. Keep its refusal until the next press.
+    if (ended !== undefined && (face.chatId === undefined || ended.state !== `failed`) && operationAt(key) === ended) {
         dismissOperation(key);
     }
-    return recorded;
+    return recorded && ended?.state === `done`;
 };
 
 // Discards a selection: tracked content resets to HEAD, untracked files are deleted; an empty target discards the whole
@@ -301,20 +192,23 @@ const discardingRepos = (held: GitChanges | undefined, local: readonly string[])
     ...new Set([...local, ...(held?.discarding ?? [])]),
 ];
 const discardGroups = (groups: readonly RepoTarget[], view: ViewScope = SHARED_SCOPE): Promise<void> => {
-    const state = actionState(view);
-    const running = discardingRepos(queryClient.getQueryData<GitChanges>(changesKey(view)), state.discarding);
+    const running = discardingRepos(queryClient.getQueryData<GitChanges>(changesKey(view)), discardingHere(view));
     return runBatch(
         groups
             .filter((group) => !running.includes(group.repo))
             .map((group) => ({
                 scope: group.repo,
+                recorded: true,
                 action: t(`workspace.useChanges.discardFailed`),
                 run: async (): Promise<void> => {
-                    state.discarding = [...state.discarding, group.repo];
+                    setDiscarding(view, [...discardingHere(view), group.repo]);
                     try {
                         await sandboxRpc.git.discard({ repo: group.repo, ...targetBody(group) }, { context: { gitView: view } });
                     } finally {
-                        state.discarding = state.discarding.filter((repo) => repo !== group.repo);
+                        setDiscarding(
+                            view,
+                            discardingHere(view).filter((repo) => repo !== group.repo),
+                        );
                     }
                 },
             })),
@@ -424,6 +318,7 @@ const fetchRepos = (repos: readonly string[], view: ViewScope = SHARED_SCOPE): P
     runBatch(
         repos.map((repo) => ({
             scope: repo,
+            recorded: true,
             action: t(`workspace.useChanges.fetchFailed`),
             run: async (): Promise<void> => {
                 const result = await sandboxRpc.git.fetch({ repo }, { context: { gitView: view } });
@@ -453,10 +348,22 @@ const syncAction = (target: SyncTarget): string =>
           ? t(`workspace.useChanges.pushFailed`)
           : t(`workspace.useChanges.pullFailed`);
 
-const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED_SCOPE): Promise<void> =>
+/**
+ * Files a refused push this window did not send (followed after a reload, or sent from another window) against its
+ * repository, as its own send's refusal would be filed: the same row, words and fix.
+ */
+export const filePushRefusal = (run: PushRun, view: ViewScope = SHARED_SCOPE): void => {
+    const action = syncAction({ repo: run.repo, pull: false, push: true });
+    const fix = pushFix(t(`workspace.reviewPanel.in`, { action, repo: run.repo }), run);
+    void fileFailure(view, run.repo, { action, detail: refusalSummary(run), run, fix });
+};
+
+export const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED_SCOPE): Promise<void> =>
     runBatch(
         targets.map((target) => ({
             scope: target.repo,
+            // A push's verdict the sandbox keeps itself (pushVerdicts.ts); a pull's, only in the record of its run.
+            recorded: target.pull,
             action: syncAction(target),
             run: async (): Promise<void> => {
                 if (target.pull) {
@@ -468,8 +375,8 @@ const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED_SCOPE)
                 }
                 if (target.push) {
                     // Followed as a run (usePushRun), not one request, since the pre-push hook can take minutes;
-                    // failures carry the run.
-                    const pushed = await usePushRun(target.repo, view).start();
+                    // failures carry the run. A ledger run too (sendPush), so every window and a reload see it going.
+                    const pushed = await sendPush(target.repo, view, usePushRun(target.repo, view));
                     if (pushed.status !== `passed`) {
                         throw new PushRefused(pushed);
                     }
@@ -533,7 +440,7 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     const committing = computed<readonly string[]>(() => [...new Set([...(press.value?.repos ?? []), ...(query.data.value?.committing ?? [])])]);
     // The same union for a discard: this tab's own press, and the daemon's word that one is running (a reload, a second tab).
     // Rows stay listed meanwhile; the panels say it and hold their presses rather than let a second one through.
-    const discarding = computed<readonly string[]>(() => discardingRepos(query.data.value, actionState(toValue(view)).discarding));
+    const discarding = computed<readonly string[]>(() => discardingRepos(query.data.value, discardingHere(toValue(view))));
     // Repos whose landed work is still having its generated files written: a Stage or Commit there waits for them. The
     // daemon's word alone, kept current by the `landings` push it sends as the writers start and end, so nothing polls.
     const deriving = computed<readonly string[]>(() => (query.data.value?.deriving ?? []).filter((repo) => withinScope(repo)));
@@ -577,7 +484,7 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         error,
         refresh: query.refetch,
         fileDiff: (repo: string, path: string, side: GitDiffSide) => fileDiff(repo, path, side, toValue(view)),
-        commitRepos: (groups: readonly RepoTarget[], message: string, stageFirst: boolean, face: PressFace) => commitRepos(groups, message, stageFirst, face, toValue(view)),
+        commitRepos: (...pressed: CommitPressArgs) => commitRepos(toValue(view), ...pressed),
         discardGroups: (groups: readonly RepoTarget[]) => discardGroups(groups, toValue(view)),
         abortOperation: (repo: string) => abortOperation(repo, toValue(view)),
         stageGroups: (groups: readonly RepoTarget[], staged: boolean) => stageGroups(groups, staged, toValue(view)),
@@ -585,9 +492,9 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         swapChip: (clear: ChipMove, light: ChipMove) => swapChip(clear, light, toValue(view)),
         fetchRepos: (repoIds: readonly string[]) => fetchRepos(repoIds, toValue(view)),
         syncAll: (targets: readonly SyncTarget[]) => syncAll(targets, toValue(view)),
-        actionBusy: computed(() => actionState(toValue(view)).busy),
+        actionBusy: computed(() => actionBusyIn(toValue(view))),
         // Keyed by repo id (the per-repo verbs) or COMMIT_SCOPE, the panel renders each one where it happened.
-        failures: computed(() => actionState(toValue(view)).failures),
+        failures: computed(() => actionFailuresIn(toValue(view))),
         dismissFailure: (scope: string) => dismissFailure(scope, toValue(view)),
     };
 }

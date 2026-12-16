@@ -1,5 +1,6 @@
 <!-- The app's one rename: a name that reads as text, a field in that same text's box, Enter/Esc/blur. -->
 <script setup lang="ts">
+import type { Receipt } from "@intentic/extension-api";
 import { keyCap } from "../../lib/input/keys.js";
 import { computed, type CSSProperties, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import Icon from "../primitives/Icon.vue";
@@ -26,6 +27,8 @@ const {
     editable = true,
     maxlength = 80,
     failure,
+    draftKey,
+    receipt,
 } = defineProps<{
     /** The name as it stands. Empty or absent draws `fallback` instead, and starts the field empty. */
     value: string | undefined;
@@ -45,12 +48,18 @@ const {
     maxlength?: number;
     /** What to say when the write fails, in the words of whatever is being renamed. */
     failure?: string;
+    /** Names what is renamed (`roles/<id>/name`), handing the write to the kit (inlineRename.ts): it outlives this field,
+     *  and a refusal reopens the next field on the key with the typed name. Read once, as the field is made. */
+    draftKey?: string;
+    /** Says a refusal that landed with no field open on `draftKey` (an extension's `notify.queue`). */
+    receipt?: (receipt: Receipt) => void;
 }>();
 
 const rename = createInlineRename(
     () => seed ?? value,
     (name) => write(name),
     () => failure ?? t(`ui.inlineRename.couldntSaveName`),
+    draftKey === undefined ? undefined : { key: () => draftKey, receipt: (said) => receipt?.(said) },
 );
 
 const shown = computed(() => {
@@ -94,8 +103,9 @@ const disarm = (): void => {
     armed?.view.removeEventListener(`resize`, place);
     armed = undefined;
 };
+// Read with the field, so a refusal kept from before this field was made is placed once it is.
 watch(
-    () => rename.error,
+    () => (field.value === null ? undefined : rename.error),
     async (message) => {
         disarm();
         at.value = { transform: `translate(-200vw, -200vh)` };

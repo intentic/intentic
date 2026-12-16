@@ -1,6 +1,7 @@
 // How a daemon refusal reads, for both clients (typed and raw). Free of client imports, so a suite that fakes a client
 // can still throw the real class and code under test can still recognize it.
 
+import type { Json } from "@intentic/sandbox-contract/protocol/tool-schemas/json";
 import { t } from "@intentic/ui/i18n";
 import { z } from "zod";
 
@@ -18,13 +19,15 @@ export interface RefusalWords {
     readonly predicted?: true;
 }
 
-// A non-2xx daemon answer, carrying the HTTP status so callers can branch on it without matching message text, and the
-// body's own words for the few that phrase a refusal themselves.
+// A non-2xx daemon answer, carrying the HTTP status so callers can branch on it without matching message text, the
+// body's own words for the few that phrase a refusal themselves, and the `data` a refusal the contract declares carries
+// as it arrived (a stale write's current record, schemas/revisions.ts), for the caller that declared it to parse.
 export class SandboxHttpError extends Error {
     constructor(
         readonly status: number,
         message: string,
         readonly said: RefusalWords = {},
+        readonly data: Json | undefined = undefined,
     ) {
         super(message);
     }
@@ -116,6 +119,10 @@ export const wordsOf = (body: unknown): RefusalWords => {
     }
     return words;
 };
+
+// What a refusal's body carries under `data`, whole: the record a refusal the contract declares hands back (a stale
+// write's, schemas/revisions.ts), kept for the caller that declared it to parse with that declaration's schema.
+export const RefusalDataSchema = z.object({ data: z.json() });
 
 // The daemon's own words for a refusal: its `message`, else a hand-written route's `error`, else the bare status.
 export const refusalText = (status: number, said: RefusalWords): string =>

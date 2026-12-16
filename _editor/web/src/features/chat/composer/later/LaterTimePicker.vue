@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Icon, ui } from "@intentic/ui";
+import { Icon, ui, useDevice } from "@intentic/ui";
 import { formatDayLong, formatMonth, formatMonthShort, formatWeekday, weekStart } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, onScopeDispose, ref } from "vue";
 import {
     bookableDays,
     type CalendarDay,
@@ -21,9 +21,8 @@ import {
 import { bookable, SOONEST_SEND_MS } from "../../../../models/conversations/drafts/sendLater";
 
 /* A time of the reader's own, inside the send-later panel: the thirty days a booking can land on as the weeks they
-   fall in, a time of day typed or pressed, and the line that says when that sends. Nothing to press to keep it: the
-   pick is kept the moment the reader leaves it (focus moving out, the panel closing, the window losing focus) or
-   presses Enter in the time, and dropped only by going Back or pressing Escape. Pure layout and keys; laterCalendar.ts
+   fall in, a time of day typed or pressed, and the line that says when that sends. Enter, Tab out and an outside
+   press keep a pick. Losing the pane or the caret, Back and Escape leave it unconfirmed. laterCalendar.ts
    has the arithmetic. */
 
 const props = defineProps<{
@@ -97,18 +96,34 @@ const back = (): void => {
     settled = true;
     emit(`back`);
 };
-// The panel closing under the picker (a press outside it, the window losing focus, a sheet swiped away) is a leave.
-onBeforeUnmount(commit);
-
+// Only a user dismissal keeps a pick. The desktop overlay also closes on window blur or when its anchor disappears,
+// so use the outside press itself. A phone's sheet tells its host when the reader dismisses it (including a swipe).
+const { mobile } = useDevice();
+defineExpose({ keepSheetPick: () => mobile.value && commit() });
 const root = ref<HTMLElement>();
-// Focus moving to anything outside the picker is a leave. A null target is not: the press outside that sent it there
-// closes the panel, and the unmount above keeps the pick.
-const onFocusout = (event: FocusEvent): void => {
-    // SAFETY: a focusout's relatedTarget is the element focus went to, or null.
-    const to = event.relatedTarget as Node | null;
-    if (to !== null && root.value?.contains(to) === false) {
+const outside = (event: Event): void => {
+    const panel = root.value?.closest(`[role="dialog"]`) ?? root.value;
+    if (!mobile.value && event.target instanceof Node && panel?.contains(event.target) === false) {
         commit();
     }
+};
+onMounted(() => {
+    const doc = root.value?.ownerDocument;
+    doc?.addEventListener(`pointerdown`, outside, true);
+    onScopeDispose(() => doc?.removeEventListener(`pointerdown`, outside, true));
+});
+
+// Focus can also move programmatically when another chat takes over. Only Tab leaving the picker confirms.
+let tabbing = false;
+const onTab = (): void => {
+    tabbing = true;
+    setTimeout(() => { tabbing = false; }, 0);
+};
+const onFocusout = (event: FocusEvent): void => {
+    if (tabbing && event.relatedTarget instanceof Node && root.value?.contains(event.relatedTarget) === false) {
+        commit();
+    }
+    tabbing = false;
 };
 
 /* ---- the days ---- */
@@ -199,7 +214,7 @@ const onClockKey = (event: KeyboardEvent): void => {
 
 <template>
     <!-- tabindex -1: a press on the picker's own padding keeps focus inside it, rather than dropping it to the page and reading as a leave. -->
-    <div ref="root" tabindex="-1" class="flex flex-col focus:outline-none" @focusout="onFocusout" @keydown.esc.stop.prevent="back()">
+    <div ref="root" tabindex="-1" class="flex flex-col focus:outline-none" @keydown.tab="onTab" @focusout="onFocusout" @keydown.esc.stop.prevent="back()">
         <div class="flex items-center gap-1 pb-1">
             <button
                 type="button"

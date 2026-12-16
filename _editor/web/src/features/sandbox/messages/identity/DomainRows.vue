@@ -17,7 +17,7 @@ defineProps<{ domains: readonly S2sDomainClaim[] }>();
 
 const t = useT();
 const api = useMessagesApi();
-const { busy, notice, run } = useIdentityWrite();
+const { busy, notice, run } = useIdentityWrite(`domains`);
 
 const adding = ref(false);
 const domain = ref(``);

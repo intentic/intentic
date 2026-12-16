@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AgentOriginSchema, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { IssuesConfigSchema } from "./issues.js";
+import { RevisionSchema } from "./revisions.js";
 import { ZoneSchema } from "../time/zone.js";
 import { WorkspaceEventKindSchema } from "./automation-events.js";
 import { WatchKindSchema, WatchSourceSchema } from "./watch-sources.js";
@@ -235,8 +236,7 @@ export const WebchatConfigSchema = z.object({
         .describe("Your own wording for that line. Absent uses the built-in one in the visitor's language."),
 });
 export type WebchatConfig = z.infer<typeof WebchatConfigSchema>;
-// Default daily agent-turn ceiling for an unconfigured Visitor chat; high enough for real traffic, low enough to blunt a
-// script.
+// Default daily turn ceiling for an unconfigured Visitor chat: enough for real traffic, low enough to blunt a script.
 export const WEBCHAT_DAILY_MAX_DEFAULT = 200;
 // The widget wire: the shapes GET /webchat/<id>/config, GET .../challenge and POST .../message speak, living beside the
 // config they derive from since the widget is a second client of this daemon. Imported as types only, so zod never
@@ -481,8 +481,7 @@ export const AutomationApprovalSchema = z.object({
     title: z.string().optional().describe("What the conversation would be called."),
     // What the automation's check saw when it passed, so the approved wake carries it as an automatic one would have.
     observed: z.string().optional().describe("What the automation's check saw when it passed, kept so the approved wake is told the same thing."),
-    // The thread this wake belongs to, so approving continues it rather than minting a fresh conversation per approved
-    // message.
+    // The thread this wake belongs to, so approving continues it rather than minting a fresh conversation per approval.
     conversationId: z
         .string()
         .optional()
@@ -542,6 +541,7 @@ export type AutomationRun = z.infer<typeof AutomationRunSchema>;
 // not a bad month.
 export const FIRE_DAILY_MAX_DEFAULT = 200;
 export const AutomationSummarySchema = AutomationSchema.extend({
+    revision: RevisionSchema.optional().describe("The revision it is stored at, runs and checks aside, which a save made from this copy names."),
     runs: z.array(AutomationRunSchema),
     nextRun: z.number().optional(),
     // Absent for an automation with no check, and for one never checked.

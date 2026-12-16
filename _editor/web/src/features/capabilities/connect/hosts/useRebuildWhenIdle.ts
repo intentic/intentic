@@ -1,3 +1,4 @@
+import { sandboxScopeGuard } from "@intentic/extension-api";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { useQueryClient } from "@tanstack/vue-query";
 import { usePollWhile } from "@intentic/ui/async";
@@ -15,7 +16,7 @@ const POLL_MS = 5_000;
 
 export function useRebuildWhenIdle() {
     const queryClient = useQueryClient();
-    const { state, query } = useEnvironment();
+    const { state, query, slug } = useEnvironment();
     // What the sandbox holds, if anything; absent too from one that cannot wait.
     const wait = computed(() => state.value?.rebuildWhenIdle);
     // Whether the sandbox can wait for its agents and resume what a restart cuts; an older one offers neither.
@@ -23,7 +24,7 @@ export function useRebuildWhenIdle() {
 
     // Re-read while the wait moves along, only from a daemon that does not push `environment`.
     // allow(product-polling): only for a daemon that does not push `environment`, and only while a wait is under way
-    usePollWhile(() => (wait.value?.phase === `waiting` || wait.value?.phase === `rebuilding`) && !pushesDomain(`environment`), {
+    const followWait = () => usePollWhile(() => (wait.value?.phase === `waiting` || wait.value?.phase === `rebuilding`) && !pushesDomain(`environment`), {
         everyMs: POLL_MS,
         // Only a reading for the page: out of sight it waits, and the window coming back reads at once.
         visible: onScreen,
@@ -34,7 +35,11 @@ export function useRebuildWhenIdle() {
     });
 
     const send = async (answer: Promise<Environment>): Promise<void> => {
-        queryClient.setQueryData(ENVIRONMENT_KEY, await answer);
+        const current = sandboxScopeGuard();
+        const environment = await answer;
+        if (current()) {
+            queryClient.setQueryData(ENVIRONMENT_KEY, environment);
+        }
     };
     // The approved overlay to build, and the device that builds it; `live`, put into the running sandbox at once instead
     // (`ic sandbox apply`), which restarts nothing and so waits for nobody.
@@ -42,5 +47,5 @@ export function useRebuildWhenIdle() {
         send(sandboxRaw(`POST /environment/rebuild-when-idle`, { input: live ? { host, hash, live } : { host, hash } }));
     const cancel = (): Promise<void> => send(sandboxRaw(`DELETE /environment/rebuild-when-idle`));
 
-    return { wait, supported, ask, cancel };
+    return { wait, slug, supported, ask, cancel, followWait };
 }

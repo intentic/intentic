@@ -247,6 +247,7 @@
         "unnamed": "Sin nombre"
     },
     "markdownDocument": {
+        "couldntSave": "No se pudo guardar este documento.",
         "document": "Documento",
         "notSavedYet": "Aún sin guardar",
         "overLimit": "{over} carácter por encima del límite de {max} caracteres | {over} caracteres por encima del límite de {max} caracteres",

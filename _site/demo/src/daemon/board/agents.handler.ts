@@ -23,6 +23,7 @@ import {
 import { conflictsOf, deleteScratch, historyOf, includeScratch, reviewOf } from "./review";
 import { clearHomeHistory, editedTranscript, placeLine, startFreshHome, toolChildren } from "./transcriptEdits";
 import { draftDoors } from "./drafts";
+import { dropQueuedFix, queuedFixes, queueFix } from "./queuedFixes";
 import { agentAnswer, amendAgent, boardAgents, heldApprovals, homeDoors, OWNER, patchAgent, roster } from "./roster";
 import { DEMO_SYSTEM_PROMPT } from "../account/settings";
 import { type Doors, okAfter } from "../doors";
@@ -89,6 +90,10 @@ export const agentsDoors = {
     land: ({ id }) => land(id),
     requestLand: ({ id }) => requestLand(id),
     settle: ({ id }) => settleAgent(id),
+    // A conflict's fix pressed mid-turn, asked once the turn is over (queuedFixes.ts).
+    queueFix: ({ id }) => queueFix(id),
+    queuedFixes: () => queuedFixes(),
+    dropQueuedFix: ({ id, fix }) => okAfter(() => dropQueuedFix(id, fix)),
     discard: ({ id }) => discardAgent(id),
     archive: archiveAgents,
     unarchive: unarchiveAgents,

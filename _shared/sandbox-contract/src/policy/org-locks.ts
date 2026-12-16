@@ -46,6 +46,7 @@ export const ORG_SECTION_ROUTES = {
             "POST /environment/remove",
             "POST /engines/channel",
             "POST /engines/update",
+            "POST /engines/update-all",
             "POST /engines/revert",
         ],
     },

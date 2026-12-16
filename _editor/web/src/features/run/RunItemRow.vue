@@ -113,7 +113,8 @@ const built = computed(() => {
 const up = computed(() => item.state === `running` || item.state === `unknown`);
 // Run pressed again while its build still goes is a restart too: the daemon ends that terminal and starts anew.
 const again = computed(() => up.value || item.state === `starting`);
-const sandboxBusy = computed(() => actions.starting.value !== undefined);
+// A Run or Stop on this app going, pressed here or in Browsers' tab of it.
+const sandboxBusy = computed(() => row.value !== undefined && actions.pressing(row.value));
 const pending = computed(() => item.repo !== undefined && actions.pending(item.repo, target.value, place));
 const stopping = computed(() => actions.stopping(repo.value, target.value, place));
 // Something of it to stop on the computer: its program, or its terminal still building it.
@@ -190,7 +191,7 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
             <!-- In the sandbox: Run, or once it runs, Stop and Open. -->
             <template v-if="inSandbox && row !== undefined">
                 <template v-if="item.state !== `idle`">
-                    <Button :label="t(`ui.action.stop`)" tier="quiet" size="small" @click="actions.stopInSandbox(row)" />
+                    <Button :label="t(`ui.action.stop`)" tier="quiet" size="small" :disabled="sandboxBusy" @click="actions.stopInSandbox(row)" />
                     <Button :label="t(`ui.action.open`)" tier="boring" size="small" @click="actions.show(row)">
                         <template #icon><Icon name="eye" class="mr-1.5 text-2xs" /></template>
                     </Button>
@@ -204,8 +205,8 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
                     tier="quiet"
                     size="small"
                     :disabled="row.sandbox === undefined || sandboxBusy"
-                    :loading="actions.starting.value === item.key || row.sandbox === undefined"
-                    @click="actions.runInSandbox(item.repo!, item)"
+                    :loading="sandboxBusy || row.sandbox === undefined"
+                    @click="actions.runInSandbox(item)"
                 >
                     <template #icon><Icon name="play" class="mr-1.5 text-2xs" /></template>
                 </Button>

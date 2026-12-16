@@ -92,6 +92,8 @@ export const justSetUpKey = sandboxKeys(`intentic.justSetUp.`);
 export const capacityRailKey = sandboxKeys(`intentic.capacityRail.`);
 // The board's last roster heard, per sandbox, painted before the stream answers (models/fleet/useAgents-registry.ts).
 export const rosterKey = sandboxKeys(`intentic.roster.`);
+// The reader's file review marks, one entry per sandbox and agent.
+export const reviewMarksKey = sandboxKeys(`intentic.reviewMarks.`);
 // The folder a computer's sandboxes were last backed up into or restored from, per computer key: where its restore after a
 // reinstall looks first (features/sandbox/devices/backups/useDeviceBackups.ts).
 export const backupFolderKey = accountKeys(`intentic.backupFolder.`);

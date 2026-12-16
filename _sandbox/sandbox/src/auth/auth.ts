@@ -23,6 +23,7 @@ import { at as atPath, rename } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { ManifestUnreadableError } from "../store/json-file.js";
 import { openDocument } from "../store/open-document.js";
+import { holdsAt } from "../store/record-revision.js";
 import { tokenEquals } from "./token-equals.js";
 import { memberRow } from "./members/member-row.js";
 import { memberCaller } from "./members/member-caller.js";
@@ -191,8 +192,9 @@ export interface MemberGrant {
 
 export interface MembersStore {
     list(): Promise<Member[]>;
-    // Upsert: granting an email that already holds access re-grades its tier, and replaces its areas.
-    add(email: string, grant: MemberGrant): Promise<void>;
+    // Upsert: granting an email that already holds access re-grades its tier, and replaces its areas. With `base`, only
+    // while their row is still at that revision (store/record-revision.ts), checked in the same update as the write.
+    add(email: string, grant: MemberGrant, base?: string): Promise<void>;
     remove(email: string): Promise<void>;
 }
 
@@ -270,9 +272,10 @@ export const fileMembersStore = (path: string): MembersStore => {
     });
     return {
         list: async () => [...(await file.read()).members],
-        add: async (email, grant) => {
+        add: async (email, grant, base) => {
             await file.update((current) => {
                 const previous = current.members.find((member) => member.email === email);
+                holdsAt(previous, base);
                 return { members: [...current.members.filter((member) => member.email !== email), memberRow(email, grant, previous)] };
             });
         },

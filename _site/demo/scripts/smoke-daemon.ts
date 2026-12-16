@@ -176,6 +176,14 @@ const verdictFor = async (contract: Contract, daemon: Daemon["daemon"], name: st
     if (name === `git.stopTracking` && response.status === 400) {
         return refusalVerdict(await response.json(), `not an embedded repository's gitlink: `);
     }
+    // The demo keeps no batch past its own stream, so following one is always its refusal.
+    if (name === `deviceBatches.follow` && response.status === 404) {
+        return refusalVerdict(await response.json(), `The demo keeps no batch`);
+    }
+    // A sample cannot hold the lease a claim answers with, so these check the refusal of one that no longer holds.
+    if ((name === `undertakings.report` || name === `undertakings.settle`) && response.status === 409) {
+        return refusalVerdict(await response.json(), `that claim of `);
+    }
     return verdictOf(response, output);
 };
 

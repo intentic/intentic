@@ -1,19 +1,24 @@
-import { SHARED_SCOPE, sameScope, workspaceView, type ViewScope } from "../../app/workspaceScope";
+import { isShared, SHARED_SCOPE, sameScope, workspaceView, type ViewScope } from "../../app/workspaceScope";
 import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run";
 import type { PushRun, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { sandboxRef, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
-import { computed, watch } from "vue";
-import { type SyncTarget, useChanges } from "./useChanges";
+import { computed, type Ref, watch } from "vue";
+import { type ActionFailure, actionBusyIn, actionFailuresIn, dismissFailure, filePushRefusal, type SyncTarget, syncAll } from "./useChanges";
+import { operationRunning, operationsUnder } from "../../workbench/operations/operations";
+import { useVocabulary } from "../../workbench/views/vocabulary";
+import { type HeldPush, PUSH_RUNS, type PushFailure, type PushProgress } from "../workspace/push/pushOperation";
 import { workspaceChangedSince, workspaceChangeMark } from "../workspace/changes/useWorkspaceLive";
-import { usePushRun } from "../workspace/push/usePushRun";
+import { showPushTerminal, usePushRun } from "../workspace/push/usePushRun";
 import { ahead, behind, unpublished } from "../workspace/push/outgoingWork";
-import { credentialHostOf, pushNeedsPull } from "../workspace/push/refusalSummary";
+import { credentialHostOf, pushNeedsPull, refusalSummary } from "../workspace/push/refusalSummary";
 import { t } from "@intentic/ui/i18n";
 import { type AgentFix, combinedFix } from "../fixes/agentFix";
 
 // The push flow, from click to answer, kept at module level (not in the panel) so it outlives the surface
 // that started it: any view calling this gets the same instance. `askSync` is the one door every push goes
-// through; useChanges exports no single-repo push, so no refusal goes unasked.
+// through; useChanges exports no single-repo push, so no refusal goes unasked. It reads git's actions through
+// useChanges's module-level halves alone (syncAll, actionBusyIn, actionFailuresIn, dismissFailure): it once held a
+// whole useChanges from whichever view called it first, whose query and checkout watcher ended with that view.
 //
 // - a click is an instruction: it sends at once, whether anyone's watching or not; the gate is each repository's own
 //   git pre-push hook, which the push runs.
@@ -25,6 +30,12 @@ import { type AgentFix, combinedFix } from "../fixes/agentFix";
 // - closing the card is "off my screen", not "that never happened": the verdict stands (`standing`), the panel says
 //   so, and the same card comes back on a press. What retires it is the world changing, never a timer: a push of its
 //   own that gets through, or the repos it was about having nothing left to send (`settle`), however that came about.
+// - every push, from any copy, is also a run in the operations ledger (pushOperation.ts `sendPush`), so another window,
+//   and this one after a reload, sees it going. The session's runner (pushVerdicts.ts) follows the ones this window did
+//   not send as they start, asks the same question when one is refused, brings back the verdicts the sandbox still holds
+//   when the reader arrives, and is the one that settles a standing verdict, whichever copy it is about.
+// - a push backing up sent (the back-up rule by itself, or Back up now) is followed like any, so Push holds while it goes,
+//   but its refusal is never asked about here: the backup status says it, and retries where it can.
 
 // What's about to leave, named the way the control that asked for it was labelled, so the flow echoes the
 // click ("Publish", "Sync") instead of renaming it "Push".
@@ -82,9 +93,36 @@ const pushedTimer = sandboxValue<ReturnType<typeof setTimeout> | undefined>(
     (timer) => clearTimeout(timer),
 );
 
-// Git actions, captured once from a mounted surface. Only useChanges's module-level halves (syncAll, actionBusy,
-// failures) are read here; the query-backed halves are the panel's own.
-let git: ReturnType<typeof useChanges> | undefined;
+// The copy whose git actions the flow reads: the one the push in hand was sent from, else the one the Changes panel reads.
+const pushView = (): ViewScope => pending.value?.view ?? workspaceView.value;
+const failuresNow = (): ReadonlyMap<string, ActionFailure> => actionFailuresIn(pushView());
+const failuresOf = (push: PendingPush): ReadonlyMap<string, ActionFailure> => actionFailuresIn(push.view ?? workspaceView.value);
+
+// Pushes the ledger holds going (this window's own, one another window sent, one a reload found), by repository.
+const pushesGoing = () => operationsUnder<PushRun, PushFailure, PushProgress>(PUSH_RUNS).filter((run) => run.state === `running`);
+const pushGoing = (): boolean => sending.value || operationRunning(PUSH_RUNS);
+// A push this flow did not send, as it names one: one copy's repositories, pushed.
+const foundPush = (repos: readonly string[], view: ViewScope = SHARED_SCOPE): PendingPush => ({
+    view,
+    verb: useVocabulary().value.push,
+    what: repos.join(`, `),
+    targets: repos.map((repo) => ({ repo, pull: false, push: true })),
+});
+// The pushes going that this flow did not send, as one push: the first one's copy, and its repositories going there.
+const goingPush = (): PendingPush | undefined => {
+    const going = sending.value ? [] : pushesGoing().flatMap((run) => (run.progress === undefined ? [] : [run.progress]));
+    const first = going[0];
+    return first === undefined
+        ? undefined
+        : foundPush(
+              going.filter((push) => sameScope(push.view, first.view)).map((push) => push.repo),
+              first.view,
+          );
+};
+
+// A push backing up sent: its refusal is the backup status's to say (BackupProblemNotices), never a question here.
+// compat(daemon<1.454.0): PushRun.sentBy; absent, a refusal is taken for a Push's, as every one was before it
+const sentByBackup = (run: PushRun): boolean => run.sentBy === `backup`;
 
 // A new push supersedes whatever was being asked, standing verdict included: the hook is about to answer again.
 const enter = (push: PendingPush): void => {
@@ -135,11 +173,11 @@ const done = (push: PendingPush): void => {
 // Waits for the busy git-action span useChanges holds during a commit/fetch/discard, since a push fired into
 // it would be dropped silently; the user was invited to keep working, and the push must survive that.
 const untilIdle = async (): Promise<void> => {
-    if (git?.actionBusy.value !== true) {
+    if (!actionBusyIn(pushView())) {
         return;
     }
     await new Promise<void>((resolve) => {
-        const stop = watch(git!.actionBusy, (busy) => {
+        const stop = watch(() => actionBusyIn(pushView()), (busy) => {
             if (!busy) {
                 stop();
                 resolve();
@@ -156,23 +194,23 @@ const send = async (push: PendingPush): Promise<void> => {
     if (pending.value !== push) {
         return;
     }
-    await git!.syncAll(push.targets);
+    await syncAll(push.targets, pushView());
     if (pending.value !== push) {
         return;
     }
-    const refused = push.targets.map((target) => target.repo).filter((repo) => git!.failures.value.has(repo));
+    const refused = push.targets.map((target) => target.repo).filter((repo) => failuresNow().has(repo));
     if (refused.length === 0) {
         done(push);
         return;
     }
     sending.value = false;
-    const runs = refused.map((repo) => git!.failures.value.get(repo)?.run).filter((run) => run !== undefined);
+    const runs = refused.map((repo) => failuresNow().get(repo)?.run).filter((run) => run !== undefined);
     raise(push, refusalQuestion(push, refused), { runs, at: Date.now() });
 };
 
 // The question a refused send raises, from the failures useChanges filed against the repos that refused.
 const refusalQuestion = (push: PendingPush, refused: readonly string[]): PushQuestion => {
-    const only = refused.length === 1 ? git!.failures.value.get(refused[0]!) : undefined;
+    const only = refused.length === 1 ? failuresOf(push).get(refused[0]!) : undefined;
     if (only === undefined) {
         // Several can't share a line; each row in the panel already carries its own reason.
         return {
@@ -197,10 +235,25 @@ const runsInQuestion = (): readonly ReturnType<typeof usePushRun>[] => {
     return refused.map((run) => usePushRun(run.repo, (pending.value ?? standing.value?.push)?.view));
 };
 
-// The terminal of the push in question, while it runs and for as long as its refusal stands.
+// The runs of the pushes in question no watcher here follows: one going that this window did not send (its progress is
+// the daemon's run as last read), or a refusal heard or brought back. Each names the terminal it ran in.
+const foundRuns = (): readonly PushRun[] => {
+    if (sending.value) {
+        return [];
+    }
+    const going = pushesGoing().flatMap((run) => (run.progress?.run === undefined ? [] : [run.progress.run]));
+    return [...going, ...(refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []))];
+};
+
+// The terminal of the push in question, while it runs and for as long as its refusal stands: its watcher's, or for a
+// push this window did not send, the one the daemon named.
 const currentTerminal = (): { readonly session: string; readonly show: () => void } | undefined => {
     const watcher = runsInQuestion().find((candidate) => candidate.terminal.value !== undefined);
-    return watcher === undefined ? undefined : { session: watcher.terminal.value!, show: watcher.showTerminal };
+    if (watcher !== undefined) {
+        return { session: watcher.terminal.value!, show: watcher.showTerminal };
+    }
+    const found = foundRuns().find((run) => run.session !== undefined);
+    return found?.session === undefined ? undefined : { session: found.session, show: () => showPushTerminal(found) };
 };
 
 /* Closing the card leaves the standing verdict and its run available. */
@@ -232,29 +285,104 @@ const settle = (repos: readonly RepoChanges[], view: ViewScope): void => {
     if (held === undefined || sending.value || !sameScope(held.push.view ?? SHARED_SCOPE, view) || !nothingLeftFor(held.push, repos)) {
         return;
     }
-    // The failures were filed in the push's own view, which `git` reads off `pending`: name it before clearing them.
+    // The failures were filed in the push's own view, which the flow reads off `pending`: name it before clearing them.
     pending.value = held.push;
     for (const target of held.push.targets) {
-        const filed = git?.failures.value.get(target.repo);
+        const filed = failuresNow().get(target.repo);
         // Only the refusal this verdict is about; a later failure in the same repo is news of its own.
         if (filed !== undefined && (filed.run === undefined ? held.runs.length === 0 : held.runs.includes(filed.run))) {
-            git?.dismissFailure(target.repo);
+            dismissFailure(target.repo, pushView());
         }
     }
     dismiss();
     standing.value = undefined;
 };
 
-export function usePushFlow() {
-    git ??= useChanges(computed(() => pending.value?.view ?? workspaceView.value));
+/** A read of one copy's repositories, as useChanges gives it. */
+export type ReadRepos = (view: () => ViewScope) => { readonly repos: Readonly<Ref<readonly RepoChanges[]>> };
 
+/**
+ * Settles the standing verdict against the copy it is about, read for as long as it stands, so it retires with no panel
+ * open on that copy (`read` is useChanges). While none stands, the shared tree's read is the one followed: the rail holds
+ * it anyway. For the session's runner (pushVerdicts.ts), which is the one writer of a verdict's retirement by the world.
+ */
+export const settleStandingVerdict = (read: ReadRepos): void => {
+    const view = computed(() => standing.value?.push.view ?? SHARED_SCOPE);
+    const { repos } = read(() => view.value);
+    watch(repos, (now) => settle(now, view.value), { immediate: true });
+};
+
+// The question a refusal heard or brought back raises, from its runs (each filed against its repository as it is raised,
+// the same run, which is how `settle` knows its own refusal among a repository's): the words a send's own refusal is
+// asked in (refusalQuestion).
+const runsQuestion = (push: PendingPush, runs: readonly PushRun[]): PushQuestion => {
+    const only = runs.length === 1 ? runs[0] : undefined;
+    if (only === undefined) {
+        return {
+            title: t(`workspace.usePushFlow.failed`, { verb: push.verb }),
+            detail: t(`workspace.usePushFlow.reposRefusedEachRow`, { count: runs.length }),
+        };
+    }
+    return { title: commandRunOutcome(only, push.verb), command: only.command, detail: refusalSummary(only) };
+};
+
+/**
+ * A push the flow did not send from this window was refused (one found going after a reload, or one another window or
+ * computer sent), from copy `view`: filed against its repository there and asked about as this window's own refusal is,
+ * wherever the reader is. A send of this window's own that is out says how it went itself; the refusal is then only
+ * filed. Backing up's refusals are left to the backup status.
+ */
+export const heardRefusal = (run: PushRun, view: ViewScope = SHARED_SCOPE): void => {
+    if (sentByBackup(run)) {
+        return;
+    }
+    if (sending.value) {
+        const own = pending.value !== undefined && sameScope(pushView(), view) && pending.value.targets.some((target) => target.repo === run.repo);
+        if (!own) {
+            filePushRefusal(run, view);
+        }
+        return;
+    }
+    filePushRefusal(run, view);
+    const push = foundPush([run.repo], view);
+    pending.value = push;
+    raise(push, runsQuestion(push, [run]), { runs: [run], at: Date.now() });
+};
+
+/**
+ * The refusals the sandbox still holds from before this window looked (it keeps each copy's last push until the next),
+ * back as the standing verdict a closed card leaves: not news, so no card. Each is filed against its repository in its
+ * own copy; one verdict stands, the shared tree's where it has refusals, else the copy refused last. The world having
+ * moved on since retires it as it would any verdict (`settle`). Nothing is brought back over a verdict or a push this
+ * window has, nor any refusal backing up met, which the backup status says.
+ */
+export const restoreVerdict = (held: readonly HeldPush[]): void => {
+    const refused = held.filter(({ run }) => (run.status === `failed` || run.status === `error`) && !sentByBackup(run));
+    if (refused.length === 0 || pushGoing() || question.value !== undefined || standing.value !== undefined) {
+        return;
+    }
+    for (const { run, view } of refused) {
+        filePushRefusal(run, view);
+    }
+    const last = refused.toSorted((a, b) => (b.run.finishedAt ?? 0) - (a.run.finishedAt ?? 0))[0]!;
+    const view = refused.some((push) => isShared(push.view)) ? SHARED_SCOPE : last.view;
+    const runs = refused.filter((push) => sameScope(push.view, view)).map((push) => push.run);
+    const push = foundPush(
+        runs.map((run) => run.repo),
+        view,
+    );
+    const at = Math.max(...runs.map((run) => run.finishedAt ?? 0));
+    standing.value = { push, question: runsQuestion(push, runs), runs, at: at > 0 ? at : Date.now(), mark: workspaceChangeMark() };
+};
+
+export function usePushFlow() {
     const reposNeedingPull = computed(() => new Set(refusedRuns.value.filter(pushNeedsPull).map((run) => run.repo)));
     const canSyncAndRetry = computed(() => pending.value?.targets.some((target) => target.push && reposNeedingPull.value.has(target.repo)) === true);
 
     // Keep the existing guarded pull: it fast-forwards or replays commits, and refuses overlapping work before pushing.
     const syncAndRetry = (): void => {
         const push = pending.value;
-        if (push === undefined || sending.value || !canSyncAndRetry.value) {
+        if (push === undefined || pushGoing() || !canSyncAndRetry.value) {
             return;
         }
         const targets = push.targets.map((target) =>
@@ -266,7 +394,7 @@ export function usePushFlow() {
     // The one door every Push, Sync and Publish arrives at, so every refusal is asked about the same way. Sent from the
     // copy the Changes panel is reading unless the press names its own (a chat pushes what it committed in the shared tree).
     const askSync = (verb: string, what: string, targets: readonly SyncTarget[], view: ViewScope = workspaceView.value): void => {
-        if (sending.value) {
+        if (pushGoing()) {
             return;
         }
         void send({ verb, what, targets, view });
@@ -275,14 +403,15 @@ export function usePushFlow() {
     // The same push again, hook and all.
     const retry = (): void => {
         const push = pending.value;
-        if (push !== undefined && !sending.value) {
+        if (push !== undefined && !pushGoing()) {
             void send(push);
         }
     };
 
     return {
-        pending: computed(() => pending.value),
-        since: computed(() => since.value),
+        // What is going out: the push this window sent, else the pushes it follows (another window's, or one a reload found).
+        pending: computed(() => pending.value ?? goingPush()),
+        since: computed(() => (sending.value ? since.value : (pushesGoing()[0]?.startedAt ?? since.value))),
         question: computed(() => question.value),
         /* The verdict is hidden while the card itself explains it. */
         held: computed(() => (question.value === undefined && !sending.value ? standing.value : undefined)),
@@ -294,8 +423,8 @@ export function usePushFlow() {
         verdictAt: computed(() => standing.value?.at),
         // The just-sent note; the only thing this flow ever says about a success.
         pushed: computed(() => pushed.value),
-        // Whether a push is in flight; what the rail draws its spinner on.
-        running: computed(() => sending.value),
+        // Whether a push is in flight, sent here or followed; what the rail draws its spinner on.
+        running: computed(() => pushGoing()),
         // The terminal of whichever run the moment is about; absent on a sandbox with no tmux wrapper, where a button
         // would only open an empty panel.
         terminal: computed(() => currentTerminal()?.session),
@@ -327,7 +456,7 @@ export function usePushFlow() {
             if (refused.some((run) => credentialHostOf(run) !== undefined)) {
                 return undefined;
             }
-            const fixes = push.targets.map((target) => git!.failures.value.get(target.repo)?.fix).filter((fix) => fix !== undefined);
+            const fixes = push.targets.map((target) => failuresNow().get(target.repo)?.fix).filter((fix) => fix !== undefined);
             return combinedFix(asked.title, fixes);
         }),
         canSyncAndRetry,

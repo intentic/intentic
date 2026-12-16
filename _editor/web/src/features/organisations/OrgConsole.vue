@@ -1,78 +1,61 @@
 <script setup lang="ts">
-import type { OrgDetail, OrgSummary } from "@intentic/api-contract";
+import type { OrgDetail } from "@intentic/api-contract";
 import { Button, Notice, Row, RowGroup, RowNote, ui } from "@intentic/ui";
-import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
+import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, shallowRef } from "vue";
+import { computed, ref } from "vue";
 import { localHost } from "../../app/environments/localHost";
 import { useAccount } from "../../client/auth/useAccount";
-import { apiClient } from "../../lib/useApi";
 import { page, toHome } from "../../lib/routes/links";
 import { useOperation } from "../../workbench/operations/operations";
 import OrgDetailPanel from "./OrgDetailPanel.vue";
+import { createOrg, useOrgDetail, useOrgList } from "./orgConsole";
 
 // Settings ▸ Organisation (docs/architecture/organisations.md): the organisations this account is in, starting one
 // where the platform allows it, and the one picked. Account-level, so it talks to the platform, never a daemon; what
-// a policy does to a sandbox the daemon enforces, and the hub draws from the daemon's copy (useOrgPolicy.ts).
+// a policy does to a sandbox the daemon enforces, and the hub draws from the daemon's copy (useOrgPolicy.ts). The list
+// and the picked organisation are reads, which a change written anywhere updates (orgConsole.ts); which one is picked,
+// and the name being typed, are this page's own.
 
 const t = useT();
+const { local } = useAccount();
 
-const orgs = ref<readonly OrgSummary[]>([]);
-const canCreate = ref(false);
-const loaded = ref(false);
-const picked = shallowRef<OrgDetail>();
-const notice = shallowRef<NoticeModel>();
+const list = useOrgList(!local);
+const orgs = computed(() => list.data.value?.orgs ?? []);
+const canCreate = computed(() => list.data.value?.canCreate === true);
+const pickedId = ref<string>();
+const detail = useOrgDetail(pickedId);
+// A departing admin's answer is null: their console closes along with the list's refresh.
+const picked = computed(() => (detail.data.value === null ? undefined : detail.data.value));
 const name = ref(``);
-const busy = ref(false);
 
-const load = async (): Promise<void> => {
-    try {
-        const answer = await apiClient.org.list();
-        orgs.value = answer.orgs;
-        canCreate.value = answer.canCreate;
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`organisations.console.couldntLoad`));
-    } finally {
-        loaded.value = true;
-    }
-};
+const creating = useOperation<OrgDetail>(`account/org/new`);
+const busy = creating.busy;
+const notice = computed(() => {
+    const failed = list.error.value ?? detail.error.value;
+    return failed === null ? creating.failure.value : noticeFrom(failed, t(`organisations.console.couldntLoad`));
+});
 
-const open = async (orgId: string): Promise<void> => {
-    try {
-        picked.value = await apiClient.org.get({ orgId });
-        notice.value = undefined;
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`organisations.console.couldntLoad`));
-    }
+const open = (orgId: string): void => {
+    pickedId.value = orgId;
 };
 
 const create = async (): Promise<void> => {
-    if (busy.value || name.value.trim().length < 2) {
+    const asked = name.value.trim();
+    if (busy.value || asked.length < 2) {
         return;
     }
-    busy.value = true;
-    try {
-        picked.value = await apiClient.org.create({ name: name.value.trim() });
+    const created = await createOrg(asked, t(`organisations.working.creating`, { name: asked }), t(`organisations.console.couldntCreate`));
+    if (created !== undefined) {
         name.value = ``;
-        await load();
-    } catch (error) {
-        notice.value = noticeFrom(error, t(`organisations.console.couldntCreate`));
-    } finally {
-        busy.value = false;
+        pickedId.value = created.id;
     }
-};
-
-// A departing admin's answer is null: close their console along with refreshing the list and its counts.
-const changed = async (detail: OrgDetail | null): Promise<void> => {
-    picked.value = detail ?? undefined;
-    await load();
 };
 
 // A desktop window on a folder of this computer has no platform of its own to ask (its stand-in answers the folder's
 // session and sandbox and nothing else, _editor/desktop-app/local/platform.ts), and it knows only its own folder, where
 // an organisation holds the account's sandboxes. So, as deleting the account does (SettingsData.vue), the console is
 // the workspace's, and this window opens it there rather than failing a call nothing here can answer.
-const { local } = useAccount();
 const handing = useOperation(`settings/organisation/workspace`);
 const handingError = computed(() => handing.failure.value);
 const openInWorkspace = async (): Promise<void> => {
@@ -85,11 +68,6 @@ const openInWorkspace = async (): Promise<void> => {
     });
 };
 
-onMounted(async () => {
-    if (!local) {
-        await load();
-    }
-});
 </script>
 
 <template>
@@ -120,7 +98,7 @@ onMounted(async () => {
                 :selected="picked?.id === org.id"
                 @click="open(org.id)"
             />
-            <RowNote v-if="loaded && orgs.length === 0">{{ t(`organisations.console.none`) }}</RowNote>
+            <RowNote v-if="list.isSuccess.value && orgs.length === 0">{{ t(`organisations.console.none`) }}</RowNote>
             <RowNote v-if="canCreate" variant="block">
                 <form class="flex flex-wrap items-center gap-2" @submit.prevent="create">
                     <input
@@ -135,6 +113,6 @@ onMounted(async () => {
                 </form>
             </RowNote>
         </RowGroup>
-        <OrgDetailPanel v-if="picked" :key="picked.id" :org="picked" @changed="changed" />
+        <OrgDetailPanel v-if="picked" :key="picked.id" :org="picked" />
     </div>
 </template>

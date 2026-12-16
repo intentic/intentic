@@ -2,17 +2,18 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { Button, Modal } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { ref } from "vue";
+import { onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { NOTHING_TO_OPEN_PATH } from "../../../../app/environments/nothingToOpen";
-import { askRemoveSandbox, closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removeSandbox";
+import { closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removeSandbox";
 import RemoveSandboxDialog from "./RemoveSandboxDialog.vue";
 
 // THE WINDOW'S ONE REMOVE SANDBOX DIALOG (models/sandbox/removeSandbox.ts), mounted by the shell above every page: the
-// sandbox's settings and the gates ask for it, and removing the sandbox on screen switches to another one, which would
-// take a dialog mounted by the page that asked along with it. The run itself is in the operations ledger, so this only
-// says which sandbox the dialog is about; opening it on a sandbox whose removal is under way shows that removal.
+// sandbox's settings, the gates and the Getting-started ring ask for it, and removing the sandbox on screen switches to
+// another one, which would take a dialog mounted by the page that asked along with it. The countdown and the run are
+// the window's (removalRun.ts), so this only says which sandbox the dialog is about; opening it on a sandbox whose
+// removal is under way shows that removal.
 
 const t = useT();
 const router = useRouter();
@@ -24,6 +25,10 @@ const stillListed = ref<{ readonly name: string; readonly reason: string }>();
 
 // Drops the account row (a member first leaves the sandbox's own list); with none left, the reader goes to Home's first
 // run, as the shell's gate has it (app/environments/nothingToOpen.ts).
+// Leaving the shell takes the dialog with it: nothing shows the question any more, so a removal that ends now is said
+// where the reader went (removalRun.ts reads whether the dialog is on its sandbox).
+onUnmounted(closeRemoveSandbox);
+
 const removeRow = async (target: SandboxSummary): Promise<void> => {
     const outcome = await sandbox.remove(target.id);
     // Only once the row is really gone: leaving for the setup on the optimistic drop took the reader off the shell, and
@@ -38,7 +43,7 @@ const removeRow = async (target: SandboxSummary): Promise<void> => {
 </script>
 
 <template>
-    <RemoveSandboxDialog :target="removeSandboxAsked" :remove-row="removeRow" @close="closeRemoveSandbox" @reopen="askRemoveSandbox" />
+    <RemoveSandboxDialog :target="removeSandboxAsked" :remove-row="removeRow" @close="closeRemoveSandbox" />
     <Modal
         :open="stillListed !== undefined"
         size="sm"

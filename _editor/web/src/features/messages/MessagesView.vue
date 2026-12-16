@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Button, EmptyState, RowNote, SplitView } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useTier } from "../../client/sandbox/useTier";
 import { here, page } from "../../lib/routes/links";
+import { operationAt } from "../../workbench/operations/operations";
+import { contactWork } from "../../models/messages/contactWrites";
 import { chatList } from "../../models/messages/conversations";
 import { messagesServed, useContactTasks, useContacts, useThreads } from "../../models/messages/useMessages";
 import AddContact from "./contacts/AddContact.vue";
@@ -42,6 +44,16 @@ const detailOpen = computed(() => adding.value || picked.value !== undefined);
 // declined, blocked, closed) takes its own entry's place, so Back never returns to a pane that is done.
 const addLink = computed(() => here(page.messages(undefined, { query: { add: `1` } })));
 const show = (contact: string | undefined): void => void router.replace(here(page.messages(contact)));
+
+// The refreshed list can take the request or info pane off screen before its write returns. Only leave a
+// conversation that is still selected, and only on a transition from running to done.
+const selectedWork = computed(() => (picked.value === undefined || adding.value ? undefined : operationAt(contactWork(picked.value))));
+watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) => {
+    const tag = selectedWork.value?.tag;
+    if (id === was && before === `running` && state === `done` && (tag === `block` || tag === `remove`)) {
+        show(undefined);
+    }
+});
 </script>
 
 <template>

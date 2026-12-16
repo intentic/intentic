@@ -2,6 +2,7 @@
 // The fence's one write: a tightening goes as it is, a loosening is signed in the browser first, over the owner keys
 // read just before, and never sent at all when nobody here can sign it.
 import "@intentic/testing/dom";
+import { effectScope } from "vue";
 import type { EgressOwnerKeysRead } from "@intentic/sandbox-contract/schemas/egress";
 import type { DeviceSandboxOp } from "@intentic/sandbox-contract/schemas/devices";
 
@@ -22,7 +23,7 @@ jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({
     },
 }));
 
-const { sendFence, signStanding } = await import("./networkFence");
+const { sendFence, signStanding, useFenceSave } = await import("./networkFence");
 
 const OWNER: EgressOwnerKeysRead = {
     ownerKeys: { rpId: `app.example.test`, origins: [`https://app.example.test`], keys: [{ id: `cred`, alg: -7, jwk: { kty: `EC` } }] },
@@ -74,4 +75,28 @@ test(`a loosening nobody here can sign never leaves`, async () => {
     read.mockResolvedValue({ ...OWNER, owner: false });
     await expect(sendFence(door, fenced, { profile: `open`, allow: [] })).rejects.toThrow();
     expect(sent).toEqual([]);
+});
+
+test(`a new fence row sees a signing in progress, then its result and a later refusal while both rows are closed`, async () => {
+    const row = () => useFenceSave(() => `work`);
+    const first = effectScope();
+    const keys = Promise.withResolvers<EgressOwnerKeysRead>();
+    read.mockReturnValueOnce(keys.promise);
+    const pending = first.run(row)!.submit(door, fenced, { profile: `open`, allow: [] });
+    first.stop();
+    const second = effectScope();
+    const reopened = second.run(row)!;
+    expect(reopened.saving.value).toBe(true);
+    await reopened.submit(door, fenced, { profile: `open`, allow: [] });
+    expect(read).toHaveBeenCalledTimes(1);
+    keys.resolve(OWNER);
+    await pending;
+    expect(reopened.said.value).toBe(`done`);
+    read.mockRejectedValueOnce(new Error(`The passkey was refused`));
+    const refused = reopened.submit(door, fenced, { profile: `open`, allow: [] });
+    second.stop();
+    await refused;
+    const third = effectScope();
+    expect(third.run(row)!.failure.value).toContain(`The passkey was refused`);
+    third.stop();
 });

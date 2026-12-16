@@ -131,6 +131,7 @@ const takeBack = (): void => {
         void unqueue(message);
     }
 };
+const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
 </script>
 
 <template>
@@ -151,8 +152,8 @@ const takeBack = (): void => {
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
     <p v-if="outgrownWords" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrownWords }}</p>
     <ChatHeldRouting :messages="group.messages" :compact="compact" />
-    <ResponsiveOverlay v-model="changing" :anchor="changeAnchor" cross="end" :header="t(`chat.sendLater.reschedule`)" panel-class="w-80 p-1">
-        <ComposerSendLater
+    <ResponsiveOverlay v-model="changing" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="changeAnchor" cross="end" :header="t(`chat.sendLater.reschedule`)" panel-class="w-80 p-1">
+        <ComposerSendLater ref="laterPanel"
             :conversation="conversation"
             :picked="group.booking"
             :clear-label="t(`chat.chatQueue.sendNow`)"

@@ -4,14 +4,15 @@ import type { OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisa
 import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
 import ToggleSwitch from "primevue/toggleswitch";
-import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { isSendKey } from "@intentic/ui/keys";
-import { computed, nextTick, ref, shallowRef } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { apiClient } from "../../lib/useApi";
+import { useOperations } from "../../workbench/operations/operations";
 import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
 import OrgAccessPolicy from "./OrgAccessPolicy.vue";
+import { changeOrg, type OrgChange, orgScope } from "./orgConsole";
 import { useOrgPolicyDraft } from "./useOrgPolicyDraft";
 
 // One organisation as its console shows it: the policy, section by section; who is in it; which sandboxes it holds.
@@ -19,29 +20,19 @@ import { useOrgPolicyDraft } from "./useOrgPolicyDraft";
 // is also all the platform answers them (OrgDetailSchema).
 
 const { org } = defineProps<{ org: OrgDetail }>();
-const emit = defineEmits<{ changed: [detail: OrgDetail | null] }>();
 
 const t = useT();
 const { sandboxes } = useSandbox();
 const admin = computed(() => org.role === `admin`);
-const notice = shallowRef<NoticeModel>();
-const busy = ref(false);
 
-// Every change goes through here: one at a time, its answer handed up, its failure shown here.
-const act = async (change: () => Promise<OrgDetail | null>, failure: string): Promise<void> => {
-    if (busy.value) {
-        return;
-    }
-    busy.value = true;
-    try {
-        emit(`changed`, await change());
-        notice.value = undefined;
-    } catch (error) {
-        notice.value = noticeFrom(error, failure);
-    } finally {
-        busy.value = false;
-    }
-};
+// Every change is the account's run under this organisation (orgConsole.ts): one at a time, whichever panel pressed it,
+// its answer written where the console reads the organisation, its refusal shown here or, with this panel gone, said
+// as a receipt. The newest change speaks for the panel.
+const changes = useOperations<OrgDetail | null>(() => orgScope(org.id));
+const busy = changes.busy;
+const notice = computed(() => changes.all.value.at(-1)?.failure);
+const act = (name: string, change: OrgChange): Promise<OrgDetail | null | undefined> =>
+    busy.value ? Promise.resolve(undefined) : changeOrg(org.id, name, change);
 
 // THE POLICY, edited as a draft and saved as one new edition: how each section is held, which groups of the
 // public-office preset every sandbox is pinned to (the daemon holds them on what it reads, whatever its files say), and
@@ -49,12 +40,17 @@ const act = async (change: () => Promise<OrgDetail | null>, failure: string): Pr
 const { profiles, ceiling, draft, pins, membersOnly, dirty, rules, expectedVersion, accept } = useOrgPolicyDraft(() => org);
 const MODES: readonly OrgSectionMode[] = [`open`, `locked`, `hidden`];
 const modeOptions = computed(() => MODES.map((mode) => ({ value: mode, label: t(`organisations.mode.${mode}`) })));
-const savePolicy = (): Promise<void> =>
-    act(async () => {
-        const saved = await apiClient.org.setPolicy({ orgId: org.id, rules: rules.value, expectedVersion: expectedVersion.value });
+const savePolicy = async (): Promise<void> => {
+    const input = { orgId: org.id, rules: rules.value, expectedVersion: expectedVersion.value };
+    const saved = await act(`policy`, {
+        what: t(`organisations.working.saving`, { name: org.name }),
+        failed: t(`organisations.detail.couldntSave`),
+        call: () => apiClient.org.setPolicy(input),
+    });
+    if (saved !== undefined && saved !== null) {
         accept(saved);
-        return saved;
-    }, t(`organisations.detail.couldntSave`));
+    }
+};
 
 // Ctrl+Enter (⌘+Enter) in any of the policy's fields is Save policy's, held as the button is. A list field writes the
 // draft on `change`, which a keystroke has not fired yet, so it is told first and the save waits a tick for the draft.
@@ -92,24 +88,46 @@ const membersOnlyFacts = computed<readonly HintFact[]>(() => [
 const email = ref(``);
 const role = ref<OrgRole>(`member`);
 const roleOptions = computed(() => ([`member`, `admin`] as const).map((value) => ({ value, label: t(`organisations.role.${value}`) })));
-const addMember = (): Promise<void> =>
-    act(async () => {
-        const added = await apiClient.org.addMember({ orgId: org.id, email: email.value.trim(), role: role.value });
+const addMember = async (): Promise<void> => {
+    const input = { orgId: org.id, email: email.value.trim(), role: role.value };
+    const added = await act(`member/add`, {
+        what: t(`organisations.working.adding`, { email: input.email, name: org.name }),
+        failed: t(`organisations.detail.couldntAdd`),
+        call: () => apiClient.org.addMember(input),
+    });
+    if (added !== undefined && email.value.trim() === input.email) {
         email.value = ``;
-        return added;
-    }, t(`organisations.detail.couldntAdd`));
-const removeMember = (address: string): Promise<void> =>
-    act(() => apiClient.org.removeMember({ orgId: org.id, email: address }), t(`organisations.detail.couldntRemove`));
+    }
+};
+const removeMember = async (address: string): Promise<void> => {
+    await act(`member/remove/${address}`, {
+        what: t(`organisations.working.removing`, { email: address, name: org.name }),
+        failed: t(`organisations.detail.couldntRemove`),
+        call: () => apiClient.org.removeMember({ orgId: org.id, email: address }),
+    });
+};
 
 // THE SANDBOXES. An admin binds one they own; a sandbox already here, or someone else's, is not offered.
 const bindable = computed(() => sandboxes.value.filter((sandbox) => sandbox.tier === `owner` && !(org.sandboxes ?? []).some((bound) => bound.id === sandbox.id)));
 const toBind = ref(``);
-const bind = (): Promise<void> =>
-    toBind.value === ``
-        ? Promise.resolve()
-        : act(() => apiClient.org.bindSandbox({ orgId: org.id, sandboxId: toBind.value }), t(`organisations.detail.couldntBind`));
-const unbind = (sandboxId: string): Promise<void> =>
-    act(() => apiClient.org.unbindSandbox({ orgId: org.id, sandboxId }), t(`organisations.detail.couldntUnbind`));
+const bind = async (): Promise<void> => {
+    const sandboxId = toBind.value;
+    if (sandboxId === ``) {
+        return;
+    }
+    await act(`sandbox/bind/${sandboxId}`, {
+        what: t(`organisations.working.binding`, { name: org.name }),
+        failed: t(`organisations.detail.couldntBind`),
+        call: () => apiClient.org.bindSandbox({ orgId: org.id, sandboxId }),
+    });
+};
+const unbind = async (sandboxId: string): Promise<void> => {
+    await act(`sandbox/unbind/${sandboxId}`, {
+        what: t(`organisations.working.releasing`, { name: org.name }),
+        failed: t(`organisations.detail.couldntUnbind`),
+        call: () => apiClient.org.unbindSandbox({ orgId: org.id, sandboxId }),
+    });
+};
 // Whether a sandbox's daemon has said it holds the current edition; one that never asked is waiting too. A daemon that
 // once came back holding less than it had (its copy deleted, broken or restored) says when, as evidence for the admin.
 const applied = (held: number | undefined): string =>

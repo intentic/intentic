@@ -1,21 +1,20 @@
-import { type Ref, watch } from "vue";
+import { watch } from "vue";
+import { useAgents } from "../../../../models/fleet/useAgents";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 
-// A refused press (a land, an archive, a restore) is said as a toast in the app's notification lane, not as a strip
-// across the board: a strip pushed the lanes down under the reader and sat there until dismissed. Raising it hands
-// the message over, so the same refusal pressed twice toasts twice. `immediate`: one raised while the board was
-// closed is said when it opens.
-export const useNoticeToasts = (notice: Readonly<Ref<string | undefined>>, dismissNotice: () => void): void => {
-    const { warn } = useNotifications();
+// Every window has one listener, including those with only a chat. Take each refusal as it arrives, even two
+// identical ones in the same tick, and let the receipt queue keep it behind any outcome already on screen.
+export const startFleetNotices = (): void => {
+    const { notice, dismissNotice } = useAgents();
+    const { queue } = useNotifications();
     watch(
         notice,
         (message) => {
-            if (message === undefined) {
-                return;
+            if (message !== undefined) {
+                dismissNotice();
+                queue({ tone: `problem`, title: message });
             }
-            warn(message);
-            dismissNotice();
         },
-        { immediate: true },
+        { immediate: true, flush: `sync` },
     );
 };

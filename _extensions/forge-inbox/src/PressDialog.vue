@@ -15,7 +15,8 @@ export interface PendingWrite {
     readonly prefill?: string;
 }
 
-const { pending, loading = false } = defineProps<{ pending: PendingWrite | undefined; loading?: boolean }>();
+// Confirming hands the write to the window (presses.ts) and the dialog goes: there is nothing in flight here to wait on.
+const { pending } = defineProps<{ pending: PendingWrite | undefined }>();
 const emit = defineEmits<{ confirm: [body: string]; cancel: [] }>();
 
 const body = ref(``);
@@ -48,7 +49,6 @@ const destructive = computed(() => verb.value === `close`);
         :confirm-label="confirmLabel"
         :confirm-disabled="verb === `comment` && body.trim() === ``"
         :destructive="destructive"
-        :loading="loading"
         :size="words ? `md` : `sm`"
         @cancel="emit(`cancel`)"
         @confirm="emit(`confirm`, body)"

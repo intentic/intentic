@@ -6,6 +6,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { computed, ref, type Ref } from "vue";
 import { track } from "../../../app/analytics";
+import { operationRunning, runOperation } from "../../../workbench/operations/operations";
 import { type DesktopSetupArgs, desktopSetupLink, desktopSetupStopLink } from "../../../app/environments/desktop";
 import { arrivingMode, profileForMode } from "../../../app/useProfile";
 import { seedLookForHandsOff } from "./seedLook";
@@ -337,12 +338,29 @@ type AddOffers = ReturnType<typeof useAddOffers>;
 type AddForm = ReturnType<typeof useAddForm>;
 type AddStarts = ReturnType<typeof useAddStarts>;
 
+// ONE PRESS AT A TIME, FOR THE ACCOUNT (2026-12-16): making a sandbox, or finishing one, from the press until it went
+// somewhere is a ledger run of the account's (not of the sandbox on screen, which the new one becomes), so a second
+// Create while one is in the air, from a dialog opened again or from another window, is turned away rather than making
+// a second sandbox. Its outcome shows where the press was made (the dialog, Home's tile), so it raises no receipt.
+const ADD_PRESS = `account/setup/add`;
+
+/** Whether a press to make or finish a sandbox is in the air, in this window or another. */
+const addPressRunning = (): boolean => operationRunning(ADD_PRESS);
+
+// The press as one run: what it could not carry through is said on the form, as a refusal is.
+const pressOnce = async (task: () => Promise<void>, error: Ref<NoticeModel | null>): Promise<void> => {
+    const started = await runOperation<void>(ADD_PRESS, { what: t(`setup.addSandbox.title`), failed: t(`setup.setup.couldNotCreateSandbox`), quiet: true, task });
+    if (started.kind === `ran` && started.run.failure !== undefined) {
+        error.value = started.run.failure;
+    }
+};
+
 // The presses on what the form holds: make it, finish one left unfinished, or take the app's run to a machine of ours.
 const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: AddStarts, attach: ReturnType<typeof useAddAttach>) => {
     const { host, row, hosted } = flows;
     const { name, pick, problem } = form;
     const { started, error, startHosted, startWithCode } = starts;
-    const creating = ref(false);
+    const creating = computed(addPressRunning);
     // Whether the press can go now: a usable name, a pick on offer, and for an address one that could be one.
     const blocked = computed(
         () =>
@@ -365,27 +383,26 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             await attach.connect();
             return;
         }
-        creating.value = true;
         error.value = null;
-        try {
+        await pressOnce(async () => {
             // A paid plan is held (or bought) before anything is made: a payment that does not go through leaves no row.
             if (target === HOSTED && !(await flows.plan.payFirst((notice) => (error.value = notice)))) {
                 return;
             }
             const sandboxName = name.value.trim();
+            let made: SandboxSummary;
             try {
-                row.created.value = await host.sandbox.create(sandboxName);
-                row.createdHere.value = true;
+                made = await host.sandbox.create(sandboxName);
             } catch (err) {
                 error.value = noticeFrom(err, t(`setup.setup.couldNotCreateSandbox`));
                 return;
             }
+            row.created.value = made;
+            row.createdHere.value = true;
             track(`sandbox_add_started`, { target: target === HERE || target === HOSTED || target === COMMAND ? target : `machine`, mode: flows.mode.value });
-            seedLookForHandsOff(flows.mode.value, host.sandbox.sandboxes.value.filter((each) => each.id !== row.created.value?.id).length);
-            await (target === HOSTED ? startHosted() : startWithCode(target, row.created.value.id, sandboxName));
-        } finally {
-            creating.value = false;
-        }
+            seedLookForHandsOff(flows.mode.value, host.sandbox.sandboxes.value.filter((each) => each.id !== made.id).length);
+            await (target === HOSTED ? startHosted() : startWithCode(target, made.id, sandboxName));
+        }, error);
     };
 
     // A setup of the reader's own left unfinished, finished here as a new one is made (Home's `?finish=<id>`): the row it
@@ -397,9 +414,8 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
         if (creating.value || started.value !== undefined) {
             return;
         }
-        creating.value = true;
         error.value = null;
-        try {
+        await pressOnce(async () => {
             if (!offers.loaded.value) {
                 await offers.read();
             }
@@ -422,9 +438,7 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             const target = offers.codeOffered.value && host.inApp() ? HERE : COMMAND;
             track(`sandbox_add_started`, { target, resumed: true });
             await startWithCode(target, existing.id, existing.name);
-        } finally {
-            creating.value = false;
-        }
+        }, error);
     };
 
     return { creating, blocked, busy, create, resume };

@@ -82,7 +82,9 @@
             "header": "Scalić {ref}?",
             "description": "Scala do {base} w {host}, jako połączone konto.",
             "confirm": "Scal",
-            "done": "Scalono {ref}."
+            "done": "Scalono {ref}.",
+            "what": "Scalanie {ref}",
+            "failed": "Nie udało się scalić {ref}."
         },
         "close": {
             "header": "Zamknąć {ref}?",
@@ -90,19 +92,25 @@
             "confirm": "Zamknij bez komentarza",
             "withComment": "Skomentuj i zamknij",
             "fixedIn": "Naprawione w {sha}.",
-            "done": "Zamknięto {ref}."
+            "done": "Zamknięto {ref}.",
+            "what": "Zamykanie {ref}",
+            "failed": "Nie udało się zamknąć {ref}."
         },
         "comment": {
             "header": "Skomentuj {ref}",
             "description": "Publikowany w {host} jako połączone konto, widoczny dla każdego, kto może czytać projekt.",
             "confirm": "Opublikuj komentarz",
-            "done": "Skomentowano {ref}."
+            "done": "Skomentowano {ref}.",
+            "what": "Komentowanie {ref}",
+            "failed": "Nie udało się skomentować {ref}."
         },
         "reopen": {
             "header": "Otworzyć ponownie {ref}?",
             "description": "Otwiera ponownie w {host}, jako połączone konto.",
             "confirm": "Otwórz ponownie",
-            "done": "Otwarto ponownie {ref}."
+            "done": "Otwarto ponownie {ref}.",
+            "what": "Ponowne otwieranie {ref}",
+            "failed": "Nie udało się ponownie otworzyć {ref}."
         }
     },
     "evidence": {

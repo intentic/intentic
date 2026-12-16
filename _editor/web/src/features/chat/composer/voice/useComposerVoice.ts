@@ -6,14 +6,14 @@ import { localFace } from "../../../../app/environments/local";
 import { here, page } from "../../../../lib/routes/links";
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
 import {
-    type Heard,
-    useVoiceInput,
+    type VoiceInput,
     type VoiceError,
     type VoicePage,
     type VoiceState,
     type VoiceUnsupported,
     voiceUnsupported,
 } from "../../../../models/voice/useVoiceInput";
+import { dictationFor } from "./dictation";
 import { sendsOnPause, voiceSend } from "../../../../models/voice/voiceSend";
 
 // Composer-side half of hands-free voice: one mic tap arms it, and an utterance's pause is the send, unless the person
@@ -46,7 +46,9 @@ export interface ComposerVoice {
     readonly warm: () => void;
     readonly dismiss: () => void;
     readonly toggle: () => void;
-    /** Leaves hands-free and lets go of the last failure: what typing and leaving the pane do. */
+    /** Releases capture and cancels automatic sending, leaving pending speech to land in the draft. */
+    readonly leave: () => void;
+    /** Typing or Escape takes over the draft, dropping any words still in flight. */
     readonly quit: () => void;
     /** A phrase is being spoken into the mic right now: what talking over a spoken reply is read from. */
     readonly speaking: Ref<boolean>;
@@ -155,9 +157,6 @@ const ERROR_ACTION: Partial<Record<VoiceError, () => { label: string; to: string
     unavailable: () => ({ label: t(`chat.composerVoice.updateSandbox`), to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })) }),
 };
 
-// Words joined as speech is: one space, nothing doubled at either end.
-const joinWords = (before: string, after: string): string => (before.length > 0 ? `${before} ${after}` : after);
-
 const UNSUPPORTED_NOTE: Record<VoiceUnsupported, () => string> = {
     insecure: () => t(`chat.composerVoice.unsupportedInsecure`),
     policy: () => t(`chat.composerVoice.unsupportedPolicy`),
@@ -189,10 +188,11 @@ export const useComposerVoice = (composer: {
      */
     readonly intercept?: (heard: string) => boolean;
     /** The voice input to drive; the real one unless a test hands it another. */
-    readonly input?: ReturnType<typeof useVoiceInput>;
+    readonly input?: VoiceInput;
 }): ComposerVoice => {
-    const input = composer.input ?? useVoiceInput();
-    const { state, level, pending, speaking, interim, model, bridged, error, repeats, resting, start, stop, abandon, dismiss, retry, warm } = input;
+    const dictation = dictationFor(composer.draft, composer.input);
+    const { input } = dictation;
+    const { state, level, pending, speaking, model, bridged, error, repeats, resting, stop, dismiss, retry, warm } = input;
     // Asked once: a page's security, its policy and its browser don't change while it is open.
     const unsupported = voiceUnsupported(composer.page);
     const on = computed(() => state.value !== `idle`);
@@ -235,55 +235,30 @@ export const useComposerVoice = (composer: {
         composer.send();
     };
 
-    // The draft as it was before the running guess was shown in it, while one is.
-    let beforeGuess: string | undefined;
-    const showGuess = (guess: string): void => {
-        if (guess === ``) {
-            if (beforeGuess !== undefined) {
-                composer.draft.value = beforeGuess;
-                beforeGuess = undefined;
-                void nextTick(() => composer.grew());
+    const listener = {
+        grew: () => void nextTick(() => composer.grew()),
+        intercept: (text: string) => composer.intercept?.(text) === true,
+        heard: () => {
+            if (sendsOnPause()) {
+                disarm();
+                armed.value = true;
+                cancel = countdown(VOICE_SEND_DELAY_MS, fire);
             }
-            return;
-        }
-        beforeGuess ??= composer.draft.value.trim();
-        composer.draft.value = joinWords(beforeGuess, guess);
-        void nextTick(() => composer.grew());
-    };
-    // Synchronous, so a phrase's final replaces its guess before the next guess is drawn after it.
-    watch(interim, showGuess, { flush: `sync` });
-
-    // An utterance joins the box (its guess replaced), then the countdown re-arms: a second one inside the glance window
-    // extends the message. Words landing after a stop, or for a person who sends by hand, are written, not sent.
-    const heard = (text: string, { live }: Heard): void => {
-        const committed = beforeGuess ?? composer.draft.value.trim();
-        beforeGuess = undefined;
-        if (live && composer.intercept?.(text) === true) {
-            // The guess shown while it was spoken goes with it: the box holds what it held before.
-            composer.draft.value = committed;
-            void nextTick(() => composer.grew());
-            return;
-        }
-        composer.draft.value = joinWords(committed, text);
-        void nextTick(() => composer.grew());
-        if (!live || !sendsOnPause()) {
-            return;
-        }
-        disarm();
-        armed.value = true;
-        cancel = countdown(VOICE_SEND_DELAY_MS, fire);
+        },
     };
 
-    // What was shown as a guess stays in the box as written text: it is what was said, as best it was heard.
     const quit = (): void => {
         dismiss();
-        beforeGuess = undefined;
-        if (!on.value && !armed.value && pending.value === 0) {
-            return;
+        if (on.value || armed.value || pending.value > 0) {
+            dictation.quit();
+            disarm();
         }
-        abandon();
-        disarm();
     };
+    const leave = (): void => {
+        disarm();
+        dictation.leave(listener);
+    };
+    onBeforeUnmount(leave);
 
     // The model's fetch pace, read off the progress it reports: where it was first seen, for a time left.
     let paceFrom: { readonly at: number; readonly received: number } | undefined;
@@ -326,9 +301,6 @@ export const useComposerVoice = (composer: {
         }
         return { fraction: received / status.total, line: parts.join(` · `), valuetext: t(`chat.composerVoice.setupProgress`, sizes) };
     });
-
-    // A mic left running in a torn-down pane keeps recording; tear it down on unmount.
-    onBeforeUnmount(quit);
 
     return {
         state,
@@ -380,9 +352,10 @@ export const useComposerVoice = (composer: {
             if (!composer.reachable.value || unsupported !== undefined) {
                 return;
             }
-            start(heard);
+            dictation.start(listener);
         },
         quit,
+        leave,
         speaking,
         rest: (deaf: boolean): void => {
             resting.value = deaf;

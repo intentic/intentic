@@ -2,7 +2,8 @@ import { STATE_DIR } from "@intentic/constants";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { type Role, RoleConflictSchema } from "@intentic/sandbox-contract/schemas/roles";
+import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
 import { createApp } from "../app.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";
 import { tempWorkspace } from "../harness/route-fakes.testing.js";
@@ -158,4 +159,41 @@ test("a role's prompt saved over a kit holding someone else's uncommitted change
         "?? .intentic/config/roles/studio/PROMPT.md",
         "?? .intentic/config/roles/studio/skills/notes/SKILL.md",
     ]);
+});
+
+// A card is saved whole from the copy the Roles page read (sandbox-contract schemas/revisions.ts), so a save names the
+// revision the list gave: a card a second window or an agent changed since is refused over the wire with how it now
+// stands, and one naming no revision (an older editor, the phone) is written as every save always was.
+describe("a card saved from the revision the list gave", () => {
+    const listedStudio = async (client: ReturnType<typeof withStore>["client"]) => (await client.roles.list()).roles.find((role) => role.id === "studio");
+
+    test("is written, and answers the revision the list then reads", async () => {
+        const { client } = withStore();
+        const read = await listedStudio(client);
+        const saved = await client.roles.save({ id: "studio", label: "Studio", capabilities: ["reddit"], revision: read?.revision });
+        expect(saved.revision).toBe((await listedStudio(client))?.revision);
+        expect(saved.revision).not.toBe(read?.revision);
+    });
+
+    test("is refused as a typed conflict carrying the card as it now stands, which a save from it then passes", async () => {
+        const { client } = withStore();
+        const read = await listedStudio(client);
+        await client.roles.save({ id: "studio", label: "Studio", capabilities: [], brief: "Writes the studio's posts." });
+        const stale = await client.roles.save({ id: "studio", label: "Studio", capabilities: ["reddit"], revision: read?.revision }).catch((error: unknown) => error);
+        expect(stale).toMatchObject({ code: "CONFLICT", status: 409, defined: true });
+        const { current } = staleRefusal(RoleConflictSchema.required()).parse(stale).data;
+        expect(current).toEqual({ id: "studio", label: "Studio", capabilities: [], brief: "Writes the studio's posts.", revision: (await listedStudio(client))?.revision ?? "" });
+        expect((await listedStudio(client))?.capabilities).toEqual([]);
+
+        await client.roles.save({ ...current, capabilities: ["reddit"] });
+        expect(await listedStudio(client)).toMatchObject({ capabilities: ["reddit"], brief: "Writes the studio's posts." });
+    });
+
+    test("naming none writes the card whole over whatever it holds, as a save always did", async () => {
+        const { client } = withStore();
+        await client.roles.save({ id: "studio", label: "Studio", capabilities: [], brief: "Writes the studio's posts." });
+        await client.roles.save({ id: "studio", label: "Studio", capabilities: ["reddit"] });
+        expect(await listedStudio(client)).toMatchObject({ capabilities: ["reddit"] });
+        expect((await listedStudio(client))?.brief).toBeUndefined();
+    });
 });

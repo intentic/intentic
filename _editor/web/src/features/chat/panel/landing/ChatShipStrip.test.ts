@@ -7,18 +7,19 @@ import { NO_ATTENTION } from "@intentic/sandbox-contract/models/agent-lanes";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
+import { forgetOperations, startOperation } from "../../../../workbench/operations/operations";
+import { holdQuestions } from "../../../../models/changes/indexRuns";
 
 const repos = ref<RepoChanges[]>([]);
 const committing = ref<string[]>([]);
-const failures = ref(new Map<string, { action: string; detail: string }>());
 // Answers as the commit run does: a passed commit leaves the branch one ahead and the session's files gone.
 const commitRepos = jest.fn(async () => {
     repos.value = [repo({ unstaged: [], origins: {}, remote: { remote: `origin`, upstream: `origin/main`, ahead: 1, behind: 0 } })];
     return true;
 });
 jest.mock(`../../../../models/changes/useChanges`, () => ({
-    COMMIT_SCOPE: `commit`,
-    useChanges: () => ({ repos, committing, failures, commitRepos, actionBusy: ref(false), loaded: ref(true) }),
+    COMMIT_RUN: `changes/commit`,
+    useChanges: () => ({ repos, committing, commitRepos, actionBusy: ref(false), loaded: ref(true) }),
 }));
 const askSync = jest.fn();
 jest.mock(`../../../../models/changes/usePushFlow`, () => ({
@@ -89,7 +90,8 @@ const button = (element: HTMLElement, label: string): HTMLButtonElement | undefi
 beforeEach(() => {
     repos.value = [repo()];
     committing.value = [];
-    failures.value = new Map();
+    forgetOperations();
+    holdQuestions.value = [];
     commitRepos.mockClear();
     askSync.mockClear();
     forgetSessionCommits(ID);
@@ -111,6 +113,7 @@ it(`commits this chat's files alone, staged first, under the message drafted whe
     expect(commitRepos).toHaveBeenCalledWith([{ repo: `root`, scope: { origin: ID } }], `Add commit and push to the chat's strip`, true, {
         label: `Commit`,
         count: 1,
+        chatId: ID,
     });
     // Remembered, so the strip that follows offers the push of what it just recorded.
     await nextTick();
@@ -159,4 +162,26 @@ it(`pushes what it committed through the push flow, from the shared tree`, async
 
     button(element, `Push`)?.click();
     expect(askSync).toHaveBeenCalledWith(`Push`, `1 commit`, [{ repo: `root`, pull: false, push: true }], SHARED_SCOPE);
+});
+
+it(`shows this chat’s guardrail hold and refusal even if the strip was gone for both`, async () => {
+    const pending = Promise.withResolvers<void>();
+    mount(agent());
+    const sent = startOperation(`changes/commit`, {
+        what: `Commit`,
+        failed: `Commit failed`,
+        progress: { repos: [`root`], face: { chatId: ID, label: `Commit`, count: 1 } },
+        task: () => pending.promise,
+        quiet: true,
+    });
+    app?.unmount();
+    committing.value = [`root`];
+    holdQuestions.value = [{ id: 1, repo: `root`, op: `commit`, hold: { files: 1, dirs: [] }, answer: () => {} }];
+    expect(mount(agent()).textContent).toContain(`Waiting on your answer in Changes`);
+    app?.unmount();
+    pending.reject(new Error(`hook refused`));
+    await sent;
+    committing.value = [];
+    holdQuestions.value = [];
+    expect(mount(agent()).querySelector(`[role="alert"]`)?.textContent).toContain(`hook refused`);
 });

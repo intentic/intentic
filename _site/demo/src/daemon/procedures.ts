@@ -43,6 +43,8 @@ import { runsDoors } from "./board/runs.handler";
 import { safetyDoors } from "./account/safety.handler";
 import { sandboxMovesDoors } from "./moves/sandboxMoves.handler";
 import { sandboxBackupsDoors } from "./backups/sandboxBackups.handler";
+import { deviceBatchesDoors } from "./batches/deviceBatches.handler";
+import { undertakingsDoors } from "./undertakings/undertakings.handler";
 import { sessionsDoors } from "./board/sessions.handler";
 import { settingsDoors } from "./account/settings.handler";
 import { shareDoors } from "./extensions/share.handler";
@@ -64,6 +66,11 @@ export const procedures = {
     sandboxMoves: sandboxMovesDoors,
     // A computer's backups onto a folder, its recovery kit, a restore and its daily round (sandboxBackups.handler.ts).
     sandboxBackups: sandboxBackupsDoors,
+    // One verb over several of a computer's sandboxes, each run as a single press is (deviceBatches.handler.ts).
+    deviceBatches: deviceBatchesDoors,
+    // Long work a page started, kept here so a reload finds it going: claimed, reported, settled, or let go when its
+    // lease runs out (undertakings.handler.ts).
+    undertakings: undertakingsDoors,
     agents: agentsDoors,
     agent: agentDoors,
     sessions: sessionsDoors,

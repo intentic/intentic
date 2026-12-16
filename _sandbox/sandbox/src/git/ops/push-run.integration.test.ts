@@ -354,3 +354,24 @@ test("a cancel drops the push owed after the running one", async () => {
     expect(heard).toEqual(["cancelled"]);
     expect(executed()).toBe(1);
 });
+
+// What the `pushes` route reads (every-push.ts): each repository's last run, kept past its end, saying what sent it.
+test("every repository's last run is held past its end, with what sent it", async () => {
+    const { clone } = await ahead();
+    await hook(clone, "echo 'tests failed' >&2; exit 1");
+    const { clone: other } = await ahead();
+    const { services } = fakes();
+    const runs = createPushRuns(services, () => {});
+    await runs.start("app", clone, { sentBy: "push" });
+    await runs.start("lib", other, { sentBy: "backup" });
+    expect(runs.held().map((run) => [run.repo, run.status, run.sentBy])).toEqual([
+        ["app", "running", "push"],
+        ["lib", "running", "backup"],
+    ]);
+    await settled(runs, "app");
+    await settled(runs, "lib");
+    expect(runs.held().map((run) => [run.repo, run.status, run.sentBy])).toEqual([
+        ["app", "failed", "push"],
+        ["lib", "passed", "backup"],
+    ]);
+});

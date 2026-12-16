@@ -4,6 +4,7 @@ import type { PostApprovalSummary } from "@intentic/sandbox-contract/schemas/app
 import { ProseField } from "@intentic/extension-ui";
 import { type ComponentPublicInstance, computed, onBeforeUnmount } from "vue";
 import { postsATitle } from "./postText";
+import { leavePost } from "./writes/usePostEdit";
 import { t } from "./i18n.js";
 
 const { post } = defineProps<{ post: PostApprovalSummary }>();
@@ -26,9 +27,9 @@ const caretAtEnd = (el: Element | ComponentPublicInstance | null): void => {
     }
 };
 
-// The row disappearing out from under an open editor (approved, rejected, refetched away) must not be what
-// loses the last sentence someone typed.
-onBeforeUnmount(() => emit(`touch`));
+// The row disappearing out from under an open editor (approved, rejected, refetched away), or the page going, sends the
+// last sentence someone typed now, from the window's own store (writes/usePostEdit.ts) rather than a timer this editor took with it.
+onBeforeUnmount(() => leavePost(post.id));
 </script>
 
 <template>

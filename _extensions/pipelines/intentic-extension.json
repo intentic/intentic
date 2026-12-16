@@ -6,7 +6,7 @@
     "category": "work",
     "icon": "bolt",
     "engines": {
-        "intentic": "^2.66.0"
+        "intentic": "^2.79.0"
     },
     "server": "dist/server.js",
     "permissions": {

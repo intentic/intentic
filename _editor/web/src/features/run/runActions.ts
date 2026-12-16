@@ -1,22 +1,24 @@
-import { errorMessage } from "@intentic/base/errors";
 import { t } from "@intentic/ui/i18n";
-import { computed, type InjectionKey, ref, type Ref } from "vue";
+import { computed, type InjectionKey, onScopeDispose, ref, type Ref } from "vue";
 import type { Router } from "vue-router";
 import type { AgentFix } from "../../models/fixes/agentFix";
 import type { PreviewTarget } from "../../models/preview/previewModel";
+import { PREVIEW_PRESSES, PREVIEW_PROCESS, processPress } from "../../models/preview/previewPresses";
 import { startRefusedFix } from "../../models/runs/runFixes";
 import { screenRoute } from "../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../models/sandbox/devices/remote/screenPlaces";
 import { useRunLog, useRunPresses } from "../../models/runs/useRunTargets";
 import { openPreviewBeside } from "../../workbench/browsers/browsersSurface";
+import { operationAt, runOperation, useOperations } from "../../workbench/operations/operations";
 import type { RunItem, RunLane } from "./runLanes";
 import type { RunRow } from "./runRows";
 import { SANDBOX } from "./runRows";
 
 /* WHAT THE RUN VIEW'S ROWS PRESS, made once by the view and handed to every row: the computers' presses kept in the
-   operations ledger (useRunPresses), a sandbox start and its refusal, the one row open at a time and the log it follows.
-   One owner, so a refusal is said once at the top of the view however many rows could have caused it, and opening a
-   row closes the one open on another lane. */
+   operations ledger (useRunPresses), the sandbox's Run and Stop and their refusal, the one row open at a time and the
+   log it follows. One owner, so a refusal is said once at the top of the view however many rows could have caused it,
+   and opening a row closes the one open on another lane. A sandbox row's presses are its live app's, under the key
+   Browsers' tab of that app reads (models/preview/previewPresses.ts): a Run pressed here holds that tab's Start too. */
 
 interface Live {
     readonly start: (target: PreviewTarget) => Promise<void>;
@@ -29,12 +31,51 @@ interface OpenRow {
     readonly key: string;
 }
 
+const pressOf = (row: RunRow) => (row.sandboxId === undefined ? undefined : operationAt(PREVIEW_PROCESS(row.sandboxId)));
+
+// The newest refused press on a sandbox row on the lanes, with what an agent would be asked about a refused start.
+const newestRefusal = (lanes: readonly RunLane[]): { readonly text: string; readonly fix: AgentFix | undefined } | undefined => {
+    const refused = lanes
+        .flatMap((lane) => (lane.place === SANDBOX ? [...lane.active, ...lane.idle] : []))
+        .flatMap((item) => {
+            const run = item.row === undefined ? undefined : pressOf(item.row);
+            return run?.state === `failed` && run.failure !== undefined && item.row !== undefined
+                ? [{ item, row: item.row, run, failure: run.failure }]
+                : [];
+        })
+        .toSorted((a, b) => a.run.order - b.run.order)
+        .at(-1);
+    if (refused === undefined) {
+        return undefined;
+    }
+    const { item, row, run, failure } = refused;
+    const reason = failure.detail ?? failure.title;
+    if (run.tag !== `starting`) {
+        return { text: failure.detail === undefined ? failure.title : `${failure.title} ${failure.detail}`, fix: undefined };
+    }
+    return {
+        text: t(`run.view.couldntStart`, { target: row.name, reason }),
+        fix:
+            item.repo === undefined
+                ? undefined
+                : startRefusedFix({ repo: item.repo, target: row.name, reason, title: t(`run.view.couldntStart`, { target: row.name, reason: `` }) }),
+    };
+};
+
 export function useRunActions(router: Router, live: Live, lanes: Ref<readonly RunLane[]>, visible: Ref<boolean>) {
     const presses = useRunPresses();
 
-    // A sandbox start in flight (the item's key), and the last one refused with what an agent would be asked about it.
-    const starting = ref<string | undefined>(undefined);
-    const sandboxFailure = ref<{ readonly text: string; readonly fix: AgentFix } | undefined>(undefined);
+    // Every press on a live app is watched while the view is up, so one that ends here is said here rather than as a
+    // receipt. The view itself holds none of them: leaving it mid-start leaves the start with the ledger, whose receipt
+    // opens the app beside wherever the reader is by then.
+    useOperations(PREVIEW_PRESSES);
+    let shown = true;
+    onScopeDispose(() => {
+        shown = false;
+    });
+    // Whether a Run or Stop on the row's app is going, pressed here or in Browsers.
+    const pressing = (row: RunRow): boolean => pressOf(row)?.state === `running`;
+    const sandboxFailure = computed(() => newestRefusal(lanes.value));
 
     const show = (row: RunRow): void => {
         if (row.sandboxId !== undefined) {
@@ -52,31 +93,23 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
         }
     };
 
-    const runInSandbox = async (repo: string, item: RunItem): Promise<void> => {
-        const target = item.row?.sandbox;
-        if (target === undefined || item.row === undefined) {
+    // Run in the sandbox: started under the app's own key, so Browsers' tab of it holds its Start meanwhile. Seen through
+    // here, the app opens beside once it is up; ended with nobody watching, its receipt is how to open it.
+    const runInSandbox = async (item: RunItem): Promise<void> => {
+        const row = item.row;
+        const target = row?.sandbox;
+        if (target === undefined || row === undefined) {
             return;
         }
-        starting.value = item.key;
-        sandboxFailure.value = undefined;
-        try {
-            await live.start(target);
-            show(item.row);
-        } catch (error) {
-            const reason = errorMessage(error);
-            const name = item.row.name;
-            sandboxFailure.value = {
-                text: t(`run.view.couldntStart`, { target: name, reason }),
-                fix: startRefusedFix({ repo, target: name, reason, title: t(`run.view.couldntStart`, { target: name, reason: `` }) }),
-            };
-        } finally {
-            starting.value = undefined;
+        const started = await runOperation(PREVIEW_PROCESS(target.id), processPress(target, `starting`, live.start), { back: () => show(row) });
+        if (shown && started.kind === `ran` && started.run.state === `done`) {
+            show(row);
         }
     };
 
-    const stopInSandbox = async (row: RunRow): Promise<void> => {
+    const stopInSandbox = (row: RunRow): void => {
         if (row.sandbox !== undefined) {
-            await live.stop(row.sandbox);
+            void runOperation(PREVIEW_PROCESS(row.sandbox.id), processPress(row.sandbox, `stopping`, live.stop));
         }
     };
 
@@ -100,7 +133,7 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
         computed(() => visible.value && logRun.value !== undefined),
     );
 
-    return { ...presses, starting, sandboxFailure, show, showScreen, runInSandbox, stopInSandbox, isOpen, setOpen, logRun, log };
+    return { ...presses, pressing, sandboxFailure, show, showScreen, runInSandbox, stopInSandbox, isOpen, setOpen, logRun, log };
 }
 
 export type RunActions = ReturnType<typeof useRunActions>;

@@ -127,6 +127,31 @@ test(`a refusal with a newer change already waiting is not said; the newer write
     expect(autosaveOf(`roles/work`)).toBeUndefined();
 });
 
+// A write that landed over a change made elsewhere says which fields, as long as a refusal would; one made while it was
+// on its way does not unsay it, and the next change after both have landed clears it.
+test(`keeps the fields a write landed over until the key's next change`, async () => {
+    const { write, answer } = heldWrite();
+    const clashing = (value: string, clashed: (fields: readonly string[]) => void): Promise<void> => {
+        clashed(value === `a` ? [`label`] : [`brief`, `label`]);
+        return write(value);
+    };
+    autosave(`roles/work`, `a`, clashing, 400);
+    await advanceTimersByTimeAsync(400);
+    autosave(`roles/work`, `b`, clashing, 400);
+    answer(0).resolve();
+    await advanceTimersByTimeAsync(400);
+    answer(1).resolve();
+    await advanceTimersByTimeAsync(0);
+    expect(autosaveOf(`roles/work`)).toEqual({ state: `clashed`, fields: [`label`, `brief`] });
+
+    autosave(`roles/work`, `c`, write, 400);
+    expect(autosaveOf(`roles/work`)).toEqual({ state: `waiting` });
+    await advanceTimersByTimeAsync(400);
+    answer(2).resolve();
+    await advanceTimersByTimeAsync(0);
+    expect(autosaveOf(`roles/work`)).toBeUndefined();
+});
+
 test(`sends whatever waits when the page goes`, async () => {
     const sent: string[] = [];
     const write = async (value: string): Promise<void> => void sent.push(value);

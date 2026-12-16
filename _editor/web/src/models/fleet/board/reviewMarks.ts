@@ -1,6 +1,10 @@
 import { sandboxRef } from "@intentic/extension-api";
 import type { AgentChange, GitChange } from "@intentic/sandbox-contract/schemas/git/git";
+import { storedName } from "@intentic/ui/storage";
 import { computed, type Ref } from "vue";
+import { z } from "zod";
+import { removeStoredValue, reviewMarksKey, storedJson, storeJson } from "../../../app/storage/browserStorage";
+import { activeSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 
 // Which files of an agent's work the reader has marked reviewed in useAgentChanges, kept across review navigation, and
 // which version of each file's diff a mark was given to: a mark stands for that version only, so a file the agent
@@ -29,15 +33,36 @@ export const reviewFileVersion = (change: Pick<GitChange, "status" | "from" | "a
     return JSON.stringify([change.status, change.from ?? null, change.revision]);
 };
 
-// Per agent; module-level so navigating away and back keeps them, but lost on reload, and on a switch, since agent ids
-// are minted per daemon and the next sandbox's same id is another agent.
+// A review can open on another sandbox without switching to it. Include that sandbox even in the in-memory key.
+const address = (agentId: string, at?: string): string => reviewMarksKey(JSON.stringify([at ?? activeSandboxScope.id.value, agentId]));
+const storedMarks = z.array(z.tuple([z.string(), z.string()]));
+const read = (key: string): ReviewMarks | undefined => {
+    const rows = storedJson(key, storedMarks);
+    return rows === undefined ? undefined : new Map(rows);
+};
 export const viewedByAgent = sandboxRef<ReadonlyMap<string, ReviewMarks>>(() => new Map());
 const NO_REVIEW_MARKS: ReviewMarks = new Map();
+const remember = (key: string, marks: ReviewMarks): void => {
+    viewedByAgent.value = new Map(viewedByAgent.value).set(key, marks);
+};
+
+// Another window wrote the same review. Read the latest version even if several events arrived together.
+globalThis.window?.addEventListener(`storage`, (event) => {
+    if (event.key === null) {
+        viewedByAgent.value = new Map();
+        return;
+    }
+    const key = storedName(event.key);
+    if (key?.startsWith(reviewMarksKey(``))) {
+        remember(key, read(key) ?? NO_REVIEW_MARKS);
+    }
+});
 
 // Takes several files, not one: a per-file setter would copy the marks and write N times for one heading toggle.
 // Marking records the version each file shows now, so marking a file changed since its last mark moves it to this one.
-export const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on: boolean): void => {
-    const next = new Map(viewedByAgent.value.get(agentId) ?? NO_REVIEW_MARKS);
+export const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on: boolean, at?: string): void => {
+    const key = address(agentId, at);
+    const next = new Map(read(key) ?? viewedByAgent.value.get(key));
     for (const file of files) {
         if (on) {
             next.set(file.key, file.version);
@@ -45,9 +70,14 @@ export const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on
             next.delete(file.key);
         }
     }
-    const byAgent = new Map(viewedByAgent.value);
-    byAgent.set(agentId, next);
-    viewedByAgent.value = byAgent;
+    if ((at ?? activeSandboxScope.id.value) !== undefined) {
+        if (next.size === 0) {
+            removeStoredValue(key);
+        } else {
+            storeJson(key, [...next]);
+        }
+    }
+    remember(key, next);
 };
 
 // Reviewed: marked, at the version the file shows now.
@@ -69,8 +99,11 @@ export const changedAmong = (marks: ReviewMarks, files: readonly MarkedFile[]): 
 
 // One review's pass over its rows (useAgentChanges): the agent's marks, and over the current rows what is reviewed as it
 // reads now and what was changed after it was reviewed. A reverted file is in neither, so it doesn't inflate progress.
-export const reviewPassOf = (agentId: Ref<string>, files: Ref<readonly MarkedFile[]>) => {
-    const marks = computed(() => viewedByAgent.value.get(agentId.value) ?? NO_REVIEW_MARKS);
+export const reviewPassOf = (agentId: Ref<string>, files: Ref<readonly MarkedFile[]>, at?: Ref<string | undefined>) => {
+    const marks = computed(() => {
+        const key = address(agentId.value, at?.value);
+        return viewedByAgent.value.get(key) ?? read(key) ?? NO_REVIEW_MARKS;
+    });
     const viewed = computed(() => viewedAmong(marks.value, files.value));
     return {
         marks,
@@ -78,6 +111,6 @@ export const reviewPassOf = (agentId: Ref<string>, files: Ref<readonly MarkedFil
         changed: computed(() => changedAmong(marks.value, files.value)),
         viewedCount: computed(() => viewed.value.size),
         // Rows rather than keys: a mark records the version each row shows as it is given.
-        setViewed: (rows: readonly MarkedFile[], on: boolean): void => setAgentViewed(agentId.value, rows, on),
+        setViewed: (rows: readonly MarkedFile[], on: boolean): void => setAgentViewed(agentId.value, rows, on, at?.value),
     };
 };

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { errorMessage } from "@intentic/base/errors";
 import { devRebuildLogPath } from "@intentic/sandbox-contract/schemas/devices";
 import { AnchoredOverlay, Button, Code, commandLang, ConfirmDialog, formatElapsed, type IconName, Notice, Picker, Section, useHoverIntent } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
@@ -12,6 +11,7 @@ import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { useDevices, useHostHolding } from "../../../../models/sandbox/devices/useDevices";
 import { rebuildRunning, useDevRebuild } from "./useDevRebuild";
+import { leverTrouble, useRebuildLevers } from "./devRebuildLevers";
 import { useT } from "@intentic/ui/i18n";
 
 // Build a checkout-derived sandbox from its recorded source path: offer a button when reachable, otherwise the command to paste.
@@ -41,7 +41,10 @@ const hostId = useHostHolding(
     () => props.slug,
     () => props.root,
 );
-const { run, elapsed, start, adopt, dismiss, hold, release, cancel } = useDevRebuild(props.slug);
+const { run, elapsed, start, adopt, dismiss, setPolicy: pickPolicy, cancel } = useDevRebuild(props.slug);
+// The levers' runs (devRebuildLevers.ts): the timing being set and Cancel are the rebuild's, not this card's, so a pick
+// that lands after the card is gone is still said, and another window holds the same picker while one is out.
+const levers = useRebuildLevers(() => props.slug);
 // No door yet because the device list has not answered yet, which is not the machine being unreachable: a page opened
 // on a loaded sandbox waits seconds for its first read, and drawing the copyable command for that wait is what made the
 // offer flicker between a button and a command. The button waits instead, drawn but busy.
@@ -121,12 +124,12 @@ const logPath = computed(() => devRebuildLogPath(props.slug));
 // every reload says the same thing; a choice on its way is drawn at once. No hold mark at all is a daemon with no gate
 // to hold a restart at, where the card says what it always said instead of offering a choice it cannot keep.
 const idleSwap = useDevSwapWhenIdle();
-const choosing = ref<SwapPolicy>();
-const policyBusy = ref(false);
-const policyTrouble = ref<string>();
+const policyBusy = computed(() => levers.policy.busy.value);
+const policyTrouble = computed(() => leverTrouble(levers.policy.failure.value));
 const policy = computed((): SwapPolicy | undefined => {
-    if (choosing.value !== undefined) {
-        return choosing.value;
+    const choosing = levers.policy.progress.value;
+    if (policyBusy.value && choosing !== undefined) {
+        return choosing;
     }
     if (idleSwap.wait.value?.phase === `waiting`) {
         return `idle`;
@@ -139,51 +142,20 @@ const policy = computed((): SwapPolicy | undefined => {
 });
 const waitingOn = computed(() => idleSwap.wait.value?.waitingOn ?? []);
 
-// The sandbox's wait owns the hold while it is asked for, so leaving "once no agent is mid-turn" withdraws it first; the
-// machine's file is then set to what was picked.
-const setPolicy = async (next: SwapPolicy): Promise<void> => {
+// The pick and the Cancel are the levers' runs, which withdraw a wait for idle first where they must.
+const setPolicy = (next: SwapPolicy): void => {
     const id = hostId.value;
-    if (id === undefined) {
-        return;
-    }
-    choosing.value = next;
-    policyBusy.value = true;
-    policyTrouble.value = undefined;
-    try {
-        if (next === `idle`) {
-            await idleSwap.ask(id);
-            return;
-        }
-        if (idleSwap.wait.value !== undefined) {
-            await idleSwap.withdraw();
-        }
-        policyTrouble.value = next === `manual` ? await hold(id) : await release(id);
-    } catch (error) {
-        policyTrouble.value = errorMessage(error);
-    } finally {
-        policyBusy.value = false;
-        choosing.value = undefined;
+    if (id !== undefined) {
+        void pickPolicy(id, next);
     }
 };
 
-const cancelling = ref(false);
-const cancelTrouble = ref<string>();
-const onCancel = async (): Promise<void> => {
+const cancelling = computed(() => levers.cancel.busy.value);
+const cancelTrouble = computed(() => leverTrouble(levers.cancel.failure.value));
+const onCancel = (): void => {
     const id = hostId.value;
-    if (id === undefined) {
-        return;
-    }
-    cancelling.value = true;
-    cancelTrouble.value = undefined;
-    try {
-        if (idleSwap.wait.value !== undefined) {
-            await idleSwap.withdraw();
-        }
-        cancelTrouble.value = await cancel(id);
-    } catch (error) {
-        cancelTrouble.value = errorMessage(error);
-    } finally {
-        cancelling.value = false;
+    if (id !== undefined) {
+        void cancel(id);
     }
 };
 
@@ -196,17 +168,15 @@ const START_POLICY_OPTIONS = computed(() => [
     { value: `manual` as const, label: t(`sandbox.devRebuildProgress.policyManual`), icon: `pause` as const },
 ]);
 
-const execute = async (): Promise<void> => {
+// The timing travels with the start, which lays it once the build is under way (useDevRebuild.ts): nothing is sent from
+// here after the start resolves, so leaving Environment before then loses nothing.
+const execute = (): void => {
     confirming.value = false;
     const id = hostId.value;
     if (id === undefined || live.value) {
         return;
     }
-    await start(id);
-    // The hold is laid after the start, which clears whatever an earlier run left: the build is minutes from its gate.
-    if (startPolicy.value !== `built` && rebuildRunning(run.phase)) {
-        await setPolicy(startPolicy.value);
-    }
+    void start(id, startPolicy.value);
 };
 
 // Nothing to show until a rebuild exists: one started here, one found already running, or one whose outcome hasn't

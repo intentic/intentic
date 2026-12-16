@@ -1,5 +1,6 @@
 <!-- The one surface a markdown config is authored on, wherever in the product. -->
 <script setup lang="ts">
+import type { Receipt } from "@intentic/extension-api";
 import { computed, onBeforeUnmount, ref, useSlots } from "vue";
 import { useDevice } from "../../composables/useDevice.js";
 import { isSendKey } from "../../lib/input/keys.js";
@@ -26,6 +27,10 @@ const {
     readOnlyReason,
     decorate,
     caretAt,
+    draftKey,
+    write,
+    failure,
+    receipt,
 } = defineProps<{
     /** May this reader write to it at all. False renders the document and nothing else. */
     editable?: boolean;
@@ -53,6 +58,18 @@ const {
     decorate?: MarkdownDecorator;
     /** Where to put the caret when the editing surface mounts, as a source offset. */
     caretAt?: number;
+    /**
+     * Names the document (`automations/<id>/prompt`), so that under `auto` its writes are the kit's, not this surface's
+     * (markdownDocument.ts): they go through `write` from module scope, leaving or closing the page sends the last of
+     * them, and a refusal keeps the text for the next surface on the key. Needs `write`; `save` is then not emitted.
+     */
+    draftKey?: string;
+    /** Writes the text whole; throws to be refused. May run after this surface is gone, so it reads nothing of it. */
+    write?: (text: string) => Promise<void>;
+    /** The app's sentence for a refused held write; the refusal's own message is what the foot shows. */
+    failure?: string;
+    /** Says a refusal that landed with no surface open on `draftKey` (an extension's `notify.queue`). */
+    receipt?: (receipt: Receipt) => void;
 }>();
 
 const emit = defineEmits<{
@@ -72,17 +89,31 @@ const { mobile } = useDevice();
 const over = computed(() => (maxChars === undefined ? 0 : Math.max(0, doc.value.length - maxChars)));
 
 // Save timing lives in markdownDocument.ts: none of its decisions require mounting a `contenteditable`.
-const { dirty, status, touched, commit, leave } = useSaveDraft({
+const { dirty, status, failure: refused, kept, touched, commit, leave } = useSaveDraft({
     policy: () => policy,
     text: () => doc.value,
     stored: () => stored,
     saving: () => saving,
-    write: (text) => {
-        if (over.value === 0) {
-            emit(`save`, text);
-        }
-    },
+    write: (text) => emit(`save`, text),
+    fits: () => over.value === 0,
+    held:
+        write === undefined
+            ? undefined
+            : {
+                  key: () => draftKey,
+                  options: {
+                      write: (text) => (write === undefined ? Promise.resolve() : write(text)),
+                      failed: () => failure ?? t(`ui.markdownDocument.couldntSave`),
+                      receipt: (said) => receipt?.(said),
+                  },
+              },
 });
+
+// A write still on its way, or refused while no surface was open on the key, carries what was typed: that is the text.
+const carried = kept();
+if (carried !== undefined && carried !== doc.value) {
+    doc.value = carried;
+}
 
 const onChange = (value: string): void => {
     doc.value = value;
@@ -185,7 +216,11 @@ defineExpose({ text, commit, focus: (): void => surface.value?.focus(), dirty, s
             <span class="min-w-0 text-2xs text-subtle"><slot name="note" /></span>
             <span class="flex shrink-0 items-center gap-2">
                 <span v-if="count !== undefined" class="text-2xs tabular-nums" :class="over > 0 ? `text-danger` : `text-muted`">{{ count }}</span>
-                <span class="text-2xs" :class="status === t(`ui.markdownDocument.saved`) ? `text-success` : `text-subtle`">{{ status }}</span>
+                <span
+                    class="text-2xs"
+                    :class="refused !== undefined ? `text-danger` : status === t(`ui.markdownDocument.saved`) ? `text-success` : `text-subtle`"
+                    >{{ status }}</span
+                >
                 <slot name="actions" />
                 <!-- Always on screen under `explicit`, not appearing on dirty, since a control that materializes gets pressed by accident; disabled instead. -->
                 <Button

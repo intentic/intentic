@@ -1,3 +1,5 @@
+import "@intentic/testing/dom";
+import { reviewMarksKey, storeJson } from "../../../app/storage/browserStorage";
 import type { AgentChange, GitChange } from "@intentic/sandbox-contract/schemas/git/git";
 import { ref, watch } from "vue";
 import { reviewFileVersion, reviewPassOf, setAgentViewed, viewedByAgent } from "./reviewMarks";
@@ -12,6 +14,7 @@ const B: Change = { path: `src/b.ts`, status: `added`, additions: 40, deletions:
 const C: Change = { path: `src/c.ts`, status: `modified`, additions: 2, deletions: 2 };
 
 afterEach(() => {
+    localStorage.clear();
     viewedByAgent.value = new Map();
 });
 
@@ -113,4 +116,24 @@ describe(`reviewPassOf`, () => {
         expect([...reviewPassOf(ref(`agent-5`), files).viewed.value]).toEqual([]);
         expect([...reviewPassOf(ref(`agent-4`), files).viewed.value]).toEqual([rowOf(A).key]);
     });
+});
+
+it(`restores the same sandbox and revision after reload and follows a second window's edits`, () => {
+    const files = ref([rowOf({ ...A, revision: `1` }), rowOf(B)]);
+    const at = ref(`alpha`);
+    const pass = reviewPassOf(ref(`same-id`), files, at);
+    pass.setViewed(files.value, true);
+    viewedByAgent.value = new Map();
+    const back = reviewPassOf(ref(`same-id`), files, at);
+    expect(back.viewedCount.value).toBe(2);
+    at.value = `beta`;
+    expect(back.viewedCount.value).toBe(0);
+    at.value = `alpha`;
+    files.value = [rowOf({ ...A, revision: `2` }), rowOf(B)];
+    expect([...back.changed.value]).toEqual([rowOf(A).key]);
+    const key = reviewMarksKey(JSON.stringify([`alpha`, `same-id`]));
+    storeJson(key, [[rowOf(A).key, files.value[0]!.version]]);
+    window.dispatchEvent(new StorageEvent(`storage`, { key }));
+    expect([...back.viewed.value]).toEqual([rowOf(A).key]);
+    expect(back.changed.value.size).toBe(0);
 });

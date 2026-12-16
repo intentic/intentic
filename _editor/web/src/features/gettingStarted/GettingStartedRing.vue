@@ -8,15 +8,12 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { AnchoredOverlay, SegmentRing } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
-import { useRouter } from "vue-router";
-import { useSandbox } from "../../client/sandbox/useSandbox";
-import RemoveSandboxDialog from "../sandbox/gates/removal/RemoveSandboxDialog.vue";
+import { askRemoveSandbox } from "../../models/sandbox/removeSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import GettingStartedList from "./GettingStartedList.vue";
 import SandboxErrands from "./SandboxErrands.vue";
 import { useGettingStarted } from "./useGettingStarted";
 import { useSandboxErrands } from "./useSandboxErrands";
-import { HOME_PATH } from "../../lib/routes/firstScreens";
 
 const t = useT();
 const tour = useGettingStarted();
@@ -42,21 +39,12 @@ const label = computed(() =>
         .join(` · `),
 );
 
-// AN UNFINISHED SETUP BEING REMOVED (SandboxErrands' trash). Held here, outside the panel, because the panel closes as
-// the question is asked. It is the reader's own row (unfinishedSandboxes keeps owners only), so removing it is a plain
-// drop with no member list to leave first; with nothing left on the account, Home's first run is where the reader goes next.
-const router = useRouter();
-const sandbox = useSandbox();
-const removing = ref<SandboxSummary | undefined>(undefined);
+// AN UNFINISHED SETUP BEING REMOVED (SandboxErrands' trash): asked by the window's one Remove sandbox dialog, which the
+// shell mounts above both rails (models/sandbox/removeSandbox.ts). A dialog of the ring's own went with the ring, which
+// the desktop and the phone layouts each draw: crossing the breakpoint mid-countdown took the countdown with it.
 const askRemove = (option: SandboxSummary): void => {
     open.value = false;
-    removing.value = option;
-};
-const removeRow = async (target: SandboxSummary): Promise<void> => {
-    await sandbox.remove(target.id);
-    if (sandbox.sandboxes.value.length === 0) {
-        void router.push(HOME_PATH);
-    }
+    askRemoveSandbox(option);
 };
 
 // The one time the list opens unasked: the last step just settled here, which is worth saying while it is fresh.
@@ -117,5 +105,4 @@ watch(shown, (now) => {
             </div>
         </AnchoredOverlay>
     </template>
-    <RemoveSandboxDialog :target="removing" :remove-row="removeRow" @close="removing = undefined" @reopen="(row) => (removing = row)" />
 </template>

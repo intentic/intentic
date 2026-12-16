@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
-import { sandboxScopeGuard, sandboxShallowRef } from "@intentic/extension-api";
+import { type Disposable, type OperationKey, type OperationRecord, type OperationRun, operationKey, recordedCall, sandboxScopeGuard } from "@intentic/extension-api";
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, onScopeDispose } from "vue";
+import { computed } from "vue";
 import { host } from "../host";
 import { t } from "../i18n.js";
 import type { CiFleet, CiRunnerOp } from "./fleetTypes";
@@ -22,106 +22,137 @@ export interface RunnerNote {
     readonly text: string;
 }
 
-/** The key a row's press is busy under. */
+/** The key a row's press is busy under, which a pressed run carries as its tag. */
 const opKey = (device: FleetDevice, name: string, which: CiRunnerOp | `remove`): string => `${device.id}\n${name}\n${which}`;
 export const addKey = (device: FleetDevice): string => `${device.id}\nadd`;
 
-// Presses in flight by key, several at once, and the last sentence said under each computer, kept for the sandbox
-// rather than for the view. A registration takes minutes, and RunnersSection lives only while Pipelines is the open
-// view: held there, a reader who left mid-registration lost its refusal (it landed in a view nobody would draw again)
-// and came back to an Add that pressed again while the first runner was still being set up on that machine. Here a
-// remounted section reads the press still running, holds its button, and finds the answer that landed while it was
-// gone. Neither the device read nor the daemon says a registration is under way, so this is the only place that knows.
-const busy = sandboxShallowRef<ReadonlySet<string>>(() => new Set());
-const notes = sandboxShallowRef<Readonly<Record<string, RunnerNote>>>(() => ({}));
+// Every press on a computer's runners is a run of the editor's operations ledger (`api.operations`), filed per sandbox
+// under the computer it was pressed on. A registration takes minutes, and RunnersSection lives only while Pipelines is
+// the open view: held there, a reader who left mid-registration lost its refusal (it landed in a view nobody would draw
+// again) and came back to an Add that pressed again while the first runner was still being set up on that machine. As a
+// run, a remounted section reads the press still running, holds its button, and finds the answer that landed while it
+// was gone, which also reaches the reader as a receipt wherever they are; a second window holds the same button. Neither
+// the device read nor the machine says a registration is under way, so a registration also asks the sandbox to keep a
+// record of it (`record`): a reload, another browser or another computer reads it still running with its "adding" line,
+// holds Add, and reads how it ended. The registration request names the record (`recordedCall`), so the sandbox holds it
+// while it serves the request and settles it with the machine's answer itself: a page reloaded mid-registration reads
+// "added" or the refusal, as the page that pressed would have.
+const RUNNERS = `runners`;
+type Said = { readonly said: string };
+const PRESS = operationKey<Said>()((device: string, act: string) => `${RUNNERS}/${encodeURIComponent(device)}/${act}`);
 
 // What a press runs once it is answered: the view's re-read of the fleet.
 type Reread = () => Promise<void>;
+const nothing: Reread = () => Promise.resolve();
 
-const setBusy = (key: string, on: boolean): void => {
-    const next = new Set(busy.value);
-    if (on) {
-        next.add(key);
-    } else {
-        next.delete(key);
+// One press as the ledger files it: its key, the busy key it carries (`tag`) and its words.
+interface Press {
+    readonly key: OperationKey<Said>;
+    readonly tag: string;
+    readonly name: string;
+    readonly what: string;
+    // Said under the computer from the moment it is pressed.
+    readonly progress?: string | undefined;
+    // Kept by the sandbox as well, for a press whose work outlasts the page.
+    readonly record?: OperationRecord | undefined;
+}
+
+// What a run says under its computer: where it is while it runs (a registration's "adding" line), then its answer.
+const noteOf = (run: OperationRun<Said>): RunnerNote | undefined => {
+    if (run.state === `running`) {
+        return run.progress === undefined ? undefined : { tone: `info`, text: run.progress };
     }
-    busy.value = next;
-};
-const note = (device: FleetDevice, value: RunnerNote): void => {
-    notes.value = { ...notes.value, [device.id]: value };
+    if (run.state === `failed`) {
+        return { tone: `danger`, text: run.failure?.detail ?? run.failure?.title ?? `` };
+    }
+    return { tone: `info`, text: run.value?.said ?? `` };
 };
 
-/** Whether anything is still in flight on this computer, by the key prefix every press of it is busy under. */
-const pressing = (deviceId: string): boolean => [...busy.value].some((key) => key.startsWith(`${deviceId}\n`));
+// The presses as they stand: which are in flight, and the last sentence said under each computer (the newest start or
+// answer). What a section that went had already drawn is gone with it; a press still running, and an answer that landed
+// while no section was open, stay for the next one (the ledger's own rule for what a view has seen).
+interface PressState {
+    // The busy keys (`opKey`, `addKey`) of the presses in flight.
+    readonly busy: ReadonlySet<string>;
+    // By computer id.
+    readonly notes: Readonly<Record<string, RunnerNote>>;
+}
+const pressState = (): PressState => {
+    const runs = host()
+        .operations.under<Said>(RUNNERS)
+        .toSorted((a, b) => (a.endedAt ?? a.startedAt) - (b.endedAt ?? b.startedAt));
+    const busy = new Set(runs.flatMap((run) => (run.state === `running` && run.tag !== undefined ? [run.tag] : [])));
+    const notes: Record<string, RunnerNote> = {};
+    for (const run of runs) {
+        const note = noteOf(run);
+        if (note !== undefined && run.tag !== undefined) {
+            notes[run.tag.slice(0, run.tag.indexOf(`\n`))] = note;
+        }
+    }
+    return { busy, notes };
+};
 
 /**
  * One press, answered in the daemon's (or the machine's) own sentence under the computer it was pressed on, then
- * `after` (the view's re-read of the fleet). A key already in flight is refused rather than sent twice: a second
- * registration of the same machine would set up a second runner beside the first. The answer is checked against the
- * sandbox it was asked in, so one that lands after a switch is not said under the other sandbox's computer.
+ * `after` (the view's re-read of the fleet). A press already in flight is refused rather than sent twice: a second
+ * registration of the same machine would set up a second runner beside the first. The re-read runs only while the
+ * sandbox it was asked in is still the one open; the answer itself is filed under that sandbox.
  */
-export const pressRunner = async (
-    device: FleetDevice,
-    key: string,
-    call: () => Promise<{ readonly said: string }>,
-    after: Reread = () => Promise.resolve(),
-): Promise<boolean> => {
-    if (busy.value.has(key)) {
-        return false;
-    }
+const press = async (device: FleetDevice, pressed: Press, call: (undertaking: string | undefined) => Promise<Said>, after: Reread): Promise<boolean> => {
     const current = sandboxScopeGuard();
-    setBusy(key, true);
-    try {
-        const { said } = await call();
-        if (current()) {
-            note(device, { tone: `info`, text: said });
-        }
-        return true;
-    } catch (failure) {
-        if (current()) {
-            note(device, { tone: `danger`, text: errorMessage(failure) });
-        }
-        return false;
-    } finally {
-        if (current()) {
-            setBusy(key, false);
-            void after();
-        }
-    }
+    const failed = t(`runners.press.failed`, { name: pressed.name, device: device.label });
+    const started = await host().operations.start(pressed.key, {
+        what: pressed.what,
+        tag: pressed.tag,
+        progress: pressed.progress,
+        // A refusal the sandbox settles the record with reads as this page's own would.
+        record: pressed.record === undefined ? undefined : { ...pressed.record, failed },
+        failed: (error) => ({ title: failed, detail: errorMessage(error) }),
+        done: ({ said }) => (said === `` ? undefined : said),
+        task: async (report) => {
+            try {
+                return await call(report.undertaking);
+            } finally {
+                if (current()) {
+                    void after();
+                }
+            }
+        },
+    });
+    return started.kind === `ran` && started.run.state === `done`;
 };
+
+/** A press on one runner: Start, Stop, Drain, Restart or Remove. */
+export const pressRunner = (device: FleetDevice, name: string, which: CiRunnerOp | `remove`, call: () => Promise<Said>, after: Reread = nothing): Promise<boolean> =>
+    press(
+        device,
+        {
+            key: PRESS(device.id, `runner/${encodeURIComponent(name)}/${which}`),
+            tag: opKey(device, name, which),
+            name,
+            what: t(`runners.press.what`, { action: t(`runners.action.${which}`), name, device: device.label }),
+        },
+        call,
+        after,
+    );
 
 /**
- * A registration: one a computer at a time. A view remounted while one runs holds Add, and this refuses a press that
- * slips past it before the "adding" line could claim a second runner is on its way; the daemon would set one up.
+ * A registration: one a computer at a time, in every window of every computer. A view remounted while one runs holds
+ * Add, and the ledger refuses a press that slips past it, as the sandbox's record of it does on a reload or another
+ * computer; the machine would set up a second runner. Its "adding" line is said at once: the machine downloads and
+ * configures the runner before it answers, which takes minutes. `call` names the record on the registration request
+ * (`recordedCall(undertaking)`), which holds it for as long as the sandbox serves it, so the lease stays the default.
  */
-export const registerRunner = (
-    device: FleetDevice,
-    name: string,
-    call: () => Promise<{ readonly said: string }>,
-    after?: Reread,
-): Promise<boolean> => {
-    if (busy.value.has(addKey(device))) {
-        return Promise.resolve(false);
-    }
-    // Said at once: the machine downloads and configures the runner before it answers, which takes minutes.
-    note(device, { tone: `info`, text: t(`runners.add.adding`, { name }) });
-    return pressRunner(device, addKey(device), call, after);
+export const registerRunner = (device: FleetDevice, name: string, call: (undertaking: string | undefined) => Promise<Said>, after: Reread = nothing): Promise<boolean> => {
+    const adding = t(`runners.add.adding`, { name });
+    return press(device, { key: PRESS(device.id, `add`), tag: addKey(device), name, what: adding, progress: adding, record: {} }, call, after);
 };
 
-/**
- * The view is going: what it drew has been seen, so a computer's sentence is dropped unless a press on that computer is
- * still running. That keeps a registration's "adding" line, and the answer it lands with, for the next view; a quick
- * press's answer goes with the view that drew it, as it always did.
- */
-export const leaveRunnerNotes = (): void => {
-    notes.value = Object.fromEntries(Object.entries(notes.value).filter(([deviceId]) => pressing(deviceId)));
-};
+/** A section's watch over every computer's presses, for as long as it is open: what ends meanwhile is seen there. */
+export const watchRunnerPresses = (): Disposable => host().operations.watch(RUNNERS);
 
-/** The module's presses and sentences as they stand, for a test to read without mounting the section. */
-export const runnerPressState = () => ({
-    busy: busy.value,
-    notes: notes.value,
-});
+/** The presses and sentences as they stand, for a test to read without mounting the section. */
+export const runnerPressState = pressState;
 
 export function useRunnerFleet() {
     const api = host();
@@ -153,28 +184,29 @@ export function useRunnerFleet() {
     });
     const reads = computed(() => shownReads(fleetsRead.query.data.value ?? []));
 
-    // The press state is the module's (above), so it outlives this view; only the re-read after a press is the view's,
-    // aimed at the fleet key it read when the press was made.
+    // The presses are the ledger's (above), so they outlive this view, which watches them while it is open; only the
+    // re-read after a press is the view's, aimed at the fleet key it read when the press was made.
     const reread = (): Reread => {
         const fleets = fleetsKey.value;
         return () => queryClient.invalidateQueries({ queryKey: fleets });
     };
-    onScopeDispose(leaveRunnerNotes);
+    watchRunnerPresses();
+    const state = computed(pressState);
 
     const op = (device: FleetDevice, name: string, which: CiRunnerOp): Promise<boolean> =>
-        pressRunner(device, opKey(device, name, which), () => api.sandbox.rpc.system.deviceCiRunnerOp({ id: device.id, name, op: which }), reread());
+        pressRunner(device, name, which, () => api.sandbox.rpc.system.deviceCiRunnerOp({ id: device.id, name, op: which }), reread());
     const remove = (device: FleetDevice, name: string): Promise<boolean> =>
-        pressRunner(device, opKey(device, name, `remove`), () => api.sandbox.rpc.system.removeDeviceCiRunner({ id: device.id, name }), reread());
+        pressRunner(device, name, `remove`, () => api.sandbox.rpc.system.removeDeviceCiRunner({ id: device.id, name }), reread());
     const register = (device: FleetDevice, input: { readonly repo: string; readonly name: string; readonly labels: string[] }): Promise<boolean> =>
-        registerRunner(device, input.name, () => api.sandbox.rpc.system.registerDeviceCiRunner({ id: device.id, ...input }), reread());
+        registerRunner(device, input.name, (undertaking) => api.sandbox.rpc.system.registerDeviceCiRunner({ id: device.id, ...input }, recordedCall(undertaking)), reread());
     const logs = async (device: FleetDevice, name: string): Promise<string> =>
         (await api.sandbox.rpc.system.deviceCiRunnerLogs({ id: device.id, name })).text;
 
     return {
         reads,
         loaded: fleetsRead.loaded,
-        busy,
-        notes,
+        busy: computed(() => state.value.busy),
+        notes: computed(() => state.value.notes),
         op,
         remove,
         register,

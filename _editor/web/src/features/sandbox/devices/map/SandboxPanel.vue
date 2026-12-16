@@ -319,7 +319,7 @@ const exactId = computed(() => group.subtitle ?? (untitled.value ? group.title :
                 </div>
             </div>
 
-            <FenceFact :machine="machine" :group="group" :editable="canShip" :row-class="FACT_ROW" :label-class="FACT_LABEL" @saved="emit(`refetch`)" />
+            <FenceFact :machine="machine" :group="group" :editable="canShip" :row-class="FACT_ROW" :label-class="FACT_LABEL" />
 
             <div v-if="backup" :class="FACT_ROW">
                 <span :class="FACT_LABEL">{{ t(`sandbox.machineMap.backup`) }}</span>

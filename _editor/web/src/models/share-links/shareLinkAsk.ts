@@ -15,7 +15,7 @@ export type ShareLinkTarget =
     /** Who may open a link already made, and until when: the dialog's edit mode. */
     | { readonly id: string };
 
-interface ShareLinkAsk {
+export interface ShareLinkAsk {
     readonly target: ShareLinkTarget;
     /** The press the panel hangs off, when one is still on screen. */
     readonly anchor: HTMLElement | undefined;
@@ -27,11 +27,43 @@ const asked = shallowRef<ShareLinkAsk>();
 // Read-only to the rest of the app, and shallow: a deep `readonly` would type the anchor as a frozen copy of an element.
 export const shareLinkAsk = computed(() => asked.value);
 
-/** Puts the dialog away, answering whoever asked with what it made, if anything. */
+// A PRESS ANSWERS ITS ASK, NOT THE DIALOG (2026-12-16). Create and Save are ledger runs that outlive the dialog: closed
+// while one is still in the air, the asker (an extension's `shareLinks.open`) is answered by the run's end rather than
+// by the close, which knew of no link yet. Save's end also puts the dialog away, if it is still the one up.
+// allow(module-state): the asks a run still in the air will answer, put away from the screen or not
+const awaiting = new WeakSet<ShareLinkAsk>();
+
+/** Puts the dialog away, answering whoever asked with what it made, if anything; or, with nothing made and a press still in the air, leaves the answer to that press. */
 export const settleShareLink = (link?: ShareLink): void => {
     const ask = asked.value;
     asked.value = undefined;
-    ask?.settle(link);
+    if (ask !== undefined && (link !== undefined || !awaiting.has(ask))) {
+        awaiting.delete(ask);
+        ask.settle(link);
+    }
+};
+
+/** A press on `ask` went into the air: until `answerShareLink`, closing the dialog does not answer its asker. */
+export const awaitShareLink = (ask: ShareLinkAsk | undefined): void => {
+    if (ask !== undefined) {
+        awaiting.add(ask);
+    }
+};
+
+/**
+ * The press on `ask` came down with `link` (undefined: it failed, or made nothing). Its asker hears it if the dialog was
+ * put away meanwhile; on screen, a saved link (`closes`) puts the dialog away with it, and anything else leaves it up.
+ */
+export const answerShareLink = (ask: ShareLinkAsk | undefined, link: ShareLink | undefined, closes: boolean): void => {
+    if (ask === undefined || !awaiting.delete(ask)) {
+        return;
+    }
+    if (asked.value !== ask) {
+        ask.settle(link);
+    } else if (closes && link !== undefined) {
+        asked.value = undefined;
+        ask.settle(link);
+    }
 };
 
 /**

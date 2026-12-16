@@ -337,23 +337,56 @@ flowchart LR
   not, the lines it streamed, the answer, the refusal) is kept in the operations ledger
   (`workbench/operations/operations.ts`), keyed by what the work is about and stamped with the sandbox it began on
   (a key under `account/`, such as a plan change, is filed once for every sandbox), never in the component. Any view naming the same key reads the same run, so the page the reader comes back to still
-  shows the build going and keeps its button held. An outcome read where it ended goes when that view closes, as it
-  always did. One that ended while nobody watched raises a receipt with a way back, and waits in its view until it has
-  been seen. A view inside a hub also marks that hub's row while the work runs. `useAsyncAction()` and
-  `useConcurrentActions()` keep their state per caller; work that must survive a view belongs in the ledger.
+  shows the build going and keeps its button held. A key is declared once, as a family that says what its runs hold
+  (`` operationKey<LandResult>()((id: string) => `agents/${id}/land`) ``, `workbench/operations/operationKeys.ts`), so the
+  view that starts a run and the one that reads it cannot disagree about what it holds; a plain string key still works.
+  A start under a key that is already running does what its starter says (`busy`): `refuse`, the default, `queue` to
+  run after it, or `coalesce` to join it (or take the place of the start waiting behind it). `runOperation()` answers
+  which it was (`ran`, `joined` or `refused`); `startOperation()` keeps its old answer, undefined when refused. An
+  outcome read where it ended goes when that view closes, as it always did. One that ended while no view in any window
+  watched raises a receipt with a way back, which waits its turn behind a receipt already showing, and the outcome waits
+  in its view until it has been seen. A view inside a hub also marks that hub's row while the work runs. Every window
+  has a ledger, and each tells the others what its own runs do (`operationWindows.ts`), so a reply sent from a
+  popped-out panel is running in the main window too, and its button is held there. A run has one writer, the window
+  that runs it. When that window closes, its running runs pass to a main window, which follows the ones it can find
+  again and lets the rest go with the window. A family finds its work again by asking the sandbox what is still going
+  (`reattach`); `startOperationReattach()` asks each family about the sandbox on screen and every one brought on
+  screen after it, so a push still running after a reload is a run again (`models/workspace/push/pushOperation.ts`).
+  Work no family can ask about asks the sandbox to keep a record of it instead (`record` in its options,
+  `operationRecords.ts`, the daemon's `undertakings` routes). Such a start claims its key there first, so another
+  computer's start of the same key meets it as busy. While the task runs the window renews the claim and reports its
+  progress and lines, and the task's end settles the record. Where the work is one sandbox request, the task names the
+  record on it (`report.undertaking` as the call's `context.undertaking`). The daemon then holds the record while it
+  serves that request and settles it itself, so a reloaded window reads the real outcome. Each ledger files the
+  running records under the scopes declared with `findRecordsUnder` as runs of its own: once per look, and again on
+  the daemon's `undertakings` push. Such a run waits for its record to settle. The extension host declares `ext/<id>` for each extension.
+  `useAsyncAction()` and `useConcurrentActions()` keep their state per caller; work that must survive a view belongs in
+  the ledger.
   Questions (a confirm dialog, a form's inputs) stay the view's own. A commit from the Changes
   panels is a ledger run too (`COMMIT_RUN` in `models/changes/useChanges.ts`, the press as pressed kept as its
   progress), so a second press while one runs is refused rather than clearing the first one's record, and the press bar's one
   line is picked from every source that wants it by one function (`changes/commit/commitBar.ts`), so a panel opened
   again mid-commit draws the press as it was pressed and says it once.
   A step promised for later (a commit queued until its message lands, a fix queued until the agent's turn ends) is
-  fired by a runner that lives as long as the session (`startQueuedCommits()`, `startQueuedFixes()`, started by
-  `shell/WorkspaceRuntime.vue`), never by a `watch` in the view that took the press: that watch stops when the view
-  closes, and the promise with it. Nothing a view owes the server runs after an `await` or in an unmount hook either;
+  the sandbox's to keep and fire where it offers that (`changes/commit/heldCommits.ts`, `agents/review/heldFixes.ts`):
+  the press records it there, every window reads it from one pushed list, and a runner (`startQueuedCommits()`,
+  `startQueuedFixes()`) only says how one ended to whoever pressed it. Against an older sandbox the same runner fires
+  it, never a `watch` in the view that took the press: that watch stops when the view closes, and the promise with it. Every runner is declared once in
+  `shell/editorRunners.ts` with how long it runs, and the registry (`workbench/runtime/runners.ts`) starts it in an
+  effect scope of its own, in the app's context, and stops it when that ends: `window` runs in every window (a
+  popped-out panel's, the local face's, signed in or out); `session` runs while someone is signed in with a sandbox
+  open, in the workspace's main window alone; `sandbox` is a `session` runner stopped and started again whenever the
+  open sandbox changes, stopped at the switch itself, so it never follows a sandbox other than the one it started for.
+  No runner runs twice, and no component starts one: a component's setup is the screen's lifetime, not the work's. Nothing a view owes the server runs after an `await` or in an unmount hook either;
   a view that emits once its work is done hands the work to the ledger and lets the ledger's run finish it. Settings
   that save as they are typed go through `workbench/autosave/autosave.ts` (one queue per record, flushed when the page
   hides, failures kept per sandbox), and an editor that writes a whole record back moves its draft onto the stored
   record as it changes (`workbench/autosave/rebase.ts`), so a field someone else changed meanwhile is not written back.
+  The `view-lifetime` check holds this in components and composables (features, shell, the kit, the extensions): a
+  server write or an `emit` after an `await`, a write a `watch` fires and a write on unmount are findings, what stood
+  when it landed is ratcheted in `baselines/view-lifetime.json` (which may only shrink: `node
+  _tools/checks/view-lifetime.mjs --tighten <file>` once a file is fixed), and a site that must stay says why with
+  `// allow(view-lifetime): <reason>`.
 - **A sandbox waking is one change on screen.** Opened on a sandbox that is asleep, a page draws what it knows at once
   from the mirrored cache (the pane's frame says how old it is), holds the place of what it does not with that
   region's remembered look, and changes once, when the sandbox answers. Nothing it drew is taken away while it waits:

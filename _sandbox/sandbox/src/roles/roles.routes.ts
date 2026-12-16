@@ -1,11 +1,15 @@
 import { noteAudit } from "../audit/audit-http.js";
 import { rolesContract } from "@intentic/sandbox-contract/contracts/roles.contract";
+import { STALE_WRITE } from "@intentic/sandbox-contract/schemas/revisions";
+import { RoleSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { hasSession } from "../browser/sessions/session-store.js";
 import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 import { stateRelPath } from "../state-paths.js";
+import { revised, StaleRevision, staleCurrent } from "../store/record-revision.js";
+import { opt } from "../opt.js";
 import { assistantsOf, reachableRoles } from "./role-reach.js";
 import { rolesDocument } from "./roles-store.js";
 import { refuseBuiltInId, refuseUnlessRemovable } from "./role-wearers.js";
@@ -63,13 +67,23 @@ export const createRolesRoutes = (services: Services) => {
                 .filter((capability) => (capability.kind === "browser" && hasSession(services.workspace.root, capability.id)) || ownBrowsers.has(capability.id))
                 .filter((capability) => reachable === undefined || reachable.has(capability.id))
                 .map((capability) => capability.id);
-            return { roles, connected };
+            return { roles: roles.map(revised), connected };
         }),
-        save: i.save.handler(async ({ input }) => {
-            refuseBuiltInId(input.id);
-            noteAudit({ target: input.id });
-            await versioned([rolesDocument.path], `role ${input.label ?? input.id}`, () => services.roles.upsert(input));
-            return { ok: true as const };
+        // Made from the revision the card was read at, when the save names one (schemas/revisions.ts): a card that moved
+        // since is refused with how it stands now, and nothing is written or committed.
+        save: i.save.handler(async ({ input, errors }) => {
+            const { revision: base, ...role } = input;
+            refuseBuiltInId(role.id);
+            noteAudit({ target: role.id });
+            try {
+                const revision = await versioned([rolesDocument.path], `role ${role.label ?? role.id}`, () => services.roles.upsertAt(role, base));
+                return { ok: true as const, revision };
+            } catch (error) {
+                if (error instanceof StaleRevision) {
+                    throw errors.CONFLICT({ data: { reason: STALE_WRITE, ...opt("current", staleCurrent(error, RoleSchema)) } });
+                }
+                throw error;
+            }
         }),
         remove: i.remove.handler(async ({ input }) => {
             await refuseUnlessRemovable(services, input.id);

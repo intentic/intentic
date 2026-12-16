@@ -31,7 +31,8 @@ flowchart LR
 - [src/ApprovalsView.vue](src/ApprovalsView.vue) — the queue: sections by what is owed, countdown strip, bulk approve.
 - [src/useApprovals.ts](src/useApprovals.ts) — the queue query, upsert-by-id and reject.
 - [src/useHeldWakes.ts](src/useHeldWakes.ts) — automation wakes parked for approval.
-- [src/usePostEdit.ts](src/usePostEdit.ts) — in-place post editing, saved as typed.
+- [src/writes/usePostEdit.ts](src/writes/usePostEdit.ts) — in-place post editing, saved as typed; leaving the page sends what waits.
+- [src/writes/bulkRun.ts](src/writes/bulkRun.ts) — Approve all and Hold back all, one run that goes on after the page closes.
 
 ## Commands
 

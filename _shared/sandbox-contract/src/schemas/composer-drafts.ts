@@ -111,3 +111,25 @@ export const DraftReactionsSchema = z.object({
         .describe("Your marks on the conversation as they now stand, one entry per emoji in the order you first used them, each wearing only you. Empty once you have taken back the last one."),
 });
 export type DraftReactions = z.infer<typeof DraftReactionsSchema>;
+
+// A partial answer lasts exactly as long as its parked question. Each person has their own revision on that request.
+const questionIndex = z.string().regex(/^\d+$/);
+export const QuestionDraftSchema = z.object({
+    selections: z.record(questionIndex, z.array(z.string())),
+    otherTexts: z.record(questionIndex, z.string().max(200_000)),
+    otherFiles: z.record(questionIndex, z.array(z.object({ name: z.string(), path: z.string() })).max(ATTACHMENT_LIMIT)).optional(),
+});
+export type QuestionDraft = z.infer<typeof QuestionDraftSchema>;
+
+export const QuestionDraftReadSchema = z.object({ requestId: z.string().min(1) });
+export const QuestionDraftWriteSchema = QuestionDraftReadSchema.extend({
+    base: z.number().int().nonnegative().describe("The revision edited, or zero for a question with no draft yet."),
+    draft: QuestionDraftSchema,
+});
+export const QuestionDraftStateSchema = z.object({
+    pending: z.boolean().describe("False once the question has settled. A late save cannot bring its draft back."),
+    revision: z.number().int().nonnegative(),
+    draft: QuestionDraftSchema.optional(),
+    conflict: z.literal(true).optional().describe("Another window edited this answer first. The draft returned is the one to edit from now."),
+});
+export type QuestionDraftState = z.infer<typeof QuestionDraftStateSchema>;

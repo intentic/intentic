@@ -295,6 +295,10 @@
             "cancel": "Cancel",
             "adding": "Adding {name}: this takes a few minutes."
         },
+        "press": {
+            "what": "{action}: {name} on {device}",
+            "failed": "The change to {name} on {device} failed"
+        },
         "pass": {
             "janitor": "Last janitor pass",
             "keeper": "Last keeper pass",

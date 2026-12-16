@@ -1,5 +1,11 @@
 import type { S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
+import { effectScope, nextTick, ref } from "vue";
+import { inSetup, provided } from "../../testing/inSetup";
+import { receiveDesktopShown } from "../../workbench/window/onScreen";
+import { MESSAGES_API, type MessagesApi } from "./messagesApi";
+import { showTimeline, startMessageReads } from "./messageReads";
 import { chatList, findPartners, replyThread, timelineOf, unreadThreadsOf } from "./conversations";
 
 // The Messages page as a messenger: one row per contact, the most recent first, and one timeline per contact merging its
@@ -178,6 +184,45 @@ describe(`replyThread and unreadThreadsOf`, () => {
     });
 
     it(`names the threads with something received and unread`, () => {
-        expect(unreadThreadsOf([thread(`a`, [message(`a`, `in`, 1, { read: false })]), thread(`b`, [message(`b`, `out`, 1, { read: false })]), thread(`c`, [message(`c`, `in`, 1)])])).toEqual([`a`]);
+        const unread = message(`a`, `in`, 1, { read: false });
+        const threads = [thread(`a`, [unread]), thread(`b`, [message(`b`, `out`, 1, { read: false })]), thread(`c`, [message(`c`, `in`, 1)])];
+        expect(unreadThreadsOf(threads)).toEqual([{ id: `a`, last: unread.id }]);
     });
+});
+
+it(`acknowledges arrivals once when both the timeline and its window are visible`, async () => {
+    const markRead = jest.fn(async (_id: string) => {});
+    const api = unstubbed<MessagesApi>(`messages`, { markRead });
+    const incoming = () => thread(`a`, [message(`a`, `in`, 1, { read: false })]);
+    const threads = ref([incoming()]);
+    const visible = ref(true);
+    receiveDesktopShown(false);
+    const runner = effectScope();
+    runner.run(startMessageReads);
+    const pane = inSetup(() => showTimeline(threads, visible), { provides: [provided(MESSAGES_API, api)] });
+    try {
+        threads.value = [incoming()];
+        await nextTick();
+        expect(markRead).not.toHaveBeenCalled();
+        visible.value = false;
+        receiveDesktopShown(true);
+        await nextTick();
+        expect(markRead).not.toHaveBeenCalled();
+        visible.value = true;
+        await nextTick();
+        expect(markRead.mock.calls).toEqual([[`a`]]);
+        threads.value = [...threads.value];
+        await nextTick();
+        expect(markRead).toHaveBeenCalledTimes(1);
+        threads.value = [incoming()];
+        await nextTick();
+        expect(markRead).toHaveBeenCalledTimes(2);
+        pane.stop();
+        threads.value = [incoming()];
+        await nextTick();
+        expect(markRead).toHaveBeenCalledTimes(2);
+    } finally {
+        runner.stop();
+        receiveDesktopShown(true);
+    }
 });

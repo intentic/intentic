@@ -143,6 +143,14 @@
                 "soon": "Binnen Minuten, ohne dass jemand in der Sandbox etwas tun muss.",
                 "owners": "Besitzer von Sandboxes sind nicht betroffen."
             }
+        },
+        "working": {
+            "saving": "Richtlinie von {name} wird gespeichert",
+            "adding": "{email} wird zu {name} hinzugefügt",
+            "removing": "{email} wird aus {name} entfernt",
+            "binding": "Sandbox wird zu {name} hinzugefügt",
+            "releasing": "Sandbox wird aus {name} freigegeben",
+            "creating": "{name} wird gegründet"
         }
     },
     "a11yKit": {
@@ -8493,7 +8501,11 @@
             "restartsSandbox": "Startet die Sandbox neu",
             "runs": "Läuft",
             "sandboxDoesntRecordCheckout": "Diese Sandbox zeichnet nicht auf, aus welchem Checkout ihr Image kam, sie kann den Neubau also nicht für Sie starten. Führen Sie ihn dort aus; sie einmal neu anzulegen mit",
-            "workKept": "/work bleibt erhalten. Sonst wird auf diesem Gerät nichts angefasst."
+            "workKept": "/work bleibt erhalten. Sonst wird auf diesem Gerät nichts angefasst.",
+            "settingRestart": "Neustartzeitpunkt der neu gebauten Sandbox wird festgelegt",
+            "restartNotSet": "Neustartzeitpunkt der neu gebauten Sandbox ließ sich nicht festlegen",
+            "cancelling": "Neubau wird abgebrochen",
+            "notCancelled": "Neubau ließ sich nicht abbrechen"
         },
         "deviceAgent": {
             "connectToUpdate": "Zum Aktualisieren verbinden",
@@ -10756,7 +10768,12 @@
             "couldNotChangeSource": "Die Versionsquelle von {label} konnte nicht geändert werden.",
             "couldNotRevert": "{label} konnte nicht zurückgesetzt werden.",
             "couldNotUpdate": "{label} konnte nicht aktualisiert werden.",
-            "onlySandboxMaintainerChange": "Nur ein Sandbox-Maintainer kann ändern, welche Agenten-Engines diese Sandbox betreibt."
+            "onlySandboxMaintainerChange": "Nur ein Sandbox-Maintainer kann ändern, welche Agenten-Engines diese Sandbox betreibt.",
+            "updated": "{label} aktualisiert",
+            "reverted": "{label} zurückgesetzt",
+            "allUpdated": "Agent-Engines aktualisiert",
+            "couldNotUpdateAll": "Die Agent-Engines konnten nicht aktualisiert werden.",
+            "changingSource": "Versionsquelle von {label} wird geändert"
         },
         "useEnvironmentContents": {
             "addedWorkspace": "Für diesen Workspace hinzugefügt",
@@ -13532,7 +13549,8 @@
             "byHand": "Von Hand gestartet",
             "raw": "Von {count} Programm hier gelesen | Von {count} Programmen hier gelesen",
             "stop": "Beenden",
-            "transcript": "Transkript"
+            "transcript": "Transkript",
+            "stopping": "Hörsitzung wird beendet"
         },
         "deviceSound": {
             "title": "Ton",
@@ -13645,7 +13663,8 @@
             "stoppedError": "Durch einen Fehler beendet",
             "raw": "Von {count} Programm hier gelesen | Von {count} Programmen hier gelesen",
             "yourPreview": "Deine Vorschau",
-            "kept": "Bilder"
+            "kept": "Bilder",
+            "stopping": "Beobachtungssitzung wird beendet"
         },
         "watchingSession": {
             "frames": "Bilder",
@@ -14309,13 +14328,16 @@
                 "onAbout": "Einmal am Tag eine verschlüsselte Kopie jeder Sandbox: etwa {size} auf dieser Festplatte, 10 % davon bleiben frei",
                 "off": "Aus. Eingeschaltet bleibt eine Kopie jeder Sandbox auf dieser Festplatte",
                 "offAbout": "Aus. Eingeschaltet bleibt eine Kopie jeder Sandbox auf dieser Festplatte: etwa {size}",
-                "failed": "Die täglichen Backups von {name} ließen sich nicht ändern"
+                "failed": "Die täglichen Backups von {name} ließen sich nicht ändern",
+                "turningOn": "Tägliche Backups auf {name} werden eingeschaltet",
+                "turningOff": "Tägliche Backups auf {name} werden ausgeschaltet"
             },
             "delete": {
                 "header": "Backup von {name} löschen?",
                 "detail": "Gibt {size} auf {machine} frei. Backups in einem Ordner bleiben erhalten.",
                 "failed": "Das Backup von {name} ließ sich nicht löschen",
-                "done": "Backup von {name} gelöscht: {size} frei"
+                "done": "Backup von {name} gelöscht: {size} frei",
+                "deleting": "Backup von {name} auf {machine} wird gelöscht"
             },
             "phase": {
                 "backingUp": "Wird gesichert",
@@ -14392,6 +14414,9 @@
                 "kitConflicts": "{count} Schlüssel ist jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert. | {count} Schlüssel sind jetzt auf diesem Computer. Für {names} lag schon ein anderer Schlüssel hier, er blieb unverändert.",
                 "start": "{count} Sandbox wiederherstellen | {count} Sandboxes wiederherstellen"
             }
+        },
+        "autosaveNotice": {
+            "changedElsewhere": "Auch anderswo geändert: {fields}. Ihre Fassung wurde gespeichert."
         }
     },
     "settings": {
@@ -15490,7 +15515,9 @@
         "operations": {
             "finished": "{what} — fertig",
             "show": "Anzeigen",
-            "gaveUp": "Nach {seconds} Sekunden nicht mehr gewartet."
+            "gaveUp": "Nach {seconds} Sekunden nicht mehr gewartet.",
+            "abandoned": "Von dort, wo es gestartet wurde, kam keine Nachricht mehr, daher ist unbekannt, wie es endete.",
+            "recordLost": "Die Sandbox hat es aus den Augen verloren."
         },
         "mobileMenu": {
             "away": " · weg",
@@ -15563,7 +15590,12 @@
             "pushServiceRefused": "Der Push-Dienst Ihres Browsers hat die Registrierung dieses Browsers abgelehnt; seitens der Sandbox lässt sich das nicht beheben. Meist blockiert ein VPN oder eine Firewall die Push-Verbindung des Browsers.",
             "registerFailed": "Dieses Gerät ließ sich nicht bei der Plattform registrieren. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
             "serviceRefusedDevice": "Der Push-Dienst hat dieses Gerät abgelehnt: {error}",
-            "serviceSilent": "Der Push-Dienst hat nicht geantwortet. Prüfen Sie die Verbindung des Telefons und versuchen Sie es erneut."
+            "serviceSilent": "Der Push-Dienst hat nicht geantwortet. Prüfen Sie die Verbindung des Telefons und versuchen Sie es erneut.",
+            "turningOn": "Benachrichtigungen werden eingeschaltet",
+            "turnedOn": "Benachrichtigungen an",
+            "turningOff": "Benachrichtigungen werden ausgeschaltet",
+            "turnedOff": "Benachrichtigungen aus",
+            "testing": "Testbenachrichtigung wird gesendet"
         },
         "phoneNotifications": {
             "reply": "Antworten",
@@ -15771,7 +15803,9 @@
                 "later": "Nicht jetzt",
                 "openSetup": "Sandbox-Fenster öffnen",
                 "done": "Erledigt",
-                "toDo": "Noch nicht"
+                "toDo": "Noch nicht",
+                "starting": "{app} wird gestartet",
+                "started": "{app} gestartet"
             },
             "links": {
                 "cannotDraw": "Hier geöffnet: {name} darf auf diesem Bildschirm noch keine Fenster öffnen",

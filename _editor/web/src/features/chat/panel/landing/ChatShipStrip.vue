@@ -3,6 +3,9 @@
      chat's files first as its lit From chip would; the push goes through the door every push does (usePushFlow.askSync),
      so a refusal is asked about where every other one is. -->
 <script setup lang="ts">
+import { sandboxScopeGuard } from "@intentic/extension-api";
+import type { NoticeModel } from "@intentic/ui/async";
+import { operationAt } from "../../../../workbench/operations/operations";
 import { landedCommitMessage } from "@intentic/sandbox-contract/state/landed-commit";
 import { Button, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -11,7 +14,7 @@ import { sameScope, SHARED_SCOPE, type ViewScope } from "../../../../app/workspa
 import { holdQuestions } from "../../../../models/changes/indexRuns";
 import { openChanges } from "../../../../models/changes/openChanges";
 import { forgetSessionCommits, recordSessionCommit, sessionCommitsOf } from "../../../../models/changes/sessionCommits";
-import { COMMIT_SCOPE, useChanges } from "../../../../models/changes/useChanges";
+import { COMMIT_RUN, type CommitPress, useChanges } from "../../../../models/changes/useChanges";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { usePushFlow } from "../../../../models/changes/usePushFlow";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
@@ -69,10 +72,13 @@ watch(
 
 // The message the reader types when none was written; kept until a commit takes it.
 const typed = ref(``);
-// Why the last press here recorded nothing, in git's words or ours; cleared by the next.
-const failure = ref<string | undefined>(undefined);
-// This press's run, from the click until it ends: a guardrail question it raises is answered in the Changes panel.
-const pressing = ref(false);
+// Only this chat's press. A different chat can have uncommitted changes in the very same repository.
+const ownRun = computed(() => {
+    const run = operationAt<void, NoticeModel, CommitPress>(COMMIT_RUN);
+    return run?.progress?.face.chatId === props.agent.id ? run : undefined;
+});
+const failure = computed(() => ownRun.value?.failure?.detail ?? ownRun.value?.failure?.title);
+const pressing = computed(() => ownRun.value?.state === `running`);
 
 const commitMessage = computed<string | undefined>(() => {
     const now = strip.value;
@@ -98,26 +104,22 @@ const commit = async (): Promise<void> => {
     if (now?.kind !== `commit` || message === undefined || !commitReady.value) {
         return;
     }
-    pressing.value = true;
-    failure.value = undefined;
-    try {
-        // Staged first by this chat's origin, so the commit takes its files across every side and nothing else.
-        const groups = now.repos.map((repo) => ({ repo, scope: { origin: props.agent.id } }));
-        const recorded = await changes.commitRepos(groups, message, true, { label: t(`chat.chatShipStrip.commit`), count: now.files });
-        const refused = changes.failures.value.get(COMMIT_SCOPE);
-        if (refused !== undefined || !recorded) {
-            failure.value = refused?.detail ?? t(`chat.chatShipStrip.nothingCommitted`);
-            return;
-        }
-        recordSessionCommit(props.agent.id, now.repos);
+    const chatId = props.agent.id;
+    const same = sandboxScopeGuard();
+    const groups = now.repos.map((repo) => ({ repo, scope: { origin: chatId } }));
+    const recorded = await changes.commitRepos(groups, message, true, { label: t(`chat.chatShipStrip.commit`), count: now.files, chatId });
+    if (recorded && same()) {
+        recordSessionCommit(chatId, now.repos);
         typed.value = ``;
-    } finally {
-        pressing.value = false;
     }
 };
 
 // A guardrail hold on this press's run, which only the Changes panel asks (IndexRunPrompt).
-const awaitingAnswer = computed(() => pressing.value && holdQuestions.value.some((question) => sameScope(question.view ?? SHARED_SCOPE, SHARED_SCOPE)));
+const awaitingAnswer = computed(() =>
+    pressing.value && holdQuestions.value.some((question) =>
+        question.op === `commit` && sameScope(question.view ?? SHARED_SCOPE, SHARED_SCOPE) && ownRun.value?.progress?.repos.includes(question.repo),
+    ),
+);
 
 const blockReason = computed(() => {
     const now = strip.value;

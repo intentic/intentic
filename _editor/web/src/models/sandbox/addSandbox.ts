@@ -93,6 +93,30 @@ export const closeAddSandbox = (): void => {
     asked.value = false;
 };
 
+// THE DIALOG'S RUN OUTLIVES THE DIALOG (2026-12-16), as Home's new sandbox does (features/home/newSandbox/newSandbox.ts):
+// from Create, the shell keeps the dialog's run mounted with the dialog put away, until the run is over, so closing it
+// mid-press and opening it again shows the press still going rather than a fresh form whose Create made a second sandbox.
+// allow(module-state): the dialog's run kept once Create was pressed, whether the dialog is up or not
+const kept = ref(false);
+// allow(module-state): bumped as a kept run ends, so the next press is made by a fresh run rather than a spent one
+const generation = ref(0);
+
+/** Whether a run the dialog started is kept going with the dialog put away. */
+export const addSandboxKept = readonly(kept);
+/** Which run the shell holds: a new one after each that ended. */
+export const addSandboxGeneration = readonly(generation);
+
+/** Create was pressed: the run is kept, dialog or not. */
+export const keepAddSandbox = (): void => {
+    kept.value = true;
+};
+
+/** The run is over (opened, refused, failed and let go): the shell lets it go, and the next ask gets a fresh one. */
+export const endAddSandbox = (): void => {
+    kept.value = false;
+    generation.value += 1;
+};
+
 // allow(module-state): Home's new sandbox dialog asked for in place on a desktop, over whatever the reader is on
 const askedHere = ref(false);
 

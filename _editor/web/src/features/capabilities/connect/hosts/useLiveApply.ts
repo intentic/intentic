@@ -3,7 +3,8 @@ import { DEVICE_FEATURE_LIVE_APPLY, deviceSupports } from "@intentic/sandbox-con
 import { computed } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
-import { useOperation } from "../../../../workbench/operations/operations";
+import { operationRunning, useOperation } from "../../../../workbench/operations/operations";
+import { SWAP } from "./sandboxSwap";
 import { useRebuildWhenIdle } from "./useRebuildWhenIdle";
 import { liveApplyOffered } from "./liveApply";
 
@@ -28,9 +29,8 @@ export function useLiveApply(slug: () => string | undefined) {
     const asking = useOperation(() => `sandbox/${slug() ?? ``}/live-apply`);
     // A rebuild already on its way, pressed (HostRecreate's swap, shared by every surface) or held for idle agents: the
     // apply steps aside rather than racing the container it would put the change into.
-    const swap = useOperation(() => `sandbox/${slug() ?? ``}/swap`);
     const rebuilding = computed(
-        () => swap.busy.value || (idle.wait.value?.live !== true && (idle.wait.value?.phase === `waiting` || idle.wait.value?.phase === `rebuilding`)),
+        () => operationRunning(SWAP(slug() ?? ``).key) || (idle.wait.value?.live !== true && (idle.wait.value?.phase === `waiting` || idle.wait.value?.phase === `rebuilding`)),
     );
     const apply = async (hash: string, what: string, failed: string): Promise<void> => {
         const id = host.value;

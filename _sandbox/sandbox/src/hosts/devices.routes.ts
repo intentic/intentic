@@ -15,6 +15,7 @@ import { deployDeviceStack, deviceHostStats, deviceStackLogs, deviceStackOp, dev
 import { deployManaged, managedDeployDeps } from "./stacks/managed-deploy.js";
 import { deviceCiFleet, deviceCiRunnerLogs, deviceCiRunnerOp } from "./ci-fleet/device-ci-fleet.js";
 import { registerDeviceCiRunner, removeDeviceCiRunner } from "../ci/fleet/runner-registration.js";
+import { servingUndertaking } from "../undertakings/undertakings.routes.js";
 import { egressOwnerKeys } from "./egress/owner-keys.js";
 import { egressSuggestions } from "./egress/suggestions.js";
 import { isOwnerBearer, requireMaintainer } from "../auth/owner-gates.js";
@@ -172,13 +173,17 @@ const createDeviceStackRoutes = (services: Services) => {
 // The self-hosted CI runners on a connected device, for the Pipelines view (ci-fleet/device-ci-fleet.ts; adding and
 // removing one, which takes a GitHub token, is ../ci/fleet/runner-registration.ts). Gated as the
 // stack routes are, by the routes' own floor and the computer's switches, so an extension's backend can call them.
+// Registering one runs on the device for minutes, so it serves the record its request names: a window that reloaded
+// meanwhile reads how it ended.
 const createDeviceCiRunnerRoutes = (services: Services) => {
     const i = implement(systemContract).$context<OrpcContext>();
     return {
         deviceCiFleet: i.deviceCiFleet.handler(async ({ input }) => await deviceCiFleet(services, input.id)),
         deviceCiRunnerOp: i.deviceCiRunnerOp.handler(async ({ input }) => await deviceCiRunnerOp(services, input)),
         deviceCiRunnerLogs: i.deviceCiRunnerLogs.handler(async ({ input }) => await deviceCiRunnerLogs(services, input)),
-        registerDeviceCiRunner: i.registerDeviceCiRunner.handler(async ({ input }) => await registerDeviceCiRunner(services, input)),
+        registerDeviceCiRunner: i.registerDeviceCiRunner.handler(
+            async ({ input, context }) => await servingUndertaking(services, context, () => registerDeviceCiRunner(services, input)),
+        ),
         removeDeviceCiRunner: i.removeDeviceCiRunner.handler(async ({ input }) => await removeDeviceCiRunner(services, input)),
     };
 };

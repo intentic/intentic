@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { Avatar, Button, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { pairableSandboxes } from "../../../components/linkPairing";
 import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { directoryServed } from "../../../models/messages/directory";
 import { contactAt, typedAddress } from "../../../models/messages/newContact";
-import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
+import { useContactRequest } from "../../../models/messages/contactWrites";
+import { useContacts } from "../../../models/messages/useMessages";
 import DirectoryResults from "./DirectoryResults.vue";
 import OwnSandboxes from "./OwnSandboxes.vue";
 import RequestComposer from "./RequestComposer.vue";
@@ -54,12 +55,12 @@ onMounted(() => {
         search.value?.focus();
     }
 });
-// A contact made either way: read the contacts again, so the conversation it opens finds it, then open it. Here rather
-// than in the request box, which the new contact takes off the pane (its address is a contact now) before it could say so.
-const added = async (contact: string): Promise<void> => {
-    await contactsChanged();
-    emit(`done`, contact);
-};
+const { send, sending, notice, added } = useContactRequest(() => address.value);
+watch([address, added], ([to, id], [before]) => {
+    if (id !== undefined && to === before) {
+        emit(`done`, id);
+    }
+});
 // A directory card picked: its address goes in the field as if typed, and the note is the next thing to write.
 const pick = async (picked: string): Promise<void> => {
     query.value = picked;
@@ -118,10 +119,10 @@ const onEnter = (): void => {
                 </Row>
             </RowGroup>
             <template v-else-if="requestable && address !== undefined">
-                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" @added="added" />
+                <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :sending="sending" :notice="notice" @send="send" />
                 <RowNote v-else variant="empty">{{ t(`sandbox.messages.add.maintainersOnly`) }}</RowNote>
             </template>
-            <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @added="added" @open="(id) => emit(`done`, id)" />
+            <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @open="(id) => emit(`done`, id)" />
             <DirectoryResults v-if="address === undefined && directoryServed()" :query="query" :manages="manages" @pick="pick" @open="(id) => emit(`done`, id)" />
         </div>
     </section>

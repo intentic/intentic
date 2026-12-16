@@ -1,3 +1,4 @@
+import { restoreSignIns, signInForm } from "../../models/capabilities/signIn/fieldSignIn";
 import { type CapabilityCatalogEntry, capabilityFieldAvailable, instancesOf } from "@intentic/capability-catalog";
 import { t } from "@intentic/ui/i18n";
 import { entryName } from "../../models/capabilities/catalogCopy";
@@ -262,6 +263,7 @@ export const useCapabilityForm = (host: FormHost) => {
         keptSecrets.value = new Set(instance?.secrets ?? []);
         advancedOpen.value = foldHoldsChoice(entry, values);
         seeded.value = answersKey(values);
+        restoreSignIns(signInForm(entry.id, instance?.id), values);
     };
     // Re-seeds the form whenever the URL's tile or connection changes, so a deep link to an edit works. Keyed on ids
     // rather than objects: both come from the live list, and watching objects would empty the form on every refetch.

@@ -46,6 +46,7 @@ import { notifyRoutes } from "./people/notify.routes.js";
 import { readerOf } from "../auth/scope/read-markers.js";
 import { autoApproveRoutes } from "./auto-approve.routes.js";
 import { cardStopRoutes } from "./card-stops.routes.js";
+import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
 import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
@@ -77,6 +78,8 @@ export const createAgentsRoutes = (services: Services) => {
     // Every tab and panel showing a conversation asks for its review at once; one reading under way serves them all.
     const reviewsUnderway = new Map<string, Promise<AgentChanges>>();
     const readReview = createReviewReader(services);
+    // A conflict fix pressed mid-turn, asked by the sandbox once the turn ends (land/settle/queued-fixes.ts).
+    const queuedFixes = createAgentQueuedFixes(services);
     const notRunning = (id: string): void => {
         if (services.conversations.running(id)) {
             throw new ORPCError("CONFLICT", { message: "the agent's turn is running, wait for it to finish" });
@@ -379,6 +382,7 @@ export const createAgentsRoutes = (services: Services) => {
         ...notifyRoutes(i, services),
         ...autoApproveRoutes(i, services, { entryFor, framed }),
         ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed, summaryAfter }),
+        ...queuedFixRoutes(i, services, queuedFixes, { isolatedEntryOf }),
         // Each person's own marker (auth/scope/read-markers.ts): opening it, or marking everything read, clears the caller's
         // badges on their every device and nobody else's.
         seen: i.seen.handler(async ({ input, context }) => {

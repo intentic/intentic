@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { foldPath, isSandboxPath } from "../policy/fence-paths.js";
 import { entryId } from "./internal.js";
+import { RevisionSchema, STALE_WRITE } from "./revisions.js";
 
 // A named part of the workspace: the unit a person's reach is granted in. Named rather than listed per member because
 // a folder list on every row makes each new folder an edit per member, and two rows meant to see the same thing drift
@@ -43,7 +44,30 @@ export const AreaSchema = z.object({
 export type Area = z.infer<typeof AreaSchema>;
 
 export const AreasListSchema = z.object({
-    areas: z.array(AreaSchema).describe("Every named part of the workspace this sandbox grants access in."),
+    areas: z
+        .array(
+            AreaSchema.extend({
+                revision: RevisionSchema.optional().describe("The revision the area is stored at: a save made from this copy names it. Absent from a sandbox that keeps none."),
+            }),
+        )
+        .describe("Every named part of the workspace this sandbox grants access in."),
 });
+export type AreasList = z.infer<typeof AreasListSchema>;
+
+// A save of the whole area (schemas/revisions.ts): the area, and the revision of it the save was made from.
+export const AreaWriteSchema = AreaSchema.extend({
+    revision: RevisionSchema.optional().describe(
+        "The revision of the area this save was made from (`areas.list`). When the area has moved since, nothing is written and the refusal carries it as it now stands. Leave it out to write the area whatever it holds, as a save always did.",
+    ),
+});
+export type AreaWrite = z.infer<typeof AreaWriteSchema>;
+// What a save made from an area that has moved since is refused with (409): the area now, or none once it was removed.
+export const AreaConflictSchema = z.object({
+    reason: z.literal(STALE_WRITE),
+    current: AreaSchema.extend({ revision: RevisionSchema })
+        .optional()
+        .describe("The area as it is stored now, at its revision: move the change onto it and save again. Absent when the area has been removed since."),
+});
+export type AreaConflict = z.infer<typeof AreaConflictSchema>;
 
 export const AreaIdParamSchema = z.object({ id: entryId.describe("Which area.") });

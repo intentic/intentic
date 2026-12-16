@@ -14,8 +14,6 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { sandboxWaking } from "../../../client/sandbox/wake/sandboxWaking";
 import { foundToOffer } from "../../../lib/foundOnComputer";
-import { SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
-import { queryClient } from "../../../lib/queryPersistence";
 import { HOME_VIEW_HOST } from "../../../lib/routes/homeDetour";
 import { endpointProviders, keyedBeside, runnableReadFailure } from "../../../models/providers/providerCatalog";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
@@ -350,14 +348,13 @@ const landedCardFor = (tile: TileKey): LandedCard | undefined => {
 };
 
 // A sign-in that connected an account while this view was open, as the store saw it land: said whether or not the
-// provider was connected before, since a second account lands without its readiness changing at all. An account a person
-// connects is always theirs to run on, which the sandbox's answer about them now names, so that answer is read again.
-watch(signInLanded, (now) => {
+// provider was connected before, since a second account lands without its readiness changing at all.
+watch(() => signInLanded.value?.at, () => {
+    const now = signInLanded.value;
     if (now !== undefined) {
         landed.value = now.provider;
         arrival.value = now.who === undefined ? { refreshed: now.refreshed, tab: now.tab } : { who: now.who, refreshed: now.refreshed, tab: now.tab };
         selected.value = tileOf(now.provider) ?? selected.value;
-        void queryClient.invalidateQueries({ queryKey: SANDBOX_SELF_ACCESS.of() });
     }
 });
 
@@ -366,7 +363,6 @@ watch(signInLanded, (now) => {
 const onLocalReady = (provider: string): void => {
     landed.value = provider;
     arrival.value = undefined;
-    void refreshConnections();
 };
 
 // Points the next conversation at what was just connected and goes there: the errand ends in a chat, not on a settings

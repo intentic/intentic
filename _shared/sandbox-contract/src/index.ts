@@ -21,6 +21,7 @@ import { browserContract } from "./contracts/browser.contract.js";
 import { capabilitiesContract } from "./contracts/capabilities.contract.js";
 import { ciContract } from "./contracts/ci.contract.js";
 import { complianceContract } from "./contracts/compliance.contract.js";
+import { deviceBatchesContract } from "./contracts/device-batches.contract.js";
 import { diffContract } from "./contracts/diff.contract.js";
 import { endpointsContract } from "./contracts/endpoints.contract.js";
 import { exitContract } from "./contracts/exit.contract.js";
@@ -61,6 +62,7 @@ import { skillsContract } from "./contracts/skills.contract.js";
 import { stackGrantsContract } from "./contracts/stack-grants.contract.js";
 import { systemContract } from "./contracts/system.contract.js";
 import { translatorContract } from "./contracts/translator.contract.js";
+import { undertakingsContract } from "./contracts/undertakings.contract.js";
 import { usageContract } from "./contracts/usage.contract.js";
 import { vpnContract } from "./contracts/vpn.contract.js";
 import { workflowsContract } from "./contracts/workflows.contract.js";
@@ -90,6 +92,7 @@ export const sandboxContract: {
     capabilities: typeof capabilitiesContract;
     ci: typeof ciContract;
     compliance: typeof complianceContract;
+    deviceBatches: typeof deviceBatchesContract;
     diff: typeof diffContract;
     endpoints: typeof endpointsContract;
     exit: typeof exitContract;
@@ -130,6 +133,7 @@ export const sandboxContract: {
     stackGrants: typeof stackGrantsContract;
     system: typeof systemContract;
     translator: typeof translatorContract;
+    undertakings: typeof undertakingsContract;
     usage: typeof usageContract;
     vpn: typeof vpnContract;
     workflows: typeof workflowsContract;
@@ -153,6 +157,7 @@ export const sandboxContract: {
     capabilities: capabilitiesContract,
     ci: ciContract,
     compliance: complianceContract,
+    deviceBatches: deviceBatchesContract,
     diff: diffContract,
     endpoints: endpointsContract,
     exit: exitContract,
@@ -193,6 +198,7 @@ export const sandboxContract: {
     stackGrants: stackGrantsContract,
     system: systemContract,
     translator: translatorContract,
+    undertakings: undertakingsContract,
     usage: usageContract,
     vpn: vpnContract,
     workflows: workflowsContract,
