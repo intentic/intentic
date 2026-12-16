@@ -114,6 +114,14 @@ jobs:
         run: cargo test --manifest-path "$CORE"
       - name: Messages.kt matches the core's messages
         run: bash _editor/mobile-core/scripts/messages.sh --check
+      # Reuse resolved plugins and dependencies across hosted runners to reduce requests to Maven Central.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.cache/intentic-gradle
+          key: mobile-android-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
+          restore-keys: mobile-android-gradle-${{ runner.os }}-
       # Gradle is the version scripts/gradle.sh pins and digest-checks; there is no wrapper jar in the repository.
       # The instrumented tests, the Baseline Profile's recorder and the benchmarks need a device, so CI only compiles
       # them, which keeps them from drifting away from the app.
