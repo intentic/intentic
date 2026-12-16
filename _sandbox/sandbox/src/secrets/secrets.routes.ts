@@ -25,6 +25,8 @@ import { createDeviceSecretRoutes } from "./device/device-secrets.routes.js";
 import { deviceInventoryEntry } from "./device/device-secrets.js";
 import type { DevicePointer } from "./device/keyring-link.js";
 import { createCredentialPolicyRoutes, credentialPolicies } from "../capabilities/broker/broker-policy.routes.js";
+import { createSecretGroupRoutes, readGrouping, withGrouping } from "./notes/secret-groups.routes.js";
+import { noteStored } from "./notes/note-stored.js";
 
 // The whole `Services`, not a Pick: the inventory hands `services` on to every provider module's secretEntries, and a
 // Pick would go stale with each module edit.
@@ -78,6 +80,19 @@ const flagTooShort = async (services: Pick<SecretsRoutesDeps, "secretRegistry">,
         const names = unmaskable.filter((name) => name === entry.key || name.startsWith(`${entry.key}/`));
         return names.length === 0 ? entry : { ...entry, tooShort: names };
     });
+};
+
+// Whether the inventory has an entry under this key, as `inventory` below builds it: a secret stored here, a connection
+// holding a credential, an AI account, or a name a computer's keyring shares.
+const listed = async (services: SecretsRoutesDeps, providerAccounts: () => Promise<readonly SecretInventoryEntry[]>, key: string): Promise<boolean> => {
+    if ((await services.sandboxSecrets.get(key)) !== undefined) {
+        return true;
+    }
+    const capability = await services.capabilities.get(key);
+    if (capability !== undefined && secretField(capability, await contributionRegistry(services)) !== undefined) {
+        return true;
+    }
+    return (await providerAccounts()).some((entry) => entry.key === key) || (await keptOnDevice(services, key)) !== undefined;
 };
 
 // A sandbox-held secret's program guard, where the owner set one; a keyring's row carries its keyring's own list.
@@ -137,9 +152,13 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
         ...createDeviceSecretRoutes(services),
         // How each connection's credential reaches the agent and what it may do there (broker/broker-policy.routes.ts).
         ...createCredentialPolicyRoutes(services),
+        // Which group the Secrets page lists each one under (notes/secret-groups.routes.ts).
+        ...createSecretGroupRoutes(services, (key) => listed(services, providerAccounts, key)),
         set: i.set.handler(async ({ input }) => {
             noteAudit({ target: input.key });
             await services.sandboxSecrets.set(input.key, input.value);
+            // Set on the page, unless something already said how it came: a value changed later is not where it came from.
+            await noteStored(services, input.key, { about: { how: "set", at: Date.now() }, keep: "first" });
             return { ok: true } as const;
         }),
         // (2026-11-25) A keyed mark of each named value in this sandbox's own store, never the value (marks/secret-marks.ts):
@@ -154,9 +173,16 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
             if (!(await services.sandboxSecrets.remove(input.key))) {
                 throw new ORPCError("NOT_FOUND", { message: `no secret named "${input.key}"` });
             }
+            // Its group and its story go with it, so a new secret under the name starts with neither. Display only, so a
+            // note that cannot be dropped costs a warning, never the removal.
+            await services.secretNotes.remove(input.key).catch((error: Error) => {
+                services.logger.warn({ err: error }, `secrets: what was said of ${input.key} could not be dropped with it`);
+            });
             return { ok: true } as const;
         }),
         inventory: i.inventory.handler(async ({ context }) => {
+            // The groups' own facts, read beside the rest and joined last (notes/secret-groups.routes.ts).
+            const grouping = readGrouping(services);
             const [capabilities, connectors, providerEntries, uses, gates, kept, hostGuards, policies, onDevices, programGuards] = await Promise.all([
                 services.capabilities.list(),
                 contributionRegistry(services),
@@ -238,7 +264,8 @@ export const createSecretsRoutes = (services: SecretsRoutesDeps, providerAccount
             // One row per key: a name a row above already lists is the sandbox's, whatever a keyring shares under it.
             const listedKeys = new Set(ownRows.map((entry) => entry.key));
             const deviceRows = onDevices.filter((entry) => !listedKeys.has(entry.pointer.name)).map(deviceInventoryEntry);
-            return { entries: await flagTooShort(services, [...withPrograms(ownRows, programGuards), ...deviceRows].map(withUse)) };
+            const entries = await flagTooShort(services, [...withPrograms(ownRows, programGuards), ...deviceRows].map(withUse));
+            return { entries: withGrouping(entries, await grouping, capabilities) };
         }),
         reveal: i.reveal.handler(async ({ input, context }) => {
             noteAudit({ target: input.key });

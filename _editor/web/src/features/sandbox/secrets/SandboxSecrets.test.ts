@@ -5,6 +5,7 @@ import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extens
 import type { SandboxNeed } from "@intentic/sandbox-contract/schemas/sandbox-passwords";
 import type { SecretInventoryEntry, SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type SecretGroupFacts, withSecretGroups } from "@intentic/sandbox-contract/policy/secrets/secret-groups";
 import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as vueRouterOriginal from "vue-router";
@@ -23,6 +24,7 @@ jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     }),
     useSecrets: () => ({ set: { mutateAsync: jest.fn() }, remove: { mutateAsync: jest.fn() } }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
+    useSecretGroup: () => ({ setGroup: { mutateAsync: jest.fn() } }),
     useSecretPrograms: () => ({ programsFor: () => undefined, setPrograms: { mutateAsync: jest.fn() } }),
     useCredentialPolicy: () => ({ setPolicy: { mutateAsync: jest.fn() } }),
     // Nothing gated, and a reader who does not run secrets: keeps these cases about which rows show and how they're
@@ -120,9 +122,14 @@ const mount = (): HTMLElement => {
     return el;
 };
 
+// The inventory as the daemon answers it: each entry filed under its group by the daemon's own rule, over the kinds of
+// the connections the case lists.
+const grouped = (entries: readonly SecretInventoryEntry[], facts: SecretGroupFacts = {}): SecretInventoryEntry[] =>
+    withSecretGroups(entries, { kinds: new Map(capabilities.value.map((held) => [held.id, held.kind as never])), ...facts });
+
 const text = (el: HTMLElement): string => el.textContent ?? ``;
 const moreAccountsToggle = (el: HTMLElement): HTMLElement | null => {
-    const all = ([...el.querySelectorAll(`*`)] as HTMLElement[]).filter((node) => node.textContent?.includes(`more accounts`));
+    const all = ([...el.querySelectorAll(`*`)] as HTMLElement[]).filter((node) => /Show \d+ more/u.test(node.textContent ?? ``));
     // Deepest matching element renders the toggle; the click bubbles up to the Row's handler.
     return all.at(-1) ?? null;
 };
@@ -143,7 +150,7 @@ beforeEach(() => {
         capability(`komodo`, `cli`, { provider: `komodo` }),
     ];
     extensions.value = [];
-    inventory.value = [
+    inventory.value = grouped([
         entry({ key: `ROOT_PASSWORD`, kind: `env`, tooShort: [`ROOT_PASSWORD`] }),
         entry({ key: `SMTP_PASSWORD`, kind: `env` }),
         ...IDENTITIES.map(credential),
@@ -151,7 +158,7 @@ beforeEach(() => {
         credential(`discord`),
         credential(`komodo`),
         entry({ key: `claude:a1`, kind: `provider`, label: `Claude · you@example.com`, status: `connected`, revealable: false }),
-    ];
+    ]);
 });
 
 afterEach(() => {
@@ -162,12 +169,40 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`truncates capability credentials once they would bury the secrets that are work`, () => {
+it(`folds a long group to its first rows, so every group's head stays in view`, () => {
     const el = mount();
-    expect(text(el)).toContain(`Capability credentials`);
-    expect(text(el)).toContain(`Show 16 more accounts`);
+    expect(text(el)).toContain(`Accounts`);
+    expect(text(el)).toContain(`Show 13 more`);
+    expect(text(el)).toContain(`Connections`);
     expect(text(el)).toContain(`github`);
     expect(text(el)).not.toContain(`radarsuspam8`);
+});
+
+// (2026-12-16) Sections are what the secrets are for, not where they are stored: a stack's names under the stack, and one
+// API's tokens together whatever they are called.
+it(`lists secrets under the stack they are granted to and the service they go to`, () => {
+    const anthropic = (key: string): SecretInventoryEntry => entry({ key, kind: `env`, hosts: { guard: true, list: [`api.anthropic.com`], source: `owner` } });
+    inventory.value = grouped([entry({ key: `DB_URL`, kind: `env` }), entry({ key: `REDIS_URL`, kind: `env` }), anthropic(`LLM_KEY`), anthropic(`CODE_TOKEN`)], {
+        stacks: [{ stack: `shop-api`, secrets: [`DB_URL`, `REDIS_URL`] }],
+    });
+    const el = mount();
+    const heads = [...el.querySelectorAll<HTMLElement>(`[data-secret-group]`)].map((group) => group.getAttribute(`data-secret-group`));
+    expect(heads).toEqual([`#anthropic.com`, `#shop-api`]);
+    const all = text(el);
+    expect(all.indexOf(`shop-api`)).toBeLessThan(all.indexOf(`DB_URL`));
+    expect(all.indexOf(`anthropic.com`)).toBeLessThan(all.indexOf(`LLM_KEY`));
+});
+
+it(`says one group's same debt once, and opens its rows in place when pressed`, async () => {
+    inventory.value = grouped(IDENTITIES.map((id) => ({ ...credential(id), tooShort: [`${id}/password`] })));
+    const el = mount();
+    const cluster = el.querySelector<HTMLElement>(`[data-secret-cluster]`);
+    expect(cluster?.textContent).toContain(`Accounts`);
+    expect(cluster?.textContent).toContain(`16 · too short to hide from the model`);
+    expect(text(el)).not.toContain(`radarsuspam7`);
+    cluster?.click();
+    await nextTick();
+    expect(text(el)).toContain(`radarsuspam7`);
 });
 
 it(`shows every capability credential while there are few enough to read`, () => {
@@ -271,7 +306,7 @@ it(`keeps one row open at a time, so a list being scanned cannot grow under the 
 // A secret kept in a keyring on one of the owner's computers is neither the sandbox's nor a connection's: a group of its own,
 // named by the computer and the share, beside the keyrings themselves.
 it(`gathers secrets kept on the owner's computers in a group of their own, beside their keyrings`, () => {
-    inventory.value = [
+    inventory.value = grouped([
         ...inventory.value,
         entry({
             key: `VPN_PASSWORD`,
@@ -280,17 +315,16 @@ it(`gathers secrets kept on the owner's computers in a group of their own, besid
             revealable: false,
             device: { machine: `rog`, mode: `while-here`, online: true, locked: false, source: `keyring` },
         }),
-    ];
+    ]);
     keyrings.value = [
         { machine: `rog`, online: true, locked: false, shared: 1, sync: { fingerprint: `AB12 CD34`, peers: [`omen`] } },
         { machine: `omen`, online: false, shared: 0 },
     ];
     const el = mount();
     const all = text(el);
-    expect(all).toContain(`On your computers`);
-    expect(all).toContain(`VPN_PASSWORD`);
+    expect(el.querySelector(`[data-secret-group="@computers"]`)?.textContent).toContain(`VPN_PASSWORD`);
     expect(all).toContain(`rog · while you're at the computer`);
-    expect(all.indexOf(`On your computers`)).toBeLessThan(all.indexOf(`VPN_PASSWORD`));
+    expect(all.indexOf(`Computers`)).toBeLessThan(all.indexOf(`VPN_PASSWORD`));
     expect(all).toContain(`Keyrings on your computers`);
     expect(all).toContain(`Shared here: 1 · Paired with omen`);
     expect(all).toContain(`Offline`);
@@ -319,6 +353,6 @@ it(`leads Needs attention with the credentials agents asked for and still wait o
 
 it(`draws no keyring group in a sandbox no computer keeps anything for`, () => {
     const el = mount();
-    expect(text(el)).not.toContain(`On your computers`);
+    expect(el.querySelector(`[data-secret-group="@computers"]`)).toBeNull();
     expect(text(el)).not.toContain(`Keyrings on your computers`);
 });

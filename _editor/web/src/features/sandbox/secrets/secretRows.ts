@@ -6,6 +6,7 @@ import { capabilityTile } from "../../../models/capabilities/tiles";
 import { type ConnectionState, connectionFacts, connectionState } from "../../../models/capabilities/connections";
 import { t } from "@intentic/ui/i18n";
 import { keyringModeWords } from "../../capabilities/connect/secrets/keyringWords";
+import { groupLabel, groupOf } from "./groups/secretGroups";
 
 // A secret row: an inventory entry plus what the daemon can't supply (a label, a distinguishing detail, whether
 // anything is owed). `group` splits owner-set values (editable here) from connection or subscription credentials
@@ -26,6 +27,8 @@ export interface SecretRow {
     readonly detail: string;
     readonly logo?: string | undefined;
     readonly icon: string;
+    /** The service's own name where a connection's tile gives one: it names a group of that service better than its domain. */
+    readonly brand?: string | undefined;
     /** Something is owed here: a value too short to hide. */
     readonly attention: boolean;
     /** That debt in the reader's words, absent when there is none. */
@@ -106,6 +109,7 @@ const credentialRow = (entry: SecretInventoryEntry, sources: SecretSources): Sec
         detail: [named ? tile?.name : undefined, facts].filter((part) => part !== undefined && part !== ``).join(` · `),
         logo: tile?.logo,
         icon: tile?.icon ?? CREDENTIAL_GLYPH,
+        brand: tile?.name,
         attention: false,
         // A gated connection is not loaded into a turn; the note distinguishes that from a broken connection.
         ...(entry.gate === undefined ? {} : { note: needsApproval(entry.gate.approvers) }),
@@ -234,7 +238,10 @@ const rowOf = (entry: SecretInventoryEntry, sources: SecretSources): SecretRow =
     return bareRow(entry, group);
 };
 
-export const secretRow = (entry: SecretInventoryEntry, sources: SecretSources): SecretRow => withTooShort(rowOf(entry, sources));
+// The group's own name, or the reader's word for a group that has none, so the filter finds a row by its group too.
+const withGroupWords = (row: SecretRow): SecretRow => ({ ...row, haystack: `${row.haystack} ${groupLabel(groupOf(row.entry)).toLowerCase()}` });
+
+export const secretRow = (entry: SecretInventoryEntry, sources: SecretSources): SecretRow => withGroupWords(withTooShort(rowOf(entry, sources)));
 
 // Orders within a group only, never across the tab: debts first, then connections needing something, then the
 // rest by name.
@@ -244,6 +251,22 @@ const bySeverity = (left: SecretRow, right: SecretRow): number =>
 export const secretRows = (entries: readonly SecretInventoryEntry[], sources: SecretSources): SecretRow[] =>
     entries.map((entry) => secretRow(entry, sources)).toSorted(bySeverity);
 
+/** What the scope pill narrows to: everything, what has no value yet, or what holds one nobody has spent in a while. */
+export type SecretScope = `all` | `missing` | `unused`;
+
+// A month without a use is long enough for a secret to be forgotten, short enough that the ledger has seen it.
+const UNUSED_AFTER_MS = 30 * 24 * 3_600_000;
+
+/**
+ * Holds a value the agent has not spent in a month, or ever. Only rows whose uses the ledger sees: a mounted account is
+ * spent by the turn it is mounted into, which the ledger never hears of, so it would always look unused.
+ */
+export const isUnused = (row: SecretRow, now: number): boolean =>
+    row.entry.status !== `missing` &&
+    row.entry.kind !== `provider` &&
+    !row.mountedForTurn &&
+    (row.entry.lastUse === undefined || now - row.entry.lastUse.at > UNUSED_AFTER_MS);
+
 /** Everything the filter narrows by: free text over what a row shows, and the scope pill. */
-export const matchesSecret = (row: SecretRow, needle: string, missingOnly: boolean): boolean =>
-    (!missingOnly || row.entry.status === `missing`) && (needle === `` || row.haystack.includes(needle));
+export const matchesSecret = (row: SecretRow, needle: string, scope: SecretScope, now: number = Date.now()): boolean =>
+    (scope !== `missing` || row.entry.status === `missing`) && (scope !== `unused` || isUnused(row, now)) && (needle === `` || row.haystack.includes(needle));

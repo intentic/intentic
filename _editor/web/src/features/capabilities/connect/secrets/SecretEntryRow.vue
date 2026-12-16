@@ -3,11 +3,14 @@ import { BrandMark, ui, CopyButton, DisclosureRow, Notice, type NoticeModel, Sta
 import { noticeFrom } from "@intentic/ui/async";
 import { computed, ref, watch } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
+import type { SecretGroup } from "@intentic/sandbox-contract/schemas/secrets";
 import { reveal, useCredentialGates, useSecrets } from "../../../../models/capabilities/useSecrets";
 import SecretApproval from "./SecretApproval.vue";
 import SecretCredentialPolicy from "./SecretCredentialPolicy.vue";
 import SecretDevicePanel from "./SecretDevicePanel.vue";
+import SecretAboutFact from "./SecretAboutFact.vue";
 import SecretFact from "./SecretFact.vue";
+import SecretGroupFact from "./SecretGroupFact.vue";
 import SecretHostsEditor from "./SecretHostsEditor.vue";
 import SecretNewHostRule from "./SecretNewHostRule.vue";
 import SecretProgramsEditor from "./SecretProgramsEditor.vue";
@@ -27,7 +30,14 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { row, expanded } = defineProps<{ row: SecretRow; expanded: boolean }>();
+const { row, expanded, group = undefined } = defineProps<{
+    row: SecretRow;
+    expanded: boolean;
+    /** The group its section heads it under, and every group it could move to; absent where no page groups rows. */
+    group?:
+        | { readonly label: string; readonly current: SecretGroup; readonly options: readonly { readonly label: string; readonly name: string }[] }
+        | undefined;
+}>();
 const emit = defineEmits<{ "update:expanded": [expanded: boolean] }>();
 
 const { remove } = useSecrets();
@@ -251,6 +261,8 @@ const ACTION = ui.iconButton({ tone: `subtle` }, `disabled:opacity-40`);
                     <!-- A value the model reads in full, said beside the value and how to fix it. -->
                     <SecretTooShort v-if="row.tooShort" :row="row" />
                     <SecretDevicePanel v-if="onComputer" :row="row" part="about" />
+                    <SecretGroupFact v-if="group" :row="row" :group="group.current" :label="group.label" :options="group.options" />
+                    <SecretAboutFact v-if="entry.about" :about="entry.about" />
                     <!-- The use ledger's newest row: absent for a secret never yet spent. -->
                     <SecretFact v-if="lastUse" :label="t(`capabilities.secretFacts.lastUsed`)">
                         <span :class="FIXED_VALUE">

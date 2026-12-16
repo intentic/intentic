@@ -29,6 +29,11 @@ unknown name fails and lists the names that exist. In a file you write, keep the
   pipe it in, `… | secrets import NAME --stdin`, so the value passes through neither the chat nor your context. It is
   stored under a NAME nothing here holds yet and prints only the reference and the length; a name already stored is
   refused (exit 1), so this adds a credential and never replaces one. One trailing newline is dropped (`--raw` keeps it).
+- **What it is for**: `--group "<name>"` on `ask`, `generate` or `import` names the project, service or stack the owner's
+  Secrets page lists it under, beside the conversation that stored it and what `--where` and `--link` said. Without
+  one the sandbox works a group out (its stack, its hosts, its name). `secrets group NAME "<name>"` files one already
+  stored (a connection by its id), and `secrets group NAME` sends it back. A group a person picked is theirs: moving it
+  is refused. It changes nothing about where a secret may go or who releases it.
 - **A value under 12 characters** is masked in what you read only where its context names a secret (`password=…`,
   `--password …`, `NAME=…`, a URL's password); printed bare, it reaches you in full. The owner's Secrets view flags it
   and offers a random replacement for one they set. Don't print such a value; use its reference.

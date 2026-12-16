@@ -27,9 +27,24 @@ export const SecretRevealSchema = z.object({ value: z.string().describe("The val
 // a file on a server). A new name only, never one anything here holds: the agent token can add a credential and never
 // replace one, so a value the owner stored cannot be swapped under the references that read it.
 export const SECRET_IMPORT_MAX = 64_000;
+// (2026-12-16) WHAT A SECRET IS FOR: the group the Secrets page lists it under. Worked out from what the sandbox already
+// knows (policy/secrets/secret-groups.ts), unless a person or an agent named one: a name that agents mint mid-conversation can
+// never be the only thing a list of fifty is sorted by.
+export const SECRET_GROUP_MAX = 60;
+export const SecretGroupNameSchema = z
+    .string()
+    .trim()
+    .min(1)
+    .max(SECRET_GROUP_MAX)
+    .describe("A group's name, as the Secrets page lists it: a project, a service, a stack (`billing`, `Anthropic`, `intentic-platform`).");
+const groupOption = SecretGroupNameSchema.optional().describe(
+    "The group the Secrets page lists it under: the project, service or stack it belongs to. Left out, the sandbox works one out.",
+);
+
 export const SecretImportSchema = z.object({
     key: secretKey.describe("The name to store it under: one nothing here holds yet."),
     value: z.string().min(1).max(SECRET_IMPORT_MAX).describe("The value, as read from the command's input. Stored, never echoed or logged."),
+    group: groupOption,
 });
 
 // A secret nobody has to find or paste: a session key, a webhook signing secret, a database password the task sets up
@@ -52,9 +67,10 @@ export const SecretGenerateSchema = z.object({
         .enum(SECRET_FORMATS)
         .default("hex")
         .describe("How it is spelled: `hex` (0-9, a-f), `base64url` (letters, digits, - and _), or `alnum` (letters and digits only, for readers that refuse symbols)."),
+    group: groupOption,
 });
 // Replacing a value the owner set with a random one: the Secrets view's answer to a value too short to mask everywhere.
-export const SecretRegenerateSchema = SecretGenerateSchema.extend({
+export const SecretRegenerateSchema = SecretGenerateSchema.omit({ group: true }).extend({
     key: secretKey.describe("The secret you set to replace, by name. Whatever checks the old value has to be given the new one."),
     format: z.enum(SECRET_FORMATS).default("alnum").describe("How it is spelled; letters and digits unless a reader demands otherwise."),
 });
@@ -307,6 +323,40 @@ export const SandboxKeyringPairResultSchema = z.object({
     fingerprints: z.object({ a: z.string(), b: z.string() }).describe("Each keyring's sync-key fingerprint, as both prompts showed them."),
 });
 
+// Why an entry sits in its group, strongest first (policy/secrets/secret-groups.ts `secretGroups`): a person's pick, an agent's,
+// the managed stack it is granted to, a computer it belongs to, a signed-in account, the service its hosts share with
+// another entry, a name prefix it shares, and what is left: a connection, or anything else.
+export const SECRET_GROUP_REASONS = ["owner", "agent", "stack", "computers", "accounts", "service", "name", "connections", "other"] as const;
+export type SecretGroupReason = (typeof SECRET_GROUP_REASONS)[number];
+export const SecretGroupSchema = z.object({
+    key: z.string().describe("The same for every entry in the group, and for no entry outside it: what a list folds and filters on."),
+    by: z.enum(SECRET_GROUP_REASONS).describe("Why this entry is in it, which decides how the group is named when it has no name of its own."),
+    name: z
+        .string()
+        .optional()
+        .describe(
+            "Its name where the group has one of its own: the name a person or an agent gave, the stack's, the domain the service is at, the name prefix. Absent for the groups a reader's own words name (computers, accounts, connections, other).",
+        ),
+});
+export type SecretGroup = z.infer<typeof SecretGroupSchema>;
+
+// How a secret came to be here, kept by the sandbox when it was stored (never a value): the conversation that asked and
+// what it said it was for, so a list of names an agent chose can still say what each one is.
+export const SecretAboutSchema = z.object({
+    how: z.enum(["asked", "generated", "imported", "set"]).describe("Pasted into an agent's card, made by the sandbox, piped in by an agent, or set on the Secrets page."),
+    at: z.number().describe("When, in milliseconds."),
+    conversation: z.string().optional().describe("The conversation that asked for it or made it, by id. Absent for one a person set on the page."),
+    where: z.string().max(200).optional().describe("How it is used, as the agent said when it asked."),
+    link: z.string().optional().describe("Where a person gets one, as the agent said when it asked: where it is rotated, too."),
+});
+export type SecretAbout = z.infer<typeof SecretAboutSchema>;
+
+// Moving one entry to a group of its own naming, or back to the one the sandbox works out.
+export const SecretGroupSetSchema = z.object({
+    key: z.string().min(1).max(200).describe("Which entry, by its inventory key: a secret's name, or a connection's id."),
+    group: SecretGroupNameSchema.optional().describe("The group to list it under. Left out, it goes back to the group the sandbox works out."),
+});
+
 export const SecretInventoryEntrySchema = z.object({
     // Env-var key for env; `<provider>:<accountId>` for provider; capability instance id otherwise.
     key: z.string().describe("What identifies it. Unique across the whole inventory, so several accounts of one provider each get their own entry."),
@@ -383,6 +433,9 @@ export const SecretInventoryEntrySchema = z.object({
         })
         .optional()
         .describe("Where a secret held on one of your computers lives and how it is shared. Present on `device` rows only."),
+    // (2026-12-16) Worked out over the whole inventory at once (policy/secrets/secret-groups.ts), since a group of one is no group.
+    group: SecretGroupSchema.optional().describe("The group the Secrets page lists it under, and why. Absent from a sandbox older than groups."),
+    about: SecretAboutSchema.optional().describe("How it came to be here. Absent for one stored before the sandbox kept this, or by a door that says nothing."),
 });
 export type SecretInventoryEntry = z.infer<typeof SecretInventoryEntrySchema>;
 export const SecretInventorySchema = z.object({

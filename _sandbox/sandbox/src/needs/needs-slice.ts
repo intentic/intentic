@@ -53,6 +53,7 @@ import { releaseNeed } from "./kinds/release-need.js";
 import { keepOnDevice } from "./kinds/secret-keep-on.js";
 import { type GuardStart, secretNeed } from "./kinds/secret-need.js";
 import { startGuard } from "../secrets/guards/host-guards.js";
+import { noteStored } from "../secrets/notes/note-stored.js";
 import { needChannelOf, needChannelText } from "./need-channel.js";
 import { strangersOf } from "../automations/fire/wake-source.js";
 import { createNeeds, type Needs, type NeedsDeps } from "./needs.js";
@@ -147,6 +148,8 @@ const secretNeedOf = (whole: NeedsSliceDeps["whole"]) =>
         deviceHeld: async () => (await whole().deviceSecrets.listed()).map((entry) => entry.pointer.name),
         keepOn: (name, value, keepOn) => keepOnDevice(whole(), name, value, keepOn),
         startGuard: (name, hosts) => startHostGuard(whole(), name, hosts),
+        // An agent's group is its own pick: one a person made stays (secrets/notes/secret-notes.ts).
+        note: (name, about, group) => noteStored(whole(), name, { about, group: group === undefined ? undefined : { name: group, by: "agent" } }),
     });
 
 // An unreadable or unwritable guard file is answered as failed, never read as every guard off: the value is still stored,

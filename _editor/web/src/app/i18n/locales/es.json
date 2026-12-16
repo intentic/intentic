@@ -3485,6 +3485,32 @@
             "lean": "Lean",
             "instructions": "instrucciones",
             "tools": "herramientas"
+        },
+        "secretGroup": {
+            "label": "Grupo",
+            "move": "Mover a otro grupo (ahora {now})",
+            "byOwner": "Lo archivaste aquí",
+            "byAgent": "Un agente lo archivó aquí",
+            "byStack": "Concedido a este stack",
+            "byComputers": "Guardado en uno de tus ordenadores o con su nombre",
+            "byAccounts": "Una cuenta con sesión iniciada",
+            "byService": "Va al mismo servicio que otros de aquí",
+            "byName": "Comparte este prefijo de nombre",
+            "byNothing": "Nada dice todavía para qué sirve",
+            "automatic": "Automático",
+            "automaticNote": "Donde lo archiva el sandbox",
+            "newGroup": "Nuevo grupo",
+            "newGroupNote": "Un proyecto, servicio o stack",
+            "placeholder": "Nombre del grupo",
+            "couldNotMove": "No se pudo mover el secreto."
+        },
+        "secretAbout": {
+            "label": "Añadido",
+            "asked": "pedido {when}",
+            "generated": "generado {when}",
+            "imported": "importado {when}",
+            "set": "establecido {when}",
+            "getNew": "Dónde conseguir uno nuevo"
         }
     },
     "chat": {
@@ -10404,22 +10430,18 @@
             "addSecret": "Añadir un secreto",
             "generateRandom": "Generar uno aleatorio",
             "couldNotGenerate": "No se pudo generar el secreto.",
-            "capabilityCredentials": "Credenciales de capacidades",
             "keyAccountWhatUses": "Clave, cuenta o quién lo usa…",
             "keyName": "NOMBRE_CLAVE",
             "manageCapabilities": "Gestionar capacidades",
             "missing": "Falta",
             "neverShown": "Nunca se muestra",
             "readingSandboxsSecrets": "Leyendo los secretos de tu sandbox…",
-            "secrets": "Tus secretos",
             "sessionOrSigningKeys": "Claves de sesión o firma",
-            "showMoreAccounts": "Mostrar {collapsedCredentialCount} cuentas más",
             "noCredentialsYet": "Aún no hay nada en este sandbox que guarde una credencial.",
             "nothingMatchesFilter": "Nada coincide con ese filtro.",
             "nameTooLong": "Un nombre tiene como máximo {max} caracteres; este tiene {length}.",
             "nameCharacters": "Letras, dígitos y guiones bajos; no puede empezar por un dígito.",
             "nameTaken": "{name} ya existe aquí. Guardar reemplaza su valor.",
-            "onYourComputers": "En tus ordenadores",
             "openInPasswords": "Abrir en Contraseñas",
             "wantAs": "{place} como {username}",
             "wantWaiting": "Espera tu respuesta en Contraseñas en {machine} · {when}",
@@ -10428,7 +10450,11 @@
             "newHost": {
                 "note": "La lista de hosts de un secreto dice adónde puede ir libremente. En cualquier otro sitio vale esto, salvo que el secreto responda por sí mismo.",
                 "group": "Preguntar por los secretos"
-            }
+            },
+            "newSecret": "Nuevo secreto",
+            "showMore": "Mostrar {count} más",
+            "unused": "Sin usar",
+            "clusterNote": "{count} · {note}"
         },
         "sandboxSwitcher": {
             "couldntDeleteThere": "No se pudo eliminar de {machine}.",
@@ -14419,6 +14445,12 @@
         },
         "autosaveNotice": {
             "changedElsewhere": "También cambiado en otro lugar: {fields}. Se guardó tu versión."
+        },
+        "secretGroups": {
+            "computers": "Ordenadores",
+            "accounts": "Cuentas",
+            "connections": "Conexiones",
+            "other": "Otros"
         }
     },
     "settings": {

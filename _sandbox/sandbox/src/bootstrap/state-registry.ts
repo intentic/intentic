@@ -129,6 +129,7 @@ import { keyringSyncMailboxDocument } from "../secrets/device/keyring-sync.js";
 import { secretHostGuardsDocument } from "../secrets/guards/host-guards.js";
 import { secretProgramGuardsDocument } from "../secrets/guards/program-guards.js";
 import { secretMarksDocument } from "../secrets/marks/secret-marks.js";
+import { secretNotesDocument } from "../secrets/notes/secret-notes.js";
 import { sandboxSecretsDocument } from "../secrets/sandbox-secrets.js";
 import { secretUsesDocument } from "../secrets/secret-uses.js";
 import { stackGrantsDocument } from "../secrets/stack-grants/stack-grants.js";
@@ -323,6 +324,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     secretHostGuardsDocument,
     secretProgramGuardsDocument,
     secretMarksDocument,
+    secretNotesDocument,
     sandboxSecretsDocument,
     secretUsesDocument,
     stackGrantsDocument,

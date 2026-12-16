@@ -4,7 +4,7 @@ import type { ExtensionManifest } from "@intentic/extension-manifest";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { SecretInventoryEntry } from "@intentic/sandbox-contract/schemas/secrets";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { matchesSecret, type SecretSources, secretRow, secretRows } from "./secretRows";
+import { isUnused, matchesSecret, type SecretSources, secretRow, secretRows } from "./secretRows";
 
 const entry = (over: Partial<SecretInventoryEntry> & Pick<SecretInventoryEntry, `key` | `kind`>): SecretInventoryEntry => ({
     status: `set`,
@@ -94,10 +94,10 @@ it(`finds a credential by the things its row actually shows`, () => {
         extensions: [connectors],
     });
     // Matches on the brand and handle, neither of which appears in the stored key.
-    expect(matchesSecret(row, `reddit`, false)).toBe(true);
-    expect(matchesSecret(row, `u/work`, false)).toBe(true);
+    expect(matchesSecret(row, `reddit`, `all`)).toBe(true);
+    expect(matchesSecret(row, `u/work`, `all`)).toBe(true);
     // A credential's status is never `missing`; the Missing scope should exclude it.
-    expect(matchesSecret(row, ``, true)).toBe(false);
+    expect(matchesSecret(row, ``, `missing`)).toBe(false);
 });
 
 it(`says who has to approve a gated row, and does not count it as an errand`, () => {
@@ -127,10 +127,10 @@ it(`lets a real debt outrank the gate note on one row`, () => {
 
 it(`finds a gated row by the word people type and by the approver's address`, () => {
     const gated = secretRow(entry({ key: `DATABASE_URL`, kind: `env`, gate: { approvers: [`bob@corp.com`], scope: `use` } }), sources());
-    expect(matchesSecret(gated, `approval`, false)).toBe(true);
-    expect(matchesSecret(gated, `bob@corp.com`, false)).toBe(true);
+    expect(matchesSecret(gated, `approval`, `all`)).toBe(true);
+    expect(matchesSecret(gated, `bob@corp.com`, `all`)).toBe(true);
     const open = secretRow(entry({ key: `OTHER`, kind: `env` }), sources());
-    expect(matchesSecret(open, `approval`, false)).toBe(false);
+    expect(matchesSecret(open, `approval`, `all`)).toBe(false);
 });
 
 it(`offers a gate only where there is something to release, and forces conversation scope on a mounted account`, () => {
@@ -168,7 +168,7 @@ it(`puts a secret kept on one of the owner's computers in a group of its own, na
     // The sandbox's own named approver still runs first, and the owner can still type it into a window.
     expect([row.gateSubject, row.typeable]).toEqual([`VPN_PASSWORD`, true]);
     expect(row.attention).toBe(false);
-    expect(matchesSecret(row, `rog`, false)).toBe(true);
+    expect(matchesSecret(row, `rog`, `all`)).toBe(true);
 });
 
 it(`says a kept secret cannot be used only where its share makes that true`, () => {
@@ -203,9 +203,26 @@ it(`owes attention for a value too short to hide, and offers one-press replaceme
     expect(yours.attention).toBe(true);
     expect(yours.note).toBe(`too short to hide from the model`);
     expect(yours.tooShort).toEqual({ names: [`ROOT_PASSWORD`], replaceable: true });
-    expect(matchesSecret(yours, `too short`, false)).toBe(true);
+    expect(matchesSecret(yours, `too short`, `all`)).toBe(true);
     // A connection's password must match its account, so it is changed there first.
     const account = secretRow(entry({ key: `identity`, kind: `capability`, status: `connected`, tooShort: [`identity/password`] }), sources());
     expect(account.tooShort).toEqual({ names: [`identity/password`], replaceable: false });
     expect(secretRow(entry({ key: `LONG_ENOUGH`, kind: `env` }), sources()).tooShort).toBeUndefined();
+});
+
+it(`counts as unused a value nobody spent in a month, never a missing one or a mounted account's`, () => {
+    const now = 100 * 24 * 3_600_000;
+    const spent = (daysAgo: number) => ({ at: now - daysAgo * 24 * 3_600_000, lane: `shell` as const });
+    const stale = secretRow(entry({ key: `OLD`, kind: `env`, lastUse: spent(40) }), sources());
+    const fresh = secretRow(entry({ key: `NEW`, kind: `env`, lastUse: spent(2) }), sources());
+    const never = secretRow(entry({ key: `NEVER`, kind: `env` }), sources());
+    const missing = secretRow(entry({ key: `GONE`, kind: `env`, status: `missing` }), sources());
+    expect([stale, fresh, never, missing].map((row) => isUnused(row, now))).toEqual([true, false, true, false]);
+    expect(matchesSecret(stale, ``, `unused`, now)).toBe(true);
+    expect(matchesSecret(fresh, ``, `unused`, now)).toBe(false);
+});
+
+it(`finds a row by the name of its group`, () => {
+    const row = secretRow(entry({ key: `DB_URL`, kind: `env`, group: { key: `#shop-api`, by: `stack`, name: `shop-api` } }), sources());
+    expect(matchesSecret(row, `shop-api`, `all`)).toBe(true);
 });

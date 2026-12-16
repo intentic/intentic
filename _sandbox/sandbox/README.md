@@ -149,6 +149,13 @@ flowchart LR
   type-once box. Every need is kept in `keyring-needs.json` under the auth root, and a pending one turns allowed by
   itself when a later read of that computer lists an entry serving its place. `GET /secrets/wants`
   (`secrets/device/wants.routes.ts`) lists the ones still waiting, which the Secrets view draws under "Needs attention".
+- The Secrets view groups `GET /secrets/inventory` by what each entry is for: the daemon joins a `group` onto every
+  entry, worked out over the whole list by the contract's `policy/secrets/secret-groups.ts` (the demo daemon runs the
+  same function), and an `about` saying how it came to be here. `secret-notes.json` in the auth root
+  (`secrets/notes/secret-notes.ts`) keeps only what nothing else knows: a group a person picked (`POST /secrets/group`
+  from the page) or an agent named (`--group` on `secrets ask`, `generate` and `import`, or `secrets group`), which an
+  agent's call never replaces when a person made it, and the conversation, `--where` and `--link` a secret was stored
+  with. Display only: no gate, guard or grant reads it, and an unreadable file costs the page its picks, never the list.
 - Terminal capture (`secrets/device/terminal-capture.ts`, `secrets/device/prompt-capture.ts`): netd watches the sessions the person
   types into (`web-…`, never an agent's). When a password prompt is left without a newline and the pane's tty then has
   echo off, netd edits the next line as the tty does and tells this daemon `ToNode::HiddenLine` once, then drops it

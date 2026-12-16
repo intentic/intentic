@@ -3485,6 +3485,32 @@
             "lean": "Lean",
             "instructions": "instructions",
             "tools": "tools"
+        },
+        "secretGroup": {
+            "label": "Group",
+            "move": "Move to another group (now {now})",
+            "byOwner": "You filed it here",
+            "byAgent": "An agent filed it here",
+            "byStack": "Granted to this stack",
+            "byComputers": "Kept on or named after one of your computers",
+            "byAccounts": "A signed-in account",
+            "byService": "Goes to the same service as others here",
+            "byName": "Shares this name prefix",
+            "byNothing": "Nothing says what it is for yet",
+            "automatic": "Automatic",
+            "automaticNote": "Where the sandbox files it",
+            "newGroup": "New group",
+            "newGroupNote": "A project, service or stack",
+            "placeholder": "Group name",
+            "couldNotMove": "Could not move the secret."
+        },
+        "secretAbout": {
+            "label": "Added",
+            "asked": "asked for {when}",
+            "generated": "generated {when}",
+            "imported": "imported {when}",
+            "set": "set {when}",
+            "getNew": "Where to get a new one"
         }
     },
     "chat": {
@@ -10404,22 +10430,18 @@
             "addSecret": "Add a secret",
             "generateRandom": "Generate a random one",
             "couldNotGenerate": "Could not generate the secret.",
-            "capabilityCredentials": "Capability credentials",
             "keyAccountWhatUses": "Key, account or what uses it…",
             "keyName": "KEY_NAME",
             "manageCapabilities": "Manage capabilities",
             "missing": "Missing",
             "neverShown": "Never shown",
             "readingSandboxsSecrets": "Reading your sandbox's secrets…",
-            "secrets": "Your secrets",
             "sessionOrSigningKeys": "Session or signing keys",
-            "showMoreAccounts": "Show {collapsedCredentialCount} more accounts",
             "noCredentialsYet": "Nothing in this sandbox holds a credential yet.",
             "nothingMatchesFilter": "Nothing matches that filter.",
             "nameTooLong": "A name stops at {max} characters; this one is {length}.",
             "nameCharacters": "Letters, digits and underscores; must not start with a digit.",
             "nameTaken": "{name} already exists here. Saving replaces its value.",
-            "onYourComputers": "On your computers",
             "openInPasswords": "Open in Passwords",
             "wantAs": "{place} as {username}",
             "wantWaiting": "Waiting for your answer in Passwords on {machine} · {when}",
@@ -10428,7 +10450,11 @@
             "newHost": {
                 "note": "A secret's Goes to lists where it may go freely. Anywhere else follows this, unless the secret answers for itself.",
                 "group": "Asking about secrets"
-            }
+            },
+            "newSecret": "New secret",
+            "showMore": "Show {count} more",
+            "unused": "Unused",
+            "clusterNote": "{count} · {note}"
         },
         "sandboxSwitcher": {
             "couldntDeleteThere": "Couldn't delete it from {machine}.",
@@ -14419,6 +14445,12 @@
         },
         "autosaveNotice": {
             "changedElsewhere": "Also changed elsewhere: {fields}. Your version was saved."
+        },
+        "secretGroups": {
+            "computers": "Computers",
+            "accounts": "Accounts",
+            "connections": "Connections",
+            "other": "Other"
         }
     },
     "settings": {

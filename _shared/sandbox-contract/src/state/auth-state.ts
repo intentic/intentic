@@ -33,6 +33,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     { path: "privacy-shield.json", portability: "carry" },
     // The execution boundary agents run in (workload/domain/agent-domain-policy.ts).
     { path: "agent-domain.json", portability: "carry" },
+    // (2026-12-16) Not a restriction, but carried with them: the group each secret was filed under and how it came to be
+    // here (the daemon's secrets/notes/secret-notes.ts), names and words only, which the target's Secrets page reads the same.
+    { path: "secret-notes.json", portability: "carry" },
     // Who may open the sandbox's previews from outside (auth/previews/preview-guard.ts); its signing key stays on the history
     // volume and never travels.
     { path: "preview-guard.json", portability: "carry" },

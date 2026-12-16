@@ -91,15 +91,19 @@ test("secrets.inventory merges the secrets a person set, credentialed capabiliti
     const github: Capability = { id: "github", kind: "cli", config: { provider: "github", token: "gh-token" } };
     const client = clientFor(createApp(await seeded({ capabilities: memoryCapabilitiesStore([github]) })));
     const { entries } = await client.secrets.inventory();
+    // Each with the group the Secrets page lists it under (notes/secret-groups.integration.test.ts tests how it is found).
+    const other = { key: "@other", by: "other" } as const;
+    const connections = { key: "@connections", by: "connections" } as const;
     expect(entries).toEqual([
-        { key: "HOST_SSH_KEY", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true },
-        { key: "EXTRA_TOKEN", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true },
+        { key: "HOST_SSH_KEY", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true, group: other },
+        { key: "EXTRA_TOKEN", kind: "env", status: "set", storedAt: `${STATE_DIR}/secrets/auth/sandbox-secrets.json`, revealable: true, group: other },
         {
             key: "github",
             kind: "capability",
             status: "connected",
             storedAt: `${STATE_DIR}/secrets/auth/capability-secrets.json`,
             revealable: true,
+            group: connections,
         },
         {
             key: "claude:default",
@@ -108,6 +112,7 @@ test("secrets.inventory merges the secrets a person set, credentialed capabiliti
             status: "connected",
             storedAt: `${STATE_DIR}/secrets/auth/claude/default.json`,
             revealable: false,
+            group: connections,
         },
     ]);
 });
@@ -183,6 +188,7 @@ test("secrets.inventory lists what a computer's keyring shares as device rows, a
         hosts: { guard: true, list: ["vpn.example.com"], source: "keyring" },
         programs: { programs: ["FortiClient.exe"], packages: ["com.fortinet.forticlient"], anyField: false, source: "keyring" },
         lastUse: { at: 30, lane: "device", detail: "rog · FortiClient.exe" },
+        group: { key: "@computers", by: "computers" },
     });
     expect([byKey.get("KEPT_HERE")?.kind, byKey.get("KEPT_HERE")?.programs]).toEqual(["env", { programs: ["mstsc.exe"], packages: [], anyField: false, source: "owner" }]);
     expect(entries.filter((entry) => entry.key === "KEPT_HERE")).toHaveLength(1);

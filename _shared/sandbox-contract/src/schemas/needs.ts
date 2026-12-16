@@ -12,7 +12,7 @@ import { QueuedNeedSchema } from "./queued-need.js";
 import { entryId } from "./internal.js";
 import { PASS_SCOPES } from "../protocol/doors/pass-scopes.js";
 import { SECRET_HOSTS_MAX } from "../policy/secret-hosts.js";
-import { SecretHostSchema } from "./secrets.js";
+import { SecretGroupNameSchema, SecretHostSchema } from "./secrets.js";
 import { AppManagerSchema, EnvironmentNeedSchema } from "./environment.js";
 
 // A need: something an agent cannot finish its task without that only a person can provide (a connection, a secret's
@@ -93,6 +93,10 @@ export const SecretNeedSchema = z.object({
         .optional()
         .describe("Where a person gets one, shown as a link on the card."),
     hint: z.string().max(120).optional().describe("What a valid one looks like, so a wrong paste is caught by eye."),
+    // (2026-12-16) What the agent knows best at the moment it asks: what the secret is for (schemas/secrets.ts).
+    group: SecretGroupNameSchema.optional().describe(
+        "The group the Secrets page lists it under: the project, service or stack it belongs to. Left out, the sandbox works one out.",
+    ),
     replace: z.boolean().optional().describe("One is stored under this name and is being refused: the ask is for a new value in its place."),
     multiline: z
         .boolean()

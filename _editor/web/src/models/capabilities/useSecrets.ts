@@ -15,6 +15,7 @@ import { rpcKey } from "../../lib/queryKeys";
 import type { MembersRoster } from "@intentic/sandbox-contract/schemas/members";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import { useMembers } from "../../client/sandbox/useMembers";
+import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { useSandboxSession } from "../../client/session/sandboxSession";
 
@@ -111,6 +112,19 @@ export function useSecretHosts() {
         onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
     });
     return { setHosts };
+}
+
+// (2026-12-16) Which group the Secrets page lists one under: a name of the person's, or none to go back to the one the
+// sandbox works out. Display only; the inventory carries it, so an edit writes and refreshes that.
+export function useSecretGroup() {
+    const queryClient = useQueryClient();
+    const scope = useSandboxScope();
+    const setGroup = useMutation({
+        mutationFn: (input: { key: string; group?: string | undefined }) =>
+            scope.rpc.secrets.group(input.group === undefined ? { key: input.key } : { key: input.key, group: input.group }),
+        onSuccess: () => void queryClient.invalidateQueries({ queryKey: scope.key(`secrets.inventory`) }),
+    });
+    return { setGroup };
 }
 
 // Each sandbox-held secret's program guard: which windows on the owner's computers, and which phone apps, it is typed

@@ -15,6 +15,7 @@ import type { SecretUse } from "./secret-uses.js";
 import type { SecretsSlice } from "./secrets-slice.js";
 import { markerFor } from "./marks/secret-marks.js";
 import { memoryStackGrants } from "./stack-grants/stack-grants.js";
+import { memorySecretNotes } from "./notes/secret-notes.js";
 
 // The key the fake's secret marks are made under (`markerFor(SUITE_MARK_KEY)` makes the same marks).
 export const SUITE_MARK_KEY = Buffer.alloc(32, 7);
@@ -155,5 +156,7 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
         // stack-grants.integration.test.ts); marks under a fixed key, so a suite can compute the mark it expects.
         stackGrants: memoryStackGrants(),
         secretMarks: { marker: async () => markerFor(SUITE_MARK_KEY) },
+        // No group picked and nothing said of any secret until a suite writes it (the real file: secret-notes.test.ts).
+        secretNotes: memorySecretNotes(),
     } satisfies SecretsSlice;
 };

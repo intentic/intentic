@@ -17,6 +17,7 @@ import {
     type SecretHostGuard,
     SecretImportSchema,
     SecretHostGuardsSchema,
+    SecretGroupSetSchema,
     SecretHostGuardSetResultSchema,
     SecretHostGuardSetSchema,
 } from "@intentic/sandbox-contract/schemas/secrets";
@@ -606,6 +607,42 @@ describe("the asking commands speak the needs contract", () => {
         });
         expect(server.seen).toHaveLength(1);
         expect(JSON.stringify([held, unflagged, empty])).not.toContain(MOVED);
+    });
+
+    // (2026-12-16) The group the Secrets page lists a secret under, named as the agent stores it or later.
+    it("secrets ask, generate and import send the group named with --group, and leave it out when none is", async () => {
+        server.answer = (seen) =>
+            `${seen.method} ${seen.path}` === declared(["needs", "ask"], seen.body)
+                ? { status: 200, body: { state: "open", message: "Asked.", need: OPEN_NEED } }
+                : { status: 200, body: SecretGeneratedSchema.parse({ key: "ANY", length: 64, stored: "sandbox" }) };
+        await run(server.port, "secrets", ["ask", "STRIPE_KEY", "--group", " billing ", "--why", "the billing job charges cards"]);
+        await run(server.port, "secrets", ["generate", "SESSION_SECRET", "--group", "auth"]);
+        await run(server.port, "secrets", ["import", "KOMODO_DB_PASSWORD", "--stdin", "--group", "komodo"], MOVED);
+        await run(server.port, "secrets", ["generate", "WEBHOOK_SECRET", "--group", ""]);
+        expect(NeedRaiseSchema.parse(server.seen[0]?.body).ask).toEqual({ kind: "secret", name: "STRIPE_KEY", group: "billing" });
+        expect(SecretGenerateSchema.parse(server.seen[1]?.body)).toMatchObject({ key: "SESSION_SECRET", group: "auth" });
+        expect(SecretImportSchema.parse(server.seen[2]?.body)).toEqual({ key: "KOMODO_DB_PASSWORD", value: MOVED, group: "komodo" });
+        expect(server.seen[3]?.body).toEqual({ key: "WEBHOOK_SECRET" });
+    });
+
+    it("secrets group files a secret under a group, or with none sends it back, and prints the daemon's refusal", async () => {
+        server.answer = (seen) =>
+            `${seen.method} ${seen.path}` === declared(["secrets", "group"], seen.body)
+                ? { status: 200, body: { ok: true } }
+                : { status: 404, body: { message: `nothing at ${seen.method} ${seen.path}` } };
+        expect(await run(server.port, "secrets", ["group", "STRIPE_KEY", "Shop", "billing"])).toEqual({
+            code: 0,
+            stderr: "",
+            stdout: 'STRIPE_KEY is listed under "Shop billing" on the Secrets page.\n',
+        });
+        expect(await run(server.port, "secrets", ["group", "STRIPE_KEY"])).toMatchObject({
+            code: 0,
+            stdout: "STRIPE_KEY is back under the group the sandbox works out for it.\n",
+        });
+        expect(server.seen.map((seen) => SecretGroupSetSchema.parse(seen.body))).toEqual([{ key: "STRIPE_KEY", group: "Shop billing" }, { key: "STRIPE_KEY" }]);
+        const filed = 'A person filed "STRIPE_KEY" under "Billing" on the Secrets page, and only a person moves it from there. Leave it where it is.';
+        server.answer = () => ({ status: 403, body: { message: filed } });
+        expect(await run(server.port, "secrets", ["group", "STRIPE_KEY", "payments"])).toEqual({ code: 2, stderr: "", stdout: `secrets: ${filed}\n` });
     });
 
     it("secrets grant-stack asks the route the contract declares for the stack, the computer and the names, and exits 3 while unanswered", async () => {

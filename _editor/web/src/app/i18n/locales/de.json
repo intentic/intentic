@@ -3485,6 +3485,32 @@
             "lean": "Lean",
             "instructions": "Anweisungen",
             "tools": "Tools"
+        },
+        "secretGroup": {
+            "label": "Gruppe",
+            "move": "In eine andere Gruppe verschieben (jetzt {now})",
+            "byOwner": "Von dir hier einsortiert",
+            "byAgent": "Von einem Agenten hier einsortiert",
+            "byStack": "Diesem Stack freigegeben",
+            "byComputers": "Auf einem deiner Computer gespeichert oder nach ihm benannt",
+            "byAccounts": "Ein angemeldetes Konto",
+            "byService": "Geht an denselben Dienst wie andere hier",
+            "byName": "Teilt dieses Namenspräfix",
+            "byNothing": "Noch sagt nichts, wofür es ist",
+            "automatic": "Automatisch",
+            "automaticNote": "Wo die Sandbox es einsortiert",
+            "newGroup": "Neue Gruppe",
+            "newGroupNote": "Ein Projekt, ein Dienst oder ein Stack",
+            "placeholder": "Gruppenname",
+            "couldNotMove": "Das Secret konnte nicht verschoben werden."
+        },
+        "secretAbout": {
+            "label": "Hinzugefügt",
+            "asked": "angefragt {when}",
+            "generated": "erzeugt {when}",
+            "imported": "importiert {when}",
+            "set": "gesetzt {when}",
+            "getNew": "Wo man ein neues bekommt"
         }
     },
     "chat": {
@@ -10404,22 +10430,18 @@
             "addSecret": "Ein Geheimnis hinzufügen",
             "generateRandom": "Zufällig erzeugen",
             "couldNotGenerate": "Das Secret konnte nicht erzeugt werden.",
-            "capabilityCredentials": "Zugangsdaten für Fähigkeiten",
             "keyAccountWhatUses": "Schlüssel, Konto oder wer es benutzt…",
             "keyName": "SCHLÜSSEL_NAME",
             "manageCapabilities": "Fähigkeiten verwalten",
             "missing": "Fehlt",
             "neverShown": "Nie angezeigt",
             "readingSandboxsSecrets": "Die Geheimnisse Ihrer Sandbox werden gelesen…",
-            "secrets": "Ihre Geheimnisse",
             "sessionOrSigningKeys": "Sitzungs- oder Signaturschlüssel",
-            "showMoreAccounts": "{collapsedCredentialCount} weitere Konten zeigen",
             "noCredentialsYet": "Noch hält nichts in dieser Sandbox Anmeldedaten.",
             "nothingMatchesFilter": "Nichts passt zu diesem Filter.",
             "nameTooLong": "Ein Name endet nach {max} Zeichen; dieser hat {length}.",
             "nameCharacters": "Buchstaben, Ziffern und Unterstriche; darf nicht mit einer Ziffer beginnen.",
             "nameTaken": "{name} gibt es hier schon. Speichern ersetzt seinen Wert.",
-            "onYourComputers": "Auf deinen Computern",
             "openInPasswords": "In Passwörter öffnen",
             "wantAs": "{place} als {username}",
             "wantWaiting": "Wartet in Passwörter auf {machine} auf deine Antwort · {when}",
@@ -10428,7 +10450,11 @@
             "newHost": {
                 "note": "Die Hostliste eines Geheimnisses sagt, wohin es frei darf. Überall sonst gilt dies hier, außer das Geheimnis antwortet selbst.",
                 "group": "Nachfragen bei Geheimnissen"
-            }
+            },
+            "newSecret": "Neues Secret",
+            "showMore": "{count} weitere anzeigen",
+            "unused": "Ungenutzt",
+            "clusterNote": "{count} · {note}"
         },
         "sandboxSwitcher": {
             "couldntDeleteThere": "Sie ließ sich auf {machine} nicht löschen.",
@@ -14419,6 +14445,12 @@
         },
         "autosaveNotice": {
             "changedElsewhere": "Auch anderswo geändert: {fields}. Ihre Fassung wurde gespeichert."
+        },
+        "secretGroups": {
+            "computers": "Computer",
+            "accounts": "Konten",
+            "connections": "Verbindungen",
+            "other": "Sonstiges"
         }
     },
     "settings": {

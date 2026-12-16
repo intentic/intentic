@@ -44,6 +44,7 @@ import { fileSandboxSecrets, notifyingSandboxSecrets, type SandboxSecrets, sandb
 import { fileSecretUses, secretUsesDocument, type SecretUsesStore } from "./secret-uses.js";
 import { fileSecretMarks, type SecretMarks, secretMarksDocument } from "./marks/secret-marks.js";
 import { fileStackGrants, stackGrantsDocument, type StackGrantsStore } from "./stack-grants/stack-grants.js";
+import { fileSecretNotes, secretNotesDocument, type SecretNotesStore } from "./notes/secret-notes.js";
 
 // Secret references, their uses, the named-approver gates on spending them, and the hosts each may be sent to.
 export interface SecretsSlice {
@@ -72,6 +73,9 @@ export interface SecretsSlice {
     // (hosts/stacks/managed-deploy.ts), both in the auth root.
     readonly stackGrants: StackGrantsStore;
     readonly secretMarks: SecretMarks;
+    // (2026-12-16) The group a person or an agent filed each inventory entry under, and how each came to be here
+    // (notes/secret-notes.ts): what the Secrets page groups by beside what the sandbox works out itself.
+    readonly secretNotes: SecretNotesStore;
     // A secret was stored or removed here, by any door: open needs check now (2026-10-20). Answers the unsubscribe.
     readonly onSecretsChanged: (listener: () => void) => () => void;
     readonly secretsChanged: () => void;
@@ -302,6 +306,7 @@ export const createSecretsSlice = ({
         sandboxSecrets,
         stackGrants: fileStackGrants(join(authRoot, stackGrantsDocument.path)),
         secretMarks: fileSecretMarks(join(authRoot, secretMarksDocument.path)),
+        secretNotes: fileSecretNotes(join(authRoot, secretNotesDocument.path)),
         onSecretsChanged: (listener) => {
             secretsListeners.add(listener);
             return () => void secretsListeners.delete(listener);

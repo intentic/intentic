@@ -7,23 +7,26 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
+import type { SecretScope } from "./secretRows";
 
 const { filter, counts = undefined, adding = false } = defineProps<{
     /** Whether the filter is offered: while the inventory is read, and once it is long enough to need one. */
     filter: boolean;
     /** The scope's counts, once the inventory has answered. */
-    counts?: { readonly all: number; readonly missing: number };
+    counts?: { readonly all: number; readonly missing: number; readonly unused: number };
     /** A new secret is being named, so Add is held. */
     adding?: boolean;
 }>();
 const query = defineModel<string>("query", { required: true });
-const scope = defineModel<`all` | `missing`>("scope", { required: true });
+const scope = defineModel<SecretScope>("scope", { required: true });
 const emit = defineEmits<{ add: [] }>();
 
 const t = useT();
 const scopeOptions = computed(() => [
     { label: t(`sandbox.words.all`), value: `all` as const, badge: counts?.all },
     { label: t(`sandbox.sandboxSecrets.missing`), value: `missing` as const, badge: counts?.missing },
+    // Holding a value nobody has spent in a month: what a tidy-up starts from.
+    { label: t(`sandbox.sandboxSecrets.unused`), value: `unused` as const, badge: counts?.unused },
 ]);
 </script>
 

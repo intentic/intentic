@@ -11,6 +11,7 @@ import {
     SecretKeyParamSchema,
     SecretGeneratedSchema,
     SecretGenerateSchema,
+    SecretGroupSetSchema,
     SecretImportSchema,
     SecretMarksRequestSchema,
     SecretMarksResponseSchema,
@@ -120,6 +121,19 @@ export const secretsContract = {
         // Removing a stored value is the owner's, never a panel process's.
         .meta({ panel: false })
         .input(SecretKeyParamSchema)
+        .output(OkSchema),
+    // (2026-12-16) Which group the Secrets page lists one under (policy/secrets/secret-groups.ts). The owner's pick, from the page;
+    // on the agent token too (`secrets group`), where it never overrides a pick a person made.
+    group: secretRoute
+        .route({
+            method: "POST",
+            path: "/secrets/group",
+            summary: "List a secret under a group",
+            description:
+                "Files one entry of the inventory (a secret, a connection's credential, a computer's keyring entry) under a group of your naming on the Secrets page, or, with no group, back under the one the sandbox works out. Display only: it changes nothing about where the secret may go or who releases it. An agent's call never replaces a group a person picked.",
+        })
+        .meta({ agent: true })
+        .input(SecretGroupSetSchema)
         .output(OkSchema),
     inventory: secretRoute
         .route({

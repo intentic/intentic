@@ -3485,6 +3485,32 @@
             "lean": "Lean",
             "instructions": "instructions",
             "tools": "outils"
+        },
+        "secretGroup": {
+            "label": "Groupe",
+            "move": "Déplacer vers un autre groupe (actuellement {now})",
+            "byOwner": "Classé ici par vous",
+            "byAgent": "Classé ici par un agent",
+            "byStack": "Accordé à cette stack",
+            "byComputers": "Conservé sur l'un de vos ordinateurs ou nommé d'après lui",
+            "byAccounts": "Un compte connecté",
+            "byService": "Va vers le même service que d'autres ici",
+            "byName": "Partage ce préfixe de nom",
+            "byNothing": "Rien ne dit encore à quoi il sert",
+            "automatic": "Automatique",
+            "automaticNote": "Là où la sandbox le classe",
+            "newGroup": "Nouveau groupe",
+            "newGroupNote": "Un projet, un service ou une stack",
+            "placeholder": "Nom du groupe",
+            "couldNotMove": "Impossible de déplacer le secret."
+        },
+        "secretAbout": {
+            "label": "Ajouté",
+            "asked": "demandé {when}",
+            "generated": "généré {when}",
+            "imported": "importé {when}",
+            "set": "défini {when}",
+            "getNew": "Où en obtenir un nouveau"
         }
     },
     "chat": {
@@ -10404,22 +10430,18 @@
             "addSecret": "Ajouter un secret",
             "generateRandom": "Générer une valeur aléatoire",
             "couldNotGenerate": "Impossible de générer le secret.",
-            "capabilityCredentials": "Identifiants des capacités",
             "keyAccountWhatUses": "Clé, compte, ou ce qui l'utilise…",
             "keyName": "NOM_DE_CLE",
             "manageCapabilities": "Gérer les capacités",
             "missing": "Manquant",
             "neverShown": "Jamais affiché",
             "readingSandboxsSecrets": "Lecture des secrets de votre sandbox…",
-            "secrets": "Vos secrets",
             "sessionOrSigningKeys": "Clés de session ou de signature",
-            "showMoreAccounts": "Afficher {collapsedCredentialCount} comptes de plus",
             "noCredentialsYet": "Rien dans ce sandbox ne possède encore d'identifiants.",
             "nothingMatchesFilter": "Rien ne correspond à ce filtre.",
             "nameTooLong": "Un nom est limité à {max} caractères ; celui-ci en a {length}.",
             "nameCharacters": "Lettres, chiffres et tirets bas ; ne doit pas commencer par un chiffre.",
             "nameTaken": "{name} existe déjà ici. Enregistrer remplace sa valeur.",
-            "onYourComputers": "Sur tes ordinateurs",
             "openInPasswords": "Ouvrir dans Mots de passe",
             "wantAs": "{place} en tant que {username}",
             "wantWaiting": "Attend ta réponse dans Mots de passe sur {machine} · {when}",
@@ -10428,7 +10450,11 @@
             "newHost": {
                 "note": "La liste d'hôtes d'un secret dit où il peut aller librement. Ailleurs, c'est ceci qui vaut, sauf si le secret répond pour lui-même.",
                 "group": "Demander pour les secrets"
-            }
+            },
+            "newSecret": "Nouveau secret",
+            "showMore": "Afficher {count} de plus",
+            "unused": "Inutilisés",
+            "clusterNote": "{count} · {note}"
         },
         "sandboxSwitcher": {
             "couldntDeleteThere": "Impossible de le supprimer de {machine}.",
@@ -14419,6 +14445,12 @@
         },
         "autosaveNotice": {
             "changedElsewhere": "Modifié aussi ailleurs : {fields}. Votre version a été enregistrée."
+        },
+        "secretGroups": {
+            "computers": "Ordinateurs",
+            "accounts": "Comptes",
+            "connections": "Connexions",
+            "other": "Autres"
         }
     },
     "settings": {

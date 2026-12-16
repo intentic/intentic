@@ -1,4 +1,6 @@
 import type { Need, NeedAsk, NeedSubject, SecretNeed } from "@intentic/sandbox-contract/schemas/needs";
+import type { SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
+import { opt } from "../../opt.js";
 import type { NamedSecret } from "../../secrets/secret-registry.js";
 import type { AskContext, Met, NeedKindHandler, Resolved, SecretGiven, SecretKeepOn } from "../need-kinds.js";
 
@@ -19,6 +21,9 @@ export interface SecretNeedDeps {
     // Starts a secret's host guard on with the hosts a person kept on the card, only where no guard is on yet: a guard
     // somebody already set is theirs, and is never narrowed or widened from a card. Answers what became of it.
     readonly startGuard?: (name: string, hosts: readonly string[]) => Promise<GuardStart>;
+    // (2026-12-16) Notes how a value a person gave came to be here, and the group the agent named for it when it asked
+    // (secrets/notes/secret-notes.ts), never over a group a person picked. Never throws: the value is stored by then.
+    readonly note?: (name: string, about: SecretAbout, group: string | undefined) => Promise<void>;
 }
 
 // A guard started with the person's hosts; one already on, left as it was; or the guard file could not be written.
@@ -90,6 +95,9 @@ export const secretNeed = (deps: SecretNeedDeps): NeedKindHandler & { readonly p
         if (ask.multiline === true) {
             subject.multiline = true;
         }
+        if (ask.group !== undefined) {
+            subject.group = ask.group;
+        }
         if (ask.hosts !== undefined && ask.hosts.length > 0) {
             subject.hosts = [...new Set(ask.hosts)];
         }
@@ -97,6 +105,13 @@ export const secretNeed = (deps: SecretNeedDeps): NeedKindHandler & { readonly p
     };
 
     const subjectOf = (need: Need): SecretNeed | undefined => (need.subject.kind === "secret" ? need.subject : undefined);
+    // Who asked for it and what they said it was for, kept once a person has given it, wherever it went.
+    const noteAsked = async (need: Need, subject: SecretNeed): Promise<void> =>
+        deps.note?.(
+            subject.name,
+            { how: "asked", at: Date.now(), conversation: need.conversationId, ...opt("where", subject.where), ...opt("link", subject.link) },
+            subject.group,
+        );
 
     return {
         resolve,
@@ -133,13 +148,16 @@ export const secretNeed = (deps: SecretNeedDeps): NeedKindHandler & { readonly p
                 if (deps.keepOn === undefined) {
                     throw new Error("This sandbox cannot send a value to a computer's keyring.");
                 }
-                return keptOnWords(subject, keepOn, (await deps.keepOn(subject.name, value, keepOn)).pending);
+                const { pending } = await deps.keepOn(subject.name, value, keepOn);
+                await noteAsked(need, subject);
+                return keptOnWords(subject, keepOn, pending);
             }
             // Only hosts the agent proposed: the card offers those, and a person keeps or drops them, never adds one.
             const hosts = [...new Set(given.hosts ?? [])].filter((host) => subject.hosts?.includes(host) === true);
             // Before the value is stored, so its first use already meets the guard.
             const start = hosts.length === 0 || deps.startGuard === undefined ? undefined : await deps.startGuard(subject.name, hosts);
             await deps.keep(subject.name, value);
+            await noteAsked(need, subject);
             const kept = `${subject.name} is stored${subject.replace === true ? ", in place of the value that was refused" : ""}.`;
             return { result: start === undefined ? kept : `${kept}${guardWords(subject, hosts, start)}`, use: useOf(subject.name, undefined, subject.multiline === true) };
         },

@@ -7,9 +7,12 @@ import type { CredentialGate,
     SecretHostGuard,
     SecretInventoryEntry,
     SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
-import { SECRET_MASK_MIN } from "@intentic/sandbox-contract/schemas/secrets";
+import { SECRET_MASK_MIN, type SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
+import { type SecretGroupPick, withSecretGroups } from "@intentic/sandbox-contract/policy/secrets/secret-groups";
 import { STATE_DIR } from "@intentic/constants";
 
+import { demoCapabilities } from "../../fixture/sandbox";
+import { FEATURED_AGENT_ID } from "../../fixture/fleet";
 import { demoWants } from "./wants";
 
 type BrokerRule = CredentialPolicy[`rules`][number];
@@ -34,12 +37,37 @@ const values = new Map<string, string>([
     [`sentry`, `sntrys_demo`],
     [`discord`, `MTA5.demo.token`],
     [`stripe`, `sk_live_demo`],
+    // (2026-12-16) Enough to group the way a sandbox in use groups (policy/secrets/secret-groups.ts): one stack's names, one API's
+    // tokens under two spellings, a password named after a computer, three signed-in accounts owing one thing.
+    [`ANTHROPIC_API_KEY`, `sk-ant-api03-demo-4f0c2e9b7a1d`],
+    [`CLAUDE_CODE_OAUTH_TOKEN`, `sk-ant-oat01-demo-9c1f7e2a4b6d`],
+    [`GH_RELEASE_TOKEN`, `${"ghp_"}demoRelease7Yx2Qv9Lm4`],
+    [`SHOP_REDIS_URL`, `redis://:demo-pass@cache.internal:6379/0`],
+    [`SHOP_MAIL_API_KEY`, `re_demo_5f2d8c1a9b7e4f60`],
+    [`BUILD_BOX_ROOT_PASSWORD`, `build box root password`],
+    [`ANDROID_KEYSTORE_PASSWORD`, `keystore-demo-0f1a3c5e`],
+    [`brand`, `hunter22`],
+    [`x-brand`, `acme1234`],
+    [`reddit`, `r3ddit!`],
+    [`ops-box`, `-----BEGIN OPENSSH PRIVATE KEY-----demo`],
 ]);
+
+// The shop's API, deployed by the Deployments extension: the names its grant lets it receive.
+const stackGrants = [
+    { stack: `shop-api`, secrets: [`DATABASE_URL`, `SENTRY_DSN`, `STRIPE_WEBHOOK_SECRET`, `SESSION_SECRET`, `SHOP_REDIS_URL`, `SHOP_MAIL_API_KEY`] },
+];
+// Groups the visitor picked with Move to…, for this page load.
+const picks = new Map<string, SecretGroupPick>();
+// How a few of them came to be here: one an agent asked for on a card, one it generated.
+const abouts = new Map<string, SecretAbout>();
 
 const gates: CredentialGate[] = [{ subject: `VPN_PASSWORD`, kind: `secret`, approvers: [`ada@acme.dev`, `jo@acme.dev`], scope: `use` }];
 
 const hosts = new Map<string, SecretHostGuard>([
     [`STRIPE_WEBHOOK_SECRET`, { subject: `STRIPE_WEBHOOK_SECRET`, kind: `secret`, guard: true, hosts: [`api.stripe.com`], source: `owner` }],
+    [`ANTHROPIC_API_KEY`, { subject: `ANTHROPIC_API_KEY`, kind: `secret`, guard: true, hosts: [`api.anthropic.com`], source: `owner` }],
+    [`CLAUDE_CODE_OAUTH_TOKEN`, { subject: `CLAUDE_CODE_OAUTH_TOKEN`, kind: `secret`, guard: true, hosts: [`api.anthropic.com`], source: `owner` }],
+    [`GH_RELEASE_TOKEN`, { subject: `GH_RELEASE_TOKEN`, kind: `secret`, guard: true, hosts: [`api.github.com`, `uploads.github.com`], source: `owner` }],
     [`github`, { subject: `github`, kind: `capability`, guard: true, hosts: [`api.github.com`, `*.githubusercontent.com`], source: `connector` }],
 ]);
 
@@ -124,7 +152,7 @@ const joined = (entry: SecretInventoryEntry): SecretInventoryEntry => {
 const OWN_STORE = `${STATE_DIR}/secrets/auth/sandbox-secrets.json`;
 
 const base = (now: number): SecretInventoryEntry[] => [
-    ...[...new Set([`github`, `postgres`, `sentry`, `discord`, `stripe`, ...addedConnections])].map((key) => {
+    ...[...new Set([`github`, `postgres`, `sentry`, `discord`, `stripe`, `brand`, `x-brand`, `reddit`, `ops-box`, ...addedConnections])].map((key) => {
         const entry: SecretInventoryEntry = {
             key,
             kind: `capability`,
@@ -169,6 +197,17 @@ const base = (now: number): SecretInventoryEntry[] => [
     },
     { key: `ROUTER_PASSWORD`, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true },
     { key: `SESSION_SECRET`, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true },
+    ...[`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `SHOP_REDIS_URL`, `SHOP_MAIL_API_KEY`, `BUILD_BOX_ROOT_PASSWORD`, `ANDROID_KEYSTORE_PASSWORD`].map(
+        (key): SecretInventoryEntry => ({ key, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true }),
+    ),
+    {
+        key: `GH_RELEASE_TOKEN`,
+        kind: `env`,
+        status: `set`,
+        storedAt: OWN_STORE,
+        revealable: true,
+        lastUse: { at: now - 3 * HOUR, lane: `gateway`, detail: `uploads.github.com` },
+    },
     ...[...addedKeys].map((key): SecretInventoryEntry => ({ key, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true })),
     {
         key: `BANK_PIN`,
@@ -185,11 +224,39 @@ const base = (now: number): SecretInventoryEntry[] => [
 /** The secrets inventory: the connections' own credentials, the values the owner keeps, one the sandbox made and one kept
  *  in a computer's keyring, each with its rules joined on, so the Secrets page and the person dialog's reach both read as
  *  a working sandbox's. */
-const demoSecretInventory = (now: number = Date.now()): SecretInventoryEntry[] =>
-    base(now)
+const demoSecretInventory = (now: number = Date.now()): SecretInventoryEntry[] => {
+    const entries = base(now)
         .filter((entry) => !removed.has(entry.key))
         .map((entry) => (values.has(entry.key) || entry.kind === `device` ? joined(entry) : { ...joined(entry), status: `missing` as const }))
-        .map(withTooShort);
+        .map(withTooShort)
+        .map((entry) => withAbout(entry, now));
+    // Grouped by the daemon's own rule over the same facts it reads: the stack grants, the picks, the paired computers.
+    const capabilities = demoCapabilities();
+    return withSecretGroups(entries, {
+        picks,
+        stacks: stackGrants,
+        computers: capabilities.filter((capability) => capability.kind === `device`).map((capability) => capability.id),
+        kinds: new Map(capabilities.map((capability) => [capability.id, capability.kind])),
+    });
+};
+
+// The two the fixture tells the story of, then whatever the visitor stored this page load.
+const withAbout = (entry: SecretInventoryEntry, now: number): SecretInventoryEntry => {
+    const about =
+        abouts.get(entry.key) ??
+        (entry.key === `ANTHROPIC_API_KEY`
+            ? {
+                  how: `asked` as const,
+                  at: now - 6 * 24 * HOUR,
+                  conversation: FEATURED_AGENT_ID,
+                  where: `x-api-key header of the eval runner's requests`,
+                  link: `https://console.anthropic.com/settings/keys`,
+              }
+            : entry.key === `SESSION_SECRET`
+              ? { how: `generated` as const, at: now - 30 * 24 * HOUR, conversation: FEATURED_AGENT_ID }
+              : undefined);
+    return about === undefined ? entry : { ...entry, about };
+};
 
 // The daemon's masking floor (SECRET_MASK_MIN): a shorter value is named on its row, a connection's under its field.
 const withTooShort = (entry: SecretInventoryEntry): SecretInventoryEntry => {
@@ -233,6 +300,7 @@ export const secretDoors = {
         values.set(key, value);
         removed.delete(key);
         addedKeys.add(key);
+        abouts.set(key, { how: `generated`, at: Date.now() });
         return { key, length: value.length, stored: `sandbox` };
     },
     // Only a value a person set: a connection's password changes on its site.
@@ -254,6 +322,7 @@ export const secretDoors = {
     set: ({ key, value }: { readonly key: string; readonly value: string }) => {
         if (!base(Date.now()).some((entry) => entry.key === key)) {
             addedKeys.add(key);
+            abouts.set(key, { how: `set`, at: Date.now() });
         }
         values.set(key, value);
         removed.delete(key);
@@ -262,6 +331,20 @@ export const secretDoors = {
     remove: ({ key }: { readonly key: string }) => {
         values.delete(key);
         removed.add(key);
+        picks.delete(key);
+        abouts.delete(key);
+        return { ok: true as const };
+    },
+    // The visitor's Move to…: a group of their naming, or none to go back to the one worked out.
+    group: ({ key, group }: { readonly key: string; readonly group?: string | undefined }) => {
+        if (!demoSecretInventory().some((entry) => entry.key === key)) {
+            refuse(`Nothing here is called ${key}.`, 404);
+        }
+        if (group === undefined) {
+            picks.delete(key);
+        } else {
+            picks.set(key, { name: group, by: `owner` });
+        }
         return { ok: true as const };
     },
     gates: () => ({ gates }),

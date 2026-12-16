@@ -1,6 +1,7 @@
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
 import type { TurnStanding } from "../../conversations/actor/turn-standing.js";
+import type { SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
 import type { NamedSecret } from "../../secrets/secret-registry.js";
 import { secretNeed } from "./secret-need.js";
 
@@ -176,5 +177,58 @@ describe("secret need", () => {
     it("counts a name a computer's keyring shares as stored, so an ask for it is met, not raised", async () => {
         const kind = secretNeed({ registry: async () => [], keep: async () => {}, deviceHeld: async () => ["VPN_PASSWORD"] });
         expect(await kind.resolve({ kind: "secret", name: "VPN_PASSWORD" }, context)).toMatchObject({ kind: "met" });
+    });
+    // (2026-12-16) What the Secrets page says of it later: who asked, what they said it was for, and the group they named.
+    describe("what is noted of a value a person gave", () => {
+        const noting = () => {
+            const notes: { name: string; about: SecretAbout; group: string | undefined }[] = [];
+            const order: string[] = [];
+            const kind = secretNeed({
+                registry: async () => [],
+                keep: async (name) => void order.push(`kept ${name}`),
+                keepOn: async (name) => {
+                    order.push(`sent ${name}`);
+                    return { pending: false };
+                },
+                note: async (name, about, group) => {
+                    order.push(`noted ${name}`);
+                    notes.push({ name, about, group });
+                },
+            });
+            return { kind, notes, order };
+        };
+        const asked = {
+            kind: "secret",
+            name: "STRIPE_KEY",
+            where: "the Authorization header",
+            link: "https://dashboard.stripe.com/apikeys",
+            group: "billing",
+        } as const;
+
+        it("carries the group the agent named onto the card", async () => {
+            const { kind } = noting();
+            expect(await kind.resolve(asked, context)).toMatchObject({ kind: "raise", subject: { name: "STRIPE_KEY", group: "billing" } });
+        });
+
+        it("notes the conversation that asked, its words and its group once the value is stored, never the value", async () => {
+            const { kind, notes, order } = noting();
+            await kind.provide(needOf(asked), "sk_live_never_shown");
+            expect(order).toEqual(["kept STRIPE_KEY", "noted STRIPE_KEY"]);
+            expect(notes).toEqual([
+                {
+                    name: "STRIPE_KEY",
+                    about: { how: "asked", at: expect.any(Number), conversation: "conv-1", where: "the Authorization header", link: "https://dashboard.stripe.com/apikeys" },
+                    group: "billing",
+                },
+            ]);
+            expect(JSON.stringify(notes)).not.toContain("sk_live_never_shown");
+        });
+
+        it("notes one kept on a computer too, under the name its keyring shares it by, and one asked with no group as none", async () => {
+            const { kind, notes, order } = noting();
+            await kind.provide(needOf({ kind: "secret", name: "VPN_PASSWORD" }), "vpn-value", { keepOn: { device: "rog", mode: "each-use" } });
+            expect(order).toEqual(["sent VPN_PASSWORD", "noted VPN_PASSWORD"]);
+            expect(notes).toEqual([{ name: "VPN_PASSWORD", about: { how: "asked", at: expect.any(Number), conversation: "conv-1" }, group: undefined }]);
+        });
     });
 });

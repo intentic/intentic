@@ -3485,6 +3485,32 @@
             "lean": "Lean",
             "instructions": "instrukcje",
             "tools": "narzędzia"
+        },
+        "secretGroup": {
+            "label": "Grupa",
+            "move": "Przenieś do innej grupy (teraz {now})",
+            "byOwner": "Umieszczony tu przez ciebie",
+            "byAgent": "Umieszczony tu przez agenta",
+            "byStack": "Przyznany temu stackowi",
+            "byComputers": "Trzymany na jednym z twoich komputerów lub nazwany od niego",
+            "byAccounts": "Zalogowane konto",
+            "byService": "Trafia do tej samej usługi co inne tutaj",
+            "byName": "Ma ten sam przedrostek nazwy",
+            "byNothing": "Nic jeszcze nie mówi, do czego służy",
+            "automatic": "Automatycznie",
+            "automaticNote": "Tam, gdzie umieszcza go sandbox",
+            "newGroup": "Nowa grupa",
+            "newGroupNote": "Projekt, usługa albo stack",
+            "placeholder": "Nazwa grupy",
+            "couldNotMove": "Nie udało się przenieść sekretu."
+        },
+        "secretAbout": {
+            "label": "Dodany",
+            "asked": "poproszono o niego {when}",
+            "generated": "wygenerowany {when}",
+            "imported": "zaimportowany {when}",
+            "set": "ustawiony {when}",
+            "getNew": "Gdzie zdobyć nowy"
         }
     },
     "chat": {
@@ -9605,22 +9631,18 @@
             "addSecret": "Dodaj sekret",
             "generateRandom": "Wygeneruj losowy",
             "couldNotGenerate": "Nie udało się wygenerować sekretu.",
-            "capabilityCredentials": "Poświadczenia możliwości",
             "keyAccountWhatUses": "Klucz, konto albo to, co go używa…",
             "keyName": "NAZWA_KLUCZA",
             "manageCapabilities": "Zarządzaj możliwościami",
             "missing": "Brakuje",
             "neverShown": "Nigdy niepokazywany",
             "readingSandboxsSecrets": "Odczytywanie sekretów Twojego sandboxa…",
-            "secrets": "Twoje sekrety",
             "sessionOrSigningKeys": "Klucze sesji lub podpisu",
-            "showMoreAccounts": "Pokaż więcej kont ({collapsedCredentialCount})",
             "noCredentialsYet": "Nic w tym sandboxie nie przechowuje jeszcze żadnych danych uwierzytelniających.",
             "nothingMatchesFilter": "Nic nie pasuje do tego filtra.",
             "nameTooLong": "Limit znaków dla nazwy to {max}, a ta ma {length}.",
             "nameCharacters": "Litery, cyfry i podkreślenia; nie może zaczynać się od cyfry.",
             "nameTaken": "{name} już tu istnieje. Zapisanie zastąpi jego wartość.",
-            "onYourComputers": "Na twoich komputerach",
             "openInPasswords": "Otwórz w Hasłach",
             "wantAs": "{place} jako {username}",
             "wantWaiting": "Czeka na twoją odpowiedź w Hasłach na {machine} · {when}",
@@ -9629,7 +9651,11 @@
             "newHost": {
                 "note": "Lista hostów sekretu mówi, dokąd może trafiać swobodnie. Gdzie indziej obowiązuje to tutaj, chyba że sekret odpowiada po swojemu.",
                 "group": "Pytanie o sekrety"
-            }
+            },
+            "newSecret": "Nowy sekret",
+            "showMore": "Pokaż jeszcze {count}",
+            "unused": "Nieużywane",
+            "clusterNote": "{count} · {note}"
         },
         "sandboxStorageCard": {
             "historyLow": "Na dysku historii pozostało {free} wolnego miejsca, poniżej progu {floor} wymaganego dla nowych rozmów. Zwolnij tutaj miejsce, a następnie wyślij ponownie.",
@@ -13695,6 +13721,12 @@
         },
         "autosaveNotice": {
             "changedElsewhere": "Zmienione też gdzie indziej: {fields}. Zapisano twoją wersję."
+        },
+        "secretGroups": {
+            "computers": "Komputery",
+            "accounts": "Konta",
+            "connections": "Połączenia",
+            "other": "Inne"
         }
     },
     "settings": {
