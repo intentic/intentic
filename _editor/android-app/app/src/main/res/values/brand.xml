@@ -3,6 +3,4 @@
     <!-- The product's name is the same word in every language, so it is the one string written here rather than
          generated from the web's catalogs (strings.xml). -->
     <string name="app_name" translatable="false">intentic</string>
-    <!-- The launcher icon's ground, white like the store listing store-icon-512.png sits on. -->
-    <color name="launcher_background">#FFFFFFFF</color>
 </resources>

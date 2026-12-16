@@ -268,8 +268,8 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   documented there.
   `scripts/strings.mjs` copies the catalog keys `strings.keys` lists into `strings.xml` in all five
   languages, and those `../mobile-core/words.keys` lists into the core's `catalog.rs` for the rows it words itself.
-  `scripts/glyphs.mjs` draws the icons rows use. The outputs are committed. CI fails when they are stale, and rerunning
-  the script is the fix.
+  `scripts/glyphs.mjs` draws the icons rows use, and `scripts/icons.mjs` the launcher's. The outputs are committed. CI
+  fails when they are stale, and rerunning the script is the fix.
 - **Placeholders are numbered in English's order.** `{name}` becomes `%1$s`, `%2$s`… in the order the names first
   appear in the English message, so a call passes the same arguments whichever order a translation uses. A plural's
   quantities come from the web's own plural rules, applied to one sample count per CLDR (Unicode's locale data)
@@ -317,8 +317,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   styles, the web's sizes at phone width, where its rem is 17.6 px and a CSS px is a dp: 13.2 for a card's title and
   the transcript's body, 12.1 for meta and labels, 15.4 for headers, 17.6 for a screen's title, 16.5 for the composer.
   Night writes every weight one step lighter (300, 400 and 500 for 400, 500 and 600), as the kit's dark mode does,
-  picked from the variable font's weight axis. `store-icon-512.png` is the Play listing's icon; the launcher icon is a
-  vector traced from it.
+  picked from the variable font's weight axis. The icons are the lotus the site, the desktop app and the
+  extension draw (`_site/site/scripts/lotus.mjs`): `scripts/icons.mjs` writes the launcher's foreground as a vector of
+  its five petals in the ember, on the dark ground the iOS build uses, and `store-icon-512.png`, the Play listing's.
 
 ## Key files
 
@@ -334,9 +335,9 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   builder: type styles, button tiers and faces. [ui/Faces.kt](app/src/main/kotlin/dev/intentic/app/ui/Faces.kt) draws
   them: the plate, its drop baked once per shape, and the night's room light.
 - [app/build.gradle.kts](app/build.gradle.kts) — the app, its release signing, and the cargo-ndk task.
-- [scripts/theme.mjs](scripts/theme.mjs), [scripts/strings.mjs](scripts/strings.mjs) and
-  [scripts/glyphs.mjs](scripts/glyphs.mjs) — the colour, string and glyph generators; [strings.keys](strings.keys)
-  lists the messages the app shows.
+- [scripts/theme.mjs](scripts/theme.mjs), [scripts/strings.mjs](scripts/strings.mjs),
+  [scripts/glyphs.mjs](scripts/glyphs.mjs) and [scripts/icons.mjs](scripts/icons.mjs) — the colour, string, glyph and
+  launcher icon generators; [strings.keys](strings.keys) lists the messages the app shows.
 - [baselineprofile/](baselineprofile/) and [benchmark/](benchmark/) — the Baseline Profile's recording and the
   Macrobenchmark tests.
 
@@ -347,6 +348,7 @@ bash _editor/android-app/scripts/gradle.sh :app:testDebugUnitTest :app:assembleR
 node _editor/android-app/scripts/theme.mjs      # colors.xml from the web's CSS; --check fails when stale
 node _editor/android-app/scripts/strings.mjs    # strings.xml (and the core's catalog.rs) from the web's catalogs; --check
 node _editor/android-app/scripts/glyphs.mjs     # the rows' glyphs from the web's icon pack; --check fails when stale
+node _editor/android-app/scripts/icons.mjs      # the launcher and Play icons from the lotus; --check (launcher only)
 node --test '_editor/android-app/scripts/**/*.test.mjs'
 bash _editor/mobile-core/scripts/messages.sh    # core/Messages.kt from the core's messages
 adb shell am start -n dev.intentic.app/.PreviewBoard   # debug build, once the app has started: the board from a fixture; --es link passkey

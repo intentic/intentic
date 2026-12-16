@@ -8,7 +8,7 @@ author: "intentic"
 # glyph from its own fixed set over one of eight colours, and ignores any image. A verified creator's listing
 # shows the publisher's avatar instead (docker/login-action declares an anchor and shows the Docker whale) —
 # so the org's real mark is unreachable until intentic is verified. `orange` is the nearest of the eight to
-# that mark's #FE6A00, which is what makes the tile read as ours at a glance; `shield` is what a gate does.
+# the lotus's ember (#e07b27), which is what makes the tile read as ours at a glance; `shield` is what a gate does.
 branding:
   icon: "shield"
   color: "orange"

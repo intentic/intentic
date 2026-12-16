@@ -28,6 +28,9 @@ flowchart LR
 
 - [capacitor.config.js](capacitor.config.js) — app id, the hosted URL and the webview settings.
 - [scripts/prepare-native.mjs](scripts/prepare-native.mjs) — push wiring for a freshly generated Xcode project.
+- [assets/logo.png](assets/logo.png) — the lotus on the app's dark ground, which the release turns into every icon and
+  splash. [scripts/icons.mjs](scripts/icons.mjs) writes it from the site's lotus, run from the repository's root
+  install.
 - [native/App.entitlements](native/App.entitlements) — the production `aps-environment` entitlement.
 - [www/index.html](www/index.html) — the offline fallback, the only page the app carries.
 
@@ -37,4 +40,5 @@ flowchart LR
 cd _editor/ios-app && npm install
 npm run cap:add:ios && node scripts/prepare-native.mjs   # once per generated project
 npm run cap:sync && npm run cap:open                      # sync plugins, open in Xcode
+node scripts/icons.mjs                                    # assets/logo.png from the lotus (needs the root install)
 ```

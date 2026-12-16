@@ -62,11 +62,12 @@ jobs:
         with:
           node-version-file: package.json
       # Seconds, and no toolchain: ahead of everything that compiles.
-      - name: Colours, strings and glyphs match the web's
+      - name: Colours, strings, glyphs and the lotus icon match the web's
         run: |
           node _editor/android-app/scripts/theme.mjs --check
           node _editor/android-app/scripts/strings.mjs --check
           node _editor/android-app/scripts/glyphs.mjs --check
+          node _editor/android-app/scripts/icons.mjs --check
       - name: Generator tests
         run: node --test '_editor/android-app/scripts/**/*.test.mjs'
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0

@@ -202,7 +202,7 @@ describe(`what the worker never touches`, () => {
         [`analytics`, request(`/wire/e/`)],
         [`a navigation to the api path`, navigation(`/api/auth/get-session`)],
         [`a navigation to a static file`, navigation(`/manifest.webmanifest`)],
-        [`a navigation to an asset`, navigation(`/assets/intentic-logo.png`)],
+        [`a navigation to an asset`, navigation(`/assets/icon-512.png`)],
         [`a navigation to the worker itself`, navigation(`/sw.js`)],
     ])(`%s`, (_what, asked) => {
         expect(worker.ask(asked).answer).toBeUndefined();

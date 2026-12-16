@@ -1,6 +1,7 @@
-// Shared geometry for the three icon ladders (favicons, desktop OS icons, the browser extension): crop, square box and
-// ember colour applied to the lotus in `src/components/ornaments.ts`. No ground, no leaves: at 16px a filled backdrop
-// drowned the flower and the leaves turned to mud, so five petals fill a transparent square.
+// Shared geometry for every icon ladder (favicons and the editor's, desktop OS icons, the browser extension, the
+// Android and iOS apps): crop, square box and ember colour applied to the lotus in `src/components/ornaments.ts`. No
+// leaves, and no ground at browser sizes: at 16px a filled backdrop drowned the flower and the leaves turned to mud, so
+// five petals fill a transparent square. Only a phone's icon, which its platform masks, puts them on a ground.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -71,4 +72,43 @@ export const buildIco = (images) => {
     });
 
     return Buffer.concat([header, ...entries, ...images.map((image) => image.data)]);
+};
+
+/** The dark ground the phone apps put the lotus on: the iOS build's icon and splash colour (mobile-release.yml). */
+export const PHONE_GROUND = "#141210";
+
+/* The petals' height as a share of what a phone shows of its app icon: the Android launcher's 72 visible dp, the iOS
+ * icon's whole square. It keeps the side petals inside the circle every Android mask keeps, and reads at a glance. */
+export const PHONE_SHARE = 0.62;
+
+/** The centre of PETALS_BOX, which every icon that is not cropped to the petals centres them on. */
+export const petalsCentre = () => {
+    const [x, y, width, height] = PETALS_BOX.split(" ").map(Number);
+    return { x: x + width / 2, y: y + height / 2, width, height };
+};
+
+/**
+ * One square icon at `size` with the petals centred on a filled `ground`, their height `share` of the side: what a
+ * store listing or an app launcher wants, since it masks the square and shows a transparent one on whatever is behind.
+ */
+export const iconOnGround = (size, paths, ground, share, fill = EMBER) => {
+    const centre = petalsCentre();
+    const side = centre.height / share;
+    const box = [centre.x - side / 2, centre.y - side / 2, side, side];
+    return [
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${box.join(" ")}" fill="${fill}">`,
+        `  <rect x="${box[0]}" y="${box[1]}" width="${side}" height="${side}" fill="${ground}"/>`,
+        `  ${paths.join("\n  ")}`,
+        `</svg>`,
+    ].join("\n");
+};
+
+/**
+ * An SVG as a PNG; `opaque` drops the alpha channel, which App Store icons must not carry. sharp is the site's
+ * dependency, imported here so a ladder outside the site resolves it too.
+ */
+export const toPng = async (svg, { opaque = false } = {}) => {
+    const { default: sharp } = await import("sharp");
+    const image = sharp(Buffer.from(svg));
+    return (opaque ? image.removeAlpha() : image).png({ compressionLevel: 9 }).toBuffer();
 };

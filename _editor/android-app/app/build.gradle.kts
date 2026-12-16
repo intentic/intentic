@@ -46,6 +46,7 @@ android {
         buildConfigField("String", "API_URL", "\"${property("apiUrl", "https://api.intentic.dev")}\"")
         buildConfigField("String", "WEB_URL", "\"${property("webUrl", "https://app.intentic.dev")}\"")
         manifestPlaceholders["webHost"] = URI(property("webUrl", "https://app.intentic.dev")).host
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$googleClientId\"")
         // Firebase Messaging, for notifications (src/main/kotlin/.../push): the app registered in Firebase project
         // intentic-device, as its google-services.json states it. These are public identifiers that ship inside every
@@ -101,6 +102,9 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".bench"
             signingConfig = signingConfigs.getByName("debug")
+            // Its own name in the launcher: beside the store app on one phone, two "intentic" icons hid which was
+            // which, and Google sign-in cannot work in this one (no OAuth client is registered for its id).
+            manifestPlaceholders["appLabel"] = "intentic bench"
             matchingFallbacks += listOf("release")
         }
     }
