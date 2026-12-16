@@ -18,6 +18,8 @@ fun bannerOf(link: LinkState?, sandbox: String?, context: Context, ages: AgeText
             val wait = ages.seconds(((link.content.retryInMs.toLong() + 999) / 1000).toInt())
             Banner("${context.getString(R.string.desktop_desktop_reconnecting)} ${context.getString(R.string.chat_chat_turn_status_retrying_in, wait)}", trouble = true)
         }
+        // Asleep, and asked to wake: on its way back, so news rather than trouble, as Connecting is.
+        LinkState.Waking -> Banner(context.getString(R.string.sandbox_diagnosis_asleep_title, sandbox.orEmpty()), trouble = false)
         // The core's own sentence: why the sandbox would not open for this account.
         is LinkState.Refused -> Banner(link.content.reason, trouble = true)
         LinkState.SignInRequired -> Banner(context.getString(R.string.shell_notification_sources_sign_in_again), trouble = true, signInAgain = true)

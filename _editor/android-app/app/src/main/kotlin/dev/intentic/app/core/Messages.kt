@@ -1007,6 +1007,10 @@ sealed class LinkState {
 	@Serializable
 	@SerialName("Reconnecting")
 	data class Reconnecting(val content: LinkStateReconnectingInner): LinkState()
+	/// Asleep, and the platform took the ask to wake it: due back within moments, and dialled every second until it is.
+	@Serializable
+	@SerialName("Waking")
+	object Waking: LinkState()
 	/// The sandbox would not open for this account: `reason` says why, in a sentence.
 	@Serializable
 	@SerialName("Refused")

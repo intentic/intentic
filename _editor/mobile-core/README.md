@@ -22,7 +22,16 @@ The native mobile client's Rust core: everything the app does that is not drawin
 - **Sign-in and the board, store first.** `src/session/` holds the platform's Better Auth session (the signed cookie
   itself: the platform runs no bearer plugin) and each daemon's own 30-day token. `src/client/` sends the kept
   session, sandboxes and board as the core starts, then refreshes them and follows the open sandbox's `/events`
-  stream, reconnecting with backoff. `tests/flow.rs` runs the whole path against a fake platform and daemon.
+  stream, on the daemon's presence roster as a web tab is, so the sandbox stays awake while the app is in sight on it.
+  `tests/flow.rs` runs the whole path against a fake platform and daemon.
+- **A lost link comes back the way the web's does** ([link.rs](src/client/link.rs), `tests/link.rs`). It retries
+  after 1, 2, 4, then 5 s, starts that ladder again once the link has been live, and reconnects at once after a stream
+  that ran 10 s. It also asks the platform to wake the sandbox, whether hosted or asleep on one of the owner's
+  computers, where that computer's `ic` collects the ask. It asks again each minute while the sandbox stays away. Once
+  the platform takes a wake, the link says `Waking` and asks the sandbox's `/health` every second for up to three
+  minutes, dialling it whole once that answers, so nothing is minted for a sandbox still asleep. (2026-12-16) Only a
+  hosted sandbox used to be woken, and the wait doubled to 30 s and never came down, so on a phone every sandbox read
+  "Reconnecting… retrying in 30s".
 - **A daemon session is minted from Google's proof first, as on the web.** A sandbox whose owner bound it with Google
   opens for that person's Google ID token and refuses the platform's identity assertion (`email-sign-in-off`) unless
   the owner let them in by email. So the token a Google sign-in used is kept, sealed, for its hour, and spent first;

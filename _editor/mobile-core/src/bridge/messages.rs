@@ -1269,6 +1269,8 @@ pub enum LinkState {
     Reconnecting {
         retry_in_ms: u32,
     },
+    /// Asleep, and the platform took the ask to wake it: due back within moments, and dialled every second until it is.
+    Waking,
     /// The sandbox would not open for this account: `reason` says why, in a sentence.
     Refused {
         reason: String,

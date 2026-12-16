@@ -56,6 +56,12 @@ class WireTest {
     }
 
     @Test
+    fun aSandboxWakingDecodes() {
+        val event = Wire.decodeEvent("""{"type":"Link","content":{"sandbox":"s1","state":{"type":"Waking"}}}""")
+        assertEquals(LinkState.Waking, (event as Event.Link).content.state)
+    }
+
+    @Test
     fun aCardAnswerCrossesWithTheCamelCaseFieldsRustReads() {
         val answer = Request.Answer(RequestAnswerInner(CardAnswer.Plan(CardAnswerPlanInner(requestId = "r1", approve = true))))
         assertEquals("""{"type":"Answer","content":{"answer":{"type":"Plan","content":{"requestId":"r1","approve":true}}}}""", Wire.encode(answer))

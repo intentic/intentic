@@ -35,6 +35,7 @@
     <string name="shell_words_sign_out">Wyloguj się</string>
     <string name="sandbox_connection_notice_connecting_to">Łączenie z „%1$s”…</string>
     <string name="desktop_desktop_reconnecting">Ponowne łączenie…</string>
+    <string name="sandbox_diagnosis_asleep_title">Wybudzamy %1$s</string>
     <string name="chat_chat_turn_status_retrying_in">ponawia za %1$s</string>
     <string name="shell_notification_sources_sign_in_again">Zaloguj się ponownie</string>
     <string name="sandbox_sign_in_wall_use_passkey">Użyj swojego klucza dostępu</string>

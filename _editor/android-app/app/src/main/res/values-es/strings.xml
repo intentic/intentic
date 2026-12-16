@@ -35,6 +35,7 @@
     <string name="shell_words_sign_out">Cerrar sesión</string>
     <string name="sandbox_connection_notice_connecting_to">Conectando con «%1$s»…</string>
     <string name="desktop_desktop_reconnecting">Reconectando…</string>
+    <string name="sandbox_diagnosis_asleep_title">Activando %1$s</string>
     <string name="chat_chat_turn_status_retrying_in">reintentando en %1$s</string>
     <string name="shell_notification_sources_sign_in_again">Vuelve a iniciar sesión</string>
     <string name="sandbox_sign_in_wall_use_passkey">Usa tu passkey</string>

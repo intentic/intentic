@@ -1,6 +1,12 @@
 //! The open sandbox's link: a daemon session, the agent roster, then the daemon's `/events` stream for as long as it
-//! lives, reconnecting with backoff when it drops. The stream's `agents` frames carry the whole roster; a heartbeat
-//! whose revision the board has not seen means a frame was missed, and the roster is read again.
+//! lives, reconnecting when it drops. The stream's `agents` frames carry the whole roster; a heartbeat whose revision
+//! the board has not seen means a frame was missed, and the roster is read again.
+//!
+//! A link that cannot reach its sandbox asks the platform to wake it, as the web does (its `useSandbox.ts` and
+//! `connection.ts`), hosted or on one of the owner's computers: the platform starts a hosted machine itself, and leaves
+//! the ask for a computer's keeper (`ic`), which starts the container within seconds. (2026-12-16) Only a hosted one was
+//! asked, once per outage, so a sandbox asleep on the owner's PC never woke for the phone, and the backoff climbed to 30 s
+//! and never came down after the link went live again: every sandbox read "Reconnecting… retrying in 30s".
 
 use super::counts::{self, DEVICES_EVERY, reads};
 use super::{Client, session_key};
@@ -12,10 +18,28 @@ use crate::wire::agents::{AGENTS, AgentsList};
 use crate::wire::events::{EVENTS, SystemEvent, events_query};
 use crate::wire::platform::SandboxSummary;
 use crate::wire::session::{DaemonSession, SessionRefusal};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const FIRST_RETRY: Duration = Duration::from_secs(1);
-const LAST_RETRY: Duration = Duration::from_secs(30);
+/// The waits between attempts in one outage, the web's ladder (`RETRY_DELAYS_MS`): the link lives only while the app is
+/// in sight, so a person is looking at every second of it.
+const LADDER: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(5),
+];
+/// A stream that ran this long before it ended is reconnected at once: a repair, not an outage (`SETTLED_STREAM_MS`).
+const SETTLED: Duration = Duration::from_secs(10);
+/// A wake the platform took is asked for again this often while the sandbox stays away (`WAKE_THROTTLE_MS`).
+const WAKE_AGAIN: Duration = Duration::from_secs(60);
+/// A wake that never reached the platform, or that it failed on, is asked for again after this (`WAKE_RETRY_MS`).
+const WAKE_RETRY: Duration = Duration::from_secs(5);
+/// A wake the platform refused (spent hours, a switched-off lane, no such sandbox) stands this long (`WAKE_REFUSED_MS`).
+const WAKE_REFUSED: Duration = Duration::from_secs(10 * 60);
+/// How long a sandbox is expected back after the platform took its wake, redialled every [`WAKING_RETRY`]; past it the
+/// computer is likely off, and the ladder takes over (`WAKE_FAST_RETRY_MS`).
+const WAKING_FOR: Duration = Duration::from_secs(3 * 60);
+const WAKING_RETRY: Duration = Duration::from_secs(1);
 
 pub(super) fn now() -> Millis {
     Millis(
@@ -29,10 +53,30 @@ pub(super) fn now() -> Millis {
 enum Ended {
     /// Try again at once: the session was stale, or the board missed a frame.
     Again,
-    /// Try again after the backoff.
-    Lost(String),
+    /// Try again, after a wake or a wait: `live` is when the link went live, when it got that far.
+    Lost { why: String, live: Option<Instant> },
     /// Stop: the sandbox will not open for this account, or the platform session ended.
     Stop(LinkState),
+}
+
+impl Ended {
+    fn lost(why: impl Into<String>) -> Ended {
+        Ended::Lost {
+            why: why.into(),
+            live: None,
+        }
+    }
+
+    /// The same end, for a link that had been live since `at`.
+    fn after_live(self, at: Instant) -> Ended {
+        match self {
+            Ended::Lost { why, .. } => Ended::Lost {
+                why,
+                live: Some(at),
+            },
+            other => other,
+        }
+    }
 }
 
 pub(super) async fn run(client: &'static Client, sandbox: SandboxSummary, cookie: String) {
@@ -42,31 +86,130 @@ pub(super) async fn run(client: &'static Client, sandbox: SandboxSummary, cookie
             state,
         });
     };
-    let mut retry = FIRST_RETRY;
-    let mut woke = false;
-    // allow(product-polling): retry backoff after a lost link (1 s doubling to 30 s), only while the sandbox is open; the link itself is a stream the daemon pushes on
+    let mut rung = 0;
+    let mut wake = Wake::default();
+    // allow(product-polling): the web's retry ladder after a lost link (1, 2, 4, then 5 s), and a second apart while a wake is awaited, only while the app is in sight on this sandbox; the link itself is a stream the daemon pushes on
     loop {
-        say(LinkState::Connecting);
+        // While a wake is awaited the banner keeps saying so, rather than blinking to Connecting every second.
+        if !wake.expected() {
+            say(LinkState::Connecting);
+        }
         match attempt(client, &sandbox, &cookie).await {
             Ended::Again => continue,
             Ended::Stop(state) => {
                 say(state);
                 return;
             }
-            Ended::Lost(why) => {
+            Ended::Lost { why, live } => {
                 log::info!("link to {}: {why}", sandbox.id);
-                // A hosted sandbox that sleeps answers nothing until woken: ask once per outage.
-                if !woke && sandbox.hosted.is_some() {
-                    woke = client.platform().wake(&cookie, &sandbox.id).await.is_ok();
+                if let Some(live) = live {
+                    // It came back, so the outage before is over: a new one starts its ladder and its wakes afresh.
+                    rung = 0;
+                    wake = Wake::default();
+                    if live.elapsed() >= SETTLED {
+                        continue;
+                    }
                 }
+                wake.ask(client, &cookie, &sandbox.id).await;
+                if wake.expected() {
+                    say(LinkState::Waking);
+                    wake.wait(client, &sandbox, &cookie).await;
+                    continue;
+                }
+                let wait = LADDER[rung.min(LADDER.len() - 1)];
+                rung += 1;
                 say(LinkState::Reconnecting {
-                    retry_in_ms: retry.as_millis() as u32,
+                    retry_in_ms: wait.as_millis() as u32,
                 });
-                tokio::time::sleep(retry).await;
-                retry = (retry * 2).min(LAST_RETRY);
+                tokio::time::sleep(wait).await;
             }
         }
     }
+}
+
+/// One outage's asks to wake the sandbox (the web's `requestWake` and `wake/wakeWindow.ts`).
+#[derive(Default)]
+struct Wake {
+    /// When the next ask is due; none means at once.
+    due: Option<Instant>,
+    /// When the platform first took one in this outage, which later asks leave where it is.
+    taken: Option<Instant>,
+}
+
+impl Wake {
+    /// Asks the platform to wake the sandbox, unless an ask is not yet due.
+    async fn ask(&mut self, client: &'static Client, cookie: &str, sandbox: &str) {
+        let now = Instant::now();
+        if self.due.is_some_and(|due| now < due) {
+            return;
+        }
+        match client.platform().wake(cookie, sandbox).await {
+            Ok(()) => {
+                self.due = Some(now + WAKE_AGAIN);
+                self.taken.get_or_insert(now);
+            }
+            Err(error) => {
+                log::info!("wake {sandbox}: {error}");
+                self.due = Some(
+                    now + if wake_refused(&error) {
+                        WAKE_REFUSED
+                    } else {
+                        WAKE_RETRY
+                    },
+                );
+            }
+        }
+    }
+
+    /// Whether the sandbox is due back: the platform took a wake for it in this outage, not so long ago.
+    fn expected(&self) -> bool {
+        self.taken.is_some_and(|at| at.elapsed() < WAKING_FOR)
+    }
+
+    /// Waits while the sandbox is due back, until its daemon answers: asked every second, asking for the wake again as
+    /// each ask falls due.
+    async fn wait(&mut self, client: &'static Client, sandbox: &SandboxSummary, cookie: &str) {
+        // allow(product-polling): nothing tells a phone that a sandbox woke (its keeper starts it, and the edge only answers once its tunnel is back), so its health is asked every second for at most three minutes after a wake, while the app is in sight on it, as the web's waking window redials
+        while self.expected() {
+            tokio::time::sleep(WAKING_RETRY).await;
+            if answers(client, sandbox).await {
+                return;
+            }
+            self.ask(client, cookie, &sandbox.id).await;
+        }
+    }
+}
+
+/// The platform's refusal to wake a sandbox, which asking again soon does not change: a 4xx of its own (spent hours,
+/// a switched-off lane, no such sandbox), or the session it was asked under ended. Not a timeout or a rate limit.
+fn wake_refused(error: &SessionError) -> bool {
+    match error {
+        SessionError::SignedOut => true,
+        SessionError::Http(HttpError::Status { status, .. }) => {
+            (400..500).contains(status) && !matches!(status, 408 | 429)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the sandbox's daemon answers its unauthenticated `/health`: asked while it wakes, so nothing is minted for a
+/// sandbox still asleep. The edge answers 502 for one it holds no tunnel for, and so does a tunnel of the owner's own in
+/// front of a container that is down.
+async fn answers(client: &Client, sandbox: &SandboxSummary) -> bool {
+    let Some(base) = sandbox.daemon_url.as_deref() else {
+        return true;
+    };
+    let health = client
+        .http
+        .json::<serde_json::Value>(
+            reqwest::Method::GET,
+            &format!("{base}/health"),
+            Auth::None,
+            &[],
+            None::<&()>,
+        )
+        .await;
+    matches!(health, Ok(_) | Err(HttpError::Decode(_)))
 }
 
 async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str) -> Ended {
@@ -114,9 +257,17 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         sandbox: sandbox.id.clone(),
         state: LinkState::Live,
     });
+    let live = Instant::now();
     client.flush_outbox(&sandbox.id).await;
     let _devices = Ticker::devices(client, &sandbox.id);
-    let url = format!("{base}{}{}", EVENTS.path, events_query(None));
+    // On the presence roster, as a web tab is: a person at the app holds the sandbox awake (its keeper sleeps one nobody
+    // is connected to, and with no one here it slept under the phone a while after waking for it). The link runs only
+    // while the app is in sight, so leaving it takes the phone off the roster.
+    let url = format!(
+        "{base}{}{}",
+        EVENTS.path,
+        events_query(Some(&super::act::uuid()))
+    );
     let mut missed = false;
     let streamed = client
         .http
@@ -153,8 +304,8 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
         .await;
     match streamed {
         _ if missed => Ended::Again,
-        Ok(()) => Ended::Lost("the stream ended".into()),
-        Err(error) => lost(client, &key, error),
+        Ok(()) => Ended::lost("the stream ended").after_live(live),
+        Err(error) => lost(client, &key, error).after_live(live),
     }
 }
 
@@ -205,7 +356,7 @@ fn lost(client: &Client, key: &str, error: HttpError) -> Ended {
             client.stored(|store| store.forget_secret(key));
             Ended::Again
         }
-        error => Ended::Lost(error.to_string()),
+        error => Ended::lost(error.to_string()),
     }
 }
 
@@ -229,7 +380,7 @@ fn refused(error: SessionError, via_google: bool) -> Ended {
             "This sandbox does not open for this account."
         }
         SessionError::NoAddress => "This sandbox has no address yet.",
-        other => return Ended::Lost(other.to_string()),
+        other => return Ended::lost(other.to_string()),
     };
     Ended::Stop(LinkState::Refused {
         reason: reason.into(),

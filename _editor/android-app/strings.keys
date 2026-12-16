@@ -39,6 +39,7 @@ shared.menu
 shell.words.signOut
 sandbox.connectionNotice.connectingTo
 desktop.desktop.reconnecting
+sandbox.diagnosis.asleepTitle
 chat.chatTurnStatus.retryingIn
 shell.notificationSources.signInAgain
 sandbox.signInWall.usePasskey
