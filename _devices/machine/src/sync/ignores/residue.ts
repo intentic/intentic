@@ -1,4 +1,4 @@
-import { readdir, rm } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { join, posix } from "node:path";
 import type { Log } from "@intentic/local-agent";
@@ -13,10 +13,8 @@ import { isBuiltInIgnore } from "../ssh.js";
 // the directory, because it cannot know whether anyone wanted it. So the deletion never lands, the conflict stands, and
 // a monorepo where every package carries three ignored directories produces one of these per directory an agent moves.
 //
-// Everything here removes ONLY content the session already ignores — content no sync would ever have carried, and that
-// a build puts back. That is the single invariant, and every function below defends it separately: the matcher refuses
-// patterns it does not understand, the husk check refuses anything it cannot read, the sweep refuses a path it cannot
-// spell to a remote shell, and the heal re-checks on disk rather than trusting what Mutagen reported.
+// The sweep checks whole directories on disk before replacing a session. Cleanup for an existing conflict can use
+// Mutagen's list of blockers to remove individual build outputs and leave the deletion to the live session.
 
 // Mutagen's ignore syntax is broader than what this agent writes. Only the two spellings it actually uses are
 // understood: a bare name, matching that segment at any depth, and a `/`-anchored name, matching only at the sync root.
@@ -165,7 +163,7 @@ const removeResidue = async (root: string, path: string): Promise<boolean> =>
 export interface ResidueOutcome {
     /** Paths removed from this device, each already logged by name. */
     readonly removed: readonly string[];
-    /** Conflicts left standing for a person: two real copies, which nothing here will choose between. */
+    /** Conflicts cleanup could not clear. */
     readonly standing: number;
 }
 
@@ -174,6 +172,63 @@ export interface ResidueOutcome {
 export interface HealConflict extends DeviceConflict {
     readonly untracked?: readonly string[];
 }
+
+// Mutagen lists the ignored entries keeping the deletion back. The directory can still hold synced files until
+// Mutagen is able to apply that deletion. Only the reported build-output entries are ours to remove.
+export const buildOutputBlockers = (
+    root: string,
+    untracked: readonly string[] | undefined,
+    ignored: (path: string) => boolean,
+): readonly string[] | undefined => {
+    if (!isSafeRelativePath(root) || untracked === undefined || untracked.length === 0) {
+        return undefined;
+    }
+    return untracked.every(
+        (path) =>
+            isSafeRelativePath(path) &&
+            path.startsWith(`${root}/`) &&
+            !path.split("/").includes(REPOSITORY) &&
+            ignored(path) &&
+            !ignored(parentOf(path)),
+    )
+        ? untracked
+        : undefined;
+};
+
+const removeBuildOutput = async (root: string, path: string, log: Log): Promise<boolean> => {
+    try {
+        let parent = root;
+        for (const segment of path.split("/").slice(0, -1)) {
+            parent = join(parent, segment);
+            // A parent may have been replaced with a link since Mutagen scanned it.
+            if (!(await lstat(parent)).isDirectory()) {
+                log(`  ${path}: expected a directory at ${parent}`);
+                return false;
+            }
+        }
+    } catch (error) {
+        log(`  ${path}: could not verify its parent directory (${errorMessage(error)})`);
+        return false;
+    }
+    if (!(await removeResidue(root, path))) {
+        log(`  ${path}: could not clear build output`);
+        return false;
+    }
+    return true;
+};
+
+const clearBuildOutput = async (root: string, directory: string, paths: readonly string[], log: Log): Promise<string[]> => {
+    const removed: string[] = [];
+    for (const path of paths) {
+        if (await removeBuildOutput(root, path, log)) {
+            removed.push(path);
+        }
+    }
+    if (removed.length > 0) {
+        log(`  ${directory}: cleared build output blocking the sandbox's deletion (${removed.join(", ")})`);
+    }
+    return removed;
+};
 
 // THE GIT BRIDGE'S CLONES in a workspace pairing's folder (bridge/git-bridge.ts), by repository id relative to the sync
 // root. Absent where nothing in the folder is the bridge's: a project pairing's folder is the owner's own repository.
@@ -258,16 +313,7 @@ const retireDeletedRepo = async (
     return gone;
 };
 
-// A derived-leftover conflict's directory removed, when the disk agrees it holds nothing but build output: true when it
-// went. One path at a time, so a stale report cannot remove the next one.
-const clearHusk = async (root: string, path: string, ignored: (path: string) => boolean): Promise<boolean> =>
-    // The report said residue and the disk says otherwise: something real arrived since. Left for a person.
-    (await isDerivedHusk(root, path, ignored)) && (await removeResidue(root, path));
-
-// THE HEAL. Clears the residue behind every conflict that is derived-leftover on this device's side, and the bridge's
-// clone of a repository the sandbox deleted, and leaves every other conflict exactly where it is. Mutagen's own report
-// says which is which, but it is not taken at its word: each path is re-read from disk here (and each clone asked of
-// git), so a report that has gone stale between the read and the removal costs nothing.
+// Remove the build output and bridge clones that Mutagen reports as blockers. Mutagen applies the deletion itself.
 export const clearConflictResidue = async (args: {
     readonly root: string;
     readonly conflicts: readonly HealConflict[];
@@ -277,29 +323,22 @@ export const clearConflictResidue = async (args: {
 }): Promise<ResidueOutcome> => {
     const { root, clones, log } = args;
     const ignored = ignoreMatcher(args.ignores);
-    const husks: string[] = [];
-    const retired: string[] = [];
+    const removed: string[] = [];
     let standing = 0;
     for (const conflict of args.conflicts) {
-        const clearable = clearableOnDevice(conflict) && isSafeRelativePath(conflict.path);
-        const blockers = clearable || clones === undefined ? undefined : deletedRepoBlockers(conflict, ignored);
-        // sequenced: one path, or one repository, at a time
-        if (clearable && (await clearHusk(root, conflict.path, ignored))) {
-            husks.push(conflict.path);
-        } else if (blockers !== undefined && clones !== undefined) {
-            const gone = await retireDeletedRepo(root, blockers, clones, log);
-            retired.push(...gone);
-            standing += gone.length === 0 ? 1 : 0;
-        } else {
-            standing += 1;
+        if (clearableOnDevice(conflict)) {
+            const paths = buildOutputBlockers(conflict.path, conflict.untracked, ignored) ?? [];
+            const gone = await clearBuildOutput(root, conflict.path, paths, log);
+            removed.push(...gone);
+            standing += gone.length === 0 || gone.length < paths.length ? 1 : 0;
+            continue;
         }
+        const blockers = clones === undefined ? undefined : deletedRepoBlockers(conflict, ignored);
+        const retired = blockers === undefined || clones === undefined ? [] : await retireDeletedRepo(root, blockers, clones, log);
+        removed.push(...retired);
+        standing += retired.length === 0 ? 1 : 0;
     }
-    if (husks.length > 0) {
-        log(
-            `  cleared build output this device had left in ${husks.length} director${husks.length === 1 ? "y" : "ies"} the sandbox deleted, which was holding those deletions back: ${husks.join(", ")}`,
-        );
-    }
-    return { removed: [...husks, ...retired], standing };
+    return { removed, standing };
 };
 
 // THE SWEEP. The same removal, found by walking rather than by waiting for Mutagen to flag it. Run where a session is

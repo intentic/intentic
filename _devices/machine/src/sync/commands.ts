@@ -833,17 +833,14 @@ const clean = buildCommand<SandboxFlags>({
             standing += outcome.standing;
         }
         if (standing > 0) {
-            // Said plainly rather than folded into the number: these are the ones this command must not touch. Not
-            // called "real disagreements" — most are, but the count also holds anything that failed the check on disk,
-            // and overstating what it knows is how a reader learns to distrust the rest.
-            ui.warn(
-                `${plural(standing, "conflict")} still standing, and not this command's to settle: two copies somebody wrote is a choice only a person makes.`,
-            );
+            ui.warn(`File sync still has ${plural(standing, "unresolved conflict")}. See the conflict paths in Devices.`);
         }
         ui.done(
             removed === 0
-                ? "Nothing to clear: no directory the sandbox deleted is held open by build output on this device."
-                : `Cleared ${plural(removed, "directory", "directories")}. The deletions they held back land within a few seconds.`,
+                ? standing === 0
+                    ? "No build output is blocking a deletion."
+                    : "No build output was cleared."
+                : `Cleared ${plural(removed, "sync blocker")}. File sync will retry the deletions.`,
         );
         if (standing > 0) {
             ui.later([["see the paths", "intentic-machine status"]]);

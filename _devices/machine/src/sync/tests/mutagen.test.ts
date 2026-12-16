@@ -36,7 +36,8 @@ import {
     syncSessionNames,
     SIGNALLED_POLL_SECONDS,
 } from "../mutagen.js";
-import { PROJECT_IGNORES } from "../ssh.js";
+import { IGNORES, PROJECT_IGNORES } from "../ssh.js";
+import { ignoreMatcher } from "../ignores/residue.js";
 import { join } from "node:path";
 import { baseDir } from "../../config.js";
 import { childEnv, isMutagenCommand, mutagenDataDir, mutagenEnv } from "../mutagen-env.js";
@@ -328,19 +329,22 @@ describe("conflictsFrom", () => {
     // moved six package directories in the sandbox, and each one stood because this device still had build output in
     // it. Read as a creation, it says the user made a `node_modules` and must now reconcile two copies of it.
     it("reads ignored content as build output left behind, not as something somebody created", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "intentic/_extensions/acceptance",
-                    alphaChanges: [
-                        { path: "intentic/_extensions/acceptance/.cache", old: null, new: untracked },
-                        { path: "intentic/_extensions/acceptance/.turbo", old: null, new: untracked },
-                        { path: "intentic/_extensions/acceptance/node_modules", old: null, new: untracked },
-                    ],
-                    betaChanges: [{ path: "intentic/_extensions/acceptance", old: directory, new: null }],
-                },
-            ],
-        });
+        const read = conflictsFrom(
+            {
+                conflicts: [
+                    {
+                        root: "intentic/_extensions/acceptance",
+                        alphaChanges: [
+                            { path: "intentic/_extensions/acceptance/.cache", old: null, new: untracked },
+                            { path: "intentic/_extensions/acceptance/.turbo", old: null, new: untracked },
+                            { path: "intentic/_extensions/acceptance/node_modules", old: null, new: untracked },
+                        ],
+                        betaChanges: [{ path: "intentic/_extensions/acceptance", old: directory, new: null }],
+                    },
+                ],
+            },
+            IGNORES,
+        );
         expect(read?.paths).toEqual([
             { path: "intentic/_extensions/acceptance", local: "untracked", sandbox: "deleted", nature: "derived-leftover" },
         ]);
@@ -369,17 +373,37 @@ describe("conflictsFrom", () => {
     // ignored — so the side read as build output, the card offered a one-click clear, and its sentence said nothing of
     // the reader's was in there. A clone whose remote has gone is the one thing in that directory with no other copy.
     it("refuses to call a git repository build output, however the session ignores it", () => {
-        const read = conflictsFrom({
-            conflicts: [
-                {
-                    root: "extensions/homelab",
-                    alphaChanges: [{ path: "extensions/homelab/.git", old: null, new: untracked }],
-                    betaChanges: [{ path: "extensions/homelab", old: directory, new: null }],
-                },
-            ],
-        });
+        const read = conflictsFrom(
+            {
+                conflicts: [
+                    {
+                        root: "extensions/homelab",
+                        alphaChanges: [{ path: "extensions/homelab/.git", old: null, new: untracked }],
+                        betaChanges: [{ path: "extensions/homelab", old: directory, new: null }],
+                    },
+                ],
+            },
+            IGNORES,
+        );
         expect(read?.paths).toEqual([{ path: "extensions/homelab", local: "created", sandbox: "deleted", nature: "both-edited" }]);
         expect(read?.paths.map((conflict) => clearableOnDevice(conflict))).toEqual([false]);
+    });
+
+    it("only offers cleanup when the live session ignores every blocker as build output", () => {
+        const conflict = (name: string) => ({
+            root: "pkg",
+            alphaChanges: [
+                { path: "pkg/node_modules", new: untracked },
+                { path: `pkg/${name}`, new: untracked },
+            ],
+            betaChanges: [{ path: "pkg", old: directory }],
+        });
+        const read = conflictsFrom({ conflicts: [conflict(".env.local"), conflict("recordings"), conflict("dist")] }, [
+            ...IGNORES,
+            "/pkg/recordings",
+        ]);
+        expect(read?.paths.map(clearableOnDevice)).toEqual([false, false, true]);
+        expect(conflictsFrom({ conflicts: [conflict("dist")] }, ["node_modules"])?.paths.map(clearableOnDevice)).toEqual([false]);
     });
 
     // The same standoff the other way round: the sandbox holds the residue, this device made the deletion. Named as
@@ -412,6 +436,7 @@ describe("conflictsFrom", () => {
 describe("healConflictOf and sessionCycled", () => {
     const untracked = { kind: "untracked" };
     const directory = { kind: "directory", contents: null };
+    const ignored = ignoreMatcher(IGNORES);
 
     // As Mutagen 0.18.1 listed the owner's `site/` after the sandbox deleted it: the bridge's clone held it back.
     it("names every path the device holds when all of them are content the session ignores, a clone included", () => {
@@ -423,7 +448,7 @@ describe("healConflictOf and sessionCycled", () => {
             ],
             betaChanges: [{ path: "site", old: directory, new: null }],
         };
-        expect(healConflictOf(conflict)).toEqual({
+        expect(healConflictOf(conflict, ignored)).toEqual({
             path: "site",
             local: "created",
             sandbox: "deleted",
@@ -442,7 +467,7 @@ describe("healConflictOf and sessionCycled", () => {
             betaChanges: [{ path: "site", old: directory }],
         };
         expect(untrackedOf(conflict)).toBeUndefined();
-        expect(healConflictOf(conflict)).not.toHaveProperty("untracked");
+        expect(healConflictOf(conflict, ignored)).not.toHaveProperty("untracked");
         expect(untrackedOf({ root: "site", alphaChanges: [{ path: "site/x", old: { kind: "file" }, new: untracked }] })).toBeUndefined();
         expect(untrackedOf({ root: "site" })).toBeUndefined();
     });

@@ -1,12 +1,13 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Pairing } from "../config.js";
 import { bridgeClones, realBridgeExec, retirableClone } from "../bridge/git-bridge.js";
 import { IGNORES, sshAlias } from "../ssh.js";
+import { healConflictOf } from "../mutagen.js";
 import { carryState } from "../mutagen-move.js";
 import {
     absentInSandbox,
@@ -256,6 +257,15 @@ describe("absentInSandbox", () => {
 
 describe("clearConflictResidue", () => {
     const quiet = (): void => {};
+    const deletion = (path: string, paths: readonly string[]): HealConflict =>
+        healConflictOf(
+            {
+                root: path,
+                alphaChanges: paths.map((blocker) => ({ path: blocker, new: { kind: "untracked" } })),
+                betaChanges: [{ path, old: { kind: "directory" } }],
+            },
+            ignored,
+        );
 
     it("clears the device's build output and leaves a real disagreement standing", async () => {
         const root = await tree({
@@ -268,26 +278,40 @@ describe("clearConflictResidue", () => {
             ignores: IGNORES,
             log: quiet,
             conflicts: [
-                { path: `gone`, local: `untracked`, sandbox: `deleted`, nature: `derived-leftover` },
+                deletion("gone", ["gone/node_modules", "gone/.turbo"]),
                 { path: `disputed/README.md`, local: `modified`, sandbox: `modified`, nature: `both-edited` },
             ],
         });
-        expect(outcome.removed).toEqual([`gone`]);
+        expect(outcome.removed).toEqual(["gone/node_modules", "gone/.turbo"]);
         expect(outcome.standing).toBe(1);
         expect(await isDerivedHusk(root, `disputed`, ignored)).toBe(false);
     });
 
-    it("refuses a path the report calls residue when the disk says otherwise", async () => {
-        // The window between reading Mutagen's list and acting on it is the whole reason the disk is re-read.
-        const root = await tree({ "gone/node_modules/x.js": `1`, "gone/notes.md": `written since` });
+    it("clears reported blockers while synced files are still waiting for Mutagen's deletion", async () => {
+        const path = "intentic/_sandbox/claude-plugin";
+        const paths = ["dist", ".turbo", "node_modules", ".cache"].map((name) => `${path}/${name}`);
+        const root = await tree({
+            ...Object.fromEntries(paths.map((blocker) => [`${blocker}/output`, "built"])),
+            [`${path}/generated/skills/fileq`]: "synced",
+            [`${path}/notes.md`]: "written since the scan",
+        });
         const outcome = await clearConflictResidue({
             root,
             ignores: IGNORES,
             log: quiet,
-            conflicts: [{ path: `gone`, local: `untracked`, sandbox: `deleted`, nature: `derived-leftover` }],
+            conflicts: [deletion(path, paths)],
         });
-        expect(outcome.removed).toEqual([]);
-        expect(outcome.standing).toBe(1);
+        expect(outcome).toEqual({ removed: paths, standing: 0 });
+        expect((await readdir(join(root, path))).sort()).toEqual(["generated", "notes.md"]);
+        expect(await readFile(join(root, path, "notes.md"), "utf8")).toBe("written since the scan");
+    });
+
+    it("preserves build files when a reported parent directory has been replaced by a link", async () => {
+        const root = await tree({ gone: null, "other/nested/dist/output": "keep" });
+        await symlink(join(root, "other", "nested"), join(root, "gone", "nested"), "junction");
+        const outcome = await clearConflictResidue({ root, ignores: IGNORES, log: quiet, conflicts: [deletion("gone", ["gone/nested/dist"])] });
+        expect(outcome).toEqual({ removed: [], standing: 1 });
+        expect(await readFile(join(root, "other", "nested", "dist", "output"), "utf8")).toBe("keep");
     });
 
     it("leaves alone a conflict an older agent reported without a nature", async () => {
@@ -308,7 +332,9 @@ describe("clearConflictResidue", () => {
             root,
             ignores: IGNORES,
             log: quiet,
-            conflicts: [{ path: `../elsewhere`, local: `untracked`, sandbox: `deleted`, nature: `derived-leftover` }],
+            conflicts: [
+                { path: `../elsewhere`, local: `untracked`, sandbox: `deleted`, nature: `derived-leftover`, untracked: [`../elsewhere/dist`] },
+            ],
         });
         expect(outcome.removed).toEqual([]);
         expect(outcome.standing).toBe(1);

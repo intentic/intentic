@@ -15,7 +15,15 @@ import { mutagenEnv } from "./mutagen-env.js";
 import { allowNote, deniedByThePc } from "../release/security-hint.js";
 import { projectShell, realProjectRunner, sandboxCopy } from "./project/project-remote.js";
 import { reportRepoIgnoreProblems } from "./ignores/repo-ignores.js";
-import { type BridgeClones, clearConflictResidue, type HealConflict, type ResidueOutcome, sweepDerivedResidue } from "./ignores/residue.js";
+import {
+    type BridgeClones,
+    buildOutputBlockers,
+    clearConflictResidue,
+    type HealConflict,
+    ignoreMatcher,
+    type ResidueOutcome,
+    sweepDerivedResidue,
+} from "./ignores/residue.js";
 import { bridgeClones } from "./bridge/git-bridge.js";
 import { BACKUP_IGNORES, ignoresFor, mutagenSshPath, sanitizeId, sshTransportAnswers } from "./ssh.js";
 import { deviceSymlinks, type SymlinkMode } from "./symlinks.js";
@@ -645,11 +653,15 @@ const sideKind = (changes: readonly LiveChange[] | undefined, root: string): Dev
 const natureOf = (local: DeviceConflictChange | undefined, sandbox: DeviceConflictChange | undefined): DeviceConflictNature =>
     (local === "untracked" && sandbox === "deleted") || (sandbox === "untracked" && local === "deleted") ? "derived-leftover" : "both-edited";
 
-const conflictedPath = (conflict: LiveConflict): DeviceConflict => {
+const conflictedPath = (conflict: LiveConflict, ignored: (path: string) => boolean, untracked: readonly string[] | undefined): DeviceConflict => {
     // An empty root is the synced folder itself; a change's path is the fallback when the conflict carried none.
     const path = conflict.root ?? conflict.alphaChanges?.[0]?.path ?? conflict.betaChanges?.[0]?.path ?? "";
-    const local = sideKind(conflict.alphaChanges, path);
     const sandbox = sideKind(conflict.betaChanges, path);
+    const localChange = sideKind(conflict.alphaChanges, path);
+    // The Devices page offers cleanup for this classification. The live ignore rules also cover private files and
+    // repository-specific data, so only classify a deletion as clearable when all its blockers are build output.
+    const local =
+        localChange === UNTRACKED && sandbox === "deleted" && buildOutputBlockers(path, untracked, ignored) === undefined ? "created" : localChange;
     return {
         path,
         ...(local === undefined ? {} : { local }),
@@ -680,9 +692,9 @@ export const untrackedOf = (conflict: LiveConflict): readonly string[] | undefin
     return untracked && paths.length > 0 && paths.length === changes.length ? paths : undefined;
 };
 
-export const healConflictOf = (conflict: LiveConflict): HealConflict => {
-    const row: HealConflict = conflictedPath(conflict);
+export const healConflictOf = (conflict: LiveConflict, ignored: (path: string) => boolean): HealConflict => {
     const untracked = untrackedOf(conflict);
+    const row = conflictedPath(conflict, ignored, untracked);
     return untracked === undefined ? row : { ...row, untracked };
 };
 
@@ -698,9 +710,12 @@ export const readSessionConflicts = (mutagen: string, name: string): SessionConf
         return "unanswered";
     }
     const session = sessions[0];
-    return session === undefined
-        ? undefined
-        : { ignores: session.ignore.paths ?? [], conflicts: (session.conflicts ?? []).map(healConflictOf), cycled: sessionCycled(session) };
+    if (session === undefined) {
+        return undefined;
+    }
+    const ignores = session.ignore.paths ?? [];
+    const ignored = ignoreMatcher(ignores);
+    return { ignores, conflicts: (session.conflicts ?? []).map((conflict) => healConflictOf(conflict, ignored)), cycled: sessionCycled(session) };
 };
 
 // Asks for a cycle now rather than at the watcher's leisure. Always `--skip-wait`: this is called from the resident
@@ -712,12 +727,17 @@ export const flushSession = async (mutagen: string, name: string): Promise<void>
 
 export const conflictsFrom = (
     session: Pick<LiveSession, "conflicts" | "excludedConflicts">,
+    ignores: readonly string[] = [],
 ): { count: number; paths: DeviceConflict[] } | undefined => {
     const listed = session.conflicts ?? [];
     const excluded = Number(session.excludedConflicts ?? 0);
     const count = listed.length + (Number.isFinite(excluded) ? excluded : 0);
     // Absent means "none reported", not zero; never interpolated into a sentence about what's wrong.
-    return count === 0 ? undefined : { count, paths: listed.slice(0, CONFLICT_PATHS_MAX).map(conflictedPath) };
+    if (count === 0) {
+        return undefined;
+    }
+    const ignored = ignoreMatcher(ignores);
+    return { count, paths: listed.slice(0, CONFLICT_PATHS_MAX).map((conflict) => conflictedPath(conflict, ignored, untrackedOf(conflict))) };
 };
 
 // Keeps Mutagen's status word instead of a traffic light; halted states name their own cause. `exists` is
@@ -740,7 +760,7 @@ export const sessionStateOf = (session: LiveSession | undefined): SessionState =
     if (session === undefined) {
         return { exists: false };
     }
-    const conflicts = conflictsFrom(session);
+    const conflicts = conflictsFrom(session, session.ignore.paths);
     // An omitted status is the enum's zero value, which is Mutagen's own "disconnected", named rather than dropped.
     return {
         exists: true,
