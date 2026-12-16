@@ -37,6 +37,9 @@ import dev.intentic.app.core.EventSessionInner
 import dev.intentic.app.core.EventWaitingInner
 import dev.intentic.app.core.FailureKind
 import dev.intentic.app.core.LinkState
+import dev.intentic.app.core.SandboxLogo
+import dev.intentic.app.core.SandboxLogoGlyphInner
+import dev.intentic.app.core.SandboxLogoPictureInner
 import dev.intentic.app.core.LinkStatePasskeyRequiredInner
 import dev.intentic.app.core.LinkStateReconnectingInner
 import dev.intentic.app.core.ModelChoice
@@ -166,9 +169,10 @@ class PreviewBoard : Activity() {
             card("f2", "Fix the flaky upload test", BoardLane.Finished, 2 * 24 * 60 * minute, "stopped").copy(standing = Standing.Stopped),
             card("f3", "Older work", BoardLane.Finished, 9 * 24 * 60 * minute).copy(watching = true),
         )
+        // Their logos: acme-shop's an uploaded picture, website's made with the web's Stylize logo, the others none.
         val sandboxes = listOf(
-            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false),
-            SandboxRow(id = "sb2", name = "website", role = "maintainer", asleep = true, placement = Placement.Cloud, placementDetail = "fra", shared = true, hostedState = "asleep", unfinished = false),
+            SandboxRow(id = "demo", name = "acme-shop", role = "owner", asleep = false, placement = Placement.Own, placementDetail = "z440", shared = false, unfinished = false, logo = SandboxLogo.Picture(SandboxLogoPictureInner(logoPicture()))),
+            SandboxRow(id = "sb2", name = "website", role = "maintainer", asleep = true, placement = Placement.Cloud, placementDetail = "fra", shared = true, hostedState = "asleep", unfinished = false, logo = SandboxLogo.Glyph(SandboxLogoGlyphInner(icon = "globe", color = "#2b8fd9"))),
             SandboxRow(id = "sb3", name = "side-project", role = "owner", asleep = false, placement = Placement.Own, shared = false, unfinished = true),
             SandboxRow(id = "sb4", name = "docs-site", role = "writer", asleep = false, placement = Placement.Cloud, shared = true, unfinished = false),
         )
@@ -243,6 +247,21 @@ class PreviewBoard : Activity() {
         return app
     }
 
+    // An uploaded logo as the platform keeps one, base64 bytes: a shop's bag on an orange ground, 256 px as a phone's
+    // crop of a bigger picture would be.
+    private fun logoPicture(): String {
+        val bitmap = createBitmap(LOGO_SIDE, LOGO_SIDE)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFFE8702A.toInt())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        canvas.drawRoundRect(64f, 96f, 192f, 208f, 16f, 16f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 14f
+        canvas.drawArc(96f, 56f, 160f, 136f, 180f, 180f, false, paint)
+        val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        return android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+    }
+
     // A phone screenshot as the mock's thumbnail draws one: a pale page, three grey lines and one in the accent, written
     // where the composer's FileProvider serves from.
     private fun picture(name: String): android.net.Uri {
@@ -303,6 +322,7 @@ class PreviewBoard : Activity() {
     private companion object {
         const val WAITING_AGAIN = 2_000L
         const val PICTURE_W = 540
+        const val LOGO_SIDE = 256
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
         val drafts = HashMap<String?, String>()

@@ -116,7 +116,12 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   ("2 waiting in website · Show") as the next line under its name, from the core's watch of the other sandboxes, which
   runs only while the board is on screen; Show opens the sandbox sheet. That sheet (`board/SandboxSheet.kt`) lists each
   sandbox with its logo, Shared, where it runs and whether it sleeps, what waits there as a badge, an unfinished setup
-  in the warning's ink, and Add. The avatar's sheet (`shell/AccountSheet.kt`) is the web's account panel: the address,
+  in the warning's ink, and Add. A logo (`shell/SandboxLogo.kt`) stands on the mock's raised tile: an uploaded picture
+  fills it, and one made with the web's Stylize logo is that icon in its colour. A sandbox with neither shows its name's first letter.
+  The core turns the platform's data URL into one of those (`SandboxRow.logo`, `mobile-core/src/client/logo.rs`).
+  Android cannot decode SVG, and a styled logo is saved as one, so the app draws the icon named in its
+  `data-intentic-logo` marker from its own copy of the icon pack (`scripts/glyphs.mjs` reads the web's `LOGO_ICONS`).
+  An SVG uploaded before the web's cropper keeps the letter. (2026-12-16) Before, every sandbox showed its letter. The avatar's sheet (`shell/AccountSheet.kt`) is the web's account panel: the address,
   the account's places (`shell/AccountPlaces.kt`: Settings, Recently deleted while a deleted sandbox can come back, the
   community), and Sign out.
 - **The moon is the web board's night begun by hand** (`board/Night.kt`, `NightSheet.kt`; `BoardNight.vue`). It shows

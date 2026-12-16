@@ -597,6 +597,34 @@ enum class Placement(val string: String) {
 	Shared("Shared"),
 }
 
+/// Generated type representing the anonymous struct variant `Picture` of the `SandboxLogo` Rust enum
+@Serializable
+data class SandboxLogoPictureInner (
+	val data: String
+)
+
+/// Generated type representing the anonymous struct variant `Glyph` of the `SandboxLogo` Rust enum
+@Serializable
+data class SandboxLogoGlyphInner (
+	val icon: String,
+	val color: String
+)
+
+/// A sandbox's logo as the web's `SandboxLogo.vue` draws it, read from the data URL the platform keeps (`client/logo.rs`).
+@Serializable
+sealed class SandboxLogo {
+	/// An uploaded picture: the file's bytes in base64, for the platform's own image decoder. WebP since the web's
+	/// cropper (2026-12-03), PNG, JPEG or GIF before it.
+	@Serializable
+	@SerialName("Picture")
+	data class Picture(val content: SandboxLogoPictureInner): SandboxLogo()
+	/// A logo made with the editor's Stylize logo: one of the web's icons (`LOGO_ICONS` in its `presets.ts`), by its
+	/// name there, drawn in `color` (`#rrggbb`).
+	@Serializable
+	@SerialName("Glyph")
+	data class Glyph(val content: SandboxLogoGlyphInner): SandboxLogo()
+}
+
 @Serializable
 data class SandboxRow (
 	/// The platform's id, what [`Request::OpenSandbox`] names.
@@ -615,7 +643,10 @@ data class SandboxRow (
 	/// A hosted machine's state word (awake, asleep, starting, down), absent off the platform's machines.
 	val hostedState: String? = null,
 	/// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
-	val unfinished: Boolean
+	val unfinished: Boolean,
+	/// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
+	/// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
+	val logo: SandboxLogo? = null
 )
 
 /// What waits in a sandbox other than the open one (redesign area 2), as the web's Home reads it.

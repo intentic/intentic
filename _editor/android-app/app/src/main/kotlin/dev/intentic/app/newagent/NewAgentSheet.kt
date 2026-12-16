@@ -8,7 +8,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -24,7 +23,6 @@ import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
 import dev.intentic.app.core.RequestSendInner
-import dev.intentic.app.shell.letterOf
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.state.AppState
 import dev.intentic.app.state.Snapshot
@@ -76,7 +74,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         ViewCompat.setAccessibilityHeading(this, true)
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
-    private val logo: TextView = sandboxLogo(ui, "", LOGO).apply {
+    private val logo = sandboxLogo(ui, "", size = LOGO).apply {
         // The mock's `.sbx-logo.xs`: an 11 px letter on the 20 px tile.
         ui.style(this, Ui.Type(LETTER, 600, 1f))
         (layoutParams as LinearLayout.LayoutParams).marginEnd = ui.dp(WHERE_GAP)
@@ -318,7 +316,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         val name = snapshot.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes)
         val runs = composer.runsOn
         val said = if (runs != null) "$name · $runs" else name
-        logo.text = letterOf(name)
+        logo.show(name, snapshot.openSandbox?.logo)
         if (whereName.text.toString() != said) whereName.text = said
         where.contentDescription = "${activity.getString(R.string.chat_words_where_runs)}: $said"
     }

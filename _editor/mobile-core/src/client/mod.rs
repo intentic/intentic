@@ -12,6 +12,7 @@ mod counts;
 mod google;
 mod link;
 mod listed;
+mod logo;
 mod notify;
 mod passkey;
 mod pickers;
@@ -99,6 +100,7 @@ fn sandbox_row(sandbox: &SandboxSummary) -> SandboxRow {
         hosted_state,
         // Never checked in, on a row of the reader's own (`unfinishedSandboxes`): its setup was left unfinished.
         unfinished: owner && sandbox.last_seen_at.is_none(),
+        logo: logo::logo(sandbox.image.as_deref()),
     }
 }
 

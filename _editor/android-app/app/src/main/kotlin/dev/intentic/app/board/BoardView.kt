@@ -220,7 +220,7 @@ class BoardView(
             trays = TrayState()
             header.closeSearch()
         }
-        header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes))
+        header.sandbox(next.openSandbox?.name ?: activity.getString(R.string.sandbox_sandbox_switcher_sandboxes), next.openSandbox?.logo)
         if (sandboxChanged) {
             hold.release()?.let(::send)
             answered.clear()

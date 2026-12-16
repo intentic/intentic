@@ -19,7 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.intentic.app.R
 import dev.intentic.app.core.NightHours
-import dev.intentic.app.shell.letterOf
+import dev.intentic.app.core.SandboxLogo
 import dev.intentic.app.shell.sandboxLogo
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
@@ -44,6 +44,7 @@ class BoardHeader(
     private var mine = false
     private var shared = false
     private var sandboxName = ""
+    private var sandboxLogo: SandboxLogo? = null
 
     /** The filter is out, in the bar's place. */
     var searching = false
@@ -199,11 +200,12 @@ class BoardHeader(
     }
 
     /** The open sandbox's name and logo; the sheet's own name when none is open. */
-    fun sandbox(title: String) {
-        if (title == sandboxName) return
+    fun sandbox(title: String, image: SandboxLogo?) {
+        if (title == sandboxName && image == sandboxLogo) return
         sandboxName = title
+        sandboxLogo = image
         name.text = title
-        logo.text = letterOf(title)
+        logo.show(title, image)
         sandbox.contentDescription = "$title, ${context.getString(R.string.sandbox_sandbox_switcher_sandboxes)}"
     }
 

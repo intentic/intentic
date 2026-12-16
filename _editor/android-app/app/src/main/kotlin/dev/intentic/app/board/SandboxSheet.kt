@@ -106,7 +106,7 @@ class SandboxSheet(
             }
             else -> null
         }
-        return ui.row(sandboxLogo(ui, sandbox.name), texts).apply {
+        return ui.row(sandboxLogo(ui, sandbox.name, sandbox.logo), texts).apply {
             end?.let(::addView)
             minimumHeight = ui.dp(56)
             setPadding(ui.dp(18), ui.dp(8), ui.dp(20), ui.dp(8))

@@ -902,6 +902,9 @@ pub struct SandboxRow {
     pub hosted_state: Option<String>,
     /// The reader's own, never checked in: its setup was left unfinished, which the web's Home finishes.
     pub unfinished: bool,
+    /// The logo its owner gave it, drawn where the name's letter would be. Absent for none, and for a picture the
+    /// app cannot draw (an SVG file uploaded before the web's cropper re-encoded every upload), which keeps the letter.
+    pub logo: Option<SandboxLogo>,
 }
 
 #[typeshare]
@@ -910,6 +913,19 @@ pub enum Placement {
     Cloud,
     Own,
     Shared,
+}
+
+/// A sandbox's logo as the web's `SandboxLogo.vue` draws it, read from the data URL the platform keeps (`client/logo.rs`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "content")]
+pub enum SandboxLogo {
+    /// An uploaded picture: the file's bytes in base64, for the platform's own image decoder. WebP since the web's
+    /// cropper (2026-12-03), PNG, JPEG or GIF before it.
+    Picture { data: String },
+    /// A logo made with the editor's Stylize logo: one of the web's icons (`LOGO_ICONS` in its `presets.ts`), by its
+    /// name there, drawn in `color` (`#rrggbb`).
+    Glyph { icon: String, color: String },
 }
 
 /// One agent on the board, as its card draws it.
