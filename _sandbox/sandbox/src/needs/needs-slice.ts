@@ -335,7 +335,9 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
             automation: automationNeed({
                 refuse: (automation) => refuseInvalidAutomation(whole(), automation),
                 // Made by the conversation that proposed it: its people hear what the automation finds.
-                save: (automation, conversationId) => saveAutomation(whole(), automation, childActor(conversationId)),
+                save: async (automation, conversationId) => {
+                    await saveAutomation(whole(), automation, childActor(conversationId));
+                },
                 exists: async (id) => (await whole().automations.get(id)) !== undefined,
                 firstCheck: async (automation) => {
                     if (automation.source === undefined) {
