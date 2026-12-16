@@ -25,6 +25,9 @@ import { activeSandboxId } from "../../../../app/storage/activeSandbox";
 import { expectRestart } from "../../../../models/sandbox/live/sandboxRestart";
 import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import { useT } from "@intentic/ui/i18n";
+import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
+import { daemonVersion } from "../../../../client/sandbox/daemon/useDaemonVersion";
+import { pageIsUnreleased } from "./pageRelease";
 
 // Checks the daemon's route surface against this app's contract, not version strings (SandboxUpdateCard); catches
 // gaps a version compare misses (dev packages are all 0.0.0). A missing route names the daemon as older; a drifted
@@ -51,12 +54,18 @@ import { useT } from "@intentic/ui/i18n";
 // "compiled" or "working tree" reaches the screen; those words made the first two versions of this card unreadable.
 // And nothing here says RELOAD for what restarts the sandbox: to anyone with a browser open, reload is F5.
 
-const { updateBeside = false, rebuilding = false } = defineProps<{
+const {
+    updateBeside = false,
+    rebuilding = false,
+    pageUnreleased = pageIsUnreleased(),
+} = defineProps<{
     /** The card these rows stand in offers the update itself, so the line pointing at one is not drawn. */
     updateBeside?: boolean;
     /** A rebuild from the checkout is under way beside these rows. It ends by restarting the sandbox onto the code it
      *  just built, so it is this gap's fix already, and a second one offered over it would race it. */
     rebuilding?: boolean;
+    /** This page is built from code no release holds (pageRelease.ts beside this card); its build says so unless a caller knows better. */
+    pageUnreleased?: boolean;
 }>();
 
 const t = useT();
@@ -163,7 +172,19 @@ watchEffect(() => {
 // nor "out of sync" is true and no single restart is the answer.
 const forked = computed(() => daemonBehind.value && appBehind.value);
 
-// Five diagnoses, most specific first. An uncompiled contract explains missing routes and drifted ones alike — the
+// A page built from unreleased code (pageRelease.ts beside this card) meeting a sandbox that runs a release: the page is ahead of every
+// release there is, so "update your sandbox" points at an update that may not exist (Intentic OS's test VM serves the
+// checkout's editor to whatever sandbox it opens, 2026-12-16) and the dev restart rebuilds only a dev sandbox. Named
+// as what it is, with no fix offered: the parts listed arrive with the release made from this code.
+const releasedSandbox = computed(() => {
+    const version = daemonVersion.value;
+    return version !== undefined && version !== DEV_VERSION ? version : undefined;
+});
+const pageAhead = computed(
+    () => daemonBehind.value && !appBehind.value && !contractUncompiled.value && releasedSandbox.value !== undefined && pageUnreleased,
+);
+
+// Six diagnoses, most specific first. An uncompiled contract explains missing routes and drifted ones alike — the
 // compiled copy the sandbox runs simply predates the edit — so it outranks the rest rather than being one more guess
 // about which side is older.
 const heading = computed(() => {
@@ -172,6 +193,9 @@ const heading = computed(() => {
     }
     if (forked.value) {
         return t(`sandbox.sandboxBehindCard.headingForked`);
+    }
+    if (pageAhead.value) {
+        return t(`sandbox.sandboxBehindCard.headingPageUnreleased`);
     }
     if (daemonBehind.value) {
         return t(`sandbox.sandboxBehindCard.headingBehind`);
@@ -193,11 +217,15 @@ const said = computed((): string | undefined => {
     if (forked.value) {
         return t(`sandbox.sandboxBehindCard.causeForked`);
     }
+    if (pageAhead.value) {
+        return t(`sandbox.sandboxBehindCard.causePageUnreleased`, { version: releasedSandbox.value ?? `` });
+    }
     return leaning.value ? t(`sandbox.sandboxBehindCard.appOlder`) : undefined;
 });
 
-// The restart, offered only while nothing else is already bringing the sandbox up to date.
-const offerRestart = computed(() => isDev && hostId.value !== undefined && !rebuilding);
+// The restart, offered only while nothing else is already bringing the sandbox up to date, and only where it can: a
+// sandbox running a release has no checkout to rebuild from.
+const offerRestart = computed(() => isDev && hostId.value !== undefined && !rebuilding && !pageAhead.value);
 
 // EVERY AREA AT ONCE IS NOT A LIST, IT IS A WALL. Past the wholesale threshold the drift reaches all forty-odd
 // areas of the product, and forty chips indict the whole app for one cause. So the drifted line holds one sentence
@@ -218,8 +246,10 @@ const groups = computed((): readonly (DriftGroup & { readonly note?: string })[]
 // The bottom block holds only what is there to say: a restart done, a refusal, the printed command, the offer to
 // connect, or (outside dev) where the fix lives, unless that fix is the offer on the same card. A restart under way is
 // its button's own "Restarting…".
-const hasFooter = computed(() =>
-    isDev ? (hostId.value !== undefined && restarted.value) || failed.value !== undefined || (showCommand.value && !rebuilding) : !updateBeside,
+const hasFooter = computed(
+    () =>
+        !pageAhead.value &&
+        (isDev ? (hostId.value !== undefined && restarted.value) || failed.value !== undefined || (showCommand.value && !rebuilding) : !updateBeside),
 );
 </script>
 

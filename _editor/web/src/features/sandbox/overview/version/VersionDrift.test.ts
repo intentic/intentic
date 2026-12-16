@@ -40,6 +40,7 @@ const { default: VersionDrift } = await import("./VersionDrift.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
+const { setDaemonVersion } = await import("../../../../client/sandbox/daemon/useDaemonVersion");
 // The contract loads beside the start (daemon/contract.ts), and until it lands route drift reads as no evidence, which
 // this card draws as nothing. Every case here is about what the card says once there is evidence, so load it first.
 await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
@@ -52,7 +53,8 @@ const reshaped = (...names: string[]): Record<string, string> => ({ ...SHAPES, .
 
 let app: App | undefined;
 
-const mount = (props: { rebuilding?: boolean } = {}): HTMLElement => {
+// Every case runs as a page built from unreleased code (the suite runs under DEV) unless it passes `pageUnreleased: false`.
+const mount = (props: { rebuilding?: boolean; pageUnreleased?: boolean } = {}): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(VersionDrift, props) });
@@ -85,6 +87,7 @@ beforeEach(() => {
     // Reset to "the dev server hasn't answered", so only the test that asks for it sees an uncompiled contract.
     resetContractFreshness();
     hostId.value = undefined;
+    setDaemonVersion(undefined);
     fleet.value = [];
     severingCalls.length = 0;
     heldRestart = undefined;
@@ -145,6 +148,42 @@ it(`offers no restart while a rebuild that ends in one is under way`, () => {
     const el = mount({ rebuilding: true });
     expect(el.textContent ?? ``).toContain(`Your sandbox is older than this page`);
     expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(false);
+});
+
+// A page built from unreleased code (Intentic OS's test VM serves the checkout's editor) meeting a sandbox on the newest
+// release: "older than this page, update your sandbox" sent the owner to an update that did not exist (2026-12-16).
+it(`says the page is ahead of every release when a released sandbox lacks an unreleased page's parts`, () => {
+    hostId.value = `ada-laptop`;
+    setDaemonVersion(`1.454.0:1`);
+    setDaemonRoutes(withoutVpn, SHAPES);
+    const el = mount();
+    const text = el.textContent ?? ``;
+    expect(text).toContain(`This page is newer than any release`);
+    expect(text).toContain(`Your sandbox runs 1.454.0`);
+    expect(text).not.toContain(`Your sandbox is older than this page`);
+    expect(text).not.toMatch(/update your sandbox/i);
+    expect(chip(`VPN`)).toEqual(expect.any(HTMLButtonElement));
+    // A sandbox on a release has no checkout to rebuild from, so the dev restart would only fail.
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(false);
+    expect(text).not.toContain(`dev-restart.sh`);
+});
+
+it(`still blames the sandbox when the page is a release`, () => {
+    setDaemonVersion(`1.449.0:1`);
+    setDaemonRoutes(withoutVpn, SHAPES);
+    const text = mount({ pageUnreleased: false }).textContent ?? ``;
+    expect(text).toContain(`Your sandbox is older than this page`);
+    expect(text).not.toContain(`newer than any release`);
+});
+
+// A dev sandbox (0.0.0) is built from a checkout too: a restart onto the newer code is its fix, as before.
+it(`keeps the restart for a sandbox built from a checkout`, () => {
+    hostId.value = `ada-laptop`;
+    setDaemonVersion(`0.0.0:1`);
+    setDaemonRoutes(withoutVpn, SHAPES);
+    const el = mount();
+    expect(el.textContent ?? ``).toContain(`Your sandbox is older than this page`);
+    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent === `Restart sandbox`)).toBe(true);
 });
 
 // Each kind is said once, as its line's label, never once per part of the app.

@@ -9,7 +9,7 @@
 # that: the session, the app and `ic` are the checkout's. The editor the app opens is the checkout's too: its build,
 # carried as `web`, is served to the VM as https://app.intentic.dev (view.sh --web, view-web.py), the one origin the
 # platform's API admits, while every call still goes to the real api.intentic.dev. Without those files (`os-stable`) it
-# boots view.sh's default, the published :stable, on the released editor.
+# boots view.sh's default, the published :stable, on the released editor, taking out any pin an `os` run left in the VM.
 #
 # The VM's disk and overlay stay in OS_VIEW_OUT (default ~/.local/state/intentic-os-view), outside the run's own folder,
 # which each new build replaces: a fresh folder would make the disk again (10 to 15 minutes) and lose what was done in
@@ -87,6 +87,10 @@ up=""
 if [ -s "$HERE/web/index.html" ]; then
     echo "view-run: pointing the VM's app.intentic.dev at the checkout's editor once it answers SSH"
     view pin-web || echo "view-run: the VM's app opens the released editor (app.intentic.dev) instead"
+else
+    # The disk is shared with `os` runs, and a pin one of them left in the guest's /etc would send the app to an editor
+    # this run does not serve (nothing answers at 10.0.2.2): the released one is this run's.
+    view unpin-web || echo "view-run: could not check the VM's app.intentic.dev; if its app shows no page, run: bash $HERE/view.sh unpin-web --out $OUT --name $NAME"
 fi
 echo "view-run: its screen is this computer's screen in the editor (Devices); this log follows its serial console"
 tail -n +1 -F "$OUT/serial.log" 2>/dev/null &

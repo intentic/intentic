@@ -499,7 +499,8 @@ bash _hosts/os-image/view.sh down
   trust that CA, then restarts the app. The page's origin is the one the platform's API admits, and every call still
   goes to the real `api.intentic.dev`, so signing in works as it does on the released editor. A build that changed the
   image is taken in place (below), so the VM keeps its pairing and login. `os-stable` carries the scripts alone and
-  boots the published `:stable`. Either way the run's log follows the VM's serial console, and Stop powers it off with
+  boots the published `:stable`; since it shares the disk with `os`, it runs `view.sh unpin-web` first, or the pin an `os`
+  run left in the guest's `/etc` would send the app to an editor nothing serves any more. Either way the run's log follows the VM's serial console, and Stop powers it off with
   `view.sh down`, stopping first whatever `up` still had at work (bootc-image-builder, the update's registry), which
   killing their docker CLI would leave running. The boot ends on the serial getty's `login:` prompt, which takes no
   login (the image has no passwords, and the log takes no typing), so the run adds a line after it pointing to

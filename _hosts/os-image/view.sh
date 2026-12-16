@@ -13,6 +13,7 @@
 #   bash _hosts/os-image/view.sh display               the X display its window is on (:70)
 #   bash _hosts/os-image/view.sh down                  stop the VM; its disk stays for the next up
 #   bash _hosts/os-image/view.sh pin-web               point the VM's app.intentic.dev at the editor `up --web` serves
+#   bash _hosts/os-image/view.sh unpin-web             give the VM the real app.intentic.dev back (what pin-web did, undone)
 #
 # Every command takes --out DIR (default out/view) and --name NAME (default intentic-os-view, the runner container).
 # The default image is ghcr.io/intentic/os-desktop:stable, 1600x900, 6 GiB and 4 vCPUs. Needs /dev/kvm and docker or
@@ -25,7 +26,9 @@
 # --web DIR serves an editor build (`_editor/web/dist`) as https://app.intentic.dev to the VM (view-web.py, in the runner,
 # under a certificate from a CA of its own kept in OUT/web-tls), and pin-web, once the VM answers SSH, makes the guest
 # resolve that name to it and trust that CA, then restarts the app: the app opens that editor, which still calls the
-# real api.intentic.dev, the one origin the platform admits being exactly the page's.
+# real api.intentic.dev, the one origin the platform admits being exactly the page's. The pin lives in the guest's /etc,
+# which an update in place and every later up keep, so an up without --web serves nothing at that name: unpin-web takes
+# it out again (view-run.sh does, for `os-stable`), or the app opens a page nothing answers.
 # Seeing it: open the computer's screen in the editor (Devices). remoted finds the display through QEMU's environment
 # while nothing else on the computer draws to one; without remoted the screen is only in shots.
 set -euo pipefail
@@ -40,7 +43,7 @@ RUN dnf -y install qemu-system-x86-core qemu-ui-gtk qemu-device-display-virtio-v
 RUNNER="localhost/intentic-os-view-runner:$(printf '%s' "$RUNNER_FILE" | sha256sum | cut -c1-12)"
 
 VERB=up
-case "${1:-}" in up | shot | type | key | click | ssh | display | down | pin-web) VERB="$1"; shift ;; esac
+case "${1:-}" in up | shot | type | key | click | ssh | display | down | pin-web | unpin-web) VERB="$1"; shift ;; esac
 IMAGE=ghcr.io/intentic/os-desktop:stable
 OUT=""
 NAME=intentic-os-view
@@ -130,6 +133,27 @@ echo "$changed"'
             if changed="$(vm_ssh "cat > /tmp/intentic-os-view-ca.crt && sh -c '$pin'" < "$OUT/web-tls/ca.crt" 2>/dev/null)"; then
                 [ "$changed" = 1 ] && echo "view.sh: app.intentic.dev in the VM is now the editor --web serves; its app restarts on it" \
                     || echo "view.sh: app.intentic.dev in the VM was already the editor --web serves"
+                exit 0
+            fi
+            running || die "the VM stopped before it answered SSH"
+            sleep 5
+        done
+        die "the VM did not answer SSH within five minutes" ;;
+    unpin-web)
+        need_up
+        # Only pin-web's own line and CA: an owner's other entries for the name stay. The app restarts only when something
+        # was undone, onto the released editor.
+        unpin='set -e
+ca=/etc/pki/ca-trust/source/anchors/intentic-os-view.crt
+changed=0
+if [ -e "$ca" ]; then rm -f "$ca"; update-ca-trust; changed=1; fi
+if grep -qx "10.0.2.2 app.intentic.dev" /etc/hosts; then sed -i "/^10\.0\.2\.2 app\.intentic\.dev\$/d" /etc/hosts; changed=1; fi
+[ "$changed" = 0 ] || pkill -f "^/usr/bin/intentic-desktop" || true
+echo "$changed"'
+        for _ in $(seq 1 60); do
+            if changed="$(vm_ssh "sh -c '$unpin'" </dev/null 2>/dev/null)"; then
+                [ "$changed" = 1 ] && echo "view.sh: app.intentic.dev in the VM is the released editor again; its app restarts on it" \
+                    || echo "view.sh: app.intentic.dev in the VM was already the released editor"
                 exit 0
             fi
             running || die "the VM stopped before it answered SSH"

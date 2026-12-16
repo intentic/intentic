@@ -6,6 +6,9 @@ interface ImportMetaEnv {
     readonly BUILD_ID?: string;
     // The short commit the build was made from, by the same define; null where git could not say, absent under bun test.
     readonly BUILD_COMMIT?: string | null;
+    // The release this build belongs to, by the same define: null for a build of unreleased code (every package says
+    // 0.0.0 outside release.yml), absent under bun test.
+    readonly RELEASE?: string | null;
     // Stamped by vite.shared's devSource, on a dev server only: which checkout it serves and who started it.
     readonly DEV_SOURCE?: {
         readonly root: string;

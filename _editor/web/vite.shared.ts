@@ -35,6 +35,17 @@ export const BUILD_COMMIT = ((): string | null => {
     }
 })();
 
+// The release this page belongs to, or null for a build of code no release holds (a checkout, a branch, main between
+// releases). The repo keeps every package at 0.0.0 and only release.yml stamps the version (set-versions.sh), before
+// it builds the hosted editor in the same job, so the contract package's version is the release whose sandbox speaks
+// exactly this page's language. VersionDrift reads it: a sandbox older than an unreleased page has nothing to update to.
+const RELEASE = ((): string | null => {
+    const { version } = JSON.parse(readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/package.json`), `utf8`)) as {
+        version?: string;
+    };
+    return version === undefined || version === `0.0.0` ? null : version;
+})();
+
 // The only way a long-lived tab can learn it's stale: the desktop webview is hidden, not destroyed, and rarely reloads,
 // and the bundle only knows what it's running. Beside the bundle, under the build's own base (the app's `/`, the demo's
 // `/demo/`), which is where app/appUpdate.ts asks for it. Answered in dev too, so the poll there reads `dev` rather than
@@ -153,7 +164,9 @@ const devSource = (): Plugin => ({
         const root = repoRoot(import.meta.url);
         let branch: string | null = null;
         try {
-            branch = execFileSync(`git`, [`-C`, root, `branch`, `--show-current`], { encoding: `utf8`, stdio: [`ignore`, `pipe`, `ignore`] }).trim() || null;
+            branch =
+                execFileSync(`git`, [`-C`, root, `branch`, `--show-current`], { encoding: `utf8`, stdio: [`ignore`, `pipe`, `ignore`] }).trim() ||
+                null;
         } catch {
             // allow(silent-catch): not a git checkout, or no git; the branch stays null, which the tool reports as unknown.
         }
@@ -418,7 +431,11 @@ export const shared = {
     // ES workers, since the code highlighter's worker (ui/src/markdown/highlightWorker.ts) loads each grammar as its
     // own chunk on first use, which an IIFE worker cannot split. ASCII for the reason the app's chunks are (vite.config.ts).
     worker: { format: `es` as const, rolldownOptions: { output: { charset: `ascii` as const } } },
-    define: { "import.meta.env.BUILD_ID": JSON.stringify(BUILD_ID), "import.meta.env.BUILD_COMMIT": JSON.stringify(BUILD_COMMIT) },
+    define: {
+        "import.meta.env.BUILD_ID": JSON.stringify(BUILD_ID),
+        "import.meta.env.BUILD_COMMIT": JSON.stringify(BUILD_COMMIT),
+        "import.meta.env.RELEASE": JSON.stringify(RELEASE),
+    },
     resolve: {
         // Source-first workspace aliases shared with bun.setup.ts; see source-aliases.ts.
         alias: sourceAliases(),
