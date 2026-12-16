@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HostModelServer } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { Button, RowNote } from "@intentic/ui";
+import { Button, CopyButton, Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
@@ -12,7 +12,8 @@ import ConnectionRow from "../secrets/ConnectionRow.vue";
 // The model servers already running on the computer that hosts this sandbox (Ollama, LM Studio, llama.cpp, vLLM), each
 // one press from being a model endpoint. This is where a GPU model comes from: the sandbox runs models on its CPU only,
 // and a server on the host talks to the GPU itself. A server already pointed at is listed above as a connection, so it
-// is not offered again; when none answers, one line says how to start one so it does.
+// is not offered again. When none answers, the row a found server would be stands in its place, dimmed, with how to
+// start each program so it does: a command to copy, a path through its settings. Never a paragraph.
 
 const t = useT();
 
@@ -44,6 +45,15 @@ const nameFor = (server: HostModelServer): string => {
     return name;
 };
 
+// The one step each program needs before a container can reach it. Ollama listens on loopback only, which on Linux the
+// container cannot reach from the Docker bridge; elsewhere starting it is enough. Commands and the program's own menu
+// words are the same in every language.
+const PROGRAMS = { ollama: `Ollama`, lmStudio: `LM Studio` } as const;
+const OLLAMA_LISTEN = `OLLAMA_HOST=0.0.0.0 ollama serve`;
+const LM_STUDIO_PATH = [`Developer`, `Serve on Local Network`] as const;
+const LINUX = `Linux`;
+const none = computed(() => answered.value && (query.data.value?.servers.length ?? 0) === 0);
+
 const MODELS_SHOWN = 3;
 const modelsLine = (server: HostModelServer): string => {
     if (server.models.length === 0) {
@@ -73,7 +83,7 @@ const use = async (server: HostModelServer): Promise<void> => {
 </script>
 
 <template>
-    <div>
+    <div class="divide-y divide-line-subtle">
         <!-- Drawn inside LocalModelsPanel's <RowGroup>, which this template cannot see: its tier, said here. -->
         <ConnectionRow
             v-for="server in offered"
@@ -95,8 +105,35 @@ const use = async (server: HostModelServer): Promise<void> => {
                 />
             </template>
         </ConnectionRow>
-        <RowNote v-if="answered && offered.length === 0 && (query.data.value?.servers.length ?? 0) === 0" variant="block">
-            <p class="text-2xs text-subtle">{{ t(`connect.hostServers.noneFound`) }}</p>
-        </RowNote>
+        <!-- Nothing answering: the row a server would be, with what starts each program. -->
+        <ConnectionRow
+            v-if="none"
+            density="compact"
+            :title="t(`connect.hostServers.noneTitle`)"
+            state="missing"
+            :note="t(`connect.hostServers.noneNote`)"
+            indent
+            data-host-servers-none
+        >
+            <template #below>
+                <!-- Starts where the row's name does, past the rename box's border and padding ConnectionRow sets it in. -->
+                <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-[calc(0.25rem+1px)] text-2xs">
+                    <span class="text-muted">{{ PROGRAMS.ollama }}</span>
+                    <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-overlay py-0.5 pl-2 pr-0.5">
+                            <code class="truncate font-mono text-content">{{ OLLAMA_LISTEN }}</code>
+                            <CopyButton :text="OLLAMA_LISTEN" />
+                        </span>
+                        <span class="inline-flex items-center gap-1 text-subtle"><Icon name="linux" />{{ LINUX }}</span>
+                    </span>
+                    <span class="text-muted">{{ PROGRAMS.lmStudio }}</span>
+                    <span class="flex min-w-0 flex-wrap items-center gap-1 text-content">
+                        <template v-for="(step, index) in LM_STUDIO_PATH" :key="step">
+                            <Icon v-if="index > 0" name="chevron-right" class="text-subtle" />{{ step }}
+                        </template>
+                    </span>
+                </div>
+            </template>
+        </ConnectionRow>
     </div>
 </template>

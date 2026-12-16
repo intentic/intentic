@@ -170,12 +170,14 @@ export const demoCapabilities = (): CapabilitySummary[] => [
     },
 ];
 
-// A believable laptop for the connect view's local lane: 32 GB, nothing downloaded yet. Priced
-// with the daemon's own arithmetic rather than typed numbers, so the demo cannot show a machine the real fit route
-// would size differently.
+// A believable laptop for the connect view's local lane: 32 GB, a browser and an IDE holding a quarter of it, nothing
+// downloaded yet. Priced with the daemon's own arithmetic rather than typed numbers, so the demo cannot show a machine
+// the real fit route would size differently.
 const DEMO_MEMORY_BYTES = 32 * 1024 * 1024 * 1024;
 const DEMO_RUNTIME_BYTES = 1_000_000_000;
 const DEMO_BUDGET_BYTES = Math.round(DEMO_MEMORY_BYTES * 0.8);
+// The room a model may take at full speed: what the offers are sized against, as the daemon sizes them.
+const DEMO_FULL_SPEED_BYTES = 24 * 1024 * 1024 * 1024;
 const demoTotal = (weightsBytes: number, tokens: number): number => weightsBytes + tokens * LOCAL_MODEL_KV_BYTES_PER_TOKEN + DEMO_RUNTIME_BYTES;
 
 // Flipped by the connect view's own prefetch press: the demo has no download, but "started, halfway" is the state the
@@ -188,11 +190,12 @@ export const demoStartPrefetch = (start: boolean): LocalModelFitResponse["prefet
 
 export const demoLocalModelFit = (): LocalModelFitResponse => {
     const instant = LOCAL_MODELS.find((choice) => choice.tier === `instant`)!;
-    const best = LOCAL_MODELS.findLast((choice) => choice.tier === `work` && demoTotal(choice.weightsBytes, 65_536) <= DEMO_BUDGET_BYTES)!;
+    const best = LOCAL_MODELS.findLast((choice) => choice.tier === `work` && demoTotal(choice.weightsBytes, 65_536) <= DEMO_FULL_SPEED_BYTES)!;
     return {
         memoryBytes: DEMO_MEMORY_BYTES,
         memoryCapped: false,
         budgetBytes: DEMO_BUDGET_BYTES,
+        fullSpeedBytes: DEMO_FULL_SPEED_BYTES,
         serverReady: true,
         options: LOCAL_MODELS.map((choice) => ({
             model: choice.id,
@@ -204,6 +207,7 @@ export const demoLocalModelFit = (): LocalModelFitResponse => {
                 tokens,
                 totalBytes: demoTotal(choice.weightsBytes, tokens),
                 fits: demoTotal(choice.weightsBytes, tokens) <= DEMO_BUDGET_BYTES,
+                fullSpeed: demoTotal(choice.weightsBytes, tokens) <= DEMO_FULL_SPEED_BYTES,
             })),
         })),
         instant: { model: instant.id, context: `65536` },

@@ -3,8 +3,9 @@ import { CAPABILITY_CATALOG, localModelGb } from "@intentic/capability-catalog";
 import { useLoaded } from "@intentic/extension-api";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
+import { windowWord } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import { LOCAL_MODEL_WINDOW_DEFAULT, type CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { Await, Button, ConfirmDialog, Icon, type IconName, Row, RowNote, SkeletonRows, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
+import { Await, basePx, Button, ConfirmDialog, Icon, type IconName, Meter, Row, RowNote, SkeletonRows, StatusBadge, type StatusVariant, ui } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useOperation } from "../../../workbench/operations/operations";
@@ -15,19 +16,22 @@ import { deleteLocalModelWeights } from "./useLocalModelFit";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 
-// The machine the reader already owns, inside the Local models panel (LocalModelsPanel). Two rungs and no arithmetic: one
-// that is ready in a minute and says plainly what it is good for, one that is the most this box can hold. Everything
-// quoted here is measured in the sandbox (memory, weights on disk) rather than assumed from a table. These run on the
-// sandbox's CPU; a GPU model is a server on the host, which the panel offers beside this lane.
+// The machine the reader already owns, inside the Local models panel (LocalModelsPanel): the models this sandbox runs on
+// its own CPU. Drawn rather than told, because every fact here is an amount compared with another amount:
 //
-// Each rung reads in three steps, most important first: its name and what it is for, its state or the one button that
-// takes it, then its costs as short facts. A daemon sentence about what went wrong gets a line of its own under that,
-// never the header: squeezed beside the name it truncated into a run-on nobody could act on.
+// - The machine is ONE meter: what the sandbox's memory already holds, and the room left for a model (the free memory
+//   the offers were sized against, measured in the sandbox, never assumed from a table).
+// - Each rung is a row read left to right: its name, what it can do (chats, quick jobs) as a tick or a cross, then its
+//   costs in columns that line up down the list (a gauge of how much of that room it takes while running, and its
+//   download where there still is one), then its one press, or its state once taken.
+// - "Can it chat" is worked out from the window it was priced at, not from its tier alone: a work model squeezed under
+//   the window an agent turn needs is quick jobs only, and its row says what memory would change that, instead of a
+//   pitch promising chats over a warning taking them back.
 //
 // A rung that has been taken reports instead of offering: the add writes a manifest entry in seconds and the server
 // then loads for minutes, so the press that looks finished is the start of the wait, not the end of it.
 //
-// Drawn as rows of the panel's card, hairline-divided like the rows above it, never as cards of its own on that card.
+// Drawn as rows of the panel's card, hairline-divided like the rows around it, never as cards of their own on that card.
 
 const t = useT();
 
@@ -60,30 +64,51 @@ const optionOf = (model: string | undefined) => fit?.options.find((option) => op
 // server slot with a loser, so the second is a dead row in the model picker.
 const installedFor = (model: string): CapabilitySummary | undefined => installed.value.find((entry) => entry.config[`model`] === model);
 
-// What each offer costs, as facts rather than a sentence: the download only where there is one, the memory it holds
-// while it runs, and its conversation window. A taken rung keeps the last two; its download is behind it.
-const factsOf = (model: string, context: string, taken: boolean): string[] => {
+// The room a model may take and still run at full speed (the sandbox's free memory, plus whatever its own local model holds
+// now, since a start stops it first): what both offers were sized against, and the track every rung's gauge is drawn on.
+// Zero is unmeasurable, and an older daemon sized against the total and says nothing of it, so neither does this.
+// compat(daemon<1.318.0): `fullSpeedBytes` on the model fit
+const room = computed(() => (fit?.fullSpeedBytes === undefined || fit.fullSpeedBytes === 0 ? undefined : fit.fullSpeedBytes));
+
+// What each offer costs, as cells that line up down the list rather than a sentence: the memory it holds while it runs
+// (a share of the room, drawn) and the download only where there still is one. A taken rung's download is behind it,
+// and so are weights already on disk.
+interface Costs {
+    readonly memory: string | undefined;
+    readonly share: number | undefined;
+    readonly download: string | undefined;
+}
+const costsOf = (model: string, context: string, taken: boolean): Costs | undefined => {
     const option = optionOf(model);
     if (option === undefined) {
-        return [];
+        return undefined;
     }
-    const window = option.windows.find((entry) => entry.tokens === Number(context));
-    const facts: string[] = [];
-    if (!taken) {
-        facts.push(
-            option.held ? t(`connect.localModelLane.factDownloaded`) : t(`connect.localModelLane.factDownload`, { size: gb(option.weightsBytes) }),
-        );
-    }
-    if (window !== undefined) {
-        facts.push(t(`connect.localModelLane.factMemory`, { total: gb(window.totalBytes) }));
-    }
-    facts.push(t(`connect.localModelLane.factWindow`, { window: Number(context) / 1024 }));
-    return facts;
+    const total = option.windows.find((entry) => entry.tokens === Number(context))?.totalBytes;
+    return {
+        memory: total === undefined ? undefined : gb(total),
+        share: total === undefined || room.value === undefined ? undefined : total / room.value,
+        download: taken || option.held ? undefined : gb(option.weightsBytes),
+    };
 };
 
 // The instant rung writes commit messages and titles and never runs a chat: the daemon refuses a turn on it and the
-// picker does not offer it for one, so this lane never hands it on as the model to chat with.
+// picker does not offer it for one. A work rung priced under the window one agent turn needs is refused the same way,
+// so it is quick jobs only too, whatever its tier promised. Neither is ever handed on as the model to chat with.
 const quickJobsOnly = (model: string): boolean => optionOf(model)?.tier === `instant`;
+const canChat = (model: string, context: string): boolean => !quickJobsOnly(model) && Number(context) >= Number(LOCAL_MODEL_WINDOW_DEFAULT);
+
+// For a work rung that cannot chat: what the window a chat needs would take, said as the memory missing from the room,
+// or as the window alone where the room is not known.
+const chatShortfall = (model: string, context: string): string | undefined => {
+    if (quickJobsOnly(model) || canChat(model, context)) {
+        return undefined;
+    }
+    const window = windowWord(Number(LOCAL_MODEL_WINDOW_DEFAULT));
+    const needs = optionOf(model)?.windows.find((entry) => entry.tokens === Number(LOCAL_MODEL_WINDOW_DEFAULT))?.totalBytes;
+    return needs === undefined || room.value === undefined || needs <= room.value
+        ? t(`connect.localModelLane.chatsNeedWindow`, { window })
+        : t(`connect.localModelLane.chatsNeedMemory`, { window, memory: gb(needs - room.value) });
+};
 
 // Only the hand-off to the chat button belongs to this panel. The session follows the start even with no panel.
 watch(readyEndpoint, (provider) => {
@@ -115,6 +140,14 @@ const rungDetail = (entry: CapabilitySummary): { tone: `warning` | `danger` | `m
     return { tone: state === `error` ? `danger` : `muted`, text: detail };
 };
 
+// The lead dot, as every connection row in the panel draws one: grey on offer or on its way, green serving, red failed.
+const DOT: Record<CapabilitySummary[`status`][`state`], string> = {
+    active: `bg-success`,
+    error: `bg-danger`,
+    pending: `bg-content/25`,
+    inactive: `bg-content/25`,
+};
+
 const DETAIL_TONE = { warning: `text-warning`, danger: `text-danger`, muted: `text-subtle` } as const;
 const DETAIL_ICON: Record<`warning` | `danger` | `muted`, IconName> = {
     warning: `exclamation-triangle`,
@@ -128,7 +161,7 @@ const addModel = async (model: string, context: string): Promise<void> => {
     }
     const label = optionOf(model)?.label ?? humanizeModelId(model);
     const id = suggestName(card, installed.value, optionOf(model)?.label);
-    const chat = !quickJobsOnly(model);
+    const chat = canChat(model, context);
     await adding.run({
         // The follower puts this away when the server finishes loading.
         keep: true,
@@ -216,26 +249,45 @@ const discard = async (): Promise<void> => {
     });
 };
 
-// What the machine has, as a fact with a glyph rather than a paragraph.
-const memoryFact = computed(() =>
-    fit === undefined
-        ? undefined
-        : fit.memoryCapped
-          ? t(`connect.localModelLane.memoryCapped`, { memory: gb(fit.memoryBytes) })
-          : t(`connect.localModelLane.memoryMachine`, { memory: gb(fit.memoryBytes) }),
-);
-// One quieter line under the fact: what the offers were sized against (the free memory, so a model offered here runs at
-// full speed). An older daemon sized against the total and says nothing of it, so neither does this.
-// compat(daemon<1.318.0): `fullSpeedBytes` on the model fit
-const machineHint = computed(() =>
-    fit?.fullSpeedBytes === undefined ? undefined : t(`connect.localModelLane.sizedForMemory`, { free: gb(fit.fullSpeedBytes) }),
-);
+// The machine as one meter: what the sandbox's memory already holds (the fill), and the room left for a model (the
+// track). Without a measured room, its memory alone.
+const machine = computed(() => {
+    if (fit === undefined) {
+        return undefined;
+    }
+    const total = gb(fit.memoryBytes);
+    return room.value === undefined
+        ? { total, used: undefined, free: undefined }
+        : { total, used: Math.max(0, fit.memoryBytes - room.value) / Math.max(1, fit.memoryBytes), free: gb(room.value) };
+});
+
+// What a press on a rung said back, under that rung rather than at the foot of the list: the add's last log line while it
+// runs, or why it failed, and why taking it back failed. Each run is tagged with its model, so it finds its row; one
+// whose model is no longer offered here is said at the foot instead.
+const runFor = (model: string): { note?: string; failure?: string } => ({
+    note: adding.operation.value?.tag === model ? note.value : undefined,
+    failure:
+        (adding.operation.value?.tag === model ? failure.value : undefined) ??
+        (discarding.operation.value?.tag === model ? discardFailure.value : undefined),
+});
+const unplaced = computed(() => {
+    const offered = new Set(rungs.value.map((rung) => rung.model));
+    const adds = adding.operation.value?.tag;
+    const discards = discarding.operation.value?.tag;
+    return {
+        note: adds !== undefined && offered.has(adds) ? undefined : note.value,
+        failure: adds !== undefined && offered.has(adds) ? undefined : failure.value,
+        discardFailure: discards !== undefined && offered.has(discards) ? undefined : discardFailure.value,
+    };
+});
 
 // Whether a rung has anything for its second block; an empty one would still spend the row's gap.
-const hasBelow = (rung: { model: string; warn: string | undefined; detail: unknown; installed: CapabilitySummary | undefined }): boolean =>
+const hasBelow = (rung: { warn: string | undefined; detail: unknown; quickJobs: boolean; model: string; installed: CapabilitySummary | undefined }): boolean =>
     rung.warn !== undefined ||
     rung.detail !== undefined ||
-    (quickJobsOnly(rung.model) && rung.installed?.status.state === `active`) ||
+    runFor(rung.model).note !== undefined ||
+    runFor(rung.model).failure !== undefined ||
+    (rung.quickJobs && rung.installed?.status.state === `active`) ||
     (rung.installed === undefined && fit?.prefetch.state === `downloading` && fit.prefetch.model === rung.model);
 
 const nothingFits = computed(() => fit !== undefined && fit.instant === undefined && fit.best === undefined);
@@ -245,55 +297,30 @@ const bestIsInstant = computed(() => fit?.best !== undefined && fit.best.model =
 // The rungs in reading order, each carrying whatever entry already holds its weights so the row below decides between
 // an offer and a report once, not twice.
 const rungs = computed(() => {
-    const offers: {
-        key: string;
-        model: string;
-        context: string;
-        icon: IconName;
-        iconClass: string;
-        badge: string;
-        badgeVariant: StatusVariant;
-        action: string;
-        pitch: string;
-        warn: string | undefined;
-    }[] = [];
+    const offers: { key: `instant` | `best`; model: string; context: string; best: boolean }[] = [];
     if (fit?.instant !== undefined && !bestIsInstant.value) {
-        offers.push({
-            key: `instant`,
-            model: fit.instant.model,
-            context: fit.instant.context,
-            icon: `bolt`,
-            iconClass: `text-warning`,
-            badge: t(`connect.localModelLane.quickJobsOnly`),
-            badgeVariant: `neutral`,
-            action: t(`connect.localModelLane.startNow`),
-            pitch: t(`connect.localModelLane.quickJobsPitch`),
-            warn: undefined,
-        });
+        offers.push({ key: `instant`, model: fit.instant.model, context: fit.instant.context, best: false });
     }
     if (fit?.best !== undefined) {
-        offers.push({
-            key: `best`,
-            model: fit.best.model,
-            context: fit.best.context,
-            icon: `cpu`,
-            iconClass: `text-link`,
-            badge: t(`connect.localModelLane.bestHere`),
-            badgeVariant: `primary`,
-            action: t(`connect.localModelLane.runIt`),
-            pitch: t(`connect.localModelLane.bestPitch`),
-            // A window under the contract's default cannot hold one agent turn, and the offer has to say so.
-            warn: Number(fit.best.context) < Number(LOCAL_MODEL_WINDOW_DEFAULT) ? t(`connect.localModelLane.windowUnderFloor`) : undefined,
-        });
+        offers.push({ key: `best`, model: fit.best.model, context: fit.best.context, best: true });
     }
     return offers.map((offer) => {
         const taken = installedFor(offer.model);
+        const chats = canChat(offer.model, offer.context);
         return {
             ...offer,
+            label: optionOf(offer.model)?.label ?? humanizeModelId(offer.model),
+            // What it can do, as a tick or a cross each: the line a reader compares the two rungs by.
+            jobs: [
+                { key: `chats`, can: chats, label: t(`connect.localModelLane.jobChats`) },
+                { key: `quick`, can: true, label: t(`connect.localModelLane.jobQuick`) },
+            ],
+            quickJobs: !chats,
+            warn: chatShortfall(offer.model, offer.context),
             installed: taken,
             status: taken === undefined ? undefined : rungStatus(taken),
             detail: taken === undefined ? undefined : rungDetail(taken),
-            facts: factsOf(offer.model, offer.context, taken !== undefined),
+            costs: costsOf(offer.model, offer.context, taken !== undefined),
         };
     });
 });
@@ -315,12 +342,36 @@ const rungs = computed(() => {
             <template #default="{ data: fit }">
                 <!-- Its parts divided as the rows of the card it sits in. -->
                 <div class="divide-y divide-line-subtle">
-                    <RowNote variant="block">
-                        <div class="flex flex-col gap-1">
-                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                                <span class="flex items-center gap-1.5"><Icon name="database" class="text-2xs text-subtle" />{{ memoryFact }}</span>
+                    <!-- The machine: one meter, the fill what its memory already holds, the track the room a model may take. -->
+                    <RowNote v-if="machine" v-slot="{ mark }" variant="block">
+                        <div class="flex items-center gap-3 text-xs" data-local-memory>
+                            <!-- In the rows' dot column, so the word starts where every model's name does. -->
+                            <span class="flex shrink-0 items-center justify-center text-subtle" :style="{ width: basePx(mark) }"><Icon name="memory" /></span>
+                            <span class="shrink-0 px-[calc(0.25rem+1px)] text-muted">{{ t(`connect.localModelLane.memory`) }}</span>
+                            <!-- Two parts, not a meter's fill: what is held already in grey, and the room for a model in the very track
+                                 every rung's gauge below is drawn on, so a gauge reads as that model set into this room. -->
+                            <div
+                                v-if="machine.used !== undefined"
+                                role="meter"
+                                class="flex h-2 min-w-12 max-w-md flex-1 gap-px overflow-hidden rounded-full"
+                                :aria-label="t(`connect.localModelLane.memory`)"
+                                aria-valuemin="0"
+                                aria-valuemax="100"
+                                :aria-valuenow="Math.round(machine.used * 100)"
+                                :aria-valuetext="t(`connect.localModelLane.memoryFree`, { free: machine.free }) + ` ` + t(`connect.localModelLane.memoryOf`, { memory: machine.total })"
+                                data-local-memory-bar
+                            >
+                                <span class="h-full shrink-0 bg-content/35" :style="{ width: `${Math.round(machine.used * 100)}%` }" />
+                                <span class="h-full flex-1 bg-primary-600/15" />
                             </div>
-                            <p v-if="machineHint" class="text-2xs text-subtle">{{ machineHint }}</p>
+                            <!-- Beside the bar it reads, not across the card from it: a wide pane caps the bar, not the gap. -->
+                            <span class="shrink-0 tabular-nums">
+                                <template v-if="machine.free !== undefined">
+                                    <span class="text-content">{{ t(`connect.localModelLane.memoryFree`, { free: machine.free }) }}</span>
+                                    {{ ` ` }}<span class="text-subtle">{{ t(`connect.localModelLane.memoryOf`, { memory: machine.total }) }}</span>
+                                </template>
+                                <span v-else class="text-content">{{ machine.total }}</span>
+                            </span>
                         </div>
                     </RowNote>
 
@@ -335,26 +386,58 @@ const rungs = computed(() => {
                         }}
                     </p>
 
-                    <Row v-for="rung in rungs" v-else :key="rung.key" indent>
-                        <template #lead="{ iconClass }">
-                            <Icon :name="rung.icon" class="shrink-0" :class="[iconClass, rung.iconClass]" />
-                        </template>
-                        <template #title>
-                            <span class="flex min-w-0 items-center gap-2">
-                                <span class="min-w-0 truncate">{{ optionOf(rung.model)?.label }}</span>
-                                <StatusBadge :variant="rung.badgeVariant" :label="rung.badge" size="xs" class="shrink-0" />
+                    <Row v-for="rung in rungs" v-else :key="rung.key" :data-local-model="rung.key" indent>
+                        <template #lead="{ mark }">
+                            <span class="flex shrink-0 items-center justify-center" :style="{ width: basePx(mark) }">
+                                <span class="h-1.5 w-1.5 rounded-full" :class="rung.installed ? DOT[rung.installed.status.state] : `bg-content/25`" />
                             </span>
                         </template>
-                        <!-- What it is for under the name; what it costs as short facts in the row's facts column, so the row stays one
-                             height whatever the pitch says. -->
-                        <template #description>{{ rung.pitch }}</template>
-                        <template #meta>
-                            <span>{{ rung.facts.join(` · `) }}</span>
+                        <!-- Name and jobs start where a connection row's do (past its rename box's border and padding), so a model added
+                             from the capability card, listed under these, lines up with them. -->
+                        <template #title>
+                            <span class="flex min-w-0 items-center gap-2 px-[calc(0.25rem+1px)]">
+                                <span class="min-w-0 truncate">{{ rung.label }}</span>
+                                <StatusBadge v-if="rung.best" variant="primary" :label="t(`connect.localModelLane.bestHere`)" size="xs" class="shrink-0" />
+                            </span>
+                        </template>
+                        <!-- What it can do, a tick or a cross each, in the same order on every rung so the two compare at a glance. -->
+                        <template #description>
+                            <span class="flex min-w-0 items-center gap-3 px-[calc(0.25rem+1px)]">
+                                <span
+                                    v-for="job in rung.jobs"
+                                    :key="job.key"
+                                    class="inline-flex shrink-0 items-center gap-1"
+                                    :class="job.can ? `text-content` : `text-subtle`"
+                                    :data-job="job.key"
+                                    :data-can="job.can"
+                                >
+                                    <Icon :name="job.can ? `check` : `times`" :class="job.can ? `text-success` : ``" />{{ job.label }}
+                                </span>
+                            </span>
+                        </template>
+                        <!-- Its costs in fixed columns, so the two rungs' memory and download stand under each other. Its window is not one of
+                             them: what the window changes for a reader is whether it chats, which the ticks say. -->
+                        <template v-if="rung.costs" #meta>
+                            <span class="flex w-24 items-center gap-1.5">
+                                <Meter
+                                    v-if="rung.costs.share !== undefined"
+                                    :value="rung.costs.share"
+                                    class="w-10 shrink-0"
+                                    :label="t(`connect.localModelLane.memoryWhileRunning`)"
+                                    :valuetext="rung.costs.memory"
+                                />
+                                <span class="ml-auto text-content">{{ rung.costs.memory }}</span>
+                            </span>
+                            <span class="flex w-14 items-center justify-end gap-1">
+                                <template v-if="rung.costs.download"><Icon name="download" />{{ rung.costs.download }}</template>
+                            </span>
                         </template>
                         <template #control>
                             <!-- Taken: where it has got to, in place of a button whose second press would write a second entry and
                                  leave this one without the machine's single server slot. -->
-                            <div class="flex items-center gap-1">
+                            <!-- One width whether it offers or reports it is ready, so a taken rung's costs stay in the columns of the
+                                 rest. The wait between the two is wider for the moment it lasts. -->
+                            <div class="flex min-w-[6.5rem] items-center justify-end gap-1">
                                 <StatusBadge v-if="rung.status" :variant="rung.status.variant" dot>
                                     <Icon v-if="rung.status.icon" :name="rung.status.icon" spin class="text-2xs" />{{ rung.status.label }}
                                 </StatusBadge>
@@ -362,14 +445,18 @@ const rungs = computed(() => {
                                     tier="boring"
                                     v-else
                                     size="small"
-                                    :label="rung.action"
+                                    :label="t(`ui.action.start`)"
+                                    :aria-label="t(`connect.localModelLane.startModel`, { label: rung.label })"
                                     :loading="busy === rung.model"
                                     :disabled="busy !== undefined || discarding.busy.value"
+                                    :data-local-model-start="rung.key"
                                     @click="addModel(rung.model, rung.context)"
                                 />
-                                <!-- The way back, beside the state it undoes: remove a taken model, or delete a download. -->
+                                <!-- The way back, beside the state it undoes: remove a taken model, or delete a download. Its place is kept
+                                     on a rung with nothing to give back, so the columns of costs stand at one x down the list. -->
+                                <span v-if="!discardable(rung.model)" :class="ui.iconButton(`invisible`)" aria-hidden="true"><Icon name="trash" class="text-sm" /></span>
                                 <button
-                                    v-if="discardable(rung.model)"
+                                    v-else
                                     type="button"
                                     :class="ui.iconButton()"
                                     :aria-label="discardWords(rung.model)"
@@ -382,14 +469,25 @@ const rungs = computed(() => {
                                 </button>
                             </div>
                         </template>
-                        <!-- Only what needs a second look: a warning, the daemon's own words, where to use it, a download running. -->
+                        <!-- Only what needs a second look: what a chat would take, the daemon's own words, where to use it, a download running. -->
                         <template v-if="hasBelow(rung)" #below>
                             <div class="flex flex-col items-start gap-1.5">
                                 <p v-if="rung.warn" class="flex items-start gap-1.5 text-2xs text-warning">
                                     <Icon name="exclamation-triangle" class="shrink-0 text-2xs" /><span>{{ rung.warn }}</span>
                                 </p>
+                                <!-- The add's own last line while it runs, in place of the entry's waiting word, which says less. -->
+                                <p v-if="runFor(rung.model).note" class="flex items-start gap-1.5 text-2xs text-subtle">
+                                    <Icon name="spinner" spin class="shrink-0 text-2xs" /><span class="min-w-0">{{ runFor(rung.model).note }}</span>
+                                </p>
+                                <p v-if="runFor(rung.model).failure" class="flex items-start gap-1.5 text-2xs text-danger">
+                                    <Icon name="exclamation-circle" class="shrink-0 text-2xs" /><span class="min-w-0">{{ runFor(rung.model).failure }}</span>
+                                </p>
                                 <!-- The daemon's own words, on a line of their own, with the place its advice points at. -->
-                                <p v-if="rung.detail" class="flex items-start gap-1.5 text-2xs" :class="DETAIL_TONE[rung.detail.tone]">
+                                <p
+                                    v-if="rung.detail && !(rung.detail.tone === `muted` && runFor(rung.model).note)"
+                                    class="flex items-start gap-1.5 text-2xs"
+                                    :class="DETAIL_TONE[rung.detail.tone]"
+                                >
                                     <Icon
                                         :name="DETAIL_ICON[rung.detail.tone]"
                                         :spin="rung.detail.tone === `muted`"
@@ -407,7 +505,7 @@ const rungs = computed(() => {
                                 </p>
                                 <!-- Served and helper-only: where it earns its keep is a settings list, not a chat, so that is where this points. -->
                                 <RouterLink
-                                    v-if="quickJobsOnly(rung.model) && rung.installed?.status.state === `active`"
+                                    v-if="rung.quickJobs && rung.installed?.status.state === `active`"
                                     :to="here(page.sandboxSettings(`agent`, { hash: `models` }))"
                                     :class="ui.textButton({ size: `xs` })"
                                 >
@@ -443,10 +541,10 @@ const rungs = computed(() => {
                     </Row>
 
                     <!-- The add's last log line, or why it failed: only while there is one, never an empty row. -->
-                    <RowNote v-if="note || failure || discardFailure" variant="block">
-                        <p v-if="note" class="text-2xs text-subtle">{{ note }}</p>
-                        <p v-if="failure" class="text-2xs text-danger">{{ failure }}</p>
-                        <p v-if="discardFailure" class="text-2xs text-danger">{{ discardFailure }}</p>
+                    <RowNote v-if="unplaced.note || unplaced.failure || unplaced.discardFailure" variant="block">
+                        <p v-if="unplaced.note" class="text-2xs text-subtle">{{ unplaced.note }}</p>
+                        <p v-if="unplaced.failure" class="text-2xs text-danger">{{ unplaced.failure }}</p>
+                        <p v-if="unplaced.discardFailure" class="text-2xs text-danger">{{ unplaced.discardFailure }}</p>
                     </RowNote>
                 </div>
             </template>

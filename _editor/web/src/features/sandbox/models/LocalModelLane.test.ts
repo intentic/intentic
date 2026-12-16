@@ -77,36 +77,39 @@ const renderWith = (fit: LocalModelFitResponse, installed: CapabilitySummary[]):
 };
 
 const render = (installed: CapabilitySummary[]): string => renderWith(FIT, installed);
+// One verb for both rungs, told apart by which rung it is on.
+const START = (key: `instant` | `best`): string => `data-local-model-start="${key}"`;
 
 it(`offers both rungs while nothing is installed`, () => {
     const html = render([]);
-    expect(html).toContain(`Start now`);
-    expect(html).toContain(`Run it`);
+    expect(html).toContain(START(`instant`));
+    expect(html).toContain(START(`best`));
 });
 
 // Matched on the weights, not the id: the entry that caused this was named `localmodel-qwen3-5-2b`, not `localmodel`.
 it(`stops offering a model some entry already holds, whatever that entry is called`, () => {
     const html = render([localModel(`localmodel-qwen3-5-2b`, QUICK, { state: `pending`, detail: `loading the model` })]);
-    expect(html).not.toContain(`Start now`);
+    expect(html).not.toContain(START(`instant`));
     expect(html).toContain(`loading the model`);
     // The other rung is untouched: one model taken is not the lane taken.
-    expect(html).toContain(`Run it`);
+    expect(html).toContain(START(`best`));
 });
 
 it(`says a served model is ready rather than repeating the daemon's row detail`, () => {
-    const html = render([localModel(`localmodel`, WORK, { state: `active`, detail: `Qwen3.8 27B · 64k window` })]);
+    const html = renderWith({ ...FIT, options: FIT.options.map((entry) => ({ ...entry, held: false })) }, [
+        localModel(`localmodel`, WORK, { state: `active`, detail: `Qwen3.8 27B · 64k window` }),
+    ]);
     expect(html).toContain(`Ready`);
-    expect(html).not.toContain(`Run it`);
+    expect(html).not.toContain(START(`best`));
     expect(html).not.toContain(`Qwen3.8 27B · 64k window`);
-    // Taken, its download is behind it: only the rung still on offer says where its weights are.
-    expect(html.match(/Downloaded/g)).toHaveLength(1);
-    expect(html).toContain(`64k context`);
+    // Taken, its download is behind it: only the rung still on offer says what it would fetch.
+    expect(html.match(new RegExp(localModelGb(1_280_835_840).replace(`.`, `\\.`), `g`))).toHaveLength(1);
 });
 
 it(`shows what a failed start said, in place of the button that would repeat it`, () => {
     const html = render([localModel(`localmodel`, QUICK, { state: `error`, detail: `llama-server not running, press Update to start it` })]);
     expect(html).toContain(`llama-server not running`);
-    expect(html).not.toContain(`Start now`);
+    expect(html).not.toContain(START(`instant`));
 });
 
 // The quick-jobs model writes commit messages and titles and is refused a chat turn, so a served one is reported as what
@@ -135,8 +138,7 @@ it(`hands a served model on to chat only when it can run one`, async () => {
         app.use(PrimeVue);
         app.component(`Icon`, IconStub);
         app.mount(el);
-        const label = model === QUICK ? `Start now` : `Run it`;
-        [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(label))?.click();
+        el.querySelector<HTMLButtonElement>(`[${START(model === QUICK ? `instant` : `best`)}]`)?.click();
         await nextTick();
         await Promise.resolve();
         capabilities.value = [localModel(`served`, model, { state: `active`, detail: `serving` })];
@@ -156,7 +158,7 @@ it(`refreshes the picker and reports ready once if the lane closes after the wri
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
     app.mount(el);
-    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Run it`))!.click();
+    el.querySelector<HTMLButtonElement>(`[${START(`best`)}]`)!.click();
     capabilities.value = [localModel(`served`, WORK, { state: `pending` })];
     await nextTick();
     await nextTick();
@@ -170,19 +172,86 @@ it(`refreshes the picker and reports ready once if the lane closes after the wri
     expect(useNotifications().receipt.value?.title).toContain(`Qwen3.8 27B · Ready`);
 });
 
-it(`says what the offers were sized against: the memory free now, not the total`, () => {
-    const html = renderWith({ ...FIT, fullSpeedBytes: 6 * 1024 ** 3 }, []);
-    expect(html).toContain(`Picks below fit in the ${localModelGb(6 * 1024 ** 3)} of memory free now.`);
+it(`draws the machine as the memory held already and the room left for a model`, () => {
+    const html = renderWith({ ...FIT, fullSpeedBytes: 8 * 1024 ** 3 }, []);
+    expect(html).toContain(`${localModelGb(8 * 1024 ** 3)} free`);
+    expect(html).toContain(`of ${localModelGb(FIT.memoryBytes)}`);
+    // 32 GB with 8 free: three quarters held already.
+    expect(html).toMatch(/data-local-memory-bar[^>]*>\s*<span[^>]*width: 75%/);
+    // An older daemon measured no room: the total alone, and no bar claiming a split it never reported.
+    const older = renderWith(FIT, []);
+    expect(older).not.toContain(`data-local-memory-bar`);
+    expect(older).toContain(localModelGb(FIT.memoryBytes));
     const none = renderWith({ ...FIT, instant: undefined, best: undefined, fullSpeedBytes: 1024 ** 3 }, []);
     expect(none).toContain(`Nothing on the curated list runs at full speed in the ${localModelGb(1024 ** 3)} free here.`);
 });
 
-// The costs of an offer read as short facts, not a sentence about them.
-it(`lists what an offer costs as facts`, () => {
-    const html = renderWith({ ...FIT, options: FIT.options.map((entry) => ({ ...entry, held: false })) }, []);
-    expect(html).toContain(`${localModelGb(1_280_835_840)} download`);
-    expect(html).toContain(`uses about ${localModelGb(6_000_000_000)} while running`);
-    expect(html).toContain(`64k context`);
+// The costs of an offer read as cells, not a sentence about them: its memory against the room, and its download.
+it(`lists what an offer costs as cells, its memory drawn against the room`, () => {
+    const html = renderWith({ ...FIT, fullSpeedBytes: 12_000_000_000, options: FIT.options.map((entry) => ({ ...entry, held: false })) }, []);
+    expect(html).toContain(localModelGb(1_280_835_840));
+    expect(html).toContain(localModelGb(6_000_000_000));
+    // Half the room, as a gauge a screen reader names.
+    expect(html).toMatch(/role="meter"[^>]*aria-label="Memory while running"[^>]*aria-valuenow="50"/);
+});
+
+// What a rung can do is a tick or a cross per job, worked out from the window it was priced at: a work model squeezed
+// under the window an agent turn needs is refused a chat as surely as the quick model, so it may not promise one.
+describe(`what a rung can do`, () => {
+    const jobs = (html: string, key: `instant` | `best`): Record<string, string> => {
+        const el = document.createElement(`div`);
+        el.innerHTML = html;
+        const row = el.querySelector(`[data-local-model="${key}"]`)!;
+        return Object.fromEntries([...row.querySelectorAll(`[data-job]`)].map((job) => [job.getAttribute(`data-job`), job.getAttribute(`data-can`)]));
+    };
+
+    it(`says the quick model does quick jobs and no chats, and a work model at a full window both`, () => {
+        const html = render([]);
+        expect(jobs(html, `instant`)).toEqual({ chats: `false`, quick: `true` });
+        expect(jobs(html, `best`)).toEqual({ chats: `true`, quick: `true` });
+        expect(html).not.toContain(`Chats need`);
+    });
+
+    const SQUEEZED: LocalModelFitResponse = {
+        ...FIT,
+        fullSpeedBytes: 6_000_000_000,
+        options: [
+            option(QUICK, `Qwen3.5 2B`, `instant`),
+            {
+                ...option(WORK, `Phi-4-mini 3.8B`, `work`),
+                windows: [
+                    { tokens: 32_768, totalBytes: 5_300_000_000, fits: true },
+                    { tokens: 65_536, totalBytes: 7_200_000_000, fits: true },
+                ],
+            },
+        ],
+        best: { model: WORK, context: `32768` },
+    };
+
+    it(`takes chats away from a work model under the chat window, and says the memory that would give them back`, () => {
+        const html = renderWith(SQUEEZED, []);
+        expect(jobs(html, `best`)).toEqual({ chats: `false`, quick: `true` });
+        expect(html).toContain(`Chats need a 64k window: ${localModelGb(1_200_000_000)} more free memory`);
+    });
+
+    it(`never hands a squeezed work model on as the model to chat with`, async () => {
+        capabilities.value = [];
+        const ready: string[] = [];
+        const el = document.createElement(`div`);
+        document.body.append(el);
+        const app = createApp({ render: () => h(LocalModelLane, { fit: SQUEEZED, onReady: (provider: string) => ready.push(provider) }) });
+        app.use(PrimeVue);
+        app.component(`Icon`, IconStub);
+        app.mount(el);
+        el.querySelector<HTMLButtonElement>(`[${START(`best`)}]`)!.click();
+        await nextTick();
+        await Promise.resolve();
+        capabilities.value = [localModel(`served`, WORK, { state: `active`, detail: `serving` })];
+        await nextTick();
+        app.unmount();
+        el.remove();
+        expect(ready).toEqual([]);
+    });
 });
 
 // THE WAY BACK. A model costs gigabytes, and the lane once had no press that gave them back: a taken rung only reported,
