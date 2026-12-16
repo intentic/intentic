@@ -1,13 +1,12 @@
 import { refuse } from "@intentic/contract-serve";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
-import type { CredentialGate,
-    CredentialGateKind,
-    CredentialPolicy,
-    CredentialPolicySet,
-    SecretHostGuard,
-    SecretInventoryEntry,
-    SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
-import { SECRET_MASK_MIN, type SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
+import { type CredentialGate,
+    type CredentialGateKind,
+    type CredentialPolicy,
+    type CredentialPolicySet,
+    type SecretHostGuard,
+    type SecretInventoryEntry,
+    type SecretProgramGuard,SECRET_MASK_MIN,type SecretAbout } from "@intentic/sandbox-contract/schemas/secrets";
 import { type SecretGroupPick, withSecretGroups } from "@intentic/sandbox-contract/policy/secrets/secret-groups";
 import { STATE_DIR } from "@intentic/constants";
 
