@@ -589,7 +589,10 @@ mod tests {
         let kept = vec!["intentic-sandbox-abc.moved".to_string()];
         assert_eq!(
             abandoned_copies("abc", &kept),
-            vec!["intentic-sandbox-tunnel-abc.moved", "intentic-dind-host-abc.moved"]
+            vec![
+                "intentic-sandbox-tunnel-abc.moved",
+                "intentic-dind-host-abc.moved"
+            ]
         );
     }
 
