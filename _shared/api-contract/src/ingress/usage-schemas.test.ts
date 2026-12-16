@@ -1,5 +1,6 @@
 import { PLATFORM_INGRESS } from "./routes.js";
 import {
+    type SandboxUsage,
     SandboxUsageSchema,
     USAGE_APPROVAL_KINDS,
     USAGE_CONNECTION_KINDS,
@@ -20,11 +21,18 @@ const empty = {
     extensions: { calls: {}, otherCalls: 0, enabled: [], otherEnabled: 0 },
     skills: { loads: {}, otherLoads: 0 },
     automations: { runs: {}, enabled: {} },
-    approvals: Object.fromEntries(["filed", "approved", "rejected", "done", "failed", "waiting"].map((field) => [field, { post: 0, action: 0 }])),
+    approvals: {
+        filed: { post: 0, action: 0 },
+        approved: { post: 0, action: 0 },
+        rejected: { post: 0, action: 0 },
+        done: { post: 0, action: 0 },
+        failed: { post: 0, action: 0 },
+        waiting: { post: 0, action: 0 },
+    },
     hookSets: { approved: 0, dismissed: 0 },
     heldWakes: { approved: 0, rejected: 0, countdown: 0 },
     connections: {},
-};
+} satisfies SandboxUsage;
 
 test("every member of every closed set is a key the platform reads", () => {
     const sets = [USAGE_RUNTIMES, USAGE_HARNESSES, USAGE_PROVIDERS, USAGE_TURN_OUTCOMES, USAGE_STARTERS, USAGE_TRIGGER_KINDS, USAGE_RUN_OUTCOMES, USAGE_CONNECTION_KINDS];
