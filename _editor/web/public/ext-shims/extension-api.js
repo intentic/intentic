@@ -2,7 +2,9 @@
 // Re-exports the host's "@intentic/extension-api" instance (src/extension-host/hostModules.ts).
 const m = globalThis.__intenticHost.modules["@intentic/extension-api"];
 export const AWAIT_SCOPE = m["AWAIT_SCOPE"];
+export const OPERATION_RECORD_LEASE_MS = m["OPERATION_RECORD_LEASE_MS"];
 export const allLoaded = m["allLoaded"];
+export const clashedFields = m["clashedFields"];
 export const conversions = m["conversions"];
 export const dataOf = m["dataOf"];
 export const extensionApiVersion = m["extensionApiVersion"];
@@ -12,8 +14,13 @@ export const joinAwait = m["joinAwait"];
 export const loadedFrom = m["loadedFrom"];
 export const mapLoaded = m["mapLoaded"];
 export const mergeQuery = m["mergeQuery"];
+export const operationKey = m["operationKey"];
 export const readDaemonStream = m["readDaemonStream"];
+export const rebasedDraft = m["rebasedDraft"];
+export const recordedCall = m["recordedCall"];
 export const resetSandboxScope = m["resetSandboxScope"];
+export const sameDraft = m["sameDraft"];
+export const sameValue = m["sameValue"];
 export const sandboxDocument = m["sandboxDocument"];
 export const sandboxLedger = m["sandboxLedger"];
 export const sandboxPoll = m["sandboxPoll"];

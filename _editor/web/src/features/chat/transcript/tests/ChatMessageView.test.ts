@@ -27,6 +27,7 @@ import type { EndingByHand } from "../../../../models/agent-status/agentStatus-s
 import { setLocale } from "@intentic/ui/i18n";
 import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
+import { releaseQuestion } from "../../drafts/questionAnswer";
 
 // `onSandbox`: the running turn's start was stamped on the sandbox's clock rather than this browser's.
 const clock = { turnStartedAt: undefined as number | undefined, onSandbox: false };
@@ -582,8 +583,10 @@ describe(`ChatMessageView question card`, () => {
     const marks = (element: HTMLElement): (string | null)[] =>
         [...element.querySelectorAll(`button[role="checkbox"] i, button[role="radio"] i`)].map((icon) => icon.getAttribute(`data-icon`));
 
-    // Picks mirror to localStorage per requestId; cleared so each case starts from an empty card.
-    afterEach(() => localStorage.clear());
+    afterEach(() => {
+        releaseQuestion(`req-multi`, undefined, true);
+        releaseQuestion(`req-single`, undefined, true);
+    });
 
     it(`offers a multi-select question as a checkbox list and counts the picks back`, async () => {
         const element = mount(ask(true));
