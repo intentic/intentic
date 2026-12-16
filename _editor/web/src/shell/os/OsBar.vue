@@ -454,23 +454,20 @@ if (panels) {
         <div class="flex min-w-0 items-center gap-1.5 justify-self-center">
             <!-- One of this computer's microphones, speakers or cameras in use by the sandbox open, in the light's red. -->
             <ListeningTile v-if="!local" place="bar" />
-            <!-- Where the screen is, or whose window has the keyboard: said, not pressed; narrow, its mark alone. -->
+            <!-- Where the screen is, or whose window has the keyboard: said, not pressed, by name alone, since its mark is lit
+                 on the left already (2026-12-16, the owner: a third copy of the logo beside the clock). Gone when narrow. -->
+            <!-- allow(tailwind): the bar's chrome does not grow with the text size, so its folds are pixels, not rems. -->
             <span
                 v-if="where"
-                class="flex min-w-0 items-center gap-1.5 text-xs"
+                class="max-w-40 truncate text-xs @max-[1100px]:hidden"
                 :class="where.trusted ? `text-muted` : `text-warning`"
                 :role="where.typing ? `status` : undefined"
                 :aria-label="where.typing ? t(`shell.os.windowOwner`, { name: where.name }) : t(`shell.os.openSandbox`, { name: where.name })"
-                v-tooltip.bottom="where.typing ? ownerTip : where.name"
+                v-tooltip.bottom="where.typing ? ownerTip : undefined"
                 :data-os-window-owner="where.typing ? `` : undefined"
                 data-os-where
+                >{{ where.name }}</span
             >
-                <span class="icon-rail-picture flex shrink-0 items-center justify-center overflow-hidden rounded" aria-hidden="true">
-                    <SandboxLogo :image="where.image" :name="where.name" />
-                </span>
-                <!-- allow(tailwind): the bar's chrome does not grow with the text size, so its folds are pixels, not rems. -->
-                <span class="max-w-40 truncate @max-[1100px]:hidden" aria-hidden="true">{{ where.name }}</span>
-            </span>
             <!-- The day and the time, and what waits across every sandbox: a press opens it. -->
             <OsInbox :places="placeFacts" :now="now" @press="pressInbox" />
         </div>
