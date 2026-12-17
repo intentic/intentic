@@ -105,15 +105,35 @@ const hexColour = (text) => {
     return fromSrgb(bytes.slice(0, 3), bytes[3] ?? 1);
 };
 
+// A custom property can contain just the channels of an rgb() colour, or a full colour.
+const resolveValue = (text, lookup, seen, literal) => {
+    const value = text.trim();
+    const variable = call(value, `var`);
+    if (variable === undefined) {
+        return literal(value, seen);
+    }
+    const [name, fallback] = variable;
+    if (seen.has(name)) {
+        throw new Error(`${name} refers to itself`);
+    }
+    const found = lookup(name) ?? fallback;
+    if (found === undefined) {
+        throw new Error(`${name} is not declared`);
+    }
+    return resolveValue(found, lookup, new Set([...seen, name]), literal);
+};
+
 // An rgb() or rgba() colour, in either syntax: `rgb(255 246 228 / 0.06)` or `rgba(201, 160, 92, 0.1)`.
-const rgbColour = (parts) => {
+const rgbColour = (parts, lookup, seen) => {
     const [channels, slashed] = (parts.length === 1 ? parts[0] : parts.join(` `)).split(`/`).map((part) => part.trim());
-    const numbers = channels.split(/\s+/);
+    const numbers = resolveValue(channels, lookup, seen, (value) => value).split(/\s+/);
     const alpha = slashed ?? numbers[3];
-    return fromSrgb(
-        numbers.slice(0, 3).map((n) => (n.endsWith(`%`) ? unit(n) : Number(n) / 255)),
-        alpha === undefined ? 1 : unit(alpha),
-    );
+    const rgb = numbers.slice(0, 3).map((n) => (n.endsWith(`%`) ? unit(n) : Number(n) / 255));
+    const opacity = alpha === undefined ? 1 : unit(alpha);
+    if (rgb.length !== 3 || !rgb.every(Number.isFinite) || !Number.isFinite(opacity)) {
+        throw new Error(`invalid rgb() colour: ${parts.join(`, `)}`);
+    }
+    return fromSrgb(rgb, opacity);
 };
 
 /** The top-level comma-separated parts of a value: the layers of a shadow, the arguments after a gradient's name. */
@@ -123,21 +143,10 @@ export const layers = (text) => argumentsOf(`(${text})`, 0).parts;
  * Evaluates `text` to a colour, looking custom properties up with `lookup(name)`, which returns the raw value text
  * of a declaration (or undefined).
  */
-export const evaluate = (text, lookup, seen = new Set()) => {
-    const value = text.trim();
+export const evaluate = (text, lookup, seen = new Set()) => resolveValue(text, lookup, seen, (value, next) => evaluateColour(value, lookup, next));
+
+const evaluateColour = (value, lookup, seen) => {
     const recurse = (inner) => evaluate(inner, lookup, seen);
-    const variable = call(value, `var`);
-    if (variable !== undefined) {
-        const [name, fallback] = variable;
-        if (seen.has(name)) {
-            throw new Error(`${name} refers to itself`);
-        }
-        const found = lookup(name) ?? fallback;
-        if (found === undefined) {
-            throw new Error(`${name} is not declared`);
-        }
-        return evaluate(found, lookup, new Set([...seen, name]));
-    }
     const mixed = call(value, `color-mix`);
     if (mixed !== undefined) {
         const [space, first, second] = mixed;
@@ -153,7 +162,7 @@ export const evaluate = (text, lookup, seen = new Set()) => {
     }
     const rgb = call(value, `rgb`) ?? call(value, `rgba`);
     if (rgb !== undefined) {
-        return rgbColour(rgb);
+        return rgbColour(rgb, lookup, seen);
     }
     if (value.startsWith(`#`)) {
         return hexColour(value);

@@ -65,11 +65,10 @@
     <color name="bubble">#FF2C2823</color>
     <color name="ask">#FF2B251E</color>
     <color name="ask_line">#1AC9A05C</color>
-    <color name="raised_top">#0DFFF6E4</color>
-    <color name="raised_bottom">#07FFF6E4</color>
-    <color name="raised_lip">#0FFFF6E4</color>
-    <color name="raised_edge">#17C9A05C</color>
-    <color name="hatch">#09C9A05C</color>
+    <color name="raised_top">#0FFFF6E4</color>
+    <color name="raised_bottom">#0AFFF6E4</color>
+    <color name="raised_lip">#0BFFF0D2</color>
+    <color name="raised_edge">#00000000</color>
     <color name="lip">#0FFFF6E4</color>
     <color name="face_sheen">#08FFF6E4</color>
     <color name="scrim">#8C090807</color>

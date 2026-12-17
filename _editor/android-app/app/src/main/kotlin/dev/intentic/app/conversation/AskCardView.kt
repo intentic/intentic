@@ -388,7 +388,6 @@ class AskCardView(private val ui: Ui, val ask: AskCard, private val callbacks: A
                     },
                 )
                 mark.background = if (square && !value) ui.surface(R.color.card, radius = 3, stroke = R.color.line_strong) else null
-                // The picked one is raised out of the card, hatched (the web's "a picked thing is raised").
                 view.background = if (value) picked else ui.ripple()
                 ViewCompat.setAccessibilityDelegate(view, object : AccessibilityDelegateCompat() {
                     // isChecked's replacement, setChecked(int), is API 36.

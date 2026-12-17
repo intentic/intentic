@@ -1,5 +1,5 @@
 // The colours the app's faces are drawn in beyond the roles: a card's paint, the button tiers' plates, the land pill, the
-// reader's bubble, a waiting card, the picked plate and its hatch, the scrim and the room's light (ui/Ui.kt draws them).
+// reader's bubble, a waiting card, the picked plate, the scrim and the room's light (ui/Ui.kt draws them).
 // Each is read from the web's own CSS: a custom property, or a property of the rule that paints that thing (a button
 // tier's plate is only ever written in its rule), so `theme.mjs --check` fails the day the web repaints one. The few the
 // web draws no colour for are constants here, each saying where its number comes from. Sanctum is the dark scheme.
@@ -106,12 +106,11 @@ export const faceColours = (sheets, values) => {
         // web leaves out: the accent's fill at a tenth, `--ask-line` in the mock (#c35500 and #c9a05c at 10%).
         [`ask`, day.rule(chat, WAITING, `--chat-dock-fill`), night.rule(chat, WAITING, `--chat-dock-fill`)],
         [`ask_line`, day.colour(ASK_LINE), night.colour(ASK_LINE)],
-        // A PICKED THING IS RAISED: its plate's gradient, the hairline round it, its lip, and the hatch on its face.
-        [`raised_top`, day.stop(`var(--ui-raised)`, 0), night.stop(`var(--ui-raised)`, 0)],
-        [`raised_bottom`, day.stop(`var(--ui-raised)`, -1), night.stop(`var(--ui-raised)`, -1)],
-        [`raised_lip`, day.shadow(`var(--ui-raised-shadow)`, 0), night.shadow(`var(--ui-raised-shadow)`, 0)],
-        [`raised_edge`, day.shadow(`var(--ui-raised-shadow)`, 1), night.shadow(`var(--ui-raised-shadow)`, 1)],
-        [`hatch`, day.stop(`var(--ui-hatch)`, 0), night.stop(`var(--ui-hatch)`, 0)],
+        // The picked plate has a neutral gradient and a lit lip. Its light scheme also has a faint hairline.
+        [`raised_top`, day.stop(`var(--ui-plate)`, 0), night.stop(`var(--ui-plate)`, 0)],
+        [`raised_bottom`, day.stop(`var(--ui-plate)`, -1), night.stop(`var(--ui-plate)`, -1)],
+        [`raised_lip`, day.shadow(`var(--ui-plate-shadow)`, 0), night.shadow(`var(--ui-plate-shadow)`, 0)],
+        [`raised_edge`, day.shadow(`var(--ui-plate-shadow)`, 1), TRANSPARENT],
         // A RAISED TRAY'S LIGHT (the composer): the lip along its top and the face falling down from it.
         [`lip`, day.shadow(`var(--ui-lip)`, 0), night.shadow(`var(--ui-lip)`, 0)],
         [`face_sheen`, day.stop(`var(--ui-face)`, 0), night.stop(`var(--ui-face)`, 0)],

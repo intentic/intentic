@@ -382,19 +382,13 @@ class Ui(val context: Context) {
             shadow = Shadow.of(context, Lift.TRAY, COMPOSER_RADIUS, night),
         )
 
-    /**
-     * A picked thing, raised out of its tray (the web's "a picked thing is raised"): the raised gradient with the fine
-     * hatch on it, a hairline round it, a lip and a small drop. The dock's picked tile (drawn live there), a picked choice, the open
-     * sandbox. Over an opaque ground only: the plate itself is translucent, as the web's is. Hatched, it is baked whole
-     * per size ([Plate]).
-     */
+    /** A picked choice or sandbox sits on a translucent plate with a lit lip and a soft shadow. */
     fun raisedFace(radius: Float = 14f): Plate =
         Plate(
             corners = FloatArray(4) { px(radius) },
             colors = intArrayOf(color(R.color.raised_top), color(R.color.raised_bottom)),
             lip = color(R.color.raised_lip),
             edge = color(R.color.raised_edge),
-            hatch = color(R.color.hatch),
             hair = px(1f),
             shadow = Shadow.of(context, Lift.RAISED, radius, night),
         )

@@ -67,6 +67,13 @@ test(`rgb() reads in both its syntaxes`, () => {
     assert.equal(argb(evaluate(`rgb(6 4 2)`, () => undefined)), `#FF060402`);
 });
 
+test(`rgb() resolves a custom property holding its channels`, () => {
+    const lookup = (name) => (name === `--ui-shadow-tint` ? `61 40 22` : undefined);
+    assert.equal(argb(evaluate(`rgb(var(--ui-shadow-tint) / 0.055)`, lookup)), `#0E3D2816`);
+    assert.throws(() => evaluate(`rgb(var(--missing) / 0.055)`, lookup), /--missing is not declared/);
+    assert.throws(() => evaluate(`rgb(var(--missing, invalid) / 0.055)`, lookup), /invalid rgb/);
+});
+
 test(`a rule is found by its selector whatever its whitespace, later blocks overriding earlier ones`, () => {
     const css = `.a:where(:not(.b, .c)) { color: #111; border-color: #222; }
     @layer components { .a:where(

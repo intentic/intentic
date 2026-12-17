@@ -32,9 +32,9 @@ import kotlin.math.sin
 
 /**
  * A plate: the one face every raised thing here is drawn with, after the web's "elevation is light, not lines" (the
- * kit's semantic-colors.css). A rounded fill, flat or a CSS-angled gradient; the fine hatch a picked thing wears; a lit
- * lip along its top edge (`inset 0 1px 0`); a hairline edge; and under it all a soft drop, drawn from a [Shadow] baked
- * once per shape and density rather than a view's `elevation`. The drop falls outside the plate's bounds, so whatever
+ * kit's semantic-colors.css). A plate can have a flat or gradient fill, a lit lip along its top edge (`inset 0 1px 0`),
+ * a hairline edge and a soft drop drawn from a [Shadow] baked once per shape and density.
+ * The drop falls outside the plate's bounds, so whatever
  * holds a plate with a drop must not clip its children there (`clipChildren = false`), or must leave room inside.
  *
  * Every paint, shader and path is made when the bounds change, never while drawing, so a plate costs a list a few
@@ -42,7 +42,7 @@ import kotlin.math.sin
  * on the first frame after an install (a few tens of ms each on a phone, more on the emulator), so plates share
  * programs wherever the pixels allow: a fill's gradient is cut to its two-stop form where it can be, the lip and the
  * drop are bitmaps drawn with one paint ([Baked]), and a plate whose fill only it would draw (a gradient of three
- * colours, a translucent one, a hatch, mixed corners) is baked whole into a bitmap of its size. A flat fill and an
+ * colours, a translucent one, mixed corners) is baked whole into a bitmap of its size. A flat fill and an
  * opaque two-stop gradient, a card's, are drawn live: every card shares them, and a card is too big to bake per size.
  */
 class Plate(
@@ -55,8 +55,7 @@ class Plate(
     private val angle: Float = 180f,
     @ColorInt private val lip: Int = Color.TRANSPARENT,
     @ColorInt private val edge: Int = Color.TRANSPARENT,
-    @ColorInt private val hatch: Int = Color.TRANSPARENT,
-    /** One device pixel's worth of the web's 1px: the lip's depth, the edge's and a hatch line's width. */
+    /** The lip's depth and the edge's width in device pixels. */
     private val hair: Float,
     private val shadow: Shadow? = null,
 ) : Drawable() {
@@ -67,14 +66,12 @@ class Plate(
         style = Paint.Style.STROKE
         strokeWidth = hair
     }
-    private val hatchPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shape = Path()
     private val lit = Path()
     private val ring = Path()
     private val box = RectF()
     private val inner = RectF()
-    // One radius all round: the fill, hatch and edge are round rects, which the GPU draws as such, rather than paths it
-    // tessellates on every frame (a cost the first frame of a board full of plates paid on the emulator's software GPU).
+    // With one radius, the GPU draws the fill and edge as round rects and skips tessellating paths.
     private val round = corners.all { it == corners[0] }
     private val radius = corners[0]
     // The fill's colours less any run of one colour at either end, which the clamp paints past the line's ends just the
@@ -86,10 +83,10 @@ class Plate(
         while (colors[last - 1] == colors[last]) last--
         first..last
     }
-    // Drawn from a bitmap of its size, baked once (fill, hatch, lip and edge): a plate whose hatch, shape or fill would
+    // Drawn from a bitmap of its size, baked once (fill, lip and edge): a plate whose shape or fill would
     // cost the GPU a program of its own. A fill's does where it is not a card's form: three colours or more, or any of
     // them translucent, which Skia blends in another program.
-    private val baked = hatch != Color.TRANSPARENT || !round || span?.let { it.last - it.first > 1 || it.any { at -> Color.alpha(colors[at]) != 0xFF } } == true
+    private val baked = !round || span?.let { it.last - it.first > 1 || it.any { at -> Color.alpha(colors[at]) != 0xFF } } == true
     // The lip, as baked slices; null on a baked plate, whose lip is cut as a path into its bake.
     private var lips: Lip? = null
     // A baked plate's face at its size.
@@ -123,7 +120,6 @@ class Plate(
             ring.reset()
             if (!round) ring.addRoundRect(inner, radii(corners, -hair / 2), Path.Direction.CW)
         }
-        if (hatch != Color.TRANSPARENT) hatchPaint.shader = hatching(hatch, hair)
     }
 
     // The fill's shader: none for a flat fill; else its gradient along the [span] of it, so that a fill falling from a
@@ -142,16 +138,9 @@ class Plate(
 
     private fun radii(of: FloatArray, by: Float = 0f) = FloatArray(8) { max(0f, of[it / 2] + by) }
 
-    /** The 1px lines every 6px of `repeating-linear-gradient(135deg, …)`: one repeating shader along the diagonal. */
-    private fun hatching(@ColorInt ink: Int, px: Float): Shader {
-        val period = PERIOD * px
-        val step = period / SQRT2
-        return LinearGradient(0f, 0f, step, step, intArrayOf(ink, ink, Color.TRANSPARENT, Color.TRANSPARENT), floatArrayOf(0f, px / period, px / period, 1f), Shader.TileMode.REPEAT)
-    }
-
     // A baked plate's face at [width] by [height], drawn once into a bitmap shared by every plate of its kind and size.
     private fun bake(width: Int, height: Int): Bitmap {
-        val key = "$width:$height:${corners.contentToString()}:${colors.contentToString()}:${stops?.contentToString()}:$angle:$lip:$edge:$hatch:$hair"
+        val key = "$width:$height:${corners.contentToString()}:${colors.contentToString()}:${stops?.contentToString()}:$angle:$lip:$edge:$hair"
         return Baked.faces.get(key) ?: createBitmap(width, height).also {
             prepare(RectF(0f, 0f, width.toFloat(), height.toFloat()))
             paint(Canvas(it))
@@ -168,14 +157,12 @@ class Plate(
         }
     }
 
-    // The plate itself, over [box]: its fill, hatch, lip and edge.
+    // The plate itself over [box], with its fill, lip and edge.
     private fun paint(canvas: Canvas) {
         if (round) {
             canvas.drawRoundRect(box, radius, radius, fill)
-            if (hatch != Color.TRANSPARENT) canvas.drawRoundRect(box, radius, radius, hatchPaint)
         } else {
             canvas.drawPath(shape, fill)
-            if (hatch != Color.TRANSPARENT) canvas.drawPath(shape, hatchPaint)
         }
         val lips = lips
         if (lips != null) lips.draw(canvas, bounds) else if (lip != Color.TRANSPARENT) canvas.drawPath(lit, lipPaint)
@@ -199,10 +186,6 @@ class Plate(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
     companion object {
-        private const val SQRT2 = 1.4142135f
-        /** The hatch's period in CSS px (`transparent 1px 6px`). */
-        private const val PERIOD = 6f
-
         /**
          * A CSS `linear-gradient(<angle>deg, …)` over [box]: its line through the centre, as long as the box's
          * projection; or the part of that line from [from] to [to] of the way along it.
