@@ -2230,6 +2230,7 @@
             "wakeUnavailable": "It answers while the Intentic Device app is open or set to stay connected: this platform cannot wake it.",
             "wakeFailed": "Waking it could not be set up yet. It is tried again the next time you open Capabilities.",
             "openOnThisPhone": "Open in Intentic Device",
+            "connectThisPhone": "Connect this phone",
             "qrLabel": "Pairing code for the phone's camera",
             "watchOpenOnThisPhone": "Send to my watch",
             "watchQrLabel": "Pairing code for the phone beside the watch"
@@ -15573,7 +15574,8 @@
         },
         "mobileMenu": {
             "away": " · away",
-            "phone": "This phone"
+            "phone": "This phone",
+            "agentOnPhone": "Agent on this phone"
         },
         "mobileRail": {
             "unpin": "Take {label} off the rail",
@@ -15883,6 +15885,9 @@
                 "working": "{count} working | {count} working",
                 "none": "Nothing waits for you"
             }
+        },
+        "appDownloads": {
+            "downloaded": "Downloaded"
         }
     },
     "terminal": {

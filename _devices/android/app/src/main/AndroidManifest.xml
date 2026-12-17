@@ -1,39 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Intentic Device's own part. The services, receivers, screens and permissions behind the sandbox's phone tools come from
+     the :device library's manifest (../device/src/main/AndroidManifest.xml), merged into this one. Classes are named in
+     full: this module's namespace (dev.intentic.device.app) is not the package they live in. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.INTERNET" />
-
-    <!-- The connection to the sandbox is a foreground service, so Android keeps it alive and the owner sees it. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <!-- One approved screen-sharing session is kept alive by a second foreground service of this type. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-
-    <!-- The "connected" notice, and the notifications that ask the owner. Android 13 and later ask at runtime. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Only for the owner who chose "Stay connected". -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- A short lock around a connect or a call, so the CPU does not sleep in the middle of one. -->
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-
-    <!-- The apps tool lists launchable apps, and `open` starts one. The home screen is looked up too: it is one of the places the
-         touch tools never act in. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
-    </queries>
-
     <application
-        android:name=".DeviceApp"
+        android:name="dev.intentic.device.DeviceApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -47,22 +20,23 @@
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
 
+        <!-- The library's settings screen is this app's launcher. -->
         <activity
-            android:name=".ui.MainActivity"
+            android:name="dev.intentic.device.ui.MainActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            tools:replace="android:exported">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- The pairing link or QR code. The App Link is verified by intentic.dev's assetlinks.json; the custom scheme is the
-             fallback page's hand-off while that has not happened yet. Either only shows the sandbox's address and asks. -->
+        <!-- The pairing link or QR code, beside the library's intentic-device://pair. The App Link is verified by intentic.dev's
+             assetlinks.json, which names this app; a watch card's link (and the page's hand-off of one, intentic-device://watch)
+             is sent on to the watch beside the phone. Either only shows the sandbox's address and asks. -->
         <activity
-            android:name=".ui.PairActivity"
-            android:exported="true"
-            android:launchMode="singleTop">
+            android:name="dev.intentic.device.ui.PairActivity"
+            android:exported="true">
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -79,123 +53,39 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="intentic-device" />
-                <data android:host="pair" />
                 <data android:host="watch" />
             </intent-filter>
         </activity>
 
         <!-- The watch's own screen; MainActivity hands over to it on Wear OS. -->
         <activity
-            android:name=".ui.WatchActivity"
+            android:name="dev.intentic.device.ui.WatchActivity"
             android:exported="false"
             android:launchMode="singleTop" />
 
-        <activity
-            android:name=".ui.ActivityLogActivity"
-            android:exported="false"
-            android:parentActivityName=".ui.MainActivity" />
-
-        <activity
-            android:name=".passwords.PasswordsAuthActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <service
-            android:name=".passwords.IntenticAutofillService"
-            android:exported="true"
-            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.autofill.AutofillService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.autofill"
-                android:resource="@xml/autofill_service" />
-        </service>
-
-        <!-- Opened by the "asks to see the screen" notification; shows Android's own dialog and nothing else. -->
-        <activity
-            android:name=".platform.ScreenConsentActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <service
-            android:name=".link.ConnectionService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the owner's own AI agent connected to this phone while they allow it" />
-        </service>
-
-        <service
-            android:name=".platform.ProjectionService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-
-        <!-- The Quick Settings tile that pauses and resumes the agent. -->
-        <service
-            android:name=".link.PauseTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_tile"
-            android:label="@string/tile_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
         <!-- The watch's pause switch, a tile beside the watch face (Wear OS has no Quick Settings tiles). A phone never binds it. -->
         <service
-            android:name=".wear.PauseWearTile"
+            android:name="dev.intentic.device.wear.PauseWearTile"
             android:exported="true"
-            android:icon="@drawable/ic_tile"
-            android:label="@string/tile_label"
+            android:icon="@drawable/device_tile"
+            android:label="@string/device_tile_label"
             android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
             <intent-filter>
                 <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@drawable/ic_tile" />
-        </service>
-
-        <!-- Notification access, which only the person can switch on in Android's settings. It records what other apps post, for
-             the notifications tool, and does nothing else. -->
-        <service
-            android:name=".platform.NoticeListener"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
+                android:resource="@drawable/device_tile" />
         </service>
 
         <!-- The wake-up push from the sandbox. Without the four intentic.fcm.* build properties nothing ever calls it. -->
         <service
-            android:name=".link.WakeMessagingService"
+            android:name="dev.intentic.device.link.WakeMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-
-        <receiver
-            android:name=".link.ControlReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".platform.AccessReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".link.BootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
 
         <!-- Firebase starts from BuildConfig (FirebaseSupport), and only when it is configured. The automatic start from
              google-services.json resources would run with nothing to read, so it is removed. -->

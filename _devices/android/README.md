@@ -2,6 +2,17 @@
 
 Intentic Device (`dev.intentic.device`), the Android app that connects a person's own phone or Wear OS watch to their sandbox, so the agent can work on it within the switches they set on the card and on the device.
 
+- **Two modules, two apps.** [device/](device) is an Android library holding everything the phone does for the sandbox:
+  the wire, the gate, the tools, the link, pairing, Passwords and the phone's own screens. [app/](app) is Intentic Device
+  built on it: the launcher, Wear OS, its own push service, and per flavor the touch service and the updater. The
+  editor's store app ([`_editor/android-app`](../../_editor/android-app)) includes the same `device/` directory as its
+  `:device` module, so a person can give their agent the phone from the app they install from Google Play, with no
+  second app. Each app tells the library about itself through `DeviceHost`: its name, version and `build`, extra
+  tools, the push token the sandbox wakes it with, and Wear OS if it has it. It calls `IntenticDevice.install` as its
+  process starts. That builds nothing: each part (the stores, the notifier and its channels, OkHttp, the tool
+  registry) is made the first time something reaches for it, so the editor's app pays nothing for a person who never
+  pairs. The library's resources are named `device_…` so they never shadow the carrying app's own.
+
 ```mermaid
 flowchart LR
     card["Android phone card<br/>QR code with a one-time pairing"] -->|"camera opens the App Link"| pair(["PairActivity<br/>enroll, token sealed in the Keystore"])
@@ -14,7 +25,9 @@ flowchart LR
 
 - **Pairing.** The card's QR code is the App Link `https://intentic.dev/phone/pair#ixp1_…`. The app also answers
   `intentic-device://pair#ixp1_…`, which the intentic.dev fallback page hands off to before the App Link is verified, and
-  a pasted code. It shows which sandbox it will join and waits for the person to confirm. Only then does it redeem the
+  a pasted code. The custom scheme is the library's, so the editor's app answers it too. The App Link and the watch's
+  links are declared by Intentic Device alone (`app/src/main/AndroidManifest.xml`): intentic.dev's `assetlinks.json`
+  names only this app, and on Android 11 and older one failed host would void every App Link an app verifies. It shows which sandbox it will join and waits for the person to confirm. Only then does it redeem the
   one-time pairing at `/system/phones/enroll`. The durable token is sealed with an AES-GCM key held in the Android
   Keystore (`SecretBox`, `KeystoreKey`). One pairing at a time.
 - **The wire** is the contract's phone door (`_shared/sandbox-contract/src/protocol/doors/phone-protocol.ts`): a hello frame,
@@ -26,7 +39,9 @@ flowchart LR
   through an FCM data message. It closes again after five minutes with no tool call. In "Stay connected" it keeps the
   link up and comes back after a reboot. Backoff and close codes follow the shared peer rules (`peer-dial.ts`): 1008
   forgets the pairing for good. FCM is optional. Without the four `intentic.fcm.*` Gradle properties the build never
-  starts Firebase and reports no wake token, so the phone answers only while open or staying connected.
+  starts Firebase and reports no wake token, so the phone answers only while open or staying connected. The push
+  service is each app's own (one app has one): here `WakeMessagingService`, in the editor's app its notification
+  service, which hands a `kind: "wake"` message to `IntenticDevice.woken`.
 - **The person sees and can stop it.** While connected, a foreground service (type `specialUse`) shows "Your agent is
   connected" with a Pause button. A Quick Settings tile pauses and resumes too. While paused, every tool call is refused
   with "The person paused the agent on this phone."
@@ -48,7 +63,8 @@ flowchart LR
 - **Two flavors.** `direct`, downloaded from intentic.dev, carries the accessibility service behind `ui_elements`,
   `ui_act` and `device` (touch and type), and its own updater. `play` carries neither: Google Play forbids an AI agent
   acting through the accessibility service, so there it reads the screen through MediaProjection (the person approves
-  sharing once per session) and offers no touch tools. Facts report the flavor as `build`.
+  sharing once per session) and offers no touch tools. Facts report the flavor as `build`. The editor's app carries
+  what `play` carries and reports `play`.
 - **Wear OS.** The same APK runs on a watch (`Form`, from `FEATURE_WATCH`), the Wear OS watch card's far end. There:
   - `WatchActivity` replaces `MainActivity`: a round, crown-scrolled screen with pairing, pause, access, apps and unpair.
   - The folder and notification tools are not listed and `facts.form` is `"watch"`: Wear OS has no document picker and
@@ -97,25 +113,29 @@ flowchart LR
   intentic.dev serves and which names that fingerprint. Until a deploy serves it, the link opens the intentic.dev page,
   which hands the code to the app's own scheme.
 - **Outside the pnpm workspace.** It is a Gradle project with no node toolchain; there is no Gradle wrapper jar in the
-  repository. [scripts/gradle.sh](scripts/gradle.sh) downloads the pinned Gradle (9.6.0) once and checks its digest.
+  repository. Each Gradle build that includes `device/` writes its output under its own `build/device`, so this build
+  and the editor's never read each other's classes. The app module's namespace is `dev.intentic.device.app`, because
+  the library already uses `dev.intentic.device`, so its manifests name classes in full. [scripts/gradle.sh](scripts/gradle.sh) downloads the pinned Gradle (9.6.0) once and checks its digest.
   AGP 9.4.1 (it compiles Kotlin itself), compileSdk 37, minSdk 26, targetSdk 36, JDK 17.
 
 ## Key files
 
-- [app/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt](app/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt) — Android autofill: fill behind biometric, save to the chosen computer.
-- [app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt](app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt) — the keyring's sealed boxes, classical and hybrid (`Hkem.kt`), tested against `_shared/sandbox-contract/golden/keyring-seal.json` and `crypto-suites.json`.
-- [app/src/main/kotlin/dev/intentic/device/link/LinkController.kt](app/src/main/kotlin/dev/intentic/device/link/LinkController.kt) — dialling, hello, heartbeat watchdog, backoff, linger and close codes.
-- [app/src/main/kotlin/dev/intentic/device/protocol/](app/src/main/kotlin/dev/intentic/device/protocol/) — JSON-RPC, the MCP server, enrollment, facts.
-- [app/src/main/kotlin/dev/intentic/device/policy/Gate.kt](app/src/main/kotlin/dev/intentic/device/policy/Gate.kt) — the one place a tool call is allowed or refused.
-- [app/src/main/kotlin/dev/intentic/device/tools/](app/src/main/kotlin/dev/intentic/device/tools/) — the tools both flavors share, and their registry.
+- [device/src/main/kotlin/dev/intentic/device/DeviceHost.kt](device/src/main/kotlin/dev/intentic/device/DeviceHost.kt) — what an app carrying the library says about itself; [IntenticDevice.kt](device/src/main/kotlin/dev/intentic/device/IntenticDevice.kt) is what it calls.
+- [device/src/main/kotlin/dev/intentic/device/Graph.kt](device/src/main/kotlin/dev/intentic/device/Graph.kt) — the phone's parts, each built when first reached.
+- [device/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt](device/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt) — Android autofill: fill behind biometric, save to the chosen computer.
+- [device/src/main/kotlin/dev/intentic/device/passwords/Seal.kt](device/src/main/kotlin/dev/intentic/device/passwords/Seal.kt) — the keyring's sealed boxes, classical and hybrid (`Hkem.kt`), tested against `_shared/sandbox-contract/golden/keyring-seal.json` and `crypto-suites.json`.
+- [device/src/main/kotlin/dev/intentic/device/link/LinkController.kt](device/src/main/kotlin/dev/intentic/device/link/LinkController.kt) — dialling, hello, heartbeat watchdog, backoff, linger and close codes.
+- [device/src/main/kotlin/dev/intentic/device/protocol/](device/src/main/kotlin/dev/intentic/device/protocol/) — JSON-RPC, the MCP server, enrollment, facts.
+- [device/src/main/kotlin/dev/intentic/device/policy/Gate.kt](device/src/main/kotlin/dev/intentic/device/policy/Gate.kt) — the one place a tool call is allowed or refused.
+- [device/src/main/kotlin/dev/intentic/device/tools/](device/src/main/kotlin/dev/intentic/device/tools/) — the tools every build shares, and their registry.
+- [device/src/main/AndroidManifest.xml](device/src/main/AndroidManifest.xml) — the services, receivers, screens and permissions both apps get; [app/src/main/AndroidManifest.xml](app/src/main/AndroidManifest.xml) adds the launcher, App Links, Wear OS and the push service.
 - [app/src/direct/kotlin/dev/intentic/device/touch/](app/src/direct/kotlin/dev/intentic/device/touch/) — the accessibility service, `ui_elements`, `ui_act`, `device`, the confirm rules.
-- [app/src/main/AndroidManifest.xml](app/src/main/AndroidManifest.xml) — the pairing intent filters, services, the pause tiles.
 - [app/src/main/kotlin/dev/intentic/device/wear/](app/src/main/kotlin/dev/intentic/device/wear/) — the watch's pause tile and the phone's hand-off of a watch's pairing code.
 
 ## Commands
 
 ```sh
-bash _devices/android/scripts/gradle.sh :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+bash _devices/android/scripts/gradle.sh :device:testDebugUnitTest :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
 bash _devices/android/scripts/gradle.sh :app:assembleDirectDebug :app:assemblePlayDebug
 bash _devices/android/scripts/gradle.sh :app:assembleDirectRelease   # unsigned unless the release job's signing properties are passed
 ```

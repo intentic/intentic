@@ -1,5 +1,3 @@
-import java.io.File
-
 plugins {
     id("com.android.application")
 }
@@ -8,8 +6,13 @@ plugins {
 // the build never starts Firebase (see FirebaseSupport.kt).
 fun fcm(name: String): String = providers.gradleProperty("intentic.fcm.$name").orElse("").get().trim()
 
+// Intentic Device itself: the launcher, the Wear OS parts, the wake-up push, and per flavor the touch service and the
+// self-updater. Everything the phone does for the sandbox is the `:device` library (../device), which the editor's app
+// carries too.
 android {
-    namespace = "dev.intentic.device"
+    // Not the application id: `dev.intentic.device` is the library's namespace, and two modules cannot share one. This one
+    // only names the app's own R and BuildConfig, so the manifests spell out their classes in full.
+    namespace = "dev.intentic.device.app"
     compileSdk = 37
 
     defaultConfig {
@@ -43,6 +46,12 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        // BouncyCastle's Picnic tables and X.509 path-review messages (1.3 MB of resources R8 cannot strip): the
+        // :device library uses its X25519 and ML-KEM, never either.
+        resources.excludes += listOf("org/bouncycastle/pqc/crypto/picnic/**", "org/bouncycastle/x509/**")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -65,26 +74,18 @@ android {
     }
 }
 
-// The wire examples the sandbox and this app both test against; the unit tests read them from here.
-val goldenWire: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/phone-wire.json").canonicalFile
-val goldenSeal: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/keyring-seal.json").canonicalFile
-val goldenCrypto: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/crypto-suites.json").canonicalFile
-
-tasks.withType<Test>().configureEach {
-    systemProperty("intentic.golden.phoneWire", goldenWire.path)
-    systemProperty("intentic.golden.keyringSeal", goldenSeal.path)
-    systemProperty("intentic.golden.cryptoSuites", goldenCrypto.path)
+// The flavors' registry tests assemble a phone from the library's fakes.
+androidComponents {
+    onVariants { variant ->
+        variant.hostTests.values.forEach { it.sources.kotlin?.addStaticSourceDirectory("../device/src/sharedTest/kotlin") }
+    }
 }
 
 dependencies {
+    implementation(project(":device"))
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity:1.13.0")
-    // BiometricPrompt with a CryptoObject, to unlock the presence key for one signature per fill.
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("com.squareup.okhttp3:okhttp:5.5.0")
-    // X25519 for Passwords sealing on API 26–30; the platform exposes XDH only from API 31.
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
 
     // Wear OS. One APK serves phones and watches: on a watch it shows a round screen, a tile that pauses the agent and an
     // ongoing-activity chip on the watch face; on a phone it sends a watch's pairing code on to the watch beside it.

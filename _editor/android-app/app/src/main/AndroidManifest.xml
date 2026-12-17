@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -102,5 +103,21 @@
         <receiver
             android:name=".push.AnswerReceiver"
             android:exported="false" />
+        <!-- The :device library (this phone as a sandbox's tool, device/IntenticPhone.kt) brings its services, receivers and
+             screens in its own manifest. What its dependencies would start with every process is kept from running here:
+             AppCompat's EmojiCompat, which fetches a font from Play services after each start, and OkHttp's, which sets up
+             its platform at start rather than at the first connection, which only a paired phone ever makes. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+            <meta-data
+                android:name="okhttp3.internal.platform.PlatformInitializer"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

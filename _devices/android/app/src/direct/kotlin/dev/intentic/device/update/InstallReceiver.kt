@@ -38,7 +38,7 @@ class InstallReceiver : BroadcastReceiver() {
         manager.notify(
             3,
             NotificationCompat.Builder(context, "updates")
-                .setSmallIcon(R.drawable.ic_stat_agent)
+                .setSmallIcon(R.drawable.device_stat_agent)
                 .setContentTitle("Finish updating Intentic Device")
                 .setContentText("Tap to confirm the install.")
                 .setContentIntent(tap)

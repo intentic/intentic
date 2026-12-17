@@ -74,7 +74,9 @@ android {
 
     packaging {
         // Kotlin's reflection tables and the coroutine debugger's: nothing here reflects on Kotlin or attaches one.
-        resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin")
+        // BouncyCastle's Picnic tables and X.509 path-review messages (1.3 MB of resources R8 cannot strip): the
+        // :device library uses its X25519 and ML-KEM, never either.
+        resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin", "org/bouncycastle/pqc/crypto/picnic/**", "org/bouncycastle/x509/**")
     }
 
     buildTypes {
@@ -225,6 +227,8 @@ baselineProfile {
 }
 
 dependencies {
+    // The phone's side of the sandbox, shared with Intentic Device (device/IntenticPhone.kt says what this app adds).
+    implementation(project(":device"))
     implementation("androidx.core:core:1.19.1")
     implementation("androidx.activity:activity:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")

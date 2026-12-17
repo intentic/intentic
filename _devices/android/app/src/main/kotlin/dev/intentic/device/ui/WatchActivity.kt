@@ -12,7 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import dev.intentic.device.BuildConfig
+import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.Distribution
 import dev.intentic.device.Graph
 import dev.intentic.device.R

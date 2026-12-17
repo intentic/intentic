@@ -14,6 +14,7 @@ import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestNotificationInner
 import dev.intentic.app.core.RequestNotifyCardInner
 import dev.intentic.app.core.RequestPendingAsksInner
+import dev.intentic.device.IntenticDevice
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -34,6 +35,11 @@ class NotifyService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
+        // This phone as a sandbox's tool (device/IntenticPhone.kt): a call waits on it, so it dials in. Shows nothing.
+        if (data["kind"] == "wake") {
+            IntenticDevice.woken(this)
+            return
+        }
         if (data["kind"] != "notify") {
             return
         }

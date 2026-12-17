@@ -15,4 +15,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "intentic-device"
-include(":app")
+// `device`, the phone's side of the sandbox as a library, which the editor's app (_editor/android-app) includes too; and
+// `app`, Intentic Device, the APK built on it.
+include(":device", ":app")

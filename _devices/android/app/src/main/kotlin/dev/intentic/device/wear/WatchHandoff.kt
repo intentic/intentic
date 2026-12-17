@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.google.android.gms.wearable.Wearable
+import dev.intentic.device.DeviceHost.Watch
 import dev.intentic.device.protocol.PhoneWire
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -16,8 +17,6 @@ import java.util.concurrent.Executors
  * The phone never redeems the code: the watch shows the sandbox's address and asks the person there, as a phone does.
  */
 object WatchHandoff {
-    data class Watch(val id: String, val name: String)
-
     /** The watches connected to this phone right now, or why none can be listed. Answers on the main thread. */
     fun watches(context: Context, answer: (List<Watch>, String?) -> Unit) {
         try {

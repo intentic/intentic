@@ -151,14 +151,14 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
     for (const home of [
         `_shared/sandbox-contract/src/protocol/crypto/hkem.ts`,
         `_shared/pq-suite/src/hsig.rs`,
-        `_devices/android/app/src/main/kotlin/dev/intentic/device/passwords/Hkem.kt`,
+        `_devices/android/device/src/main/kotlin/dev/intentic/device/passwords/Hkem.kt`,
         `_shared/sandbox-contract/scripts/write-crypto-golden.mjs`,
         `_devices/keyring/src/service/hello-verify.test.ts`,
         `_shared/sandbox-contract/src/protocol/s2s/passkey-cosign.testing.ts`,
         `_platform/api/src/testing.ts`,
         `_platform/ingress/tests/support/mod.rs`,
         `_hosts/ic/src/sandbox/device_move/tests.rs`,
-        `_devices/android/app/src/test/kotlin/dev/intentic/device/passwords/SealGoldenTest.kt`,
+        `_devices/android/device/src/test/kotlin/dev/intentic/device/passwords/SealGoldenTest.kt`,
         `_editor/web/src/env.d.ts`,
     ]) {
         assert.equal(cryptoSubject(home), false, home);
@@ -166,7 +166,7 @@ test("the suites' homes, the golden writer, tests and fixtures are not read; eve
     for (const subject of [
         `_shared/sandbox-contract/src/policy/keyring-seal.ts`,
         `_shared/sandbox-contract/src/protocol/s2s/kem.ts`,
-        `_devices/android/app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt`,
+        `_devices/android/device/src/main/kotlin/dev/intentic/device/passwords/Seal.kt`,
         `_platform/ingress/src/grant.rs`,
         `_editor/web/src/features/Thing.vue`,
         `_shared/sandbox-contract/scripts/write-grant-vectors.mjs`,

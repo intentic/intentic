@@ -5,6 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 import { renderSVG } from "uqr";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { nativePairsPhone } from "../../../app/environments/nativeApp";
 import { PHONE_DOOR, usePeerConnect } from "../../../models/sandbox/devices/usePeerConnect";
 import type { GrantChip } from "../../../models/capabilities/grants";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -14,7 +15,9 @@ import { wakeOutcome } from "./phoneWake";
 
 // "Connect this phone" for a phone-kind capability: a QR code the phone's camera scans, which opens the Intentic Device
 // app on its pairing screen (or the page offering the app, on a phone without it). On the phone itself the same link
-// is a button. The code is drawn here, in the page: it carries a live pairing token, so it never goes to a QR service.
+// is a button; in the Android app that carries the phone's side itself (`nativePairsPhone`), it pairs this very phone
+// there, with no other app to get. The code is drawn here, in the page: it carries a live pairing token, so it never
+// goes to a QR service.
 // Once the phone checks in, the session makes it wakeable (phoneWake.ts), so the agent can reach it while it sleeps.
 // A Wear OS watch has no camera: its code is a watch link, scanned by the phone beside it, whose app sends it on.
 //
@@ -39,6 +42,8 @@ const pairing = computed(() => {
     return url === `` || pairToken.value === undefined ? undefined : { url, token: pairToken.value };
 });
 const forWatch = computed(() => props.platform === `wearos`);
+// A watch's code still goes through Intentic Device on the phone, which sends it on; only a phone's pairs in the app.
+const pairsHere = computed(() => !forWatch.value && nativePairsPhone());
 const link = computed(() => (pairing.value === undefined ? `` : forWatch.value ? watchPairingLink(pairing.value) : phonePairingLink(pairing.value)));
 const code = computed(() => (pairing.value === undefined ? `` : phonePairingCode(pairing.value)));
 // Drawn as an SVG string from the link alone, black on white whatever the theme: a camera reads dark-on-light, and a
@@ -147,11 +152,13 @@ watch(online, (isOnline) => {
                         :label="
                             forWatch
                                 ? t(`capabilities.phoneConnectDialog.watchOpenOnThisPhone`)
-                                : t(`capabilities.phoneConnectDialog.openOnThisPhone`)
+                                : pairsHere
+                                  ? t(`capabilities.phoneConnectDialog.connectThisPhone`)
+                                  : t(`capabilities.phoneConnectDialog.openOnThisPhone`)
                         "
                     />
                 </a>
-                <a v-if="install !== ``" :href="install" target="_blank" rel="noreferrer" class="text-xs text-muted underline hover:text-content">{{
+                <a v-if="install !== `` && !pairsHere" :href="install" target="_blank" rel="noreferrer" class="text-xs text-muted underline hover:text-content">{{
                     t(`capabilities.phoneConnectDialog.getApp`)
                 }}</a>
             </div>

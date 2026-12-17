@@ -27,3 +27,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "intentic-app"
 include(":app", ":baselineprofile", ":benchmark")
+// The phone's side of the sandbox (its tools, pairing, the pause switch, Passwords), the same library Intentic Device is
+// built on: one source, two apps. It lives with Intentic Device; this build compiles it from there.
+include(":device")
+project(":device").projectDir = file("../../_devices/android/device")

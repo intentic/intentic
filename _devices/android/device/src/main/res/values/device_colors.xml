@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Named under device_ so an app that embeds this library keeps its own `accent` and the rest. -->
+<resources>
+    <color name="device_ink">#111827</color>
+    <color name="device_ink_dark">#030712</color>
+    <color name="device_accent">#2563EB</color>
+</resources>

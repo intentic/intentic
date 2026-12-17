@@ -2230,6 +2230,7 @@
             "wakeUnavailable": "Responde mientras la app Intentic Device esté abierta o configurada para seguir conectada: esta plataforma no puede despertarlo.",
             "wakeFailed": "Todavía no se pudo configurar el despertar. Se volverá a intentar la próxima vez que abras Capacidades.",
             "openOnThisPhone": "Abrir en Intentic Device",
+            "connectThisPhone": "Conectar este teléfono",
             "qrLabel": "Código de emparejamiento para la cámara del teléfono",
             "watchOpenOnThisPhone": "Enviar a mi reloj",
             "watchQrLabel": "Código de vinculación para el teléfono junto al reloj"
@@ -15573,7 +15574,8 @@
         },
         "mobileMenu": {
             "away": " · ausente",
-            "phone": "Este teléfono"
+            "phone": "Este teléfono",
+            "agentOnPhone": "Agente en este teléfono"
         },
         "mobileRail": {
             "unpin": "Quitar {label} de la barra",
@@ -15883,6 +15885,9 @@
                 "working": "{count} trabajando | {count} trabajando",
                 "none": "Nada te espera"
             }
+        },
+        "appDownloads": {
+            "downloaded": "Descargado"
         }
     },
     "terminal": {

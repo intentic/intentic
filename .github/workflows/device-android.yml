@@ -2,9 +2,10 @@
 # both: on a watch it shows a watch's screen and pause tile, so there is no separate watch build to publish, and
 # intentic.dev/watch/apk hands over the same asset as /phone/apk.
 #
-#   build    every push and pull request that touches it: the unit tests of both flavors (they read the contract's
-#            golden wire, _shared/sandbox-contract/golden/phone-wire.json, so a change there runs them too) and a
-#            debug APK of each, on a GitHub-hosted runner, touching no secret.
+#   build    every push and pull request that touches it: the unit tests of the :device library the editor's app
+#            carries too (they read the contract's golden wire, _shared/sandbox-contract/golden/phone-wire.json, so a
+#            change there runs them too) and of both flavors, and a debug APK of each, on a GitHub-hosted runner,
+#            touching no secret.
 #   release  called by release.yml beside the release's other builds, with the tag it is about to cut: the `direct`
 #            flavor built at the commit that tag will name, signed with the app's key, and kept as the
 #            intentic-device-release artifact: intentic-device-<version>.apk with intentic-device.json beside it
@@ -72,7 +73,7 @@ jobs:
       - name: Test and build both flavors
         run: >-
           bash _devices/android/scripts/gradle.sh --no-daemon
-          :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
+          :device:testDebugUnitTest :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest
           :app:assembleDirectDebug :app:assemblePlayDebug
       - uses: ./.github/actions/upload-artifact-retry
         with:

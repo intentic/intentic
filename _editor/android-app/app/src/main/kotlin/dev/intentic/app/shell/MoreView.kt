@@ -29,13 +29,15 @@ import dev.intentic.app.ui.Plate
 import dev.intentic.app.ui.Shadow
 import dev.intentic.app.ui.Ui
 import dev.intentic.app.ui.padForBars
+import dev.intentic.device.IntenticDevice
 
 /**
  * More, the bar's last tab (redesign area 3): the web phone's Menu page (`MobileMenu.vue`) drawn natively, in its
  * labelled groups of rows (the mock's `.group`, `.mrow`). Needs you first, the rows behind the tile's badge in the web's
  * own sentences (`sandboxAttention.ts`); then the open sandbox's places the bar has no tile for, each opening its web
  * screen, Devices saying how many computers are live; then This phone, whose Notifications row says whether this phone
- * is told; then the Account, the avatar's sheet's own places ([AccountPlaces], redesign area 3b), as the mock lists
+ * is told and whose Agent on this phone row where the phone stands as a sandbox's tool (device/IntenticPhone.kt); then
+ * the Account, the avatar's sheet's own places ([AccountPlaces], redesign area 3b), as the mock lists
  * them. The avatar in the header still opens that sheet, with the address and Sign out; sandboxes are the board's
  * sandbox sheet.
  */
@@ -53,6 +55,10 @@ class MoreView(
     private val sandboxGroup = group()
     private val phoneGroup = group()
     private val notificationsValue = value("")
+    private val phoneValue = value("")
+    private var phoneRow: View? = null
+    private val phoneChanged: () -> Unit = { if (isShown) sayPhone() }
+    private var stopObserving: (() -> Unit)? = null
     private var needs: List<NeedsRow> = emptyList()
     private var sandbox: SandboxRow? = null
     // Redesign area 3b: the Account group, and the Devices row's count of live computers.
@@ -74,7 +80,14 @@ class MoreView(
 
     init {
         orientation = VERTICAL
-        activity.lifecycle.addObserver(LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME && isShown) sayNotifications() })
+        activity.lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME && isShown) {
+                    sayNotifications()
+                    sayPhone()
+                }
+            },
+        )
         val title = ui.barTitle(activity.getString(R.string.browsers_browsers_more)).apply {
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             setPadding(ui.dp(6), 0, 0, 0)
@@ -92,6 +105,8 @@ class MoreView(
         phoneGroup.addView(
             menuRow(R.drawable.glyph_bell, activity.getString(R.string.settings_section_notifications), notificationsValue) { notificationsPressed() },
         )
+        phoneRow = menuRow(R.drawable.glyph_mobile, activity.getString(R.string.shell_mobile_menu_agent_on_phone), phoneValue) { phonePressed() }
+        phoneGroup.addView(phoneRow)
         divide(phoneGroup)
         fillNeeds(needs)
         fillPlaces(sandbox)
@@ -158,8 +173,48 @@ class MoreView(
         super.onVisibilityAggregated(isVisible)
         if (!isVisible) return
         sayNotifications()
+        sayPhone()
         // Asked each time More shows, as the avatar's sheet asks: a sandbox deleted elsewhere is a row at once.
         places.count()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        stopObserving = IntenticDevice.observe(phoneChanged)
+    }
+
+    override fun onDetachedFromWindow() {
+        stopObserving?.invoke()
+        stopObserving = null
+        super.onDetachedFromWindow()
+    }
+
+    // Where this phone stands as a sandbox's tool, in the web's words for a connection: not connected (never paired, or
+    // unpaired), connected, connecting, asleep (it dials in when the sandbox wakes it), paused.
+    private fun sayPhone() {
+        val word = activity.getString(
+            when (IntenticDevice.status()) {
+                IntenticDevice.Status.UNPAIRED -> R.string.settings_access_map_not_connected
+                IntenticDevice.Status.PAUSED -> R.string.agents_child_rows_paused
+                IntenticDevice.Status.CONNECTED -> R.string.shared_connected
+                IntenticDevice.Status.CONNECTING -> R.string.sandbox_device_screen_connecting
+                IntenticDevice.Status.ASLEEP -> R.string.settings_access_map_state_asleep
+            },
+        )
+        if (phoneValue.text.toString() == word) return
+        phoneValue.text = word
+        phoneRow?.contentDescription = "${activity.getString(R.string.shell_mobile_menu_agent_on_phone)}, $word"
+    }
+
+    // Paired, the phone's own screen: its pause switch, the folders and apps it lets the agent reach, what it did. Not
+    // paired yet, the open sandbox's Capabilities, where a phone card's Connect pairs this phone right here (WebClient).
+    private fun phonePressed() {
+        val open = sandbox
+        if (IntenticDevice.status() == IntenticDevice.Status.UNPAIRED && open != null && SandboxSheet.atLeast(open.role, CAPABILITIES_FLOOR)) {
+            place(CAPABILITIES, activity.getString(R.string.shared_capabilities))
+        } else {
+            activity.startActivity(IntenticDevice.settings(activity))
+        }
     }
 
     // Redesign area 7: on, off (a press asks), or blocked (only Android's settings can turn them on).
@@ -344,13 +399,18 @@ class MoreView(
         const val GROUP_RADIUS = 18f
         const val SETTINGS = "/sandbox"
         const val DEVICES = "/devices"
+        const val CAPABILITIES = "/capabilities"
+
+        // Who may connect a phone: the sandbox's owner or a maintainer, as the web's Connect says
+        // (sandbox.usePeerConnect.ownerOnlyPhone).
+        const val CAPABILITIES_FLOOR = "maintainer"
 
         // The legacy routes the web reads (sandbox-contract app-routes/legacy.ts), `?sandbox=` added by the shell.
         val PLACES = listOf(
             Place(R.string.shared_terminal, R.drawable.glyph_terminal, "/terminal"),
             Place(R.string.sandbox_words_devices_section, R.drawable.glyph_desktop, DEVICES, floor = "maintainer"),
             Place(R.string.shared_browsers, R.drawable.glyph_browsers, "/browsers"),
-            Place(R.string.shared_capabilities, R.drawable.glyph_plug, "/capabilities"),
+            Place(R.string.shared_capabilities, R.drawable.glyph_plug, CAPABILITIES),
             Place(R.string.sandbox_access_profiles_sandbox, R.drawable.glyph_cog, SETTINGS, floor = "guest"),
         )
 

@@ -1,0 +1,87 @@
+package dev.intentic.device
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import dev.intentic.device.link.ConnectionService
+import dev.intentic.device.link.LinkState
+import dev.intentic.device.protocol.PhoneWire
+import dev.intentic.device.store.LinkMode
+import dev.intentic.device.ui.MainActivity
+import dev.intentic.device.ui.PairActivity
+
+/**
+ * What an app carrying this library calls: once as its process starts, then from its own push service and screens.
+ * Everything else (the services, receivers, tile, screens and autofill this library declares) runs by itself.
+ */
+object IntenticDevice {
+    /** Hands over the app and what it says about itself. Builds nothing: each part is made when first needed. */
+    fun install(app: Application, host: DeviceHost) = Graph.install(app, host)
+
+    /** A `kind: "wake"` push from the sandbox: dial in, a call waits. Nothing shows and nothing happens when unpaired. */
+    fun woken(context: Context) {
+        if (Graph.pairings.get() == null) {
+            return
+        }
+        Graph.log.event("The sandbox woke the phone")
+        Graph.awake.hold(WOKEN_AWAKE_MS)
+        ConnectionService.start(context)
+    }
+
+    /**
+     * The pairing screen for a pairing link or code the app came across (the phone card's "Open on this phone"), or null
+     * when [link] is not one this phone pairs with. A watch's link is not: only Intentic Device sends it on to a watch.
+     */
+    fun pairing(context: Context, link: String): Intent? {
+        if (PhoneWire.parsePairingCode(link) == null || (Graph.host.wear == null && PhoneWire.isWatchLink(link))) {
+            return null
+        }
+        return Intent(context, PairActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(Uri.parse(link.trim()))
+    }
+
+    /** The phone's own screen: pairing, the pause switch, what the agent may reach, what it did. */
+    fun settings(context: Context): Intent = Intent(context, MainActivity::class.java)
+
+    /** Where the phone stands, for a row that says it in a word: cheap on the main thread, and builds no link that is not up. */
+    fun status(): Status {
+        if (!Graph.pairings.held()) {
+            return Status.UNPAIRED
+        }
+        if (Graph.settings.paused) {
+            return Status.PAUSED
+        }
+        return when (if (Graph.linkBuilt) Graph.link.state else LinkState.IDLE) {
+            LinkState.CONNECTED -> Status.CONNECTED
+            LinkState.CONNECTING, LinkState.WAITING -> Status.CONNECTING
+            else -> if (Graph.settings.mode == LinkMode.STAY) Status.CONNECTING else Status.ASLEEP
+        }
+    }
+
+    /** Told on the main thread whenever [status] or anything the phone's screens show may have changed. */
+    fun observe(listener: () -> Unit): () -> Unit {
+        Graph.changes.add(listener)
+        return { Graph.changes.remove(listener) }
+    }
+
+    enum class Status {
+        /** No sandbox holds this phone. */
+        UNPAIRED,
+
+        /** Paired, and every call is refused until the person resumes. */
+        PAUSED,
+
+        /** The link is up. */
+        CONNECTED,
+
+        /** Dialling, or waiting to dial again. */
+        CONNECTING,
+
+        /** Paired and on demand: the sandbox wakes it when a call needs it. */
+        ASLEEP,
+    }
+
+    private const val WOKEN_AWAKE_MS = 30_000L
+}

@@ -2177,6 +2177,7 @@
             "wakeUnavailable": "Odpowiada, gdy aplikacja Intentic Device jest otwarta lub ma pozostać połączona: ta platforma nie może go wybudzić.",
             "wakeFailed": "Nie udało się jeszcze ustawić wybudzania. Spróbujemy ponownie, gdy następnym razem otworzysz Możliwości.",
             "openOnThisPhone": "Otwórz w Intentic Device",
+            "connectThisPhone": "Połącz ten telefon",
             "qrLabel": "Kod parowania dla aparatu telefonu",
             "watchOpenOnThisPhone": "Wyślij do mojego zegarka",
             "watchQrLabel": "Kod parowania dla telefonu obok zegarka"
@@ -14827,7 +14828,8 @@
         },
         "mobileMenu": {
             "away": " · nieobecny",
-            "phone": "Ten telefon"
+            "phone": "Ten telefon",
+            "agentOnPhone": "Agent na tym telefonie"
         },
         "mobileRail": {
             "unpin": "Zdejmij {label} z paska",
@@ -15159,6 +15161,9 @@
                 "working": "{count} pracuje | {count} pracują | {count} pracuje",
                 "none": "Nic na ciebie nie czeka"
             }
+        },
+        "appDownloads": {
+            "downloaded": "Pobrano"
         }
     },
     "terminal": {

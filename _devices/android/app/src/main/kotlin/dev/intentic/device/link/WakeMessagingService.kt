@@ -3,6 +3,7 @@ package dev.intentic.device.link
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import dev.intentic.device.Graph
+import dev.intentic.device.IntenticDevice
 
 /**
  * A data message `{"kind":"wake"}` from the sandbox's push relay means "dial in, a call is waiting". It carries no
@@ -17,10 +18,8 @@ class WakeMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["kind"] == "wake" && Graph.pairings.get() != null) {
-            Graph.log.event("The sandbox woke the phone")
-            Graph.awake.hold(30_000)
-            ConnectionService.start(this)
+        if (message.data["kind"] == "wake") {
+            IntenticDevice.woken(this)
         }
     }
 }

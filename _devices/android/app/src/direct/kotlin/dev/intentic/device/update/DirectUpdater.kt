@@ -14,7 +14,7 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
-import dev.intentic.device.BuildConfig
+import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.Graph
 import dev.intentic.device.R
 import dev.intentic.device.Updates
@@ -127,7 +127,7 @@ object DirectUpdater : Updates {
         (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(
             NOTICE_ID,
             NotificationCompat.Builder(app, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_agent)
+                .setSmallIcon(R.drawable.device_stat_agent)
                 .setContentTitle("Intentic Device ${found.version} is available")
                 .setContentText("Open the app to download and install it.")
                 .setContentIntent(tap)

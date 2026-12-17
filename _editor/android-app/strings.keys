@@ -79,7 +79,7 @@ sandbox.words.devicesSection
 shared.browsers
 shared.changes
 browsers.browsers.more
-connect.localModelLane.factDownloaded
+shell.appDownloads.downloaded
 ui.action.open
 
 # Phase 4's notification summary, here now so the plural path ships exercised in every language.
@@ -568,3 +568,12 @@ agents.boardNight.allSettings
 agents.boardNight.goodNight
 agents.boardNight.end
 sandbox.deviceBoard.liveCount
+
+# This phone as a sandbox's tool (the :device library, device/IntenticPhone.kt): More's This phone row and the word it
+# says the phone stands at.
+shell.mobileMenu.agentOnPhone
+settings.accessMap.notConnected
+sandbox.deviceScreen.connecting
+shared.connected
+agents.childRows.paused
+settings.accessMap.state.asleep

@@ -237,7 +237,9 @@ object WebHost {
         ready = false
         session(null) {
             val joiner = if ('?' in path) '&' else '?'
-            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}")
+            // `phone=pair`: this app pairs the phone itself (device/IntenticPhone.kt), so a phone card's Connect offers that
+            // rather than another app to install; the link it opens comes back to WebClient.
+            page.loadUrl("${base.trimEnd('/')}$path${joiner}embed=native&look=${Looks.name}&phone=pair")
         }
     }
 

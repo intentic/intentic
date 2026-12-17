@@ -346,7 +346,7 @@ const KOTLIN_SOURCE = /\.kts?$/u;
 // The suites themselves (the wire contract's protocol/crypto, pq-suite, the phone's hkem/1 port), the writer of the
 // golden vectors that holds the three to one set of bytes, and this table, which spells the shapes.
 const CRYPTO_HOMES =
-    /^(?:_shared\/sandbox-contract\/src\/protocol\/crypto\/|_shared\/pq-suite\/|_devices\/android\/app\/src\/main\/kotlin\/dev\/intentic\/device\/passwords\/Hkem\.kt$|_shared\/sandbox-contract\/scripts\/write-crypto-golden\.mjs$|_tools\/checks\/doors\.rules\.mjs$)/u;
+    /^(?:_shared\/sandbox-contract\/src\/protocol\/crypto\/|_shared\/pq-suite\/|_devices\/android\/device\/src\/main\/kotlin\/dev\/intentic\/device\/passwords\/Hkem\.kt$|_shared\/sandbox-contract\/scripts\/write-crypto-golden\.mjs$|_tools\/checks\/doors\.rules\.mjs$)/u;
 // A suite and its fixtures stand a peer's classical key up on purpose: test files, testing modules, Rust's tests/ and
 // tests.rs, Gradle's test source sets. A declaration file holds no code.
 const CRYPTO_EXEMPT =

@@ -5,6 +5,8 @@ import android.os.SystemClock
 import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import android.os.Looper
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessaging
 import dev.intentic.app.BuildConfig
 import dev.intentic.app.core.Calls
@@ -61,6 +63,24 @@ object PushSupport {
         }
     }
 
+    /**
+     * The token as this phone's facts report it to a sandbox it is paired with as a tool (`facts.wake.fcm`), which the
+     * sandbox wakes it with through the relay. The facts are read on the link's worker thread, possibly in a process a
+     * wake just started, so that thread waits a moment for Firebase rather than say the phone cannot be woken.
+     */
+    fun wakeToken(): String? {
+        token?.let { return it }
+        if (!configured || Looper.myLooper() == Looper.getMainLooper()) {
+            return null
+        }
+        return try {
+            Tasks.await(FirebaseMessaging.getInstance().token, WAKE_TOKEN_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (error: Exception) {
+            Log.w(TAG, "no push token for the phone's facts", error)
+            null
+        }
+    }
+
     /** A token, new or rotated (Firebase's `onNewToken`). */
     fun tokenIs(next: String) {
         token = next
@@ -96,4 +116,5 @@ object PushSupport {
 
     private const val TAG = "IntenticPush"
     private const val RETRY_MS = 60_000L
+    private const val WAKE_TOKEN_MS = 5_000L
 }

@@ -3,7 +3,7 @@ package dev.intentic.device.touch
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import dev.intentic.device.BuildConfig
+import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.Graph
 import dev.intentic.device.policy.Switch
 import dev.intentic.device.tools.Tool

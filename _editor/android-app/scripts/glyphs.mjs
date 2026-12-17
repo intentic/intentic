@@ -76,6 +76,8 @@ const CHROME = [
     // Redesign area 3b (shell): the board's moon, at rest and lit.
     `moon`,
     `moon-fill`,
+    // More's This phone: the phone as a sandbox's tool (device/IntenticPhone.kt).
+    `mobile`,
 ];
 // The dock's tabs (shell/Dock.kt), each drawn a second way for the picked one: the outline's closed shapes filled at a
 // third of the ink under the same strokes, as `glyph_<name>_picked`. The web's pack has no filled set; this is the

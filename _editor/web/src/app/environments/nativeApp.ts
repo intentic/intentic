@@ -6,13 +6,18 @@ import { removeStoredValue, storedValue, storeValue } from "../storage/browserSt
 
 export const EMBED_QUERY = `embed`;
 export const LOOK_QUERY = `look`;
+// `&phone=pair`: an app build that carries the phone's side of a sandbox itself (_devices/android/device), so a phone
+// card's Connect pairs this very phone in the app instead of sending the person to install another one.
+export const PHONE_QUERY = `phone`;
 const EMBED_NATIVE = `native`;
+const PHONE_PAIR = `pair`;
 // This tab's session storage: it outlives a reload and every in-app navigation that drops the query, and dies with the
 // WebView. Never localStorage: a browser on the same origin must not wake up as the app's.
 const EMBED_KEY = `intentic.embed`;
 const LOOK_KEY = `intentic.embed.look`;
+const PHONE_KEY = `intentic.embed.phone`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
-export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY];
+export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY, PHONE_KEY];
 
 /** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
 export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
@@ -63,7 +68,8 @@ const write = (key: string, value: string | undefined): void => {
 /**
  * Whether this page is the app's, read off its address and what this tab remembers: `?embed=native` turns it on and the
  * tab keeps it, any other `?embed=` turns it off and forgets it, and an address without one is whatever the tab
- * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says.
+ * remembers. The look an address names (`&look=`) is kept beside it, for a reload whose address no longer says, and so
+ * is whether the app pairs this phone itself (`&phone=pair`).
  */
 export const readEmbed = (search: string): boolean => {
     const query = new URLSearchParams(search);
@@ -73,10 +79,17 @@ export const readEmbed = (search: string): boolean => {
         write(EMBED_KEY, on ? EMBED_NATIVE : undefined);
     }
     const look = nativeLookOf(query.get(LOOK_QUERY));
+    const phone = query.get(PHONE_QUERY);
     if (!on) {
         write(LOOK_KEY, undefined);
-    } else if (look !== undefined) {
+        write(PHONE_KEY, undefined);
+        return on;
+    }
+    if (look !== undefined) {
         write(LOOK_KEY, look);
+    }
+    if (phone !== null) {
+        write(PHONE_KEY, phone === PHONE_PAIR ? PHONE_PAIR : undefined);
     }
     return on;
 };
@@ -86,6 +99,12 @@ let mode: boolean | undefined;
 
 /** Whether this page is in the Android app's WebView. */
 export const embedded = (): boolean => (mode ??= readEmbed(globalThis.location?.search ?? ``));
+
+/**
+ * Whether the app this page is in pairs this phone itself: a phone card's Connect then opens its pairing screen (the
+ * app catches the pairing link), and there is no other app to get. False in a browser and in app builds before it.
+ */
+export const nativePairsPhone = (): boolean => embedded() && read(PHONE_KEY) === PHONE_PAIR;
 
 const app = (): IntenticNative | undefined => (embedded() ? globalThis.window?.intenticNative : undefined);
 

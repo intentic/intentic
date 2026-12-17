@@ -66,6 +66,28 @@ describe(`whether this page is the app's`, () => {
         expect(tabHolds()).toEqual({});
     });
 
+    // An app build that pairs the phone itself says so beside the look; the tab keeps it with the rest.
+    it(`keeps whether the app pairs this phone itself, and forgets it with the app`, () => {
+        expect(readEmbed(`?embed=native&look=dark&phone=pair`)).toBe(true);
+        expect(tabHolds()).toEqual({ "intentic.embed": `native`, "intentic.embed.look": `dark`, "intentic.embed.phone": `pair` });
+        expect(readEmbed(`?dir=src`)).toBe(true);
+        expect(tabHolds()[`intentic.embed.phone`]).toBe(`pair`);
+        expect(readEmbed(`?embed=native&phone=no`)).toBe(true);
+        expect(tabHolds()[`intentic.embed.phone`]).toBeUndefined();
+        sessionStorage.setItem(`intentic.embed.phone`, `pair`);
+        expect(readEmbed(`?embed=off&phone=pair`)).toBe(false);
+        expect(tabHolds()).toEqual({});
+    });
+
+    it(`says the app pairs the phone only inside an app build that said so`, async () => {
+        sessionStorage.setItem(`intentic.embed`, `native`);
+        expect((await load()).nativePairsPhone()).toBe(false);
+        sessionStorage.setItem(`intentic.embed.phone`, `pair`);
+        expect((await load()).nativePairsPhone()).toBe(true);
+        sessionStorage.clear();
+        expect((await load()).nativePairsPhone()).toBe(false);
+    });
+
     it(`keeps no look it does not know`, () => {
         sessionStorage.setItem(`intentic.embed.look`, `dark`);
         expect(readEmbed(`?embed=native&look=sepia`)).toBe(true);

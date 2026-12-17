@@ -8,7 +8,7 @@
         <!-- The touch service: the person switches it on in Settings, Accessibility. Reads the screen's element tree, performs
              gestures and takes screenshots for the touch tools, in the apps they allowed. -->
         <service
-            android:name=".touch.TouchService"
+            android:name="dev.intentic.device.touch.TouchService"
             android:exported="true"
             android:label="@string/touch_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -21,16 +21,16 @@
         </service>
 
         <receiver
-            android:name=".touch.ConfirmReceiver"
+            android:name="dev.intentic.device.touch.ConfirmReceiver"
             android:exported="false" />
 
         <service
-            android:name=".update.UpdateJobService"
+            android:name="dev.intentic.device.update.UpdateJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <receiver
-            android:name=".update.InstallReceiver"
+            android:name="dev.intentic.device.update.InstallReceiver"
             android:exported="false" />
     </application>
 </manifest>

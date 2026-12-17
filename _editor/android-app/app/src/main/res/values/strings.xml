@@ -73,7 +73,7 @@
     <string name="shared_browsers">Browsers</string>
     <string name="shared_changes">Changes</string>
     <string name="browsers_browsers_more">More</string>
-    <string name="connect_local_model_lane_fact_downloaded">Downloaded</string>
+    <string name="shell_app_downloads_downloaded">Downloaded</string>
     <string name="ui_action_open">Open</string>
     <plurals name="shell_desktop_signal_many_asks">
         <item quantity="one">%1$s agent needs you</item>
@@ -603,4 +603,10 @@
         <item quantity="one">%1$s live</item>
         <item quantity="other">%1$s live</item>
     </plurals>
+    <string name="shell_mobile_menu_agent_on_phone">Agent on this phone</string>
+    <string name="settings_access_map_not_connected">Not connected</string>
+    <string name="sandbox_device_screen_connecting">Connecting…</string>
+    <string name="shared_connected">Connected</string>
+    <string name="agents_child_rows_paused">Paused</string>
+    <string name="settings_access_map_state_asleep">Asleep</string>
 </resources>

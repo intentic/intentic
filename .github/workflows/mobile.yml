@@ -10,6 +10,8 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
+      # The phone's side of a sandbox, which the Android app carries as its :device module.
+      - "_devices/android/device/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
       # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
@@ -24,6 +26,8 @@ on:
       - "_editor/ios-app/**"
       - "_editor/android-app/**"
       - "_editor/mobile-core/**"
+      # The phone's side of a sandbox, which the Android app carries as its :device module.
+      - "_devices/android/device/**"
       - "_editor/ui/src/styles/primitive-colors.css"
       - "_editor/ui/src/styles/semantic-colors.css"
       # The faces' colours (android-app scripts/lib/faces.mjs) and the dark look, Sanctum.
@@ -120,7 +124,7 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.cache/intentic-gradle
-          key: mobile-android-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
+          key: mobile-android-gradle-${{ runner.os }}-${{ hashFiles('_editor/android-app/**/*.gradle.kts', '_devices/android/device/*.gradle.kts', '_editor/android-app/gradle.properties', '_editor/android-app/scripts/gradle.sh') }}
           restore-keys: mobile-android-gradle-${{ runner.os }}-
       # Gradle is the version scripts/gradle.sh pins and digest-checks; there is no wrapper jar in the repository.
       # The instrumented tests, the Baseline Profile's recorder and the benchmarks need a device, so CI only compiles

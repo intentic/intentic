@@ -75,7 +75,7 @@
     <string name="shared_browsers">Przeglądarki</string>
     <string name="shared_changes">Zmiany</string>
     <string name="browsers_browsers_more">Więcej</string>
-    <string name="connect_local_model_lane_fact_downloaded">Pobrany</string>
+    <string name="shell_app_downloads_downloaded">Pobrano</string>
     <string name="ui_action_open">Otwórz</string>
     <plurals name="shell_desktop_signal_many_asks">
         <item quantity="one">%1$s agent Cię potrzebuje</item>
@@ -649,4 +649,10 @@
         <item quantity="many">%1$s aktywnych</item>
         <item quantity="other">%1$s aktywnych</item>
     </plurals>
+    <string name="shell_mobile_menu_agent_on_phone">Agent na tym telefonie</string>
+    <string name="settings_access_map_not_connected">Niepołączony</string>
+    <string name="sandbox_device_screen_connecting">Łączenie…</string>
+    <string name="shared_connected">Podłączone</string>
+    <string name="agents_child_rows_paused">Wstrzymany</string>
+    <string name="settings_access_map_state_asleep">Uśpiony</string>
 </resources>

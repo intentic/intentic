@@ -208,6 +208,33 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   page's own dark styles. Its ground before the first paint is the canvas of the activity showing it. It hands back
   routes the app draws, and it talks to the app through a message listener that only its own origin can reach. The core
   lends the WebView its sessions: the platform cookie, and a daemon session per sandbox.
+- **This phone, as a sandbox's tool** (`device/IntenticPhone.kt`). The app carries the phone's side of a sandbox, the
+  `:device` library Intentic Device is built on ([`_devices/android/device`](../../_devices/android/device), included
+  by `settings.gradle.kts`): pairing, the gate, the tools, the pause switch and tile, the "connected" notice, and
+  Passwords' autofill. A person gives their agent this phone without installing a second app. It carries what Intentic
+  Device's `play` flavor carries: no accessibility service, so the agent reads the screen only through screen sharing
+  the person approves and touches nothing, and no updater. It reports `build: play`.
+  - Pairing happens in the app. A phone card's Connect on the web, opened here, says "Connect this phone": the page
+    reads `&phone=pair` off its address and drops "Get the app". Its link to `intentic.dev/phone/pair#…` comes back
+    to `WebClient`, which opens the library's pairing screen instead of a Custom Tab. The app also answers
+    `intentic-device://pair`, which the intentic.dev page hands a scanned code to. A watch's code is not this app's:
+    Intentic Device on the phone sends it on to the watch.
+  - More's This phone gains "Agent on this phone", saying where the phone stands (not connected, connecting,
+    connected, asleep, paused). Paired, it opens the library's own screen. Not paired, it opens the open sandbox's
+    Capabilities, where the phone card's Connect pairs it.
+  - The sandbox wakes it through this app's own Firebase Messaging. `NotifyService` hands a `kind: "wake"` message to
+    the library, and the phone's facts report `PushSupport`'s token, which the web registers on the relay as the
+    Device lane's. The editor's `notify` rows for the same token stay separate, since the relay keys a row by token
+    and sandbox.
+  - Nothing of it is built for a person who never pairs. `IntenticDevice.install` keeps the application and nothing
+    else, and the More row reads two preferences. The app's manifest removes the startup initializers its
+    dependencies would add (AppCompat's EmojiCompat, OkHttp's platform), so a cold start runs neither. It costs the
+    release APK 0.49 MB (download size 0.44 MB, measured 2026-12-17): the phone's code, OkHttp, AppCompat and the parts
+    of BouncyCastle Passwords uses. BouncyCastle's unused Picnic tables and X.509 messages (1.3 MB of resources R8
+    cannot strip) are left out at packaging.
+  - Release note: the merged manifest now declares foreground services of type `specialUse` and `mediaProjection`,
+    notification access, an autofill service, a Quick Settings tile and a boot receiver. Play Console asks for each
+    foreground service type's declaration (with its justification) before a release that targets Android 14 or later.
 - **A notification answers where it shows** (`push/`). The relay's message carries no words. The core fetches them
   (`Notification`) and, at the same time, what the notification can answer: the asks its agent waits on
   (`PendingAsks`) when it waits, or the agent's card (`NotifyCard`) when it is news. It is posted once its words are

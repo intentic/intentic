@@ -5,7 +5,7 @@ import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
-import dev.intentic.device.BuildConfig
+import dev.intentic.device.app.BuildConfig
 import dev.intentic.device.Graph
 
 /**

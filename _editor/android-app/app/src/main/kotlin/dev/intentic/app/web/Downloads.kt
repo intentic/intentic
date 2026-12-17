@@ -81,7 +81,7 @@ internal class Downloads(private val view: WebView) : DownloadListener {
                 File(folder, name).writeBytes(bytes)
                 true
             }
-            if (saved) Toast.makeText(context, "${context.getString(R.string.connect_local_model_lane_fact_downloaded)}: $name", Toast.LENGTH_SHORT).show()
+            if (saved) Toast.makeText(context, "${context.getString(R.string.shell_app_downloads_downloaded)}: $name", Toast.LENGTH_SHORT).show()
         }
     }
 }
