@@ -18,7 +18,7 @@ import SessionMetrics from "../../../metrics/SessionMetrics.vue";
 import { keyBadge, sessionLogin } from "../../session/accountChip";
 import OwnerMark from "../../session/OwnerMark.vue";
 import SessionChip from "../../session/SessionChip.vue";
-import { diffCount, diffTip } from "../cardPresses";
+import CardDiff from "./CardDiff.vue";
 
 const props = defineProps<{
     agent: FleetAgent;
@@ -46,15 +46,12 @@ const box = computed(() =>
         ? undefined
         : { name: boxNameOf.value.get(props.agent.sandboxId) ?? t(`agents.agentCard.anotherSandbox`), image: boxImageOf.value.get(props.agent.sandboxId) },
 );
-// Gated on exactly what it renders, no more and no less: gating on a subset hides what should show, a superset opens an
-// empty strip.
-// The diff chip's own condition, not merely `diff exists`, since renames alone render nothing.
 // Context is deliberately absent: it is a row of the identity tile's hover (AgentCard's `tileHint`), so a card whose only stat
 // was its context opens no summary row at all.
 // A maker's card drops cost, diff, model and login, which crowd a narrow card and mean nothing to a non-coder. A coder's
 // cost is a row of the tile's hover (a total with no denominator, asking no press): in the summary row it was a stat,
-// and a stat takes a row of its own, so it cost every finished card a line. Its diff rides the branch's line.
-const diffShown = computed(() => !maker.value && props.agent.diff !== undefined && (props.agent.diff.insertions > 0 || props.agent.diff.deletions > 0));
+// and a stat takes a row of its own, so it cost every finished card a line. Its diff rides the branch's line (CardDiff),
+// and a stack's its title row (CardStackFigures).
 // Which provider/model the next turn is picked to run on: an open conversation's selection reaches this card through
 // the fleet projection, so this agrees with the composer even before that turn starts. The tile wears no provider mark.
 const model = computed(() => {
@@ -126,17 +123,9 @@ const account = computed(() =>
         <span v-if="agent.branch !== undefined && !maker && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
             <SessionChip :branch="agent.branch" :from="agent.branches" />
         </span>
-        <!-- What the branch changed, alongside the other metadata. A label, not a control: a click on it selects the card like anywhere else (the bar's icons open the review); red and green mark a live diff. -->
-        <span
-            v-if="diffShown && agent.diff !== undefined"
-            class="shrink-0 font-mono tabular-nums"
-            :aria-label="t(`agents.agentCard.viewChangesCount`, { added: agent.diff.insertions, removed: agent.diff.deletions })"
-            v-tooltip.top="diffTip(agent.diff)"
-        >
-            <span :class="receipt ? '' : 'text-success'">+{{ diffCount(agent.diff.insertions) }}</span>
-            <span :class="receipt ? '' : 'text-danger'"> −{{ diffCount(agent.diff.deletions) }}</span>
-        </span>
-        <!-- Opt-in geek metrics: what its processes and those of everything grouped under it hold now, beside the other metadata rather than on a row of its own. Draws only when the board provides a reading naming this conversation, so never for another box's card. -->
-        <SessionMetrics v-if="localOnly" :card="agent.id" />
+        <!-- What the branch changed, alongside the other metadata; a stack's is on its title row instead (CardStackFigures). -->
+        <CardDiff v-if="stacked !== true" :agent="agent" :receipt="receipt" />
+        <!-- Opt-in geek metrics: what its processes and those of everything grouped under it hold now, beside the other metadata rather than on a row of its own. Draws only when the board provides a reading naming this conversation, so never for another box's card. A stack's card draws them on its title row instead (CardStackFigures), since here they were the line's only fact and cost the card a second row. -->
+        <SessionMetrics v-if="localOnly && stacked !== true" :card="agent.id" />
     </div>
 </template>

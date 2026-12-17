@@ -1052,6 +1052,20 @@ it(`keeps who wrote in on a stack's card, since that changes from run to run`, (
     expect(el.textContent).toContain(`Ada Lovelace`);
 });
 
+// A stack's card is its title row at rest: its diff rides that row, ahead of the geek metrics, rather than opening a
+// facts line of its own (CardStackFigures). A person's card keeps its diff beside its branch.
+it(`draws a stack's diff on its title row, and a person's beside its branch`, () => {
+    const diff = { files: 4, insertions: 641, deletions: 63 };
+    const titleRowOf = (el: HTMLElement): Element | null | undefined =>
+        el.querySelector(`[data-card-diff]`)?.parentElement?.previousElementSibling;
+    const stack = mount({ ...xGrowRun(), diff });
+    expect(stack.querySelectorAll(`[data-card-diff]`).length).toBe(1);
+    expect(titleRowOf(stack)?.textContent?.trim()).toBe(`x-grow`);
+    const own = mount({ ...ready(`idle`), diff });
+    expect(own.querySelectorAll(`[data-card-diff]`).length).toBe(1);
+    expect(titleRowOf(own)?.textContent?.trim()).not.toBe(`fix the thing`);
+});
+
 it(`leaves a person's own card its title, its branch and its count`, () => {
     const el = mount(ready(`idle`));
     expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`fix the thing`);

@@ -43,6 +43,8 @@ import CardEvidence from "./face/CardEvidence.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
+import CardStackFigures from "./face/CardStackFigures.vue";
+import { useStackSetupRows } from "./face/stackSetupRows";
 import type { IdMatch } from "../idMatch";
 import { attentionReason, changesToRead, retryLand, reviewAction, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
@@ -70,8 +72,6 @@ import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/co
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
 import { useSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { cardServingAccount } from "./cardServingAccount";
 import { settingsChip, useOwnerHold, useWorkspaceRefusal } from "../../../../models/conversations/review/settingsRefusal";
 import type { OwnerHold } from "../../../../models/conversations/review/ownerHold";
@@ -308,17 +308,9 @@ const family = useChildCount(() => props.agent);
 // in words, the package it works in, its family, and its readings. Context fullness is put in figures here and
 // nowhere else on the card, and so is what it has cost. A reading not taken leaves its row empty and the card drops it.
 // A stack's card keeps its setup here, off its face (CardFacts `stacked`): the model and effort, and the login.
-const setupRows = computed((): { label: string; value: string }[] => {
-    if (stack.value === undefined || maker.value) {
-        return [];
-    }
-    const model = props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
-    const login = (providerAccounts.value[props.agent.provider] ?? []).find((entry) => entry.id === props.agent.account)?.label ?? ``;
-    return [
-        { label: t(`shared.model`), value: model },
-        { label: t(`shared.account`), value: login },
-    ];
-});
+const setupRows = useStackSetupRows(() => props.agent, () => stacked.value);
+// Its diff and geek metrics ride its title row where they fit (CardStackFigures), so its title is only as wide as its words.
+const stacked = computed(() => stack.value !== undefined);
 const tileHint = computed((): TooltipValue => {
     const list = props.agent.checklist;
     const percent = contextPct(props.agent.contextTokens, props.agent.contextWindow);
@@ -361,7 +353,11 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // Marks open the row only when there are some: an unmarked card's strip draws no box, so the row would be empty, and on a
 // card whose model line fills its width that empty row wrapped onto a line of its own and padded the card's foot. The
 // strip still mounts below the row (the v-else-if) so the header's picker has it to hang off.
-const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || (reactable.value && (props.agent.reactions?.length ?? 0) > 0));
+const marked = computed(() => reactable.value && (props.agent.reactions?.length ?? 0) > 0);
+const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || marked.value);
+// A closing row of nothing but its clock ("in 88m") always shares the facts line, which gives way by its own rank
+// (CardFacts): left to wrap, it took a row of its own beside room to spare. The land presses own the line under the facts.
+const clockBesideFacts = computed(() => clock.row.value && !rowDrill.value && !resendable.value && !marked.value && !landPresses.value);
 const loopLine = computed(() => (props.agent.loop === undefined ? undefined : loopMeta(props.agent.loop)));
 // What vouches for its work, as stamps in its corner (useCardStamps.ts): its own last check, then each kind of check a
 // fresh session ran on it.
@@ -622,7 +618,8 @@ const grab = (event: PointerEvent): void => {
             <div class="flex items-center gap-x-2.5">
                 <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" class="self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
-                <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" @open="openCard" @enter="openPage" />
+                <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
+                <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
                     <!-- The card's own presses (headerActions), revealed on hover where there is a pointer and folded behind one ⋯ on a
                          phone. Clustered tight where a pointer is fine; a touch target is 44px, so a coarse one keeps the gap. -->
@@ -707,7 +704,7 @@ const grab = (event: PointerEvent): void => {
                 <!-- THE CORNER SHARES SPARE SPACE: with the land presses when present, otherwise the model line. Other blocks and stats (`data-stat`) keep a row of their own. In `dense` the body already is one wrapping line. -->
                 <div :class="dense ? 'contents' : 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 [&>:not([data-shares])]:w-full'">
                     <!-- What it runs on and where (CardFacts); shares its line with the corner's presses when there are none. -->
-                    <CardFacts :agent="agent" :receipt="receipt" :stacked="stack !== undefined" :data-shares="landPresses ? undefined : ''" />
+                    <CardFacts :agent="agent" :receipt="receipt" :stacked="stack !== undefined" :data-shares="landPresses ? undefined : ''" :class="clockBesideFacts && !dense ? 'grow basis-0' : ''" />
 
                     <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
                     <p v-if="agent.loop !== undefined" class="flex min-w-0 items-center gap-1.5 text-2xs" :class="loopLine?.class">
@@ -796,7 +793,7 @@ const grab = (event: PointerEvent): void => {
                     <div
                         v-if="summary" data-shares
                         class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted"
-                        :class="dense ? 'flex-[1_1_8rem]' : 'min-w-0 grow has-[>[data-stat]]:basis-full'"
+                        :class="dense ? 'flex-[1_1_8rem]' : clockBesideFacts ? 'shrink-0' : 'min-w-0 grow has-[>[data-stat]]:basis-full'"
                     >
                         <!-- No hover labels: a stat you can't name from its icon doesn't belong in this row. -->
 

@@ -15,6 +15,9 @@ const props = defineProps<{
     lines: 1 | 2 | 3;
     // A mini card's title is a step smaller, as everything on it is.
     small?: boolean;
+    // Sized to its words rather than to the row's spare width, so what follows it on the row starts where the words end
+    // (a stack's geek metrics, AgentCard).
+    hug?: boolean;
 }>();
 // The click rides along: a modified one asks for a chat pane rather than focus.
 const emit = defineEmits<{ open: [event: MouseEvent]; enter: [] }>();
@@ -45,8 +48,8 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
         type="button"
         v-tooltip.top.overflow="title"
         :aria-label="t(`agents.agentCard.focusAgent`, { displayTitle: title })"
-        class="min-w-0 flex-1 basis-0 rounded-sm text-left font-semibold text-content"
-        :class="[CLAMP[lines], small ? 'text-2xs' : 'text-xs']"
+        class="min-w-0 rounded-sm text-left font-semibold text-content"
+        :class="[CLAMP[lines], small ? 'text-2xs' : 'text-xs', hug ? 'flex-initial' : 'flex-1 basis-0']"
         @click.stop="(event: MouseEvent) => emit(`open`, event)"
         @dblclick.stop="emit(`enter`)"
     >
