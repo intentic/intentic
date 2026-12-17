@@ -129,8 +129,9 @@ if (browser === null) {
 }
 
 const { dev } = await import("astro");
-const server = await dev({ root, logLevel: "error", server: { port: 0 } });
-const origin = `http://localhost:${server.address.port}`;
+const host = "127.0.0.1";
+const server = await dev({ root, logLevel: "error", server: { host, port: 0 } });
+const origin = `http://${host}:${server.address.port}`;
 
 // One route at one width: a failed load is a problem, but zero marks isn't (the flyout hides on phone). Whether a route
 // has none at any width is decided later.

@@ -4,9 +4,10 @@ import { dev } from "astro";
 
 // Only dev renders /kit/. Astro can stream a 200 before a later component rejects its copy.
 const sections = ["automations", "access", "tokens", "budgets", "glyphs", "tips", "heads", "grounds", "tiles", "stats", "flows"];
-const server = await dev({ root: resolve(import.meta.dirname, ".."), logLevel: "error", server: { port: 0 } });
+const host = "127.0.0.1";
+const server = await dev({ root: resolve(import.meta.dirname, ".."), logLevel: "error", server: { host, port: 0 } });
 const render = async (path) => {
-    const response = await fetch(`http://localhost:${server.address.port}${path}`, { signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(`http://${host}:${server.address.port}${path}`, { signal: AbortSignal.timeout(30_000) });
     assert.equal(response.status, 200, `${path} did not load`);
     return response.text();
 };
