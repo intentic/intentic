@@ -293,7 +293,7 @@ describe("a classification's writes", () => {
         const base = services();
         const { deps, writes, lines } = recorded({
             providerRefusals: { ...base.providerRefusals, record: rejecting },
-            modelRefusals: { refused: async () => new Set(), record: rejecting },
+            modelRefusals: { refused: async () => new Set(), record: rejecting, forget: async () => [] },
             claudeSeats: { ...base.claudeSeats, refuse: rejecting },
         });
         performFailureWrites(deps, all);

@@ -370,6 +370,7 @@ export const recordingTurnStores = (
             modelRefusals: {
                 refused: async () => new Set(),
                 record: async (provider, model, refusal) => void writes.modelRefusals.push({ provider, model, refusal }),
+                forget: async () => [],
             },
             history: fakeHistory({
                 snapshot: async (trigger, label) => {

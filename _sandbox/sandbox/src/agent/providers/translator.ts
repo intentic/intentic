@@ -239,6 +239,8 @@ export interface CliProxyClient {
     readonly refuseModel: (name: string, model: string) => Promise<void>;
     // What the provider refused on enabled credentials and none of their lists carries, which /v1/models still offers.
     readonly refusedModels: (provider: KeyedProvider) => Promise<string[]>;
+    // Lets every such refusal go, for a press asking whether a plan changed (translator-models.ts `forgetRefused`).
+    readonly forgetRefusedModels: () => Promise<readonly string[]>;
     // The provider refused a request on this credential until its owner verifies it (the gateway's refusal text): kept
     // until the provider says it is done (translator-verification.ts). False where the refusal named no page, which is
     // then no such refusal.
@@ -761,6 +763,7 @@ export const createCliProxyClient = (params: {
         recheckModels: (name) => credentialLists.recheck(name),
         refuseModel: credentialLists.refused,
         refusedModels: async (provider) => credentialLists.withdrawn(enabledNames(await listFiles(), provider)),
+        forgetRefusedModels: () => credentialLists.forgetRefused(),
         verificationWanted: verification.wanted,
         putCompat: compatPut(fetchFn, managementUrl, auth),
     };

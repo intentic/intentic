@@ -125,6 +125,25 @@ test("a model the provider refused on a credential leaves that credential's list
     expect(written()).toEqual({ free: { "gpt-6.1-terra": 1_000, "gpt-6-chat-thinking": 1_000 } });
 });
 
+// 2026-12-17: a ChatGPT plan upgraded after a refusal kept the model it now included off its credential for three days.
+test("a press lets every refusal go, on disk too, and has each held list read again on its next ask", async () => {
+    const { asked, read } = reader(new Map([["free", FREE]]));
+    let clock = 1_000;
+    const { store, written } = memoryStore({ gone: { "gpt-6.2-sol": 1_000 - REFUSED_FOR_MS } });
+    const models = createCredentialModels({ read, store, now: () => clock });
+    await models.refused("free", "gpt-6.1-terra");
+    expect((await models.of(["free"])).get("free")).not.toContain("gpt-6.1-terra");
+    expect(asked).toEqual(["free"]);
+
+    // Only the refusals that still stood are named; the one already over is let go as well.
+    expect(await models.forgetRefused()).toEqual(["free:gpt-6.1-terra"]);
+    expect(written()).toEqual({});
+    clock += 1;
+    expect((await models.of(["free"])).get("free")).toEqual(FREE);
+    await settled();
+    expect(asked).toEqual(["free", "free"]);
+});
+
 test("a refusal kept on disk holds across a restart, and is over once REFUSED_FOR_MS has passed", async () => {
     const { read } = reader(new Map([["free", FREE]]));
     let clock = 5_000;

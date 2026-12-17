@@ -33,6 +33,10 @@ export interface ModelRefusalStore {
     readonly refused: (provider: string) => Promise<ReadonlySet<string>>;
     // Instant is the caller's, like provider-refusals, so a test can place it without faking the clock.
     readonly record: (provider: string, model: string, refusal: StoredModelRefusal) => Promise<void>;
+    // Somebody asked whether what they see still holds (a re-measure pressed), often because a plan changed: every refusal
+    // filed before `before` is let go, so the model it hid is offered at once rather than a day on; one the plan still
+    // lacks is refused on its next turn and filed again. Answers each `provider:model` let go that still stood.
+    readonly forget: (before: number) => Promise<readonly string[]>;
 }
 
 // A day: long enough to hide a refused model through the session that found it, short enough that an upgrade is repaid
@@ -75,6 +79,15 @@ export const fileModelRefusalStore = (path: string, options: ModelRefusalStoreOp
             if (!known) {
                 log({ provider, model, reason: refusal.message }, `model refusal: ${provider} ${model} refused for this sandbox's credentials, hidden from the picker for a day`);
             }
+        },
+        forget: async (before) => {
+            const cutoff = Date.now() - FORGET_AFTER_MS;
+            let stood: string[] = [];
+            await file.update((current) => {
+                stood = Object.entries(current).flatMap(([key, refusal]) => (refusal.at > cutoff && refusal.at <= before ? [key] : []));
+                return Object.fromEntries(Object.entries(current).filter(([, refusal]) => refusal.at > before));
+            });
+            return stood;
         },
     };
 };

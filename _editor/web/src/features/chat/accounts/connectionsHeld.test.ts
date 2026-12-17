@@ -13,13 +13,14 @@ const NO_TRIAL = TrialStatusSchema.parse({ available: false, allowance: 0, used:
 // Every connection read answers empty; the plan-limits re-measure and the trial allowance are the two a test holds.
 const refreshPlanLimits = jest.fn<(input: { force?: boolean }) => Promise<PlanLimitsRefreshed>>();
 const trial = jest.fn(async (): Promise<TrialStatusResponse> => NO_TRIAL);
+const models = jest.fn(async (_input: { provider: string }) => ({ models: [], default: `` }));
 jest.mock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         usage: { refreshPlanLimits },
         accounts: { accounts: async () => ({ accounts: [] }) },
         translator: { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) },
         agent: { refusals: async () => ({ refusals: {} }) },
-        providers: { list: async () => ({ native: [], agents: [], endpoints: [] }) },
+        providers: { list: async () => ({ native: [], agents: [], endpoints: [] }), models },
         endpoints: { trial },
     }),
 }));
@@ -73,6 +74,17 @@ it(`opens the account gate on the lists while the plan-limits hold and the trial
         await connections;
     }
     expect(settled).toBe(true);
+});
+
+// 2026-12-17: a model a refusal had taken off a plan the person had since upgraded stayed out of the open picker after a
+// press let the refusal go (usage.routes.ts), until something else read the catalog again.
+it(`reads the open chat's model list again on a press, and only on a press`, async () => {
+    daemon([]);
+    models.mockClear();
+    await refreshConnections();
+    expect(models).not.toHaveBeenCalled();
+    await refreshConnections(true);
+    expect(models).toHaveBeenCalledTimes(1);
 });
 
 it(`learns what is held on arrival, not only from a press`, async () => {

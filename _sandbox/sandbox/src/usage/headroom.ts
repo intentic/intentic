@@ -164,6 +164,47 @@ const changeListeners = (logger: Logger): ChangeFeed => {
     };
 };
 
+const inScope = (target: HeadroomTarget, scope: RefreshScope | undefined): boolean =>
+    (scope?.providers === undefined || scope.providers.includes(target.provider)) && (scope?.account === undefined || scope.account === target.key);
+
+// What a sweep reads, of the targets in scope: none a park holds off, none backing off a failure unless someone is watching,
+// and none read within its bound. A re-measure someone is watching asks for zero and gets it; every other trigger is held
+// to the endpoint's own budget however fresh it asked for, since a trigger that outruns it spends the account's allowance
+// to read the same number. Beside them, the ones a park is holding off.
+const dueOf = (
+    targets: readonly HeadroomTarget[],
+    options: RefreshOptions & { readonly maxAgeMs: number },
+    at: { readonly now: number; readonly parkedUntil: (key: string) => number; readonly lastAsked: (key: string) => number; readonly failureDue: (key: string) => boolean },
+) => {
+    const watched = options.watched === true;
+    const bound = (target: HeadroomTarget): number => (watched ? options.maxAgeMs : Math.max(options.maxAgeMs, target.minAgeMs ?? 0));
+    const scoped = targets.filter((target) => inScope(target, options.scope));
+    return {
+        // `>=`, so a bound of zero reads it regardless of the clock, as the caller meant.
+        due: scoped.filter((target) => at.parkedUntil(target.key) <= at.now && (watched || at.failureDue(target.key)) && at.now - at.lastAsked(target.key) >= bound(target)),
+        parked: scoped.filter((target) => at.parkedUntil(target.key) > at.now),
+    };
+};
+
+// One read per parked account, armed for the instant its park lifts; a second press before then arms nothing more.
+// Unref'd: a read owed to a screen must never hold the process open.
+const parkWakes = (read: (target: HeadroomTarget) => void) => {
+    const armed = new Map<string, ReturnType<typeof setTimeout>>();
+    return {
+        arm: (target: HeadroomTarget, until: number): void => {
+            if (armed.has(target.key)) {
+                return;
+            }
+            const timer = setTimeout(() => {
+                armed.delete(target.key);
+                read(target);
+            }, Math.max(0, until - Date.now()));
+            timer.unref();
+            armed.set(target.key, timer);
+        },
+    };
+};
+
 // Writes a reading and announces what the store now holds, which it may have added to (drift/continuity.ts), beside
 // what it held. `pressed`: somebody pressed for this read, so it is the provider's answer as it stands now.
 const recorder =
@@ -209,6 +250,7 @@ export const createHeadroomService = (deps: {
     };
 
     const record = recorder(deps.store, announce);
+    const wakes = parkWakes((target) => void refresh({ scope: { providers: [target.provider], account: target.key }, maxAgeMs: 0, watched: true }));
 
     const swept = sweptReadings(deps);
     // Any attempt that did not land a reading, whatever stopped it, stamped on the snapshot it failed to replace. One
@@ -282,9 +324,6 @@ export const createHeadroomService = (deps: {
             }),
         );
 
-    const inScope = (target: HeadroomTarget, scope: RefreshScope | undefined): boolean =>
-        (scope?.providers === undefined || scope.providers.includes(target.provider)) && (scope?.account === undefined || scope.account === target.key);
-
     // The idle floor while armed (`start`), and whether the last listing held an account for it to read.
     let floor: { readonly idleMs: number; timer?: ReturnType<typeof setInterval> | undefined } | undefined;
     const keepFloor = (accounts: boolean): void => {
@@ -322,19 +361,13 @@ export const createHeadroomService = (deps: {
         ]);
         // A source that could not list may hold accounts still: only a whole listing that found none lets the floor go.
         keepFloor(targets.length > 0 || !listedAll);
-        const now = Date.now();
-        // A re-measure someone is watching asks for zero and gets it; every other trigger is held to the endpoint's own
-        // budget however fresh it asked for, since a trigger that outruns it spends the account's allowance to read the
-        // same number.
-        const bound = (target: HeadroomTarget): number => (options.watched === true ? maxAgeMs : Math.max(maxAgeMs, target.minAgeMs ?? 0));
-        const due = targets.filter(
-            (target) =>
-                inScope(target, options.scope) &&
-                (blockedUntil.get(target.key)?.until ?? 0) <= now &&
-                (options.watched === true || failures.due(target.key)) &&
-                // `>=`, so a bound of zero reads it regardless of the clock, as the caller meant.
-                now - Math.max(stored[target.key]?.measuredAt ?? 0, attemptedAt.get(target.key) ?? 0) >= bound(target),
-        );
+        const parkedUntil = (key: string): number => blockedUntil.get(key)?.until ?? 0;
+        const lastAsked = (key: string): number => Math.max(stored[key]?.measuredAt ?? 0, attemptedAt.get(key) ?? 0);
+        const { due, parked } = dueOf(targets, { ...options, maxAgeMs }, { now: Date.now(), parkedUntil, lastAsked, failureDue: (key) => failures.due(key) });
+        // A press a park held off is owed the number once the park lifts, without pressing again.
+        for (const target of options.watched === true ? parked : []) {
+            wakes.arm(target, parkedUntil(target.key));
+        }
         await readDue(due, { begun, inFlight, readOne, watched: options.watched === true });
     };
 

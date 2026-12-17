@@ -57,6 +57,28 @@ describe("a settled turn's allowance re-read", () => {
         expect(writes.headroomRecords).toStrictEqual([]);
     });
 
+    // 2026-12-17: read after every turn behind the sweep's park, an account's turns kept the endpoint refusing for days.
+    test("leaves a parked account alone, and parks one the endpoint answers with a 429 for every reader", async () => {
+        const { deps, writes } = recorded();
+        const asked: string[] = [];
+        const parks: [string, string, number][] = [];
+        const held = { ...deps, headroom: { ...deps.headroom, parked: async () => true } };
+        await readSettledUsage(
+            held,
+            settled,
+            answeringFetch(() => {
+                asked.push("usage");
+                return new Response("{}");
+            }),
+        );
+        expect(asked).toStrictEqual([]);
+
+        const parking = { ...deps, headroom: { ...deps.headroom, park: async (provider: string, account: string, forMs: number) => void parks.push([provider, account, forMs]) } };
+        await readSettledUsage(parking, settled, answeringFetch(() => new Response("{}", { status: 429, headers: { "retry-after": "120" } })));
+        expect(parks).toStrictEqual([["claude", "acct", 120_000]]);
+        expect(writes.headroomRecords).toStrictEqual([]);
+    });
+
     test("a failed read is a warning, never a rejection", async () => {
         const { deps, writes } = recorded();
         await readSettledUsage(deps, settled, failing("usage endpoint timed out"));

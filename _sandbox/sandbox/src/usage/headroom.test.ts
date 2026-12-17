@@ -243,6 +243,47 @@ test("honours the endpoint's own stay-away, even for a press someone is watching
 // lasted exactly as long as the process: every restart dropped it, the boot sweep asked the account the provider was
 // refusing, and the answer was a stay-away measured from that moment — so restarting pushed the number further out of
 // reach than leaving it alone would have.
+test("a press a park held off reads the account once the park lifts, without another press", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    try {
+        const { store, recorded } = memoryStore();
+        let calls = 0;
+        const { source: claude } = source([
+            {
+                key: "a",
+                provider: "claude",
+                answer: async () => {
+                    calls += 1;
+                    return calls === 1 ? { windows: [], retryAfterMs: 600_000 } : WINDOWS;
+                },
+            },
+        ]);
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        // The first read earns the park; an unwatched trigger while it holds owes nobody a read.
+        await service.refresh({ maxAgeMs: 0 });
+        await service.refresh({ maxAgeMs: 0 });
+        await advanceTimersByTimeAsync(600_001);
+        expect(calls).toBe(1);
+
+        await service.refresh({ maxAgeMs: 0 });
+        expect(calls).toBe(2);
+        // Parked again, a press is held off, twice, and owed one read at the instant the park lifts.
+        calls = 0;
+        await service.park("claude", "a", 300_000);
+        await service.refresh({ maxAgeMs: 0, watched: true });
+        await service.refresh({ maxAgeMs: 0, watched: true });
+        expect(calls).toBe(0);
+        await advanceTimersByTimeAsync(299_000);
+        expect(calls).toBe(0);
+        await advanceTimersByTimeAsync(2_000);
+        expect(calls).toBe(1);
+        expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test("a park outlives the process that earned it, so a restart cannot spend the read it was holding off", async () => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);

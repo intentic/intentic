@@ -12,7 +12,7 @@ const catalogOf = (ids: readonly string[], fallback = ids[0]!): Promise<{ models
 
 type RegistryStores = Parameters<typeof servedModels>[0];
 const refusing = (...ids: readonly string[]): RegistryStores => ({
-    modelRefusals: { refused: () => Promise.resolve(new Set(ids)), record: () => Promise.resolve() },
+    modelRefusals: { refused: () => Promise.resolve(new Set(ids)), record: () => Promise.resolve(), forget: () => Promise.resolve([]) },
 });
 
 test("a refused model comes off the catalog it was refused from", async () => {

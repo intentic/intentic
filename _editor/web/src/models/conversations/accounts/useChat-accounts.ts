@@ -225,6 +225,9 @@ const readConnections = async (force: boolean): Promise<void> => {
         // The daemon's own readiness rides with the account lists rather than only with the catalogs: the two answer
         // one question, and a disconnect that moved one and not the other would leave a gone account reading ready.
         runnable.ready,
+        // A press let go what refusals had taken off a plan (usage.routes.ts), so the open chat's model list is read
+        // again for a model the plan now includes; every other list is read when its picker opens.
+        force ? loadActiveProviderModels() : undefined,
     ]);
     if (reads.some((read) => read.status === `fulfilled`) && current()) {
         accountsLoaded.value = true;

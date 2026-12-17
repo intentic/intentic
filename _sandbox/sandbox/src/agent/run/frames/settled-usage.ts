@@ -40,10 +40,20 @@ export const readSettledUsage = (
 // Never rejects: a failed read is its own line, and the turn it measured has already been answered. Read on the account's
 // token now rather than the one the turn started with, which a rotation during the turn revoked unnoticed: the turn
 // itself spent the current one throughout (privacy/gateway/current-credential.ts).
+// Held to the endpoint's stay-away like every reader of it (headroom.ts `parked`), and a 429 here arms it for all of them.
+// 2026-12-17: read after every turn behind the sweep's park, an account's turns kept the endpoint refusing, and its usage
+// stood 54 hours old while turns ran on it.
 const fileSettledReading = async (deps: SettledUsageDeps, provider: AgentProvider, account: string, started: string, fetchFn: typeof fetch): Promise<void> => {
     try {
+        if (await deps.headroom.parked(account)) {
+            return;
+        }
         const token = (await relayCredentials(deps).current(account)) ?? started;
         const reading = await readClaudeUsage(token, fetchFn);
+        if (reading.retryAfterMs !== undefined) {
+            await deps.headroom.park(provider, account, reading.retryAfterMs);
+            return;
+        }
         // An empty read files nothing: an empty list would misread as "no limits" (the endpoint refused, or no plan).
         if (reading.windows.length > 0) {
             await fileAccountUsage(deps, provider, account, reading.windows);

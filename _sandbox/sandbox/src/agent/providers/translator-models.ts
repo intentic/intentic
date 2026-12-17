@@ -56,12 +56,26 @@ export interface CredentialModels {
     // The models the provider refused on any of these credentials that none of their lists still carries: what the
     // translator's own model listing goes on offering, on the strength of its table, that none of them can run.
     readonly withdrawn: (names: readonly string[]) => Promise<string[]>;
+    // Somebody asked whether what they see still holds (a re-measure pressed), often because a plan changed: every refusal
+    // on file is let go and every held list is read again on its next ask, so a model the plan now includes is offered at
+    // once rather than days on. One still off the plan costs a request passed over to the next account
+    // (translator-gateway.ts `offPlan`), which files it again. Answers each `credential:model` let go that still stood.
+    readonly forgetRefused: () => Promise<readonly string[]>;
 }
 
 interface Held {
     readonly at: number;
     readonly models: readonly string[] | undefined;
 }
+
+// Every refusal that still stands at `at`, the expired ones dropped.
+const standingAt = (all: RefusedModels, at: number): RefusedModels =>
+    Object.fromEntries(
+        Object.entries(all).flatMap(([name, models]) => {
+            const kept = Object.entries(models).filter(([, refusedAt]) => at - refusedAt < REFUSED_FOR_MS);
+            return kept.length === 0 ? [] : [[name, Object.fromEntries(kept)]];
+        }),
+    );
 
 export const createCredentialModels = (params: {
     // The translator's model ids for one credential; empty when it cannot say.
@@ -85,14 +99,7 @@ export const createCredentialModels = (params: {
         const refused = standing(all, name);
         return models === undefined || refused.size === 0 ? models : models.filter((model) => !refused.has(model));
     };
-    // Every refusal that still stands, the expired ones dropped.
-    const pruned = (all: RefusedModels): RefusedModels =>
-        Object.fromEntries(
-            Object.entries(all).flatMap(([name, models]) => {
-                const kept = Object.entries(models).filter(([, at]) => now() - at < REFUSED_FOR_MS);
-                return kept.length === 0 ? [] : [[name, Object.fromEntries(kept)]];
-            }),
-        );
+    const pruned = (all: RefusedModels): RefusedModels => standingAt(all, now());
 
     // The bare ids only: every model is listed a second time under the credential's own prefix, which names nothing new.
     // A read that finds nothing keeps the list already held: the translator answers nothing while it restarts, and taken
@@ -154,6 +161,16 @@ export const createCredentialModels = (params: {
             const [all, lists] = await Promise.all([loaded(), of(names)]);
             const carried = new Set([...lists.values()].flat());
             return [...new Set(names.flatMap((name) => [...standing(all, name)]))].filter((model) => !carried.has(model));
+        },
+        forgetRefused: async () => {
+            const stood = pruned(await loaded());
+            refusals = Promise.resolve({});
+            for (const [name, entry] of held) {
+                held.set(name, { ...entry, at: Number.NEGATIVE_INFINITY });
+            }
+            // allow(silent-catch): the refusals are let go in memory; a file that kept them is rewritten by the next one.
+            await params.store?.update(() => ({})).catch(() => undefined);
+            return Object.entries(stood).flatMap(([name, models]) => Object.keys(models).map((model) => `${name}:${model}`));
         },
     };
 };

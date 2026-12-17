@@ -1,5 +1,6 @@
 import { usageContract } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { unstubbed } from "@intentic/testing";
+import { pino } from "pino";
 import type { UsageRoutesDeps } from "./usage.routes.js";
 import { createUsageRoutes } from "./usage.routes.js";
 import { routesClient } from "../harness/route-client.testing.js";
@@ -54,6 +55,41 @@ const sharedGate = (parked: Set<string> = new Set()) =>
         },
         record: async () => {},
     });
+
+// 2026-12-17: after a plan upgrade, the models refusals had taken off it stayed hidden for days whatever a press found.
+test("a pressed re-measure lets go what refusals took off a plan before it measures; an arriving screen does not", async () => {
+    const steps: string[] = [];
+    const client = routesClient(
+        usageContract,
+        createUsageRoutes(
+            unstubbed<UsageRoutesDeps>("usage deps", {
+                headroom: unstubbed("headroom", {
+                    refresh: async (options) => void steps.push(options?.watched === true ? "measured, watched" : "measured"),
+                    held: () => [],
+                }),
+                modelRefusals: unstubbed("modelRefusals", {
+                    forget: async () => {
+                        steps.push("models let go");
+                        return ["kimi:kimi-k3"];
+                    },
+                }),
+                cliProxy: unstubbed("cliProxy", {
+                    forgetRefusedModels: async () => {
+                        steps.push("credentials let go");
+                        throw new Error("translator store unwritable");
+                    },
+                }),
+                logger: pino({ level: "silent" }),
+            }),
+        ),
+    );
+
+    await client.refreshPlanLimits({ force: false });
+    expect(steps).toEqual(["measured"]);
+    // A store that cannot let go costs only its own models: the press still lets the other go, and still measures.
+    await client.refreshPlanLimits({ force: true });
+    expect(steps).toEqual(["measured", "models let go", "credentials let go", "measured, watched"]);
+});
 
 test("usage.limitReset answers for an account the store has no credential for, rather than failing the strip that asked", async () => {
     const asked: string[] = [];

@@ -24,6 +24,21 @@ test("a refused model survives a fresh store over the same path", async () => {
     expect(await fileModelRefusalStore(path).refused("kimi")).toEqual(new Set(["kimi-k2.7-code-highspeed"]));
 });
 
+// 2026-12-17: an upgraded plan's model stayed off the picker for the rest of the day the refusal was filed.
+test("a press lets go every refusal filed before it, and names the ones that still stood", async () => {
+    const { store } = tempStore();
+    const now = Date.now();
+    await store.record("kimi", "stale", { at: now - 25 * HOUR, message: REFUSED });
+    await store.record("kimi", "kimi-k3", { at: now - HOUR, message: REFUSED });
+    await store.record("codex", "gpt-6.2-sol", { at: now - HOUR, message: REFUSED });
+    // Filed after the press: the answer to a turn the press did not see, which stands.
+    await store.record("kimi", "after", { at: now + 1, message: REFUSED });
+
+    expect(await store.forget(now)).toEqual(["kimi:kimi-k3", "codex:gpt-6.2-sol"]);
+    expect(await store.refused("kimi")).toEqual(new Set(["after"]));
+    expect(await store.refused("codex")).toEqual(new Set());
+});
+
 // Filed per model, not provider: one subscription can serve some of a vendor's models and refuse others, so filing
 // against the provider would hide a working model too.
 test("a refusal is about the model, not the provider that published it", async () => {
