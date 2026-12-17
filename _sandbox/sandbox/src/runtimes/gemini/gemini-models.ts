@@ -10,8 +10,10 @@ import { z } from "zod";
 import { getJson } from "../../agent/models/model-discovery.js";
 import { opt } from "../../opt.js";
 
-// A model the user can chat with, not one of the image/audio/embedding endpoints Google ships alongside it.
-export const isChatModel = (id: string): boolean => !/(image|embedding|imagen|tts|audio|veo|moderation)/i.test(id);
+// A model the user can chat with, not one of the image/audio/embedding endpoints Google ships alongside it, nor the
+// classifier behind Antigravity's own background safety monitor (`gemini-4-hydrogen-sonar`), which Google publishes no
+// name for and keeps out of its own picker.
+export const isChatModel = (id: string): boolean => !/(image|embedding|imagen|tts|audio|veo|moderation|sonar)/i.test(id);
 
 // Modalities are part of a model's identity, not a detail: OpenCode defaults an undeclared capability to false, which
 // silently drops an image from the request rather than erroring. Discovered from the translator's own
@@ -98,7 +100,7 @@ const publishedModels = async (translatorUrl: string, token: string, fetchImpl: 
         const id = model.name.replace(/^models\//, "");
         const modalities = (model.supportedInputModalities ?? []).filter(isKnownModality);
         published.set(id, {
-            // A display name that only repeats the id (`gemini-4-hydrogen-sonar`) names nothing; the id humanizes instead.
+            // A display name that only repeats the id names nothing; the id humanizes instead.
             ...(model.displayName !== undefined && model.displayName !== "" && model.displayName !== id ? { label: model.displayName } : {}),
             // An empty list means nothing usable was published, not that the model takes no input; left absent instead.
             ...(modalities.length > 0 ? { inputModalities: modalities } : {}),
@@ -127,13 +129,18 @@ const levelOf = (id: string): { readonly stem: string; readonly level: string } 
     return cut > 0 && EFFORT_TIERS.includes(level) ? { stem: id.slice(0, cut), level } : undefined;
 };
 
+// Google's ids for a level served on its tiered capacity (`gemini-4-hydrogen-tiered-xhigh`), which it names exactly as
+// the level itself ("Gemini 4 Hydrogen (XHigh)"): the same model, so the qualifier is no part of the family.
+const TIERED = /-tiered$/;
+
 // The translator lists each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
 // plus a bare family id of its own making that picks a level itself (`gemini-4-neon`), while one of those ids publishes
 // the whole scale and takes the level as `reasoning_effort` (opencode-config.ts effortVariants). Listed side by side,
 // the picker offered every level as a model and the composer's effort meter beside it. Each level the scaled row offers,
 // and the bare id, is marked as folded into it; the ids all stay in the catalog, so a chat or automation pinned to one
-// still runs. The scaled row drops the level its own label ends on ("Claude Opus 5.5 (High)"), since it now stands for
-// every level. A family two scaled rows claim folds into neither, as does a level the scale lacks.
+// still runs, and so does a level Google serves on its tiered capacity. The scaled row drops the level its own label ends
+// on ("Claude Opus 5.5 (High)"), since it now stands for every level. A family two scaled rows claim folds into neither,
+// as does a level the scale lacks.
 export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
     const scaled = new Map<string, GeminiModel | undefined>();
     for (const model of models.filter((row) => row.efforts !== undefined)) {
@@ -142,7 +149,7 @@ export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
     }
     const intoOf = (model: GeminiModel): string | undefined => {
         const named = levelOf(model.id);
-        const into = model.efforts === undefined ? scaled.get(named?.stem ?? model.id) : undefined;
+        const into = model.efforts === undefined ? scaled.get((named?.stem ?? model.id).replace(TIERED, "")) : undefined;
         return into !== undefined && (named === undefined || into.efforts?.includes(named.level) === true) ? into.id : undefined;
     };
     const folded = new Map(

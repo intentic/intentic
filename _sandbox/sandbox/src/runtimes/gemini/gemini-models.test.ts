@@ -35,6 +35,8 @@ test("isChatModel drops the image/audio/embedding endpoints the channel ships be
     expect(isChatModel("claude-opus-4-6-thinking")).toBe(true);
     expect(isChatModel("gemini-3.1-flash-image")).toBe(false);
     expect(isChatModel("imagen-4.0-generate-001")).toBe(false);
+    // Antigravity's background safety classifier, kept out of Google's own picker.
+    expect(isChatModel("gemini-4-hydrogen-sonar")).toBe(false);
 });
 
 test("keeps every model the Google channel vends, Claude and GPT-OSS included", async () => {
@@ -77,12 +79,12 @@ test("labels a model as its vendor publishes it, since no rule recovers that nam
         [
             { id: "gemini-pro-agent", owned_by: "antigravity" },
             { id: "gemini-3-flash", owned_by: "antigravity" },
-            { id: "gemini-4-hydrogen-sonar", owned_by: "antigravity" },
+            { id: "gemini-4-argon", owned_by: "antigravity" },
         ],
         [
             { name: "models/gemini-pro-agent", displayName: "Gemini 3.1 Pro (High)" },
             // A display name that only repeats the id is no name.
-            { name: "models/gemini-4-hydrogen-sonar", displayName: "gemini-4-hydrogen-sonar" },
+            { name: "models/gemini-4-argon", displayName: "gemini-4-argon" },
         ],
     );
 
@@ -90,7 +92,7 @@ test("labels a model as its vendor publishes it, since no rule recovers that nam
         "Gemini 3.1 Pro (High)",
         // Unpublished id falls back to the humanized form rather than dropping out.
         "Gemini 3 Flash",
-        "Gemini 4 Hydrogen Sonar",
+        "Gemini 4 Argon",
     ]);
 });
 
@@ -277,7 +279,10 @@ test("folds each level the scaled row offers, and the bare family id, into that 
         row("gemini-4-neon-low", "Gemini 4 Neon (Low)"),
         row("gemini-4-neon-high", "Gemini 4 Neon (High)"),
         row("gemini-4-neon-xhigh", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]),
-        row("gemini-4-neon-sonar", "Gemini 4 Neon Sonar"),
+        // Google's tiered capacity, named as the level itself ("Gemini 4 Neon (XHigh)").
+        row("gemini-4-neon-tiered-high", "Gemini 4 Neon (High)"),
+        row("gemini-4-neon-tiered-xhigh", "Gemini 4 Neon (XHigh)"),
+        row("gemini-4-neon-lightning", "Gemini 4 Neon Lightning"),
     ]);
 
     expect(folded.map((model) => [model.id, model.foldedInto])).toEqual([
@@ -285,8 +290,10 @@ test("folds each level the scaled row offers, and the bare family id, into that 
         ["gemini-4-neon-low", "gemini-4-neon-xhigh"],
         ["gemini-4-neon-high", "gemini-4-neon-xhigh"],
         ["gemini-4-neon-xhigh", undefined],
+        ["gemini-4-neon-tiered-high", "gemini-4-neon-xhigh"],
+        ["gemini-4-neon-tiered-xhigh", "gemini-4-neon-xhigh"],
         // A model of its own whose id names no level.
-        ["gemini-4-neon-sonar", undefined],
+        ["gemini-4-neon-lightning", undefined],
     ]);
 });
 
