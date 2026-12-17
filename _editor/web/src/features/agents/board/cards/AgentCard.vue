@@ -70,6 +70,8 @@ import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/co
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
 import { useSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
+import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { cardServingAccount } from "./cardServingAccount";
 import { settingsChip, useOwnerHold, useWorkspaceRefusal } from "../../../../models/conversations/review/settingsRefusal";
 import type { OwnerHold } from "../../../../models/conversations/review/ownerHold";
@@ -151,6 +153,10 @@ const meta = computed(() => (failure.value?.moved === true ? agentStatusMeta(`id
 // What the identity tile draws, read here too since the tooltip over it is this card's.
 const originSources = useOriginSources();
 const kind = computed(() => sessionKind(props.agent, originSources.value));
+// AN AUTOMATION'S OR AN EXTENSION'S RUN GOES BY ITS STACK'S NAME (extensionRuns.stackTitleOf), whether or not earlier runs
+// ride it yet, so the card never changes its name as the second run arrives. Nothing on its face repeats that name: no
+// provenance line, no minted branch, and the disc draws what opened it rather than counting its own history (CardRing).
+const stack = useStackTitle(() => props.agent);
 const lane = computed(() => props.placed ?? laneOf(props.agent));
 // The corner's word and tint, from the projection the rails read too (agentStatus.standingChip): why it needs you,
 // else why the agents it started do (their mark rides along, so their ask never reads as this card's own), else that it
@@ -301,12 +307,25 @@ const family = useChildCount(() => props.agent);
 // One hover for the tile, since two nested tooltips would raise two boxes over the same 28 pixels: the kind it draws
 // in words, the package it works in, its family, and its readings. Context fullness is put in figures here and
 // nowhere else on the card, and so is what it has cost. A reading not taken leaves its row empty and the card drops it.
+// A stack's card keeps its setup here, off its face (CardFacts `stacked`): the model and effort, and the login.
+const setupRows = computed((): { label: string; value: string }[] => {
+    if (stack.value === undefined || maker.value) {
+        return [];
+    }
+    const model = props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
+    const login = (providerAccounts.value[props.agent.provider] ?? []).find((entry) => entry.id === props.agent.account)?.label ?? ``;
+    return [
+        { label: t(`shared.model`), value: model },
+        { label: t(`shared.account`), value: login },
+    ];
+});
 const tileHint = computed((): TooltipValue => {
     const list = props.agent.checklist;
     const percent = contextPct(props.agent.contextTokens, props.agent.contextWindow);
     return {
         title: kind.value.label,
         rows: [
+            ...setupRows.value,
             { label: t(`agents.sessionKind.package`), value: sessionModule(props.agent)?.name ?? `` },
             { label: t(`agents.sessionKind.subagents`), value: family.value?.hint ?? `` },
             { label: t(`agents.agentCard.steps`), value: list === undefined ? `` : `${Math.min(list.done, list.total)}/${list.total}` },
@@ -363,10 +382,6 @@ const openWarm = (event: MouseEvent): void => {
 };
 // Let the pencil read its own words. Only an untitled card needs them when drawing the title.
 const unsentWords = (): string | undefined => previewOf(props.agent.id);
-// AN AUTOMATION'S OR AN EXTENSION'S RUN GOES BY ITS STACK'S NAME (extensionRuns.stackTitleOf), whether or not earlier runs
-// ride it yet, so the card never changes its name as the second run arrives. Nothing on its face repeats that name: no
-// provenance line, no minted branch, and the disc draws what opened it rather than counting its own history (CardRing).
-const stack = useStackTitle(() => props.agent);
 const displayTitle = computed(() => stack.value ?? agentDisplayTitle(props.agent, props.agent.title === undefined ? unsentWords() : undefined));
 // The provenance line on a stack's card only while it names who wrote in (a Discord author, a visitor), which changes from
 // run to run; the trigger and the automation are the disc's and the title's.
@@ -660,7 +675,9 @@ const grab = (event: PointerEvent): void => {
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
 
             <!-- Card body, column or row depending on `dense`: column stacks one block per row; row wraps the same blocks along one line. -->
-            <div :class="dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2'">
+            <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
+                 it: every block below draws its content in something other than a bare div, so only empty wrappers are left. -->
+            <div :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" :dense="dense" />
                 <CardFailure v-if="failure !== undefined" :failure="failure" :dense="dense" />
 

@@ -25,7 +25,9 @@ const props = defineProps<{
     // A finished card that asks nothing (AgentCard's `receipt`): its diff flattens to the line's own ink.
     receipt: boolean;
     // The card of an automation's or an extension's runs, titled by it (extensionRuns.stackTitleOf): no branch, whose
-    // name is the automation's again with a stamp. Its diff still shows; the run's own page names the branch.
+    // name is the automation's again with a stamp, and no model or login, which its setup picked and every run repeats;
+    // both are rows of the disc's hover (AgentCard's `tileHint`). What is news stays: whose it is, another sandbox or
+    // machine, its diff. The run's own page names the branch.
     stacked?: boolean;
 }>();
 
@@ -56,7 +58,7 @@ const diffShown = computed(() => !maker.value && props.agent.diff !== undefined 
 // Which provider/model the next turn is picked to run on: an open conversation's selection reaches this card through
 // the fleet projection, so this agrees with the composer even before that turn starts. The tile wears no provider mark.
 const model = computed(() => {
-    if (maker.value) {
+    if (maker.value || props.stacked === true) {
         return undefined;
     }
     return props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
@@ -64,7 +66,9 @@ const model = computed(() => {
 // Which login actually served this turn (the turn's own session frame, not the composer's pick), read against the
 // window's account list; folded into the owner's hover when it is the owner's own (sessionLogin).
 const login = computed(() => (maker.value ? {} : sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value)));
-const account = computed(() => login.value.badge ?? (maker.value ? undefined : keyBadge(apiKeyName(props.agent.provider))));
+const account = computed(() =>
+    props.stacked === true ? undefined : (login.value.badge ?? (maker.value ? undefined : keyBadge(apiKeyName(props.agent.provider)))),
+);
 </script>
 
 <template>

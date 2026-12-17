@@ -1040,6 +1040,8 @@ it(`names an automation's run by its automation, and says the name once`, () => 
     // Neither the provenance line ("Watch · x-grow") nor the minted branch.
     expect(el.textContent).not.toContain(`Watch`);
     expect(el.textContent).not.toContain(`mj2rlal`);
+    // Nor the model or the login, which its setup picked and every run repeats: the disc's hover holds them.
+    expect(el.textContent).not.toContain(`Claude Code`);
     // What opened it, in the disc: the watch's eye.
     expect(el.querySelector(`[data-session-kind="automation"] [data-icon="eye"]`)).not.toBeNull();
 });
@@ -1054,4 +1056,5 @@ it(`leaves a person's own card its title, its branch and its count`, () => {
     const el = mount(ready(`idle`));
     expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`fix the thing`);
     expect(el.textContent).toContain(`a1`);
+    expect(el.textContent).toContain(`Claude Code`);
 });
