@@ -190,6 +190,26 @@ test(`leaves a chat pinned to a model the catalog still offers exactly where it 
     expect(chat.selection.displacedModel.value).toBeUndefined();
 });
 
+// Google's channel listed each thinking level as a model; a chat pinned to one, or to the bare family id, stays on the
+// same model from the row the picker lists, the level on the meter.
+test(`moves a chat on a folded row onto the row it folds into, at the level its id named`, async () => {
+    const level = chatOn(`gemini`, `gemini-4-neon-high`);
+    setConversations([level], level.conversationId, `catalog-test`);
+    providerModels.mockResolvedValue({
+        models: [
+            { id: `gemini-4-neon-high`, label: `Gemini 4 Neon (High)`, foldedInto: `gemini-4-neon-xhigh` },
+            { id: `gemini-4-neon-xhigh`, label: `Gemini 4 Neon`, efforts: [`low`, `medium`, `high`, `xhigh`] },
+        ],
+        default: `gemini-4-neon-xhigh`,
+    });
+
+    await loadProviderModels(`gemini`);
+
+    expect(level.selection.model.value).toBe(`gemini-4-neon-xhigh`);
+    expect(level.selection.effortPick.value).toBe(`high`);
+    expect(level.selection.displacedModel.value).toBeUndefined();
+});
+
 // A chat opened before Claude's catalog answered was seeded from the remembered pick as stored, or the compile-time
 // floor's head, claude-opus-5; the catalog still lists Opus 5 among the older versions, so the chat kept it and every
 // chat opened that early ran on it. Resolved again once the catalog answers, unless someone named the model.

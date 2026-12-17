@@ -5,7 +5,7 @@ import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contrac
 import { definePreference } from "@intentic/ui/preference";
 import { accessKnown, firstReadyProvider, providerRunnable } from "../../providers/access";
 import { DEFAULT_EFFORT, DEFAULT_THINKING } from "../../providers/pickerRunSettings";
-import { defaultModelFor, newerVersionOf, perProvider, providerModels, providerModelsState } from "../../providers/providerCatalog";
+import { defaultModelFor, foldTargetOf, newerVersionOf, perProvider, providerModels, providerModelsState } from "../../providers/providerCatalog";
 import { offeredHarness, offeredLoops } from "../../providers/offeredLoops";
 import { localFace } from "../../../app/environments/local";
 import { TURN_DEFAULT_KEYS } from "../../../app/turnDefaultKeys";
@@ -146,7 +146,8 @@ export const rememberedModelFor = (provider: AgentProvider): string => {
     if (!catalog.some((option) => option.value === picked)) {
         return defaultModelFor(provider);
     }
-    return newerVersionOf(provider, picked)?.value ?? picked;
+    // A folded row is the row it folds into, which new chats open on; its level stays this chat's own business.
+    return newerVersionOf(provider, picked)?.value ?? foldTargetOf(provider, picked)?.model ?? picked;
 };
 
 // The loop a chat on this provider opens on: its own remembered pick, while this sandbox's daemon still offers it.

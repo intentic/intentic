@@ -141,6 +141,9 @@ export type PickAction =
     // The app's own swap off a model the provider no longer lists, owing it back (restoreModel).
     | { readonly kind: `displaceModel`; readonly model: string }
     | { readonly kind: `restoreModel` }
+    // The app's own move off a row the catalog folds into another (one thinking level listed as a model of its own) onto
+    // that row at the level it named: the same model, so nothing is owed back.
+    | { readonly kind: `foldModel`; readonly model: string; readonly effort?: string }
     // A catalog answered: a model nobody named here resolves again against it (`modelSeeded`).
     | { readonly kind: `reseatModel` }
     | { readonly kind: `setEffort`; readonly effort: string }
@@ -381,6 +384,12 @@ const REDUCERS: Reducers = {
         const owed = selection.model === `` ? selection.displacedModel : (selection.displacedModel ?? selection.model);
         return { selection: { ...selection, displacedModel: owed, model, modelSeeded: false }, effects: { divider: `refresh` } };
     },
+    // Never mid-stream: the running turn keeps what it went out on, and the next catalog read moves the chat. Nothing is
+    // remembered either, since the reader picked neither the row nor the level.
+    foldModel: (selection, { model, effort }, world) =>
+        world.streaming || model === selection.model
+            ? unchanged(selection)
+            : { selection: { ...selection, model, modelSeeded: false, effortPick: effort ?? selection.effortPick }, effects: { divider: `refresh` } },
     restoreModel: (selection) =>
         selection.displacedModel === undefined
             ? unchanged(selection)

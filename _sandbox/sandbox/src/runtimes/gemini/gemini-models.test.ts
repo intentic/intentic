@@ -303,6 +303,16 @@ test("the scaled row drops the level its label ends on, now that it stands for e
     expect(folded.map((model) => model.label)).toEqual(["Claude Opus 5.5 (Low)", "Claude Opus 5.5"]);
 });
 
+// Every account lists 3.8 Flash only as its tiered id, which the bare id resolves to: two rows, one model.
+test("folds a bare family into the tiered row that takes its levels, which drops the qualifier", () => {
+    const folded = foldLevels([row("gemini-3.8-flash", "Gemini 3.8 Flash"), row("gemini-3.8-flash-tiered", "Gemini 3.8 Flash (Tiered)", ["low", "medium", "high"])]);
+
+    expect(folded.map((model) => [model.id, model.label, model.foldedInto])).toEqual([
+        ["gemini-3.8-flash", "Gemini 3.8 Flash", "gemini-3.8-flash-tiered"],
+        ["gemini-3.8-flash-tiered", "Gemini 3.8 Flash", undefined],
+    ]);
+});
+
 test("leaves a scaled row with nothing to fold, a level its scale lacks, and a family two scaled rows claim alone", () => {
     const alone = row("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", ["medium"]);
     const folded = foldLevels([

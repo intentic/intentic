@@ -136,6 +136,19 @@ const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] 
     return options.map((option) => qualified.get(option.value) ?? option);
 };
 
+// Where a pick of a folded row lands (Google's `gemini-4-neon-high`): the row it folds into, at the level its id named
+// where that row offers it, which the translator sends on as the same id (gemini-models.ts foldLevels); a bare family id
+// names no level and keeps the chat's own. Undefined for any row a picker lists.
+export const foldTargetOf = (provider: AgentProvider, modelId: string): { readonly model: string; readonly effort?: string } | undefined => {
+    const catalog = providerModels.value[provider] ?? [];
+    const head = catalog.find((option) => option.value === catalog.find((row) => row.value === modelId)?.foldedInto);
+    if (head === undefined) {
+        return undefined;
+    }
+    const level = modelId.slice(modelId.lastIndexOf(`-`) + 1);
+    return head.efforts?.includes(level) === true ? { model: head.value, effort: level } : { model: head.value };
+};
+
 // Model options for internal labels/selections retain the pre-load floor. The disconnected picker reads a separate
 // verified platform browsing feed, never this fallback.
 export const modelOptionsFor = (provider: AgentProvider): ModelOption[] => {

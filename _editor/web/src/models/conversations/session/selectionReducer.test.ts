@@ -204,6 +204,19 @@ describe(`the model`, () => {
             effects: { divider: `refresh` },
         });
     });
+
+    // Google's `gemini-4-neon-high` became a level of `gemini-4-neon-xhigh`: a chat pinned to it keeps running the same
+    // model, from the row the picker lists, with the level on the meter where the id named one.
+    it(`moves a chat off a folded row onto the row it folds into, at the level the id named, owing nothing back`, () => {
+        expect(reduceSelection(SEEDED, { kind: `foldModel`, model: `neon`, effort: `high` }, WORLD)).toEqual({
+            selection: { ...SEEDED, model: `neon`, modelSeeded: false, effortPick: `high` },
+            effects: { divider: `refresh` },
+        });
+        // A bare family id names no level: the chat's own stays.
+        expect(reduceSelection(SEEDED, { kind: `foldModel`, model: `neon` }, WORLD).selection.effortPick).toBe(SEEDED.effortPick);
+        // A running turn keeps what it went out on; the next catalog read moves the chat.
+        expect(reduceSelection(SEEDED, { kind: `foldModel`, model: `neon`, effort: `high` }, PARKED).selection).toBe(SEEDED);
+    });
 });
 
 // A chat seeded before its catalog answered was seeded from the pick as stored, or the compile-time floor's head

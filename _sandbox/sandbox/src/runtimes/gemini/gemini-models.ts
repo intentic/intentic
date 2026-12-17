@@ -129,27 +129,37 @@ const levelOf = (id: string): { readonly stem: string; readonly level: string } 
     return cut > 0 && EFFORT_TIERS.includes(level) ? { stem: id.slice(0, cut), level } : undefined;
 };
 
-// Google's ids for a level served on its tiered capacity (`gemini-4-hydrogen-tiered-xhigh`), which it names exactly as
-// the level itself ("Gemini 4 Hydrogen (XHigh)"): the same model, so the qualifier is no part of the family.
+// Google's ids for a model served on its tiered capacity (`gemini-4-hydrogen-tiered-xhigh`, `gemini-3.8-flash-tiered`),
+// which it names as the level itself ("Gemini 4 Hydrogen (XHigh)"): the same model, so the qualifier is no part of the
+// family. Every account the translator held (31, 2026-12-17) listed `gemini-3.8-flash-tiered` and no other 3.8 Flash id,
+// so the bare `gemini-3.8-flash` resolved to it (the translator's last bare-family fallback, `tiered`) on all of them.
 const TIERED = /-tiered$/;
+
+// The model a row is one form of: its id without the level it ends on, or the tiered qualifier.
+const familyOf = (id: string): string => (levelOf(id)?.stem ?? id).replace(TIERED, "");
+
+// What a row's own label ends on that a row standing for its whole family no longer is: its level, or "(Tiered)".
+const qualifierOf = (id: string): string | undefined => levelOf(id)?.level ?? (TIERED.test(id) ? "tiered" : undefined);
 
 // The translator lists each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
 // plus a bare family id of its own making that picks a level itself (`gemini-4-neon`), while one of those ids publishes
 // the whole scale and takes the level as `reasoning_effort` (opencode-config.ts effortVariants). Listed side by side,
 // the picker offered every level as a model and the composer's effort meter beside it. Each level the scaled row offers,
 // and the bare id, is marked as folded into it; the ids all stay in the catalog, so a chat or automation pinned to one
-// still runs, and so does a level Google serves on its tiered capacity. The scaled row drops the level its own label ends
-// on ("Claude Opus 5.5 (High)"), since it now stands for every level. A family two scaled rows claim folds into neither,
-// as does a level the scale lacks.
+// still runs, and so does a level Google serves on its tiered capacity. The scaled row drops the level or "(Tiered)" its
+// own label ends on ("Claude Opus 5.5 (High)"), since it now stands for the whole family. A family two scaled rows claim
+// folds into neither, as does a level the scale lacks. The translator sends the level a turn picks as that level's own id
+// (CLIProxyAPI selectThinkingVariant: `gemini-4-hydrogen-xhigh` at `low` goes out as `gemini-4-hydrogen-low`), and Google
+// thinks to it: 91 and 110 reasoning tokens at `low`, 414 at `xhigh`, for the same question (2026-12-17).
 export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
     const scaled = new Map<string, GeminiModel | undefined>();
     for (const model of models.filter((row) => row.efforts !== undefined)) {
-        const stem = levelOf(model.id)?.stem ?? model.id;
-        scaled.set(stem, scaled.has(stem) ? undefined : model);
+        const family = familyOf(model.id);
+        scaled.set(family, scaled.has(family) ? undefined : model);
     }
     const intoOf = (model: GeminiModel): string | undefined => {
         const named = levelOf(model.id);
-        const into = model.efforts === undefined ? scaled.get((named?.stem ?? model.id).replace(TIERED, "")) : undefined;
+        const into = model.efforts === undefined ? scaled.get(familyOf(model.id)) : undefined;
         return into !== undefined && (named === undefined || into.efforts?.includes(named.level) === true) ? into.id : undefined;
     };
     const folded = new Map(
@@ -164,8 +174,10 @@ export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
         if (into !== undefined) {
             return { ...model, foldedInto: into };
         }
-        const level = heads.has(model.id) ? levelOf(model.id)?.level : undefined;
-        return level === undefined ? model : { ...model, label: model.label.replace(new RegExp(`\\s*(?:\\(${level}\\)|\\b${level})$`, "i"), "") || model.label };
+        const qualifier = heads.has(model.id) ? qualifierOf(model.id) : undefined;
+        return qualifier === undefined
+            ? model
+            : { ...model, label: model.label.replace(new RegExp(`\\s*(?:\\(${qualifier}\\)|\\b${qualifier})$`, "i"), "") || model.label };
     });
 };
 

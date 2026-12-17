@@ -1,5 +1,5 @@
 /* WHEN A VENDOR NAMES TWO MODELS THE SAME. */
-import { modelOptionsFor, perProvider, providerModels } from "../../../models/providers/providerCatalog";
+import { foldTargetOf, modelOptionsFor, perProvider, providerModels } from "../../../models/providers/providerCatalog";
 
 beforeEach(() => {
     providerModels.value = perProvider(() => []);
@@ -76,4 +76,21 @@ it(`keeps the name on the row a folded row shares it with, and on the folded row
         `Gemini 4 Hydrogen`,
         `Gemini 4 Hydrogen Tiered High`,
     ]);
+});
+
+it(`lands a folded row on the row it folds into, at the level its id named where that row offers it`, () => {
+    providerModels.value = {
+        ...providerModels.value,
+        gemini: [
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon (High)`, value: `gemini-4-neon-high`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon (XHigh)`, value: `gemini-4-neon-tiered-xhigh`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon-xhigh`, efforts: [`low`, `medium`, `high`, `xhigh`] },
+        ],
+    };
+
+    expect(foldTargetOf(`gemini`, `gemini-4-neon-high`)).toEqual({ model: `gemini-4-neon-xhigh`, effort: `high` });
+    expect(foldTargetOf(`gemini`, `gemini-4-neon-tiered-xhigh`)).toEqual({ model: `gemini-4-neon-xhigh`, effort: `xhigh` });
+    expect(foldTargetOf(`gemini`, `gemini-4-neon`)).toEqual({ model: `gemini-4-neon-xhigh` });
+    expect(foldTargetOf(`gemini`, `gemini-4-neon-xhigh`)).toBeUndefined();
 });

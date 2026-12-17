@@ -2,7 +2,9 @@ import { z } from "zod";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 
 // Public discovery metadata only. These rows advertise an integration; they never grant access or pick a turn's model.
-export const BrowsingModelSchema = z.object({ id: z.string().min(1), label: z.string().min(1) });
+// `foldedInto` is a sandbox catalog's own mark (Model.foldedInto): an id that is one thinking level of another row, which
+// a picker lists in its place, so a publisher of Google's channel advertises one row per model, as a connected picker shows.
+export const BrowsingModelSchema = z.object({ id: z.string().min(1), label: z.string().min(1), foldedInto: z.string().min(1).optional() });
 export const BrowsingCatalogSnapshotSchema = z.object({
     provider: z.enum(NATIVE_PROVIDERS),
     verifiedAt: z.number().int().nonnegative(),

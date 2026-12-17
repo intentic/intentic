@@ -54,7 +54,7 @@ export const createBrowsingCatalog = (reader: BrowsingCatalogReader) => {
     const optionsFor = (provider: string): ModelOption[] => {
         const snapshot = snapshots.value.find((entry) => entry.provider === provider);
         return snapshot !== undefined && currentBrowsingCatalog(snapshot, clock.value)
-            ? snapshot.models.map((model) => ({ value: model.id, label: model.label }))
+            ? snapshot.models.map((model) => ({ value: model.id, label: model.label, ...(model.foldedInto === undefined ? {} : { foldedInto: model.foldedInto }) }))
             : [];
     };
     return { snapshots, clock, refresh, optionsFor };

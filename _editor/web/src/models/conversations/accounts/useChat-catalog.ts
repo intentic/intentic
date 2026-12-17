@@ -10,6 +10,7 @@ import { onScreen } from "../../../workbench/window/onScreen";
 import {
     acpProviders,
     endpointProviders,
+    foldTargetOf,
     type ModelOption,
     nativeReady,
     endpointsLoaded,
@@ -142,6 +143,11 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
         }
         if (!valid.has(conversation.selection.model.value)) {
             conversation.selection.apply({ kind: `displaceModel`, model: body.default });
+        }
+        // A chat on a thinking level the catalog now folds into another row moves onto that row, meter set to the level.
+        const folded = foldTargetOf(target, conversation.selection.model.value);
+        if (folded !== undefined) {
+            conversation.selection.apply({ kind: `foldModel`, ...folded });
         }
     }
     // The remembered pick (not the open chat's model, moved above) is never rewritten from a catalog: a thin catalog
