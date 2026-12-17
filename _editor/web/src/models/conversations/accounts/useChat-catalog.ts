@@ -110,6 +110,7 @@ const loadProviderModelsOnce = async (target: AgentProvider): Promise<void> => {
                 ...(entry.efforts !== undefined ? { efforts: entry.efforts } : {}),
                 ...(entry.description !== undefined ? { description: entry.description } : {}),
                 ...(entry.badges !== undefined ? { badges: entry.badges } : {}),
+                ...(entry.foldedInto !== undefined ? { foldedInto: entry.foldedInto } : {}),
             };
             const served = entry.helperOnly === undefined ? option : { ...option, helperOnly: entry.helperOnly };
             // An endpoint's Reasoning field, as the daemon resolved it for this model (effortScale.ts reads it).

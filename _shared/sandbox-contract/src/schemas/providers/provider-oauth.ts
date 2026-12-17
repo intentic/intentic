@@ -223,6 +223,15 @@ export const ModelSchema = z.object({
     helperOnly: HelperOnlySchema.optional().describe(
         "Set where this model may write commit messages, titles and other one-shot jobs but never run a chat turn, and why: its server says it cannot call tools, or it is the small local model kept for quick jobs. Absent means nothing has said it cannot.",
     ),
+    // Google's channel names each thinking level of one model as an id of its own (`gemini-4-neon-high`) beside the row
+    // that takes every level as an effort (`gemini-4-neon-xhigh`); listing both put the effort in the picker and the
+    // composer's meter at once.
+    foldedInto: z
+        .string()
+        .optional()
+        .describe(
+            "Set where this id is one thinking level of another model fixed in a name of its own: the id of the row that offers the same level as an effort, which pickers list in its place. This id still runs, for a chat or automation already pinned to it.",
+        ),
     // Stamped by the daemon from the endpoint's Reasoning field when it is read, never stored with the probed catalog.
     reasoning: ResolvedReasoningSchema.optional(),
     // A model that failed runs lean whatever serves it (models/harness/harness-profile.ts); one nothing has tested says nothing.

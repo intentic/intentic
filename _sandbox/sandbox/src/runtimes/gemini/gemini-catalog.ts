@@ -4,7 +4,7 @@ import { unrankedCatalog } from "../../agent/models/model-discovery.js";
 import type { Config } from "../../env.config.js";
 import { cacheFile } from "../../store/open-document.js";
 import type { CliProxyClient } from "../../agent/providers/translator.js";
-import { discoverGeminiModels, type GeminiEffortSource, type GeminiModel, SEED_GEMINI_MODELS } from "./gemini-models.js";
+import { discoverGeminiModels, foldLevels, type GeminiEffortSource, type GeminiModel, SEED_GEMINI_MODELS } from "./gemini-models.js";
 
 // Google-channel model catalog on the shared ladder; account-only, no API-key fallback, so the SEED_GEMINI_MODELS floor
 // Persist model metadata and treat missing modalities as undiscovered.
@@ -42,6 +42,14 @@ const translatorEfforts =
     async () =>
         new Map(cliProxy === undefined ? [] : (await cliProxy.models("gemini")).flatMap((model) => (model.efforts === undefined ? [] : [[model.id, model.efforts] as const])));
 
+// The translator publishes an unranked set: Pro above Flash, and the newest frontier id the default, not its first. Each
+// thinking level listed as its own id is marked folded into the row taking it as an effort (foldLevels), at read time so
+// a stored list folds too; a default landing on a folded row (the bare `gemini-4-neon`) moves to the row pickers list.
+const foldedCatalog = (models: readonly GeminiModel[]) => {
+    const catalog = unrankedCatalog(foldLevels(models));
+    return { models: catalog.models, default: catalog.models.find((model) => model.id === catalog.default)?.foldedInto ?? catalog.default };
+};
+
 export const createGeminiCatalog = (
     config: Config,
     persistPath: string,
@@ -64,9 +72,8 @@ export const createGeminiCatalog = (
         }),
         toStored: (models) => [...models],
         seed: SEED_GEMINI_MODELS,
-        // The translator publishes an unranked set: Pro above Flash, and the newest frontier id the default, not its first.
-        fromLive: unrankedCatalog,
-        fromStored: unrankedCatalog,
+        fromLive: foldedCatalog,
+        fromStored: foldedCatalog,
     });
     return { models: catalog.models, live: catalog.live };
 };

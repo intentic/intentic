@@ -30,6 +30,8 @@ export interface GeminiModel {
     // until the account's allowance ran out (bucket-h64c, desert-5jyu, carpet-576n, 2026-11/12).
     readonly contextWindow?: number;
     readonly outputLimit?: number;
+    // The row this id is one thinking level of, which takes that level as an effort (foldLevels); pickers list that one.
+    readonly foldedInto?: string;
 }
 
 
@@ -115,6 +117,49 @@ const DISCOVERY_DEADLINE_MS = 8_000;
 export const effortsOf = (levels: readonly string[] | undefined): string[] | undefined => {
     const known = EFFORT_TIERS.filter((tier) => levels?.includes(tier) === true);
     return known.length === 0 ? undefined : known;
+};
+
+// The level an id ends on and the model it is a level of (`gemini-4-neon-high` → `gemini-4-neon`, `high`); undefined
+// for an id that names none (`gemini-3.8-flash-tiered`).
+const levelOf = (id: string): { readonly stem: string; readonly level: string } | undefined => {
+    const cut = id.lastIndexOf("-");
+    const level = id.slice(cut + 1);
+    return cut > 0 && EFFORT_TIERS.includes(level) ? { stem: id.slice(0, cut), level } : undefined;
+};
+
+// The translator lists each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
+// plus a bare family id of its own making that picks a level itself (`gemini-4-neon`), while one of those ids publishes
+// the whole scale and takes the level as `reasoning_effort` (opencode-config.ts effortVariants). Listed side by side,
+// the picker offered every level as a model and the composer's effort meter beside it. Each level the scaled row offers,
+// and the bare id, is marked as folded into it; the ids all stay in the catalog, so a chat or automation pinned to one
+// still runs. The scaled row drops the level its own label ends on ("Claude Opus 5.5 (High)"), since it now stands for
+// every level. A family two scaled rows claim folds into neither, as does a level the scale lacks.
+export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
+    const scaled = new Map<string, GeminiModel | undefined>();
+    for (const model of models.filter((row) => row.efforts !== undefined)) {
+        const stem = levelOf(model.id)?.stem ?? model.id;
+        scaled.set(stem, scaled.has(stem) ? undefined : model);
+    }
+    const intoOf = (model: GeminiModel): string | undefined => {
+        const named = levelOf(model.id);
+        const into = model.efforts === undefined ? scaled.get(named?.stem ?? model.id) : undefined;
+        return into !== undefined && (named === undefined || into.efforts?.includes(named.level) === true) ? into.id : undefined;
+    };
+    const folded = new Map(
+        models.flatMap((model) => {
+            const into = intoOf(model);
+            return into === undefined ? [] : [[model.id, into] as const];
+        }),
+    );
+    const heads = new Set(folded.values());
+    return models.map((model) => {
+        const into = folded.get(model.id);
+        if (into !== undefined) {
+            return { ...model, foldedInto: into };
+        }
+        const level = heads.has(model.id) ? levelOf(model.id)?.level : undefined;
+        return level === undefined ? model : { ...model, label: model.label.replace(new RegExp(`\\s*(?:\\(${level}\\)|\\b${level})$`, "i"), "") || model.label };
+    });
 };
 
 // Each model's thinking scale as the translator's management catalog publishes it (CliProxyClient.models), keyed by id;

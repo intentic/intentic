@@ -207,7 +207,9 @@ const continueHint = computed((): TooltipValue => {
 const flagged = computed(() => ending.value === `flagged`);
 const modelLabel = computed(() => modelLabelFor(provider.value, model.value));
 const otherModels = computed(() =>
-    flagged.value ? modelOptionsFor(provider.value).filter((option) => option.value !== model.value && option.helperOnly === undefined) : [],
+    flagged.value
+        ? modelOptionsFor(provider.value).filter((option) => option.value !== model.value && option.helperOnly === undefined && option.foldedInto === undefined)
+        : [],
 );
 const continueKeys = computed(() => (!mobile.value && props.enterContinues === true ? keyCap(`enter`) : undefined));
 const retryHint = computed((): Tip => ({

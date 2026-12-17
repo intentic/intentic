@@ -184,7 +184,8 @@ const spendable = (
     judge: AccountsJudge,
     load: { readonly running?: Readonly<Record<string, number>> | undefined } = {},
 ): SpawnableProvider => {
-    const judged = catalog.models.map((model) => {
+    // A thinking level folded into another row (Google's `gemini-4-neon-high`) is that row's effort, not a model to name.
+    const judged = catalog.models.filter((model) => model.foldedInto === undefined).map((model) => {
         const ref: ModelRef = { id: model.id, label: model.label };
         return { model, ref, capacity: judge.capacity(ref) };
     });

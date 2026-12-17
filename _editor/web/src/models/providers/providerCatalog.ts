@@ -35,6 +35,9 @@ export interface ModelOption extends CatalogOption {
     // What its endpoint's Reasoning field declares for it (the effort values its template takes, or none), as the daemon
     // resolved it; absent off an endpoint and for a model the field does not profile.
     readonly reasoning?: ResolvedReasoning;
+    // The row this id is one thinking level of, which offers that level on its effort meter: listed nowhere a model is
+    // picked, and still named where a chat is already pinned to it.
+    readonly foldedInto?: string;
 }
 
 // Seeds one slot per native provider; a missing key would silently read as undefined since
@@ -104,7 +107,7 @@ const labelCoversId = (label: string, id: string): boolean => {
 // row whose id the label fully covers keeps the label, and the others read as their own id, humanized ("Gemini 4 Hydrogen
 // Tiered High", "Gemini 2.5 Flash Thinking"), which is also the truth where the vendor's label is wrong for them. A label
 // that still collides after that falls back to the id in brackets.
-const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] => {
+const qualifyEach = (options: readonly ModelOption[]): ModelOption[] => {
     const count = countLabels(options);
     const covering = new Map<string, number>();
     for (const option of options) {
@@ -121,6 +124,16 @@ const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] 
     return renamed.map((option, index) =>
         (after.get(option.label) ?? 0) > 1 ? { ...option, label: `${options[index]?.label ?? option.label} (${option.value})` } : option,
     );
+};
+
+// A row folded into another under that row's own name (Google's bare `gemini-4-neon` beside `gemini-4-neon-xhigh`, both
+// "Gemini 4 Neon") is never listed beside it, so it keeps the name and takes no part in the collisions: counted, it cost
+// the row a picker does list its name ("Gemini 4 Neon Xhigh").
+const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] => {
+    const headLabel = new Map(options.map((option) => [option.value, option.label] as const));
+    const namedAsHead = (option: ModelOption): boolean => option.foldedInto !== undefined && headLabel.get(option.foldedInto) === option.label;
+    const qualified = new Map(qualifyEach(options.filter((option) => !namedAsHead(option))).map((option) => [option.value, option] as const));
+    return options.map((option) => qualified.get(option.value) ?? option);
 };
 
 // Model options for internal labels/selections retain the pre-load floor. The disconnected picker reads a separate

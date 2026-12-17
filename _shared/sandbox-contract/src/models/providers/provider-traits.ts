@@ -27,8 +27,9 @@ export interface ProviderTraits {
     // profile rather than the full one (models/harness/harness-profile.ts).
     readonly openWeight: boolean;
     // The reasoning ladder its models climb before a catalog says otherwise. `anthropic` claims `max` in the floor, and its
-    // API refuses `max` with thinking explicitly off.
-    readonly effortScale: "anthropic" | "standard";
+    // API refuses `max` with thinking explicitly off. `published` has no floor: a model takes a level only where its
+    // catalog row lists one, and a level picked for any other reaches no request.
+    readonly effortScale: "anthropic" | "standard" | "published";
     // It publishes an extended-thinking switch a person may turn off.
     readonly thinkingToggle: boolean;
     // An account an admin held back is probed again for its seat (the seat check), so a lifted hold is found.
@@ -116,7 +117,9 @@ export const PROVIDER_TRAITS = {
         openWeight: true,
         translatorSignIn: "device",
     },
-    gemini: { ...plain, translatorSignIn: "redirect", needsProject: true, refusesClaudeCodeMentions: true },
+    // A level goes out only as one of the variants the OpenCode config declares from a model's published scale
+    // (opencode-config.ts effortVariants), so a model publishing none takes none.
+    gemini: { ...plain, translatorSignIn: "redirect", needsProject: true, refusesClaudeCodeMentions: true, effortScale: "published" },
     cursor: { ...plain, hubAccount: true, placesByModel: true },
     devin: { ...plain, hubAccount: true, oneAllowance: true, pasteBack: "token" },
     zai: { ...plain, hubAccount: true, openWeight: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },

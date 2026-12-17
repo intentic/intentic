@@ -1,6 +1,6 @@
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { discoverGeminiModels, isChatModel, SEED_GEMINI_MODELS } from "./gemini-models.js";
+import { discoverGeminiModels, foldLevels, type GeminiModel, isChatModel, SEED_GEMINI_MODELS } from "./gemini-models.js";
 
 const jsonResponse = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
@@ -265,4 +265,51 @@ test("drops a model whose published window cannot hold an agent turn", async () 
     );
 
     expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map((model) => model.id)).toEqual(["gemini-nano-banana-3"]);
+});
+
+// The translator names every thinking level of a Google model as an id of its own beside the one id that takes the level
+// as an effort; listed side by side, the picker offered each level as a model and the composer's meter as well.
+const row = (id: string, label: string, efforts?: string[]): GeminiModel => ({ id, label, inputModalities: ["text"], ...(efforts === undefined ? {} : { efforts }) });
+
+test("folds each level the scaled row offers, and the bare family id, into that row", () => {
+    const folded = foldLevels([
+        row("gemini-4-neon", "Gemini 4 Neon"),
+        row("gemini-4-neon-low", "Gemini 4 Neon (Low)"),
+        row("gemini-4-neon-high", "Gemini 4 Neon (High)"),
+        row("gemini-4-neon-xhigh", "Gemini 4 Neon", ["low", "medium", "high", "xhigh"]),
+        row("gemini-4-neon-sonar", "Gemini 4 Neon Sonar"),
+    ]);
+
+    expect(folded.map((model) => [model.id, model.foldedInto])).toEqual([
+        ["gemini-4-neon", "gemini-4-neon-xhigh"],
+        ["gemini-4-neon-low", "gemini-4-neon-xhigh"],
+        ["gemini-4-neon-high", "gemini-4-neon-xhigh"],
+        ["gemini-4-neon-xhigh", undefined],
+        // A model of its own whose id names no level.
+        ["gemini-4-neon-sonar", undefined],
+    ]);
+});
+
+test("the scaled row drops the level its label ends on, now that it stands for every level", () => {
+    const folded = foldLevels([row("claude-opus-5-5-low", "Claude Opus 5.5 (Low)"), row("claude-opus-5-5-high", "Claude Opus 5.5 (High)", ["low", "medium", "high"])]);
+
+    expect(folded.map((model) => model.label)).toEqual(["Claude Opus 5.5 (Low)", "Claude Opus 5.5"]);
+});
+
+test("leaves a scaled row with nothing to fold, a level its scale lacks, and a family two scaled rows claim alone", () => {
+    const alone = row("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", ["medium"]);
+    const folded = foldLevels([
+        alone,
+        // The scale stops at high, so xhigh is no level of it.
+        row("gemini-4-carbon-xhigh", "Gemini 4 Carbon (XHigh)"),
+        row("gemini-4-carbon-high", "Gemini 4 Carbon (High)", ["low", "medium", "high"]),
+        row("gemini-9-twin-low", "Gemini 9 Twin (Low)", ["low"]),
+        row("gemini-9-twin-high", "Gemini 9 Twin (High)", ["high"]),
+        row("gemini-9-twin-medium", "Gemini 9 Twin (Medium)"),
+    ]);
+
+    expect(folded[0]).toEqual(alone);
+    expect(folded.map((model) => model.foldedInto)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    // Nothing folded into it, so it keeps its level.
+    expect(folded[2]?.label).toBe("Gemini 4 Carbon (High)");
 });

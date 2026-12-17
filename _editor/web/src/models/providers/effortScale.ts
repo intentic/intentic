@@ -1,4 +1,4 @@
-import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
+import { providerTraits, type ProviderTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf, type CatalogOption, effortAllowed, EFFORT_TIERS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { profileEfforts, type ResolvedReasoning, runtimeEfforts } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
@@ -22,10 +22,13 @@ const EFFORT_LABELS: Record<string, () => string> = {
     ultra: () => t(`chat.effortScale.ultra`),
 };
 
-// Default floor tiers, deliberately without 'max' (a provider must claim it); Claude's is the exception.
+// Default floor tiers, deliberately without 'max' (a provider must claim it); Claude's is the exception. A provider whose
+// models take only the levels their rows publish (Gemini) has none: its floor drew a meter on every Google row whose
+// level reached no request.
 const STATIC_EFFORTS: readonly string[] = [`low`, `medium`, `high`, `xhigh`];
 const CLAUDE_EFFORTS: readonly string[] = [...STATIC_EFFORTS, `max`];
-const floorFor = (provider: AgentProvider): readonly string[] => (providerTraits(provider)?.effortScale === `anthropic` ? CLAUDE_EFFORTS : STATIC_EFFORTS);
+const FLOORS: Record<ProviderTraits[`effortScale`], readonly string[]> = { anthropic: CLAUDE_EFFORTS, standard: STATIC_EFFORTS, published: [] };
+const floorFor = (provider: AgentProvider): readonly string[] => FLOORS[providerTraits(provider)?.effortScale ?? `standard`];
 
 // The sign-in whose ladder a provider's models climb: a native provider's own, and for a vendor's API key the sign-in it
 // is sold beside, since the key reaches the same models (an Anthropic key runs Claude's, so it climbs Claude's ladder,

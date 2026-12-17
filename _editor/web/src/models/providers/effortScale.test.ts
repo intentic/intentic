@@ -46,6 +46,22 @@ describe(`the effort scale`, () => {
         expect(values(effortsFor(`claude`, `claude-unlisted-model`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
     });
 
+    // A Google level goes out only as a variant the OpenCode config declares from the row's published scale; the floor
+    // drew a meter on every row with none, beside the per-level rows the picker listed, and moving it changed nothing.
+    it(`draws Gemini's meter only where the row publishes a scale`, () => {
+        providerModels.value = {
+            ...providerModels.value,
+            gemini: [
+                { label: `Gemini 4 Neon`, value: `gemini-4-neon-xhigh`, efforts: [`low`, `medium`, `high`, `xhigh`] },
+                { label: `Gemini 4 Neon (High)`, value: `gemini-4-neon-high`, foldedInto: `gemini-4-neon-xhigh` },
+                { label: `Gemini 3.8 Flash`, value: `gemini-3.8-flash` },
+            ],
+        };
+        expect(values(effortsFor(`gemini`, `gemini-4-neon-xhigh`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`]);
+        expect(effortsFor(`gemini`, `gemini-4-neon-high`, undefined)).toEqual([]);
+        expect(effortsFor(`gemini`, `gemini-3.8-flash`, undefined)).toEqual([]);
+    });
+
     // Codex's 5.6 line reaches two rungs above the floor (model/list publishes max, and ultra on Sol/Terra/Astra).
     // A published scale is the model's own, so the picker draws every rung of it.
     it(`draws the whole ladder a model publishes, up to Ultra`, () => {

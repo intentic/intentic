@@ -65,9 +65,10 @@ export const pickerEntryFor = (provider: AgentProvider, option: ModelOption): Pi
 export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined;
 
 // Every pickable model across providers, in PROVIDERS order, then endpoint providers' full catalogs, then one row
-// per ACP agent (empty model id: the agent owns its own model).
+// per ACP agent (empty model id: the agent owns its own model). A thinking level the catalog folds into another row
+// (Google's `gemini-4-neon-high`) is that row's effort, picked on the composer's meter rather than listed as a model.
 const optionsForPicker = (provider: AgentProvider): ModelOption[] =>
-    providerReady(provider) ? modelOptionsFor(provider) : browsingCatalog.optionsFor(provider);
+    providerReady(provider) ? modelOptionsFor(provider).filter((option) => option.foldedInto === undefined) : browsingCatalog.optionsFor(provider);
 
 export const pickerEntries = computed<readonly PickerEntry[]>(() => [
     ...PROVIDERS.flatMap(({ value: provider }) =>

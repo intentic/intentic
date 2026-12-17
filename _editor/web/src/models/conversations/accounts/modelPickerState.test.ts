@@ -8,6 +8,7 @@ import {
     familyGroups,
     filterEntries,
     foldUnconnected,
+    pickerEntries,
     isAutoPick,
     laneKeyOf,
     lanesOf,
@@ -18,7 +19,8 @@ import {
     promotesFreeAccess,
     retiresTrial,
 } from "./modelPickerState";
-import { endpointProviders, LOCAL_MODELS_GROUP } from "../../providers/providerCatalog";
+import { endpointProviders, LOCAL_MODELS_GROUP, providerModels } from "../../providers/providerCatalog";
+import { translatorAccounts } from "../../providers/providerAccounts";
 
 // The custom-model escape hatch: the one path that lets a user name a model no catalog has published yet, reachable
 // during the window before catalogs adopt it.
@@ -517,4 +519,25 @@ describe("a vendor's API key under its sign-in", () => {
         // The rail's Claude chip scopes search to the key's rows as well.
         expect(filterEntries(KEYED, `opus`, `claude`, readyOnly(`claude`, KEY)).map((row) => row.provider)).toEqual([`claude`, KEY]);
     });
+});
+
+// Google's channel names each thinking level of a model as an id of its own; the picker listed every one beside the
+// composer's effort meter, which picks the same level on the row that takes it.
+it(`lists a thinking level folded into another row nowhere, which the meter picks instead`, () => {
+    translatorAccounts.value = { ...translatorAccounts.value, gemini: [{ name: `g`, label: `Google` }] };
+    providerModels.value = {
+        ...providerModels.value,
+        gemini: [
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon (High)`, value: `gemini-4-neon-high`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon-xhigh`, efforts: [`low`, `medium`, `high`, `xhigh`] },
+            { label: `Gemini 3.8 Flash`, value: `gemini-3.8-flash` },
+        ],
+    };
+
+    expect(pickerEntries.value.filter((entry) => entry.provider === `gemini`).map((entry) => [entry.value, entry.label])).toEqual([
+        [`gemini-4-neon-xhigh`, `Gemini 4 Neon`],
+        [`gemini-3.8-flash`, `Gemini 3.8 Flash`],
+    ]);
+    translatorAccounts.value = { ...translatorAccounts.value, gemini: [] };
 });

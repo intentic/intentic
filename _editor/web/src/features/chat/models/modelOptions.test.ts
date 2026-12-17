@@ -53,3 +53,27 @@ it(`falls back to the id in brackets where its humanized name would still collid
 
     expect(modelOptionsFor(`cursor`).map((option) => option.label)).toEqual([`Opus (claude-opus-5-5)`, `Opus (claude-opus-5.5)`]);
 });
+
+// Google's bare `gemini-4-neon` and the `gemini-4-neon-xhigh` row it folds into are both "Gemini 4 Neon"; counted as a
+// collision, the one row the picker lists lost its name to "Gemini 4 Neon Xhigh".
+it(`keeps the name on the row a folded row shares it with, and on the folded row too`, () => {
+    providerModels.value = {
+        ...providerModels.value,
+        gemini: [
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon`, foldedInto: `gemini-4-neon-xhigh` },
+            { label: `Gemini 4 Neon`, value: `gemini-4-neon-xhigh`, efforts: [`low`, `xhigh`] },
+            { label: `Gemini 4 Hydrogen (High)`, value: `gemini-4-hydrogen-high`, foldedInto: `gemini-4-hydrogen-xhigh` },
+            { label: `Gemini 4 Hydrogen`, value: `gemini-4-hydrogen-xhigh`, efforts: [`high`, `xhigh`] },
+            { label: `Gemini 4 Hydrogen (High)`, value: `gemini-4-hydrogen-tiered-high` },
+        ],
+    };
+
+    expect(modelOptionsFor(`gemini`).map((option) => option.label)).toEqual([
+        `Gemini 4 Neon`,
+        `Gemini 4 Neon`,
+        // A folded row under a name of its own still tells a listed row with that name apart.
+        `Gemini 4 Hydrogen (High)`,
+        `Gemini 4 Hydrogen`,
+        `Gemini 4 Hydrogen Tiered High`,
+    ]);
+});
