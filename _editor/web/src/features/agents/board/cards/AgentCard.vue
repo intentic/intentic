@@ -65,6 +65,7 @@ import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-sear
 import { useOriginSources } from "../../../../models/agent-status/originSources";
 import { sessionKind, sessionModule } from "../../../../models/agent-status/sessionKind";
 import { useChildCount } from "../../../../parts/fleet/childCount";
+import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
 import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
 import { useSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
@@ -362,7 +363,16 @@ const openWarm = (event: MouseEvent): void => {
 };
 // Let the pencil read its own words. Only an untitled card needs them when drawing the title.
 const unsentWords = (): string | undefined => previewOf(props.agent.id);
-const displayTitle = computed(() => agentDisplayTitle(props.agent, props.agent.title === undefined ? unsentWords() : undefined));
+// AN AUTOMATION'S OR AN EXTENSION'S RUN GOES BY ITS STACK'S NAME (extensionRuns.stackTitleOf), whether or not earlier runs
+// ride it yet, so the card never changes its name as the second run arrives. Nothing on its face repeats that name: no
+// provenance line, no minted branch, and the disc draws what opened it rather than counting its own history (CardRing).
+const stack = useStackTitle(() => props.agent);
+const displayTitle = computed(() => stack.value ?? agentDisplayTitle(props.agent, props.agent.title === undefined ? unsentWords() : undefined));
+// The provenance line on a stack's card only while it names who wrote in (a Discord author, a visitor), which changes from
+// run to run; the trigger and the automation are the disc's and the title's.
+const provenanceShown = computed(() => stack.value === undefined || props.agent.origin?.author !== undefined);
+// Renaming renames the run, whose title the card does not show.
+const renamable = computed(() => localOnly.value && stack.value === undefined);
 // The filter's term, case-folded to match its own rule unless `Aa` (matchCase) is on: the title marks it (CardTitle),
 // and the matched line names its speaker (CardEvidence).
 const needle = computed(() => (props.matchCase === true ? (props.query ?? ``) : (props.query?.toLowerCase() ?? ``)));
@@ -421,7 +431,7 @@ const closeHint = computed(() => closeTip(props.agent));
 const archiveHint = computed(() => archiveTip(props.agent, props.family ?? 0));
 const cardActions = computed((): ActionItem[] => {
     const actions: ActionItem[] = [];
-    if (localOnly.value) {
+    if (renamable.value) {
         actions.push({ id: `rename`, label: words.value.renameAgent, icon: `pencil`, hint: t(`ui.action.rename`), disabled: busy.value, run: () => edit.begin() });
     }
     if (archivable.value) {
@@ -506,7 +516,7 @@ const reactQuick = (emoji: string): void => void reactionsStrip.value?.toggle(em
 // What the board's menu offers on this card's behalf: renaming and reacting are the card's own, and so are their fields.
 const ownPresses = computed(
     (): CardOwnPresses => ({
-        rename: localOnly.value && !busy.value && worded.value ? () => edit.begin() : undefined,
+        rename: renamable.value && !busy.value && worded.value ? () => edit.begin() : undefined,
         react: reactable.value && worded.value
             ? (from) => {
                   const anchor = from ?? cardRoot.value;
@@ -595,7 +605,7 @@ const grab = (event: PointerEvent): void => {
                  column of cards scans down one edge. In a narrow column the title gives way (wraps to its two lines, then cuts)
                  rather than pushing the corner onto a line of its own. -->
             <div class="flex items-center gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="family" :hint="tileHint" class="self-start" />
+                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" class="self-start" />
                 <!-- A LIVE CARD'S TITLE WRAPS, a receipt's clips. -->
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" @open="openCard" @enter="openPage" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
@@ -671,15 +681,16 @@ const grab = (event: PointerEvent): void => {
                 <CardDiskUse :agent="agent" />
 
                 <!-- Provenance, ahead of the model/branch line: for an agent the user didn't start, whose it is outranks what it runs on. -->
-                <OriginMark :origin="agent.origin" />
-                <ExtensionMark v-if="agent.origin === undefined" :extension="agent.extension" />
+                <!-- Not on a stack's card, which the title already names (`provenanceShown`). -->
+                <OriginMark v-if="provenanceShown" :origin="agent.origin" />
+                <ExtensionMark v-if="agent.origin === undefined && stack === undefined" :extension="agent.extension" />
                 <WorkflowMark :workflow="agent.workflow" />
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 
                 <!-- THE CORNER SHARES SPARE SPACE: with the land presses when present, otherwise the model line. Other blocks and stats (`data-stat`) keep a row of their own. In `dense` the body already is one wrapping line. -->
                 <div :class="dense ? 'contents' : 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 [&>:not([data-shares])]:w-full'">
                     <!-- What it runs on and where (CardFacts); shares its line with the corner's presses when there are none. -->
-                    <CardFacts :agent="agent" :receipt="receipt" :data-shares="landPresses ? undefined : ''" />
+                    <CardFacts :agent="agent" :receipt="receipt" :stacked="stack !== undefined" :data-shares="landPresses ? undefined : ''" />
 
                     <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
                     <p v-if="agent.loop !== undefined" class="flex min-w-0 items-center gap-1.5 text-2xs" :class="loopLine?.class">
@@ -822,7 +833,7 @@ const grab = (event: PointerEvent): void => {
              right edge, so a column of compact cards scans down one edge as the full ones do. -->
         <template v-else-if="fit === `compact`">
             <div class="flex items-start gap-x-2.5">
-                <CardRing :agent="agent" :rim="rim" :family="family" :hint="tileHint" class="self-start" />
+                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" class="self-start" />
                 <CardTitle
                     :edit="edit"
                     :title="displayTitle"
@@ -896,7 +907,7 @@ const grab = (event: PointerEvent): void => {
         <!-- MINI: the ring and the "when" on top, the title under them in the card's whole width, the standing's word last. -->
         <template v-else-if="fit === `mini`">
             <div class="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
-                <CardRing :agent="agent" :rim="rim" :family="family" :hint="tileHint" />
+                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" />
                 <span class="flex min-w-0 items-center gap-1.5 empty:hidden">
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
@@ -928,7 +939,7 @@ const grab = (event: PointerEvent): void => {
             @click.stop="openCard"
             @dblclick.stop="openPage"
         >
-            <CardRing :agent="agent" :rim="rim" :family="family" :title="displayTitle" large>
+            <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :title="displayTitle" large>
                 <!-- The chip's own wash and ink, as a dot: the word it stands for is the hover's. -->
                 <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="chip.tone" data-tile-ask>
                     <span class="block size-1.5 rounded-full bg-current" />

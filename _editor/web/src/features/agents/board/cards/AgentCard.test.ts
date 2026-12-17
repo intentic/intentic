@@ -1022,3 +1022,36 @@ it(`offers Retry for a stopped land process and emits the existing land action`,
     retry?.click();
     expect(onLand.mock.calls).toEqual([[]]);
 });
+
+/* A STACK'S CARD GOES BY ITS STACK (extensionRuns.stackTitleOf). The run's minted title, the provenance line and the
+   branch each said the automation's name again; the disc draws what opened it instead of counting its history. */
+const xGrowRun = (origin: FleetAgent[`origin`] = { automationId: `x-grow`, provider: `watch` }): FleetAgent => ({
+    ...ready(`idle`),
+    id: `a-x-grow-mj2rlal`,
+    branch: `agent/a-x-grow-mj2rlal`,
+    title: `Execute X growth job`,
+    origin,
+});
+
+it(`names an automation's run by its automation, and says the name once`, () => {
+    const el = mount(xGrowRun());
+    expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`x-grow`);
+    expect(el.textContent).not.toContain(`Execute X growth job`);
+    // Neither the provenance line ("Watch · x-grow") nor the minted branch.
+    expect(el.textContent).not.toContain(`Watch`);
+    expect(el.textContent).not.toContain(`mj2rlal`);
+    // What opened it, in the disc: the watch's eye.
+    expect(el.querySelector(`[data-session-kind="automation"] [data-icon="eye"]`)).not.toBeNull();
+});
+
+it(`keeps who wrote in on a stack's card, since that changes from run to run`, () => {
+    const el = mount(xGrowRun({ automationId: `site-chat`, provider: `webchat`, author: `Ada Lovelace` }));
+    expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`site-chat`);
+    expect(el.textContent).toContain(`Ada Lovelace`);
+});
+
+it(`leaves a person's own card its title, its branch and its count`, () => {
+    const el = mount(ready(`idle`));
+    expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`fix the thing`);
+    expect(el.textContent).toContain(`a1`);
+});

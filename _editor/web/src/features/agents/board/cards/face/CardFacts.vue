@@ -24,6 +24,9 @@ const props = defineProps<{
     agent: FleetAgent;
     // A finished card that asks nothing (AgentCard's `receipt`): its diff flattens to the line's own ink.
     receipt: boolean;
+    // The card of an automation's or an extension's runs, titled by it (extensionRuns.stackTitleOf): no branch, whose
+    // name is the automation's again with a stamp. Its diff still shows; the run's own page names the branch.
+    stacked?: boolean;
 }>();
 
 const t = useT();
@@ -116,7 +119,7 @@ const account = computed(() => login.value.badge ?? (maker.value ? undefined : k
         <!-- Abbreviated on the card, full string on hover; a label, not a control (copy is on the right-click menu). -->
         <!-- Clipped on the card, full identity on hover; nothing renders if the sandbox can't name the account. -->
         <!-- Wrapped, since the chip draws more than one root (the branch, and where it started from) and so takes no class. -->
-        <span v-if="agent.branch !== undefined && !maker" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
+        <span v-if="agent.branch !== undefined && !maker && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
             <SessionChip :branch="agent.branch" :from="agent.branches" />
         </span>
         <!-- What the branch changed, alongside the other metadata. A label, not a control: a click on it selects the card like anywhere else (the bar's icons open the review); red and green mark a live diff. -->

@@ -1,4 +1,5 @@
 import { contextPressure, sessionKind, sessionModule } from "./sessionKind";
+import { stackTitleOf } from "./extensionRuns";
 
 describe(`sessionKind`, () => {
     it(`draws the everyday single agent as a dot, and a child too, since it stands under its parent`, () => {
@@ -56,5 +57,27 @@ describe(`contextPressure`, () => {
 
     it(`fills from 70% and is full from 90%`, () => {
         expect([at(70), at(89), at(90), at(100)]).toEqual([`filling`, `filling`, `full`, `full`]);
+    });
+});
+
+describe(`stackTitleOf`, () => {
+    const jobs = new Map([[`documentation-run`, `Documentation runs`]]);
+    const jobLabel = (job: string): string | undefined => jobs.get(job);
+
+    it(`calls an automation's run by its automation, whatever the naming pass called the run`, () => {
+        expect(stackTitleOf({ id: `a-x-grow-mj2rlal`, origin: { automationId: `x-grow`, provider: `watch` } }, jobLabel)).toBe(`x-grow`);
+        // A schedule's run from before the daemon recorded an origin, read off its minted id.
+        expect(stackTitleOf({ id: `a-nightly-mj2rlal` }, jobLabel)).toBe(`nightly`);
+    });
+
+    it(`calls an extension's run by its job as the Jobs page names it, else by the extension`, () => {
+        expect(stackTitleOf({ id: `d1`, extension: { id: `intentic.documentation`, job: `documentation-run` } }, jobLabel)).toBe(`Documentation runs`);
+        expect(stackTitleOf({ id: `d2`, extension: { id: `intentic.documentation`, job: `gone` } }, jobLabel)).toBe(`documentation`);
+        expect(stackTitleOf({ id: `d3`, extension: { id: `intentic.documentation` } }, jobLabel)).toBe(`documentation`);
+    });
+
+    it(`leaves a person's work and a spawned child with their own titles`, () => {
+        expect(stackTitleOf({ id: `calm-reef-1234` }, jobLabel)).toBeUndefined();
+        expect(stackTitleOf({ id: `c2`, startedBy: `agent:a-x-grow-mj2rlal`, origin: { automationId: `x-grow`, provider: `watch` } }, jobLabel)).toBeUndefined();
     });
 });
