@@ -28,6 +28,7 @@ export const agentsSamples: GroupSamples<`agents`> = ({ fleet }) => ({
     autoLand: { id: fleet.AWAITING_AGENT_ID, autoLand: true },
     autoApprove: { ids: [fleet.AWAITING_AGENT_ID], on: true },
     breakPolicy: { id: fleet.AWAITING_AGENT_ID, ending: `limit`, policy: null },
+    setAsideLeftOpen: { id: fleet.AWAITING_AGENT_ID },
     keepWarm: { id: fleet.AWAITING_AGENT_ID, until: null },
     stopJob: { id: fleet.REVIEW_AGENT_ID, jobId: fleet.SOFT_E2E_JOB },
     // The soft-deletes copy's scratch: its log carried with the work, its dump deleted.
