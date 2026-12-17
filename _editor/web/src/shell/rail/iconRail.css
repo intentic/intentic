@@ -186,6 +186,33 @@
     }
 }
 
+/* THE PICKED TILE IS INKED, NOT RAISED (2026-12-16, the owner chose it over the raised plate, a flat fill, and a glyph tinted
+   alone). No plate, ring or shadow under it: its glyph takes the accent and fills its own outline with a wash of that ink, a
+   touch heavier (`--ui-inked-wash`, @intentic/ui semantic-colors.css), so the pick is a change of shape as well as of colour,
+   which the badges in the same accent beside it cannot be mistaken for. The colour is stated here and not only by the tile's
+   `text-link`, which loses to the `text-muted` most call sites write beside it. Only a tile that draws a glyph of the pack
+   is inked (`:has`): a picture or letters cannot be, so a sandbox's logo, a monogram and the account's face keep their
+   plates (above, AccountPanel.vue). The index column beside the rail inks its pick the
+   same way (utilities.css). A skin may still re-colour the picked glyph (Silver's heading ink). */
+.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) {
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-link);
+}
+@media (hover: hover) {
+    .icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph):hover {
+        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
+    }
+}
+.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) > svg.icon-rail-glyph {
+    fill: currentColor;
+    fill-opacity: var(--ui-inked-wash);
+    stroke-width: var(--ui-inked-stroke);
+}
+.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) > svg.icon-rail-glyph path[stroke="none"] {
+    fill-opacity: 1;
+}
+
 .icon-rail-tile:focus-visible {
     outline: 2px solid var(--color-primary-500);
     outline-offset: -2px;

@@ -103,6 +103,32 @@
     .ui-nav-index .ui-row-select-on [data-row-title] {
         font-weight: 600;
     }
+/* THE PICKED ROW OF AN INDEX IS INKED, NOT RAISED (2026-12-16, the owner chose it over the raised plate, a flat fill, and a
+   glyph tinted alone): no plate under it, its title in the heavier weight (above) and its glyph in the accent (Row.vue)
+   filling its own outline (`--ui-inked-wash`, semantic-colors.css). Pointed at, it takes the hover wash like any row.
+   Only a still glyph of the pack is inked: a turning one, a face or a logo keeps its colour and the weight says the rest.
+   A solid part of a glyph is solid already, so the wash's opacity is taken off it again. */
+    .ui-nav-index .ui-row-select-on,
+    .ui-nav-index .ui-row-select-on:hover:not(:disabled) {
+        background: transparent;
+        box-shadow: none;
+    }
+    @media (hover: hover) {
+        .ui-nav-index .ui-row-select-on:hover:not(:disabled) {
+            background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
+        }
+    }
+    .ui-nav-index .ui-row-select-on:focus-visible {
+        box-shadow: inset 0 0 0 1px var(--color-primary-500);
+    }
+    .ui-nav-index .ui-row-select-on [data-row-icon] svg.ui-icon {
+        fill: currentColor;
+        fill-opacity: var(--ui-inked-wash);
+        stroke-width: var(--ui-inked-stroke);
+    }
+    .ui-nav-index .ui-row-select-on [data-row-icon] svg.ui-icon path[stroke="none"] {
+        fill-opacity: 1;
+    }
 /* A title slot's text that asks to truncate is often an inline <span>, where `truncate` clips nothing and a long name
    (a package path in mono) pushes the row past the column instead of ending in an ellipsis. */
     .ui-nav-index [data-row-title] > .truncate {
@@ -260,7 +286,8 @@
    a hairline of the accent round it (semantic-colors.css). No flood and no edge bar: the lift alone says which one, and
    the words on it keep their own ink. After the hover rule, so the lift survives the pointer resting on it. A row and a
    tile (the icon rail's, a horizontal strip's) are lifted alike. Until then a picked row was a 15% wash of the accent,
-   and a skin drew a 3px capsule at its leading edge. */
+   and a skin drew a 3px capsule at its leading edge. Places to go are the exception: the icon rail's tiles and an index
+   column's rows ink their glyph instead (`.ui-nav-index` above, shell/rail/iconRail.css; 2026-12-16). */
     .ui-row-select-on,
     .ui-row-select-on:hover:not(:disabled) {
         background: var(--ui-hatch), var(--ui-raised);
