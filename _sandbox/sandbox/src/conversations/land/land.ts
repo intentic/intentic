@@ -284,7 +284,7 @@ const measureRepo = async (
     composed: RepoRecord,
     target: RepoLandTarget,
     patchPath: string,
-): Promise<Pick<RepoPlanning, "plan" | "conflict" | "held">> => {
+): Promise<Pick<RepoPlanning, "plan" | "conflict" | "held" | "advanced">> => {
     const { main, repo, from, tip } = target;
     if (await applies(main, patchPath, "reverse", git)) {
         return { plan: { next: await advancedRepo(target, git) } };
@@ -293,6 +293,10 @@ const measureRepo = async (
     const report = refused === undefined ? undefined : await classifyDelta(main, from, tip, patchDir, repo, refused, git);
     if (report !== undefined && report.blocked.length > 0) {
         return { plan: { next: composed }, conflict: await conflictOf(main, repo, report, git), held: true };
+    }
+    // Every refused change was a new file main ignores (classifyDelta): nothing to land, only the books to advance.
+    if (report?.ignoredOnly === true && report.clean.length === 0) {
+        return { plan: { next: await advancedRepo(target, git) }, advanced: true };
     }
     return { plan: { next: composed }, held: true };
 };
@@ -304,15 +308,19 @@ const judgeRepo = async (
     composed: RepoRecord,
     target: RepoLandTarget,
     patchPath: string,
-): Promise<Pick<RepoPlanning, "plan" | "conflict">> => {
+): Promise<Pick<RepoPlanning, "plan" | "conflict" | "advanced">> => {
     const { main, repo, from, tip } = target;
     const refused = await refusal(main, patchPath, "forward", git);
     if (refused === undefined) {
         return { plan: { next: composed, write: { ...target, kind: "whole", patchPath } } };
     }
     const report = await classifyDelta(main, from, tip, patchDir, repo, refused, git);
-    // Atomic failure can mean part is already landed: apply what's outstanding, advance regardless.
+    // Atomic failure can mean part is already landed: apply what's outstanding, advance regardless. Refused only on new
+    // files main ignores (build output a checkpoint took while its ignore file was gone), there is nothing to write.
     if (report.blocked.length === 0) {
+        if (report.ignoredOnly === true && report.clean.length === 0) {
+            return { plan: { next: await advancedRepo(target, git) }, advanced: true };
+        }
         return { plan: { next: composed, write: { ...target, kind: "subset", changes: report.clean } } };
     }
     // `check` promises a refusal leaves the workspace untouched; only `blocked` is reported.
@@ -385,6 +393,10 @@ const planAgainstMain = async (
     const judge = run.mode === "measure" ? measureRepo : judgeRepo;
     const judged = await run.time("plan", "judge", () => judge(run, composed, target, patchPath), repo);
     const whole = refusedRemainder(judged) ? await run.time("plan", "whole", () => wholeBranchPlan(run, composed, target, refDir, mainLine), repo) : undefined;
+    // Nothing but ignored new files refused: written nowhere, so never `changed` (the tip === from case above).
+    if (whole === undefined && judged.advanced === true) {
+        return { ...judged, changed: false };
+    }
     return { ...(whole ?? judged), changed: true };
 };
 

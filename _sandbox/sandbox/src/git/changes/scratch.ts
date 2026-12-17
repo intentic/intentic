@@ -7,6 +7,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { materializedPaths } from "./changes-porcelain.js";
 import { headSha } from "./changes.js";
+import { deletedFromHead, movedBlobPaths, movedFolderPaths } from "../paths/moved-files.js";
 import { submodulePaths } from "../gitlinks/gitlinks.js";
 import { readOnFeed } from "../feed/checkout-feed.js";
 
@@ -267,6 +268,78 @@ const dropDeclaredSubmodules = async (dir: string, scope: ScratchScope, found: M
     }
 };
 
+// Every ancestor directory prefix of `path`, outermost first (`a/`, `a/b/` for `a/b/c.txt`).
+const ancestorDirsOf = (path: string): string[] => {
+    const segments = path.replace(/\/$/, "").split("/");
+    const dirs: string[] = [];
+    let prefix = "";
+    for (let index = 0; index < segments.length - 1; index++) {
+        prefix += `${segments[index]}/`;
+        dirs.push(prefix);
+    }
+    return dirs;
+};
+
+interface Tally {
+    files: number;
+    bytes: number;
+}
+
+const pastBulk = (tally: Tally): boolean => tally.files > BULK_FILES || tally.bytes > BULK_BYTES;
+
+// Files and bytes per key, over the files `keyOf` places.
+const tallied = (paths: readonly string[], keyOf: (path: string) => string | undefined, sizes: ReadonlyMap<string, number>): Map<string, Tally> => {
+    const totals = new Map<string, Tally>();
+    for (const path of paths) {
+        const key = keyOf(path);
+        if (key !== undefined) {
+            const total = totals.get(key) ?? { files: 0, bytes: 0 };
+            totals.set(key, { files: total.files + 1, bytes: total.bytes + (sizes.get(path) ?? 0) });
+        }
+    }
+    return totals;
+};
+
+// The new folders holding more files or bytes than BULK_FILES or BULK_BYTES, files `moved` there from a deletion in HEAD
+// not counted. A folder that received any moved file is never bulk whole: a save would commit the deletion of its old
+// place and leave its new one out, the only copy of that code (GitHub issue #76). A wholly new folder inside it still is.
+const bulkDirsOf = (
+    inside: readonly string[],
+    outerOf: (path: string) => string | undefined,
+    sizes: ReadonlyMap<string, number>,
+    moved: ReadonlySet<string>,
+): ReadonlySet<string> => {
+    const files = inside.filter((path) => !isDirectoryRow(path));
+    const fresh = files.filter((path) => !moved.has(path));
+    const receiving = new Set([...moved].map(outerOf));
+    const bulk = new Set([...tallied(fresh, outerOf, sizes)].filter(([outer, total]) => !receiving.has(outer) && pastBulk(total)).map(([outer]) => outer));
+    if (moved.size === 0) {
+        return bulk;
+    }
+    const withMoved = new Set([...moved].flatMap(ancestorDirsOf));
+    // Inside a receiving folder, the outermost folder no moved file sits under.
+    const newSubfolder = (path: string): string | undefined => {
+        const outer = outerOf(path);
+        return outer === undefined || !receiving.has(outer) ? undefined : ancestorDirsOf(path).find((dir) => dir.length > outer.length && dir.startsWith(outer) && !withMoved.has(dir));
+    };
+    for (const [sub, total] of tallied(fresh, newSubfolder, sizes)) {
+        if (pastBulk(total)) {
+            bulk.add(sub);
+        }
+    }
+    return bulk;
+};
+
+const underBulk = (path: string, outer: string, bulk: ReadonlySet<string>): boolean => {
+    if (bulk.size === 0) {
+        return false;
+    }
+    if (bulk.has(outer)) {
+        return true;
+    }
+    return ancestorDirsOf(path).some((dir) => bulk.has(dir));
+};
+
 // Inside the new directories no rule took whole. A checkout of its own lists as one `dir/` row git does not descend
 // into; a listing too large to read leaves them carried as they are, which is what every capture did before this.
 const judgeInside = async (
@@ -275,6 +348,7 @@ const judgeInside = async (
     scope: ScratchScope,
     found: Map<string, ScratchReason>,
     committed: ReadonlySet<string>,
+    deletedInHead: () => Promise<ReadonlyMap<string, string>>,
     git: GitRunner,
 ): Promise<void> => {
     const inside = await untracked(dir, ["--", ...open], git).catch(() => []);
@@ -293,30 +367,46 @@ const judgeInside = async (
         return undefined;
     };
     const sizes = await sizesOfBounded(dir, inside);
-    const bulk = scope.bulk === true ? bulkOf(inside, outerOf, sizes) : new Set<string>();
+    const rawBulk = scope.bulk === true ? bulkDirsOf(inside, outerOf, sizes, new Set()) : new Set<string>();
+    let moved: ReadonlySet<string> = new Set();
+    let bulk: ReadonlySet<string> = rawBulk;
+    if (rawBulk.size > 0) {
+        const deleted = await deletedInHead();
+        if (deleted.size > 0) {
+            moved = await movedFolderPaths(dir, inside, sizes, deleted, git);
+            bulk = bulkDirsOf(inside, outerOf, sizes, moved);
+        }
+    }
     for (const path of inside) {
         const outer = outerOf(path);
-        const verdict = outer === undefined || bulk.has(outer) ? undefined : insideVerdict(path, outer, sizes.get(path) ?? 0, scope, found, committed);
+        const verdict =
+            outer === undefined || moved.has(path) || underBulk(path, outer, bulk)
+                ? undefined
+                : insideVerdict(path, outer, sizes.get(path) ?? 0, scope, found, committed);
         if (verdict !== undefined) {
             found.set(verdict[0], verdict[1]);
         }
     }
-    for (const outer of bulk) {
-        found.set(outer, "bulk");
+    for (const dirPath of bulk) {
+        found.set(dirPath, "bulk");
     }
 };
 
-// The new folders holding more files or bytes than BULK_FILES or BULK_BYTES, counted off the listing already sized.
-const bulkOf = (inside: readonly string[], outerOf: (path: string) => string | undefined, sizes: ReadonlyMap<string, number>): ReadonlySet<string> => {
-    const totals = new Map<string, { files: number; bytes: number }>();
-    for (const path of inside) {
-        const outer = outerOf(path);
-        if (outer !== undefined && !isDirectoryRow(path)) {
-            const total = totals.get(outer) ?? { files: 0, bytes: 0 };
-            totals.set(outer, { files: total.files + 1, bytes: total.bytes + (sizes.get(path) ?? 0) });
-        }
+// An oversized file whose exact bytes match a deleted tracked file in HEAD is a moved asset, not new scratch.
+const dropMovedOversized = async (
+    dir: string,
+    found: Map<string, ScratchReason>,
+    deletedInHead: () => Promise<ReadonlyMap<string, string>>,
+    git: GitRunner,
+): Promise<void> => {
+    const oversized = [...found].filter(([, reason]) => reason === "oversized").map(([path]) => path);
+    if (oversized.length === 0) {
+        return;
     }
-    return new Set([...totals].filter(([, total]) => total.files > BULK_FILES || total.bytes > BULK_BYTES).map(([outer]) => outer));
+    const deleted = await deletedInHead();
+    for (const path of await movedBlobPaths(dir, oversized, deleted, git)) {
+        found.delete(path);
+    }
 };
 
 // The untracked paths of the checkout at `dir` that no capture stages, one entry per scratch tree, sorted by path.
@@ -331,11 +421,15 @@ const readScratch = async (dir: string, scope: ScratchScope, git: GitRunner): Pr
     }
     const found = new Map<string, ScratchReason>();
     const committed = await committedDirs(dir, outer, git);
+    let deletedPromise: Promise<ReadonlyMap<string, string>> | undefined;
+    // allow(silent-catch): a deletion read that fails leaves scratch judgement conservative rather than aborting status.
+    const deletedInHead = (): Promise<ReadonlyMap<string, string>> => (deletedPromise ??= deletedFromHead(dir, git).catch(() => new Map()));
     await judgeOuter(dir, outer, scope, found, committed);
     const open = outer.filter((path) => isDirectoryRow(path) && !found.has(path));
     if (open.length > 0) {
-        await judgeInside(dir, open, scope, found, committed, git);
+        await judgeInside(dir, open, scope, found, committed, deletedInHead, git);
     }
+    await dropMovedOversized(dir, found, deletedInHead, git);
     await dropDeclaredSubmodules(dir, scope, found, git);
     return withCounts(dir, found, git);
 };

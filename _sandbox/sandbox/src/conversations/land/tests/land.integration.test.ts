@@ -154,6 +154,42 @@ test("names only the paths that actually refuse, and counts what would land anyw
     expect(existsSync(join(work, "added.ts"))).toBe(false);
 });
 
+// GitHub issue #76: a checkpoint taken while the checkout lacked a folder's ignore file committed its build output, and
+// every one of those files refused against the main tree's own build of it, holding the card on "resolve" forever.
+test("new files the main tree ignores never hold a land: the rest lands and nothing is left to resolve", async () => {
+    const { work, worktrees, conversation } = await setup();
+    await mkdir(join(conversation.cwd, "x/target/debug"), { recursive: true });
+    await writeFile(join(conversation.cwd, "x/target/debug/x.o"), "the checkout's build\n");
+    await writeFile(join(conversation.cwd, "notes.md"), "real work\n");
+    await mkdir(join(work, "x/target/debug"), { recursive: true });
+    await writeFile(join(work, "x/.gitignore"), "/target\n");
+    await writeFile(join(work, "x/target/debug/x.o"), "the main tree's build\n");
+    const entry = isolatedAgent(conversation.repos);
+
+    const result = await landAgent(worktrees, entry);
+    expect(result.conflicts).toBeUndefined();
+    expect(result.landed).toBe(true);
+    expect(await readFile(join(work, "notes.md"), "utf8")).toBe("real work\n");
+    expect(await readFile(join(work, "x/target/debug/x.o"), "utf8")).toBe("the main tree's build\n");
+    expect(await outstandingConflicts(worktrees, entry)).toEqual([]);
+});
+
+test("a delta of nothing but ignored new files advances without writing, and reads as changed:false", async () => {
+    const { work, worktrees, conversation } = await setup();
+    await mkdir(join(conversation.cwd, "x/target"), { recursive: true });
+    await writeFile(join(conversation.cwd, "x/target/a.o"), "the checkout's build\n");
+    await mkdir(join(work, "x/target"), { recursive: true });
+    await writeFile(join(work, "x/.gitignore"), "/target\n");
+    await writeFile(join(work, "x/target/a.o"), "the main tree's build\n");
+    const entry = isolatedAgent(conversation.repos);
+
+    const result = await landAgent(worktrees, entry);
+    expect(result).toMatchObject({ landed: true, changed: false, advanced: true });
+    expect(result.conflicts).toBeUndefined();
+    expect(result.repos.find((repo) => repo.repo === "root")?.landedTip).toBe(await sh(conversation.cwd, "rev-parse", "HEAD"));
+    expect(await readFile(join(work, "x/target/a.o"), "utf8")).toBe("the main tree's build\n");
+});
+
 // The stored report is a land-time snapshot; its `workspace` reason rots once the user commits, which no land observes.
 test("a workspace refusal re-derives as diverged once the user commits their edit", async () => {
     const { work, worktrees, conversation } = await setup();

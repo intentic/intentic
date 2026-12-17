@@ -38,6 +38,8 @@ export interface DeltaChange {
     readonly paths: readonly string[];
     // What must not exist once this change has applied: a deletion's own path, a rename's source.
     readonly removes: readonly string[];
+    // A newly created file (status `A`), never an edit, rename or deletion of a tracked one.
+    readonly added: boolean;
 }
 
 // A `--name-status` row's path set; `from` is git's rename source. A copy carries none (parseNameStatusZ reports it as
@@ -46,6 +48,7 @@ export const deltaChangeOf = (change: GitChange): DeltaChange => ({
     path: change.path,
     paths: change.from === undefined ? [change.path] : [change.from, change.path],
     removes: change.status === "deleted" ? [change.path] : change.from === undefined ? [] : [change.from],
+    added: change.status === "added",
 });
 
 // How `git apply` names the file a refusal or a failed write is about, one line each, the path as the capture. A line

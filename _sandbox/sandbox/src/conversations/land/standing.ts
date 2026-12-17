@@ -3,8 +3,10 @@ import { mapPool } from "@intentic/base/async";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { parentOfActor } from "../../auth/principal.js";
 import { feedHeadSha, statusPaths } from "../../git/changes/changes.js";
+import { onlyIgnoredAdditions } from "../../git/paths/ignored-paths.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import { absorbedIn, anchorOf, carriesContent, portedInto } from "./agent-changes.js";
+import { UNDERIVED } from "./rederive.js";
 import { agentBranchTips } from "../../git/agent-refs.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
@@ -184,6 +186,12 @@ const repoOutstanding = async (
         return true;
     }
     if (head !== undefined && (await absorbedIn(main, anchor, head, tip, git))) {
+        return false;
+    }
+    // A refused delta made solely of newly added files `main` now ignores (e.g. build output captured while a
+    // `.gitignore` was absent) has nothing to land and must not keep the card stuck on "resolve" (GitHub issue #76).
+    // allow(silent-catch): an unread answer keeps the work outstanding, the side no work is lost on.
+    if (await onlyIgnoredAdditions(main, anchor, tip, UNDERIVED, git).catch(() => false)) {
         return false;
     }
     return !(parentTip !== undefined && (await portedInto(main, anchor, parentTip, tip, git)));

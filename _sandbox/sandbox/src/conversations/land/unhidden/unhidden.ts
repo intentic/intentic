@@ -1,11 +1,12 @@
 import { lstat, mkdir, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { mapPool } from "@intentic/base/async";
-import { exitCodeOf, stdoutOf, undefinedIfMissing } from "@intentic/base/errors";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { plural, sizeLabel } from "@intentic/base/format";
 import type { GitRunner } from "@intentic/base/git";
 import { chunkPaths, pruneEmptiedDirs } from "../../../git/changes/changes-index.js";
 import { materializedPaths } from "../../../git/changes/changes-porcelain.js";
+import { ignoredByRepo } from "../../../git/paths/ignored-paths.js";
 import { keepHidden, literalPattern } from "../../../store/git/kept-hidden-excludes.js";
 import { destinationsOf, type FolderMove, folderMoves } from "./renames.js";
 
@@ -55,7 +56,17 @@ const FS_CONCURRENCY = 32;
 
 const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
-const isIgnoreFile = (path: string): boolean => path === ".gitignore" || path.endsWith("/.gitignore");
+export const isIgnoreFile = (path: string): boolean => path === ".gitignore" || path.endsWith("/.gitignore");
+
+/** What `dir` currently ignores under the folders holding `ignoreFiles`; empty when `ignoreFiles` is empty. */
+export const ignoredUnderFolders = async (dir: string, ignoreFiles: readonly string[], git: GitRunner): Promise<readonly string[]> => {
+    if (ignoreFiles.length === 0) {
+        return [];
+    }
+    const folders = [...new Set(ignoreFiles.map(folderOf))];
+    const scope = folders.includes("") ? [] : ["--", ...folders];
+    return materializedPaths((await git(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z", ...scope])).stdout);
+};
 
 // Every folder above `path`, with its trailing slash, outermost first.
 const foldersAbove = (path: string): string[] => {
@@ -119,36 +130,6 @@ const unhiddenByRow = (rows: readonly string[], shown: readonly string[]): Map<s
     return byRow;
 };
 
-// `check-ignore -v -n` answers each path on its own line, in order: `source:line:pattern<TAB>path`, or `::<TAB>path`
-// when nothing matched. A matched `!pattern` re-includes. Read by position, so a quoted name needs no unquoting.
-const ignoredLine = (line: string): boolean => {
-    const pattern = /^.*?:\d+:(.*)\t/u.exec(line)?.[1];
-    return pattern !== undefined && !pattern.startsWith("!");
-};
-
-// Which of `paths` the rules as they stand now ignore; a path need not exist.
-const ignoredNow = async (main: string, paths: readonly string[], git: GitRunner): Promise<ReadonlySet<string>> => {
-    const ignored = new Set<string>();
-    for (const chunk of chunkPaths(paths)) {
-        let stdout: string;
-        try {
-            stdout = (await git(main, ["check-ignore", "--verbose", "--non-matching", "--", ...chunk])).stdout;
-        } catch (error) {
-            // Exit 1 is check-ignore's "none of these is ignored", its answer still on stdout.
-            if (exitCodeOf(error) !== 1) {
-                throw error;
-            }
-            stdout = stdoutOf(error) ?? "";
-        }
-        const lines = stdout.split("\n").filter((line) => line !== "");
-        // Unreadable line for line: none of the chunk counts as ignored, so its files stay hidden in place instead.
-        if (lines.length === chunk.length) {
-            lines.forEach((line, index) => ignoredLine(line) && ignored.add(chunk[index] ?? ""));
-        }
-    }
-    return ignored;
-};
-
 interface Placed {
     readonly to: string;
     readonly move: FolderMove;
@@ -166,7 +147,7 @@ const placeRows = async (main: string, byRow: ReadonlyMap<string, string[]>, mov
         if (trying.length === 0) {
             break;
         }
-        const ignored = await ignoredNow(main, trying.flatMap(({ row, files, candidate }) => files.map((file) => `${candidate.to}${file.slice(row.length)}`)), git);
+        const ignored = await ignoredByRepo(main, trying.flatMap(({ row, files, candidate }) => files.map((file) => `${candidate.to}${file.slice(row.length)}`)), git);
         for (const { row, files, candidate } of trying) {
             if (files.every((file) => ignored.has(`${candidate.to}${file.slice(row.length)}`))) {
                 placed.set(row, candidate);
@@ -323,4 +304,23 @@ export const unhiddenSentences = (unhidden: Unhidden): string[] => {
                 `Kept ${plural(entry.files, "ignored file")} (${sizeLabel(entry.bytes)}) in ${where(entry.path)} hidden, as the ignore rules this land replaced hid them.`,
         ),
     ];
+};
+
+// The same settling for a conversation's own checkout after a sync rewrote it from `beforeTip` to `afterTip`, `rows` read
+// by ignoredUnderFolders before the rebase. A sync that drops a landed prefix the main line has not committed yet takes
+// that prefix's ignore files out of the checkout with it, and the next checkpoint ("Agent: before this turn") committed
+// all 24,892 build files they had hidden (GitHub issue #76). Moved along a folder move or kept hidden, never deleted.
+export const settleWorktreeUnhidden = async (
+    repo: string,
+    worktree: string,
+    rows: readonly string[],
+    beforeTip: string,
+    afterTip: string,
+    git: GitRunner,
+): Promise<Unhidden | undefined> => {
+    if (rows.length === 0 || beforeTip === afterTip) {
+        return undefined;
+    }
+    const written = new Set(materializedPaths((await git(worktree, ["diff", "--name-only", "--no-renames", "-z", beforeTip, afterTip])).stdout));
+    return settleUnhidden(repo, worktree, { rows, written }, beforeTip, afterTip, git);
 };

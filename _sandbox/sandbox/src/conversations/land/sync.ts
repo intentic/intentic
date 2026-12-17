@@ -12,6 +12,7 @@ import type { Upstream } from "./land-target.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { assertLinked } from "../worktrees/checkout-link.js";
 import type { BranchLines } from "./branch/branch-land.js";
+import { ignoredUnderFolders, isIgnoreFile, settleWorktreeUnhidden } from "./unhidden/unhidden.js";
 
 // Rebase only this worktree onto main (or the parent's checkpointed checkout) before turns/land, without a repo lock.
 // Retry via replaySinceLanded only after upstreamAccountsForPrefix proves upstream still contains the dropped commits' content.
@@ -139,6 +140,18 @@ const replaySinceLanded = async (
     return (await rebaseSince(worktree, onto, landedTip, AGENT_GIT_AUTHOR, git)).ok;
 };
 
+// What a sync's rewrite put on show that the checkout's ignore files hid before it, moved or hidden (unhidden.ts), so the
+// next checkpoint does not commit it. After a rebase that already went through, so a failure only leaves it on show.
+const settleAfterSync = async (repo: string, worktree: string, rows: readonly string[], beforeTip: string, git: GitRunner): Promise<void> => {
+    if (rows.length === 0) {
+        return;
+    }
+    try {
+        await settleWorktreeUnhidden(repo, worktree, rows, beforeTip, (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim(), git);
+        // allow(silent-catch): the rebase stands either way; a file left on show is what every sync did before this.
+    } catch {}
+};
+
 const syncOne = async (
     worktrees: AgentWorktrees,
     id: string,
@@ -190,13 +203,15 @@ const syncOne = async (
     }
     // Commits the dirty remainder first; `git rebase` refuses to start on a dirty tree.
     await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
+    const beforeTip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
+    const beforeIgnored = await ignoredUnderFolders(worktree, [...moved, ...mine].filter(isIgnoreFile), git).catch((): readonly string[] => []);
     const rebased = since === undefined ? await rebaseOnto(worktree, head, AGENT_GIT_AUTHOR, git) : await rebaseSince(worktree, head, since, AGENT_GIT_AUTHOR, git);
-    if (rebased.ok) {
-        return behind;
+    const ok = rebased.ok || (await replaySinceLanded(worktree, worktrees.mainDir(repo), head, landedTip, moved, id, git)) === true;
+    if (ok) {
+        await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
     }
-    // Refused; retry without the already-landed prefix, the likely cause of the conflict.
-    const replayed = await replaySinceLanded(worktree, worktrees.mainDir(repo), head, landedTip, moved, id, git);
-    return replayed === true ? behind : { ...behind, blocked: true };
+    return ok ? behind : { ...behind, blocked: true };
 };
 
 // A repo onto another checkout's HEAD rather than the main line: its parent's, for a child cut from it, or a branch's,
@@ -229,11 +244,18 @@ const syncOntoCheckout = async (
     }
     const moved = await pathsOf(worktree, [`${tip}...${head}`], git);
     const mine = new Set(await pathsOf(worktree, [`${head}...${tip}`], git));
+    const dirty = await dirtyPathsOf(worktree, git);
     const commits = Number((await git(worktree, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
     const behind = { repo, onto: head, commits, moved, overlap: moved.filter((path) => mine.has(path)) };
     await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
+    const beforeTip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
+    const beforeIgnored = await ignoredUnderFolders(worktree, [...moved, ...mine, ...dirty].filter(isIgnoreFile), git).catch((): readonly string[] => []);
     const sinceLanded = await replaySinceLanded(worktree, upstream, head, landedTip, moved, id, git);
     const replayed = sinceLanded ?? (await rebaseSince(worktree, head, base, AGENT_GIT_AUTHOR, git)).ok;
+    if (replayed) {
+        await settleAfterSync(repo, worktree, beforeIgnored, beforeTip, git);
+    }
     return replayed ? behind : { ...behind, blocked: true };
 };
 

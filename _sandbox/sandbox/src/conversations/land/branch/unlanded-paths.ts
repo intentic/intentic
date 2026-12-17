@@ -1,5 +1,7 @@
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { branchSha } from "../../../git/agent-refs.js";
+import { parseNameStatusZ } from "../../../git/changes/changes-porcelain.js";
+import { ignoredByRepo } from "../../../git/paths/ignored-paths.js";
 import type { IsolatedAgent } from "../../registry/agents-store.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
 import { agentRepoAnchor } from "../agent-changes.js";
@@ -34,8 +36,14 @@ export const unlandedPaths = async (worktrees: AgentWorktrees, entry: IsolatedAg
         if (anchor === tip) {
             continue;
         }
-        const { stdout } = await git(main, ["diff", "--name-only", "--no-renames", "-z", anchor, tip, ...UNDERIVED]);
-        paths.push(...stdout.split("\0").filter((path) => path !== "").map((path) => inWorkspace(composed.repo, path)));
+        const rows = parseNameStatusZ((await git(main, ["diff", "--name-status", "--no-renames", "-z", anchor, tip, ...UNDERIVED])).stdout);
+        const added = rows.filter((row) => row.status === "added").map((row) => row.path);
+        const ignored = added.length === 0 ? new Set<string>() : await ignoredByRepo(main, added, git).catch(() => new Set<string>());
+        paths.push(
+            ...rows
+                .filter((row) => !(row.status === "added" && ignored.has(row.path)))
+                .map((row) => inWorkspace(composed.repo, row.path)),
+        );
     }
     return { paths, tips };
 };

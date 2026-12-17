@@ -329,6 +329,36 @@ test("still drops a landed prefix whose new file sits untracked in the main tree
     expect(await sh(worktree, "rev-list", "--count", `${main}..HEAD`)).toBe("0");
 });
 
+// GitHub issue #76: the dropped prefix took the folder's `.gitignore` out of the checkout with it, and the next checkpoint
+// ("Agent: before this turn") committed the 24,892 build files it had hidden; the land then refused all of them.
+test("dropping a landed prefix that carried an ignore file leaves what it hid hidden, and deletes none of it", async () => {
+    const { work, worktree, worktrees } = await setup();
+    const base = await sh(work, "rev-parse", "HEAD");
+    await turn(worktree, async () => {
+        await writeFile(join(worktree, "app.ts"), "one\ntwo\nthree\nfour\nAGENT\n");
+        await mkdir(join(worktree, "x/src"), { recursive: true });
+        await writeFile(join(worktree, "x/.gitignore"), "/target\n");
+        await writeFile(join(worktree, "x/src/main.rs"), "fn main() {}\n");
+    });
+    // A build in the checkout, hidden by the folder's own rules.
+    await mkdir(join(worktree, "x/target/debug"), { recursive: true });
+    await writeFile(join(worktree, "x/target/debug/x.o"), "object\n");
+    const landed = await landAgent(worktrees, entryOf(base));
+    expect(landed.landed).toBe(true);
+    // The owner commits a tweak of the landed line and leaves the landed folder untracked in the main tree.
+    await writeFile(join(work, "app.ts"), "one\ntwo\nthree\nfour\nAGENT, tidied\n");
+    await sh(work, "add", "app.ts");
+    await commit(work, "user commits, with a tweak");
+    const main = await sh(work, "rev-parse", "HEAD");
+
+    const [root] = await sync(worktrees, landed.repos[0]?.landedTip);
+    expect(root?.blocked).toBeUndefined();
+    expect(await sh(worktree, "rev-parse", "HEAD")).toBe(main);
+    // Nothing on show for the next checkpoint to commit, and the build output still where the build left it.
+    expect(await sh(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(await readFile(join(worktree, "x/target/debug/x.o"), "utf8")).toBe("object\n");
+});
+
 // A `landedTip` the branch no longer descends from (a merged-in main line, an earlier rewrite) would make `--onto`
 // replay something nobody asked for; refused like a branch that never landed.
 test("ignores a landedTip the branch no longer descends from", async () => {

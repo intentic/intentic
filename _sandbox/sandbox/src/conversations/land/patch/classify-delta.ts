@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { GitRunner } from "@intentic/base/git";
 import type { LandConflict, LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
 import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "../../../git/changes/changes-porcelain.js";
+import { ignoredByRepo } from "../../../git/paths/ignored-paths.js";
 import { UNDERIVED } from "../rederive.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, refusal } from "./apply-refusal.js";
 import { writeChangesPatch } from "./land-patch.js";
@@ -15,6 +16,8 @@ const MAX_REFUSED_FILES = 3_000;
 export interface DeltaReport {
     readonly blocked: { path: string; reason: LandConflictReason }[];
     readonly clean: DeltaChange[];
+    // Every refused change was a new file main ignores: nothing of it is the person's to resolve (GitHub issue #76).
+    readonly ignoredOnly?: true;
 }
 
 // Every path main's own tree has something uncommitted on, a rename's source leg included: a staged copy is as much at
@@ -59,20 +62,30 @@ export const classifyDelta = async (
     const reasonOf = (change: DeltaChange): LandConflictReason =>
         isBinary(change.path) ? "binary" : change.paths.some((path) => mainDirty.has(path)) ? "workspace" : "diverged";
     const named = changesNamedIn(refused, changesByPath(changes));
-    const refusedChanges = named.size === 0 ? changes : [...named];
+    const refusedRaw = named.size === 0 ? changes : [...named];
+    // Refused newly-added files that `main` ignores (and does not track) are not conflicts to resolve — e.g. build
+    // output captured on a branch while its ignore file was absent, colliding with main's own ignored build folder.
+    // Dropped before the MAX_REFUSED_FILES ceiling so thousands of ignored build files never pin a card to "resolve".
+    const refusedAdded = refusedRaw.filter((change) => change.added === true).map((change) => change.path);
+    const ignored = refusedAdded.length === 0 ? new Set<string>() : await ignoredByRepo(main, refusedAdded, git);
+    const refusedChanges = ignored.size === 0 ? refusedRaw : refusedRaw.filter((change) => !(change.added === true && ignored.has(change.path)));
+    if (refusedChanges.length === 0) {
+        return { blocked: [], clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)), ignoredOnly: true };
+    }
     if (refusedChanges.length > MAX_REFUSED_FILES) {
         const blocked = refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) }));
         return { blocked, clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)) };
     }
     // A wording this reader could not place: each change probed alone, the road the named set otherwise makes unnecessary.
     if (named.size === 0) {
-        return probeEach(main, from, tip, patchDir, repo, changes, reasonOf, git);
+        return probeEach(main, from, tip, patchDir, repo, refusedChanges, reasonOf, git);
     }
+    const refusedSet = new Set(refusedChanges);
     const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.refused.patch`);
     const still =
-        (await writeChangesPatch(main, probePath, from, tip, [...named], git)) === 0
+        (await writeChangesPatch(main, probePath, from, tip, refusedChanges, git)) === 0
             ? new Set<DeltaChange>()
-            : await stillRefused(main, probePath, named, git);
+            : await stillRefused(main, probePath, refusedSet, git);
     return {
         blocked: changes.filter((change) => still.has(change)).map((change) => ({ path: change.path, reason: reasonOf(change) })),
         clean: changes.filter((change) => !named.has(change)),

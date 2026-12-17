@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -230,6 +230,42 @@ test("in the main tree, a new folder of more files or bytes than a person writes
     ]);
     await withScratchExcluded(scratch, (pathspecArgs) => exec("git", ["-C", dir, "add", "-A", ...pathspecArgs]));
     expect(await sh(dir, "diff", "--cached", "--name-only")).toBe("src/feature.ts");
+});
+
+// GitHub issue #76: a conversation moved a 5,900-file folder to the top level, and the save after its land committed the
+// old folder's deletion while leaving the new one out as bulk, offering it for Delete as the only copy of that code.
+test("a folder moved past the bulk size is work, not scratch: its deletion is never staged without it", async () => {
+    const dir = await tempRepo();
+    await Promise.all(Array.from({ length: BULK_FILES + 1 }, (_, index) => put(dir, `a/games/x/src/m${index}.rs`, `fn m${index}() {}\n`)));
+    await sh(dir, "add", "-A");
+    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
+    await rename(join(dir, "a/games/x"), join(dir, "x"));
+    // Its build output, ignored by its own rules, and a wholly new folder inside it still past the size.
+    await put(dir, "x/.gitignore", "/target\n");
+    await Promise.all(Array.from({ length: 20 }, (_, index) => put(dir, `x/target/o${index}.o`, "o")));
+    await Promise.all(Array.from({ length: BULK_FILES + 1 }, (_, index) => put(dir, `x/vendor/v${index}.js`, "v")));
+
+    const scratch = await scratchOf(dir, { ...PROJECT, bulk: true });
+    expect(scratch.map(({ path, reason }) => [path, reason])).toEqual([["x/vendor/", "bulk"]]);
+    await withScratchExcluded(scratch, (pathspecArgs) => exec("git", ["-C", dir, "add", "-A", ...pathspecArgs]));
+    const staged = (await sh(dir, "diff", "--cached", "--name-only", "-M")).split("\n");
+    expect(staged).toContain("x/src/m0.rs");
+    expect(staged).toContain("x/.gitignore");
+    expect(staged.filter((path) => path.startsWith("x/vendor/") || path.startsWith("x/target/"))).toEqual([]);
+    // Staged as the move it is: the deletion goes in with its new place, nothing of the old folder left behind.
+    expect(await sh(dir, "diff", "--name-only", "--", "a")).toBe("");
+    expect(staged).toHaveLength(BULK_FILES + 2);
+});
+
+test("a wholly new folder past the bulk size stays scratch beside an unrelated deletion", async () => {
+    const dir = await tempRepo();
+    await put(dir, "old/readme.md", "old\n");
+    await sh(dir, "add", "-A");
+    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "old");
+    await rm(join(dir, "old"), { recursive: true });
+    await Promise.all(Array.from({ length: BULK_FILES + 1 }, (_, index) => put(dir, `out/m${index}.js`, "x")));
+
+    expect((await scratchOf(dir, { ...PROJECT, bulk: true })).map(({ path, reason }) => [path, reason])).toEqual([["out/", "bulk"]]);
 });
 
 test("a stage-everything with the scratch excluded never stages it, and stages the rest, deletions included", async () => {
