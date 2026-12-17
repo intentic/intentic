@@ -59,8 +59,12 @@ const repoOf = (extension: ExtensionSummary): string => `https://github.com/${ex
 
 const installed = (): ExtensionSummary[] => demoExtensions().filter((extension) => extension.source === `installed`);
 
+// What the storefront's offered release newly asks for: reads of the CI runs and their parts, and one change, so the
+// offer shows routes folding under a shared parent and a write standing apart.
+const STOREFRONT_ADDS = [`GET /ci/runs`, `GET /ci/runs/*/jobs`, `GET /ci/runs/*/logs`, `GET /ci/runs/*/artifacts`, `POST /ci/runs/*/rerun`];
+
 // The recording's opening position, applied once: every repository install carries its policy; the loud recording also
-// has one update on offer (asking for a route more, so automatic left it to the owner) and one extension a week past an
+// has one update on offer (asking for more routes, so automatic left it to the owner) and one extension a week past an
 // update it took by itself, which went well.
 let seeded = false;
 const seed = (): void => {
@@ -84,9 +88,9 @@ const seed = (): void => {
             trust: `listed`,
             registry: `intentic.dev`,
             at: new Date(Date.now() - 26 * HOUR).toISOString(),
-            needsReview: `it asks for powers the installed version didn't: its UI calls the sandbox route GET /ci/runs`,
+            needsReview: `it asks for powers the installed version didn't: ${STOREFRONT_ADDS.map((route) => `its UI calls the sandbox route ${route}`).join(`; `)}`,
         };
-        offers.set(offered.id, { update, addsRoutes: [`GET /ci/runs`] });
+        offers.set(offered.id, { update, addsRoutes: STOREFRONT_ADDS });
         offered.update = update;
     }
     const watched = rows.find((extension) => extension.id === `intentic.knowledge`) ?? rows.find((extension) => extension !== offered);

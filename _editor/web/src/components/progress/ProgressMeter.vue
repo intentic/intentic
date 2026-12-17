@@ -26,6 +26,7 @@ const t = useT();
 const share = computed(() => progressShare(progress));
 const words = computed(() => progressWords(progress));
 const figure = computed(() => progressFigure(progress));
+const inlineFigure = computed(() => compact && what !== undefined && share.value === undefined && figure.value !== undefined);
 const open = ref(false);
 </script>
 
@@ -34,17 +35,21 @@ const open = ref(false);
         <p v-if="what" class="flex items-start gap-1.5 text-xs text-content">
             <Icon name="spinner" spin class="size-3 shrink-0 text-info" aria-hidden="true" />
             <span>{{ what }}</span>
+            <!-- Compact with no bar to draw: the figure ends the sentence rather than standing alone on a row of its own. -->
+            <span v-if="inlineFigure" class="tabular-nums text-muted" aria-live="off">{{ figure }}</span>
         </p>
-        <div v-if="compact" class="flex items-center gap-2.5">
-            <Meter
-                v-if="share !== undefined"
-                :value="share"
-                :label="t(`common.waitProgress.estimate`)"
-                :valuetext="words.usual ?? words.elapsed"
-                class="min-w-0 flex-1"
-            />
-            <span v-if="figure" class="ml-auto shrink-0 text-2xs tabular-nums text-muted" aria-live="off">{{ figure }}</span>
-        </div>
+        <template v-if="compact">
+            <div v-if="!inlineFigure" class="flex items-center gap-2.5">
+                <Meter
+                    v-if="share !== undefined"
+                    :value="share"
+                    :label="t(`common.waitProgress.estimate`)"
+                    :valuetext="words.usual ?? words.elapsed"
+                    class="min-w-0 flex-1"
+                />
+                <span v-if="figure" class="ml-auto shrink-0 text-2xs tabular-nums text-muted" aria-live="off">{{ figure }}</span>
+            </div>
+        </template>
         <template v-else>
             <Meter v-if="share !== undefined" :value="share" :label="t(`common.waitProgress.estimate`)" :valuetext="words.usual ?? words.elapsed" />
             <p v-if="words.elapsed || words.usual" class="flex flex-wrap justify-between gap-x-3 text-2xs text-muted" aria-live="off">

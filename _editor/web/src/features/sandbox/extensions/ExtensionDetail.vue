@@ -12,13 +12,16 @@ import ProfileLayout, { type ProfileStat } from "./detail/ProfileLayout.vue";
 import { devLineOf } from "./extensionDev";
 import ExtensionSettingsForm from "./ExtensionSettingsForm.vue";
 import ExtensionSwitch from "./ExtensionSwitch.vue";
-import ExtensionUpdateOffer from "./ExtensionUpdateOffer.vue";
 import ExtensionUpdatePolicy from "./ExtensionUpdatePolicy.vue";
+import ExtensionUpdateAlerts from "./update/ExtensionUpdateAlerts.vue";
+import ExtensionUpdateButton from "./update/ExtensionUpdateButton.vue";
+import ExtensionUpdateOffer from "./update/ExtensionUpdateOffer.vue";
 import { useT } from "@intentic/ui/i18n";
 
 // One installed extension, opened where the Installed list stood. Its card says who it is with its switch beside the
 // name, since on and off is the verb for the whole of it, and answers at a glance whether it works, what it may reach,
-// how it updates, whether it fits this app and which build runs. What is wrong or waiting runs the full width under
+// how it updates, whether it fits this app and which build runs. A release on offer is part of that card, as Browse
+// draws an install: Update beside the switch, what it changes under the name. What is wrong runs the full width under
 // that. Below, what the reader sets (settings, update policy), what it may reach, publishing, and last, removing it, on
 // one side; where it shows up in the editor on the other, first on a narrow pane.
 
@@ -47,13 +50,10 @@ const devLine = computed(() => devLineOf(entry.extension));
 
 // The host's explanation in its own tone where it ranked one; anything it explained without ranking it is a fact.
 const detailTone = computed<NoticeTone>(() => (entry.state.variant === `danger` || entry.state.variant === `warning` ? entry.state.variant : `info`));
-// A registry advisory or an unhealthy update is the detail's source, and the update offer states both in full with what
+// A registry advisory or an unhealthy update is the detail's source, and the update alerts state both in full with what
 // to do about them; the plain sentence would only say it twice.
 const registryAlert = computed(() => installed.value && (entry.extension.advisory !== undefined || entry.extension.health?.state === `unhealthy`));
 const detailNotice = computed(() => (registryAlert.value ? undefined : entry.detail));
-
-// The update offer's own id, which its card reads and the header's update figure lands on.
-const updateAnchor = computed(() => `extension-update-${entry.extension.id}`);
 
 // Offered only where removal means something: a baked extension has no files here to delete, and an essential one is
 // the control surface for work that carries on regardless. Both refuse daemon-side too; this is what stops the button
@@ -132,7 +132,7 @@ const reach = computed<ProfileStat>(() => {
     return { id: `reach`, icon: `shield`, value: `${used} / ${count}`, label: t(`sandbox.extensionRow.reachUsed`), target: `extension-reach` };
 });
 
-// The release on offer where there is one; otherwise the standing answer for the next.
+// The standing answer for the next release. One on offer now is drawn in the card above the figures, so it is not said here too.
 const POLICY_WORDS = {
     notify: () => t(`sandbox.extensionUpdatePolicy.notify`),
     agent: () => t(`sandbox.extensionUpdatePolicy.agentPrepared`),
@@ -141,19 +141,6 @@ const POLICY_WORDS = {
 const updates = computed<ProfileStat[]>(() => {
     if (!installed.value) {
         return [];
-    }
-    const offer = entry.extension.update;
-    if (offer !== undefined) {
-        return [
-            {
-                id: `updates`,
-                icon: offer.securityFix ? `shield` : `arrow-circle-up`,
-                value: offer.version === undefined ? offer.ref.slice(0, 7) : `v${offer.version}`,
-                label: offer.securityFix ? t(`sandbox.extensionRow.securityUpdate`) : t(`sandbox.extensionRow.update`),
-                tone: offer.securityFix ? `danger` : `info`,
-                target: manage ? updateAnchor.value : undefined,
-            },
-        ];
     }
     const policy = entry.extension.updatePolicy?.updates ?? `notify`;
     return [
@@ -202,20 +189,20 @@ const stats = computed<ProfileStat[]>(() => {
         aside-leads
         @back="emit(`back`)"
     >
-        <template v-if="entry.state.badge || entry.extension.update !== undefined" #badge>
-            <StatusBadge v-if="entry.state.badge" size="xs" :dot="true" :variant="entry.state.variant" :label="entry.state.label" />
-            <StatusBadge
-                v-else-if="entry.extension.update !== undefined"
-                size="xs"
-                :variant="entry.extension.update.securityFix ? `danger` : `info`"
-                :label="entry.extension.update.securityFix ? t(`sandbox.extensionRow.securityUpdate`) : t(`sandbox.extensionRow.update`)"
-            />
+        <template v-if="entry.state.badge" #badge>
+            <StatusBadge size="xs" :dot="true" :variant="entry.state.variant" :label="entry.state.label" />
         </template>
         <template v-if="manage" #actions>
+            <ExtensionUpdateButton v-if="installed" :extension="entry.extension" />
             <ExtensionSwitch :extension="entry.extension" :pending="pending" @toggle="(enabled) => emit(`toggle`, entry.extension, enabled)" />
         </template>
 
-        <!-- What is wrong or waiting, each in its own tone; an ordinary extension has none of them. -->
+        <!-- The release on offer, under the name the Update beside it acts for. -->
+        <template v-if="manage && installed && entry.extension.update" #hero>
+            <ExtensionUpdateOffer :extension="entry.extension" />
+        </template>
+
+        <!-- What is wrong, each in its own tone; an ordinary extension has none of them. -->
         <template #alerts>
             <Notice v-if="detailNotice" :tone="detailTone" size="sm">{{ detailNotice }}</Notice>
             <!-- Where it runs from, and the way back; the checkout itself is never touched from here. -->
@@ -233,7 +220,7 @@ const stats = computed<ProfileStat[]>(() => {
                     </Button>
                 </template>
             </Notice>
-            <ExtensionUpdateOffer v-if="manage && installed" :extension="entry.extension" :anchor="updateAnchor" />
+            <ExtensionUpdateAlerts v-if="manage && installed" :extension="entry.extension" />
         </template>
 
         <div class="flex flex-col gap-6">

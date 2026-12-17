@@ -7,13 +7,16 @@ import { installsInFlight } from "./installsInFlight";
 // browser's host reload run on regardless.
 //   extensions/row/<id>                 the list's own verbs (the switch, back to pinned, approve, remove), said in the
 //                                       section's notice region
-//   extensions/drawer/<id>/update/<act> the drawer's offer: the staged preview, the apply, the revert
+//   extensions/drawer/<id>/update/<act> the drawer's offer: the apply, the revert
+//   extensions/preview/<id>             the offer's staged read of what Update would approve, made as the page opens:
+//                                       a read that holds nothing, so it is apart from the drawer's and blocks no verb
 //   extensions/drawer/<id>/policy/<act> the drawer's Updates section
 //   extensions/section/<act>            the section's own: reloading the host, checking for updates, creating one
 // Browse's installs are filed by listing name (installsInFlight.ts).
 
 export const ROWS = `extensions/row`;
 export const drawerScope = (id: string): string => `extensions/drawer/${id}`;
+export const previewKey = (id: string): string => `extensions/preview/${id}`;
 export const SECTION = `extensions/section`;
 
 /**

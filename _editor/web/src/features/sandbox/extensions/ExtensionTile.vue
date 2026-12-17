@@ -91,11 +91,11 @@ const updateMark = computed((): { ink: string; tip: Tip } | undefined => {
     return offer.securityFix
         ? {
               ink: `text-danger`,
-              tip: { title: t(`sandbox.extensionUpdateOffer.securityUpdateAvailable`), tone: `danger`, note: t(`sandbox.extensionRow.reviewUpdate`) },
+              tip: { title: t(`sandbox.extensionUpdateOffer.securityUpdateAvailable`), tone: `danger` },
           }
         : {
               ink: `text-info`,
-              tip: { title: t(`sandbox.extensionUpdateOffer.updateAvailable`), tone: `info`, note: t(`sandbox.extensionRow.reviewUpdate`) },
+              tip: { title: t(`sandbox.extensionUpdateOffer.updateAvailable`), tone: `info` },
           };
 });
 </script>

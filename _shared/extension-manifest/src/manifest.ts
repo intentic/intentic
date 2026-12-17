@@ -27,6 +27,13 @@ export const AGENT_RUNS_POWER = { key: "daemon:POST /agent", sentence: "starts a
 // The daemon routes said in sentences of their own, by power key (`PowerMeaning.sentences`).
 export const DAEMON_ROUTE_SENTENCES = { [AGENT_RUNS_POWER.key]: AGENT_RUNS_POWER.sentence } as const satisfies Readonly<Record<string, string>>;
 
+// The sentence each half's declared route is put to the owner in, `${value}` being the "<METHOD> <path>" entry. Exported
+// so a screen can read a route back out of the sentence (`routeOfPower`) and draw it as a route rather than as prose.
+export const ROUTE_POWER_SENTENCES = {
+    sandbox: "its UI calls the sandbox route ${value}",
+    daemon: "its backend calls the daemon route ${value}",
+} as const;
+
 const ManifestShape = z.object({
     // Declared so it survives the parse instead of being silently stripped; nothing at runtime reads it.
     $schema: z.string().optional().describe("The authoring schema, for editor completion and validation. Nothing at runtime reads it."),
@@ -75,7 +82,7 @@ const ManifestShape = z.object({
     permissions: z
         .object({
             sandbox: z
-                .array(permissionEntry().meta({ power: { key: "sandbox:${value}", sentence: "its UI calls the sandbox route ${value}" } }))
+                .array(permissionEntry().meta({ power: { key: "sandbox:${value}", sentence: ROUTE_POWER_SENTENCES.sandbox } }))
                 .optional()
                 .describe("Daemon routes your UI half may call. Your own backend namespace needs no entry: its backend is your own code."),
             daemon: z
@@ -83,7 +90,7 @@ const ManifestShape = z.object({
                     permissionEntry().meta({
                         power: {
                             key: "daemon:${value}",
-                            sentence: "its backend calls the daemon route ${value}",
+                            sentence: ROUTE_POWER_SENTENCES.daemon,
                             sentences: DAEMON_ROUTE_SENTENCES,
                         },
                     }),

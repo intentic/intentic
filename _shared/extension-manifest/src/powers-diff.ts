@@ -1,4 +1,4 @@
-import { DAEMON_ROUTE_SENTENCES, type ExtensionManifest, ExtensionManifestSchema } from "./manifest.js";
+import { DAEMON_ROUTE_SENTENCES, type ExtensionManifest, ExtensionManifestSchema, ROUTE_POWER_SENTENCES } from "./manifest.js";
 import { fillTemplate, walkMeaning } from "./meaning.js";
 
 // What an update asks for, mechanically. Each manifest folds to a set of POWERS, the consequential facts an owner
@@ -52,3 +52,25 @@ export const diffPowerMaps = (from: ReadonlyMap<string, string>, to: ReadonlyMap
 // dialog already renders.
 export const diffPowers = (before: ExtensionManifest | undefined, after: ExtensionManifest): PowersDiff =>
     diffPowerMaps(before === undefined ? new Map<string, string>() : powersOf(before), powersOf(after));
+
+// A route power read back out of its sentence, so a screen can draw the route ("GET", "/ci/runs") rather than the prose
+// around it. Undefined for every other power, the agent-runs one included: its sentence says what it spends instead.
+export interface PowerRoute {
+    readonly half: keyof typeof ROUTE_POWER_SENTENCES;
+    /** `GET`, `POST`…, or empty for an entry declared without one. */
+    readonly method: string;
+    readonly path: string;
+}
+
+export const routeOfPower = (sentence: string): PowerRoute | undefined => {
+    for (const half of ["sandbox", "daemon"] as const) {
+        const template = ROUTE_POWER_SENTENCES[half];
+        const lead = template.slice(0, template.indexOf("${value}"));
+        if (sentence.startsWith(lead)) {
+            const entry = sentence.slice(lead.length);
+            const space = entry.indexOf(" ");
+            return { half, method: space === -1 ? "" : entry.slice(0, space), path: space === -1 ? entry : entry.slice(space + 1) };
+        }
+    }
+    return undefined;
+};

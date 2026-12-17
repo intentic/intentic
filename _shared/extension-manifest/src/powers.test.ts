@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { manifestJsonSchema } from "./json-schema.js";
 import { AGENT_RUNS_POWER, ExtensionManifestSchema } from "./manifest.js";
-import { diffPowers, powerSentenceNow, powersOf } from "./powers-diff.js";
+import { diffPowers, powerSentenceNow, powersOf, routeOfPower } from "./powers-diff.js";
 
 // Every power the schema declares must COUNT: a manifest that sets the field folds to exactly one more power than the
 // same manifest without it, under the key and sentence below. The powers are the owner's approval (a workspace
@@ -347,4 +347,18 @@ describe("the agent-runs power", () => {
             "its backend calls the daemon route GET /secrets",
         );
     });
+});
+
+test("a route power reads back as its route, any other power as none", () => {
+    const powers = powersOf(
+        manifest({ permissions: { sandbox: ["GET /ci/runs"], daemon: ["DELETE /system/devices/*/stacks/*", "POST /agent"] } }),
+    );
+    expect(routeOfPower(powers.get("sandbox:GET /ci/runs") ?? "")).toEqual({ half: "sandbox", method: "GET", path: "/ci/runs" });
+    expect(routeOfPower(powers.get("daemon:DELETE /system/devices/*/stacks/*") ?? "")).toEqual({
+        half: "daemon",
+        method: "DELETE",
+        path: "/system/devices/*/stacks/*",
+    });
+    expect(routeOfPower(powers.get("daemon:POST /agent") ?? "")).toBeUndefined();
+    expect(routeOfPower("runs a UI bundle in your browser")).toBeUndefined();
 });
