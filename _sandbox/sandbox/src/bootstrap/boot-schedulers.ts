@@ -87,6 +87,7 @@ import { countLandsForRuns } from "../hosts/runs/run-builds.js";
 import { startLandedExtensions } from "../extensions/landed-extensions.js";
 import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
 import { continueAfterContextStops } from "../loops/context-continue.js";
+import { recordWhatTurnsLeftOpen } from "./left-open-wiring.js";
 
 // What a child's report reads off the daemon: the doors a wake goes through, the child's and parent's entries, how a
 // killed runtime reads, and where the child's work went.
@@ -446,6 +447,9 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     shutdown.push(services.events.subscribe("run.settled", (settled) => reportPeerMessageOutcome(services, settled)));
     // A turn that stopped on a large context with work open carries on fresh, or says it could (loops/context-continue.ts).
     shutdown.push(continueAfterContextStops(services));
+    // What a turn's closing says it left undone stays on its card until a later turn or a person settles it
+    // (conversations/left-open/left-open.ts).
+    shutdown.push(recordWhatTurnsLeftOpen(services));
     // An account coming back is news to a parent waiting with children failed or paused on it (capacity-reopened.ts).
     shutdown.push(
         onAccountReopened(

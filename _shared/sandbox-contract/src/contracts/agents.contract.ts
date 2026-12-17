@@ -3,7 +3,7 @@ import { procedure } from "../protocol/route-meta.js";
 import { AgentToolChildrenSchema, SessionTranscriptSchema } from "../events/transcript.js";
 import { AgentTranscriptSchema } from "../events/agent-transcript.js";
 import { AgentFamilyStoppedSchema, AgentStopFamilySchema } from "../schemas/agent-background.js";
-import { AgentAssignSchema, AgentAutoLandSchema, AgentNotifySchema, AgentBreakPolicySchema, AgentFileDiffQuerySchema, AgentIdSchema, AgentToolChildrenQuerySchema, AgentTranscriptQuerySchema, AgentIdsSchema, AgentLandSchema, AgentReactSchema, AgentRenameSchema, AgentStopAnswerSchema, AgentStopJobSchema, AgentStopWatchingSchema, AgentSubagentQuerySchema, AgentsArchivedSchema, AgentsMovedSchema, AgentsRemovedSchema, AgentSummarySchema, AgentUnsentSchema, LandResultSchema } from "../schemas/agents.js";
+import { AgentAssignSchema, AgentAutoLandSchema, AgentNotifySchema, AgentBreakPolicySchema, AgentFileDiffQuerySchema, AgentIdSchema, AgentToolChildrenQuerySchema, AgentTranscriptQuerySchema, AgentIdsSchema, AgentLandSchema, AgentReactSchema, AgentRenameSchema, AgentSetAsideLeftOpenSchema, AgentStopAnswerSchema, AgentStopJobSchema, AgentStopWatchingSchema, AgentSubagentQuerySchema, AgentsArchivedSchema, AgentsMovedSchema, AgentsRemovedSchema, AgentSummarySchema, AgentUnsentSchema, LandResultSchema } from "../schemas/agents.js";
 import { AgentSearchQuerySchema, AgentSearchResultSchema } from "../schemas/agent-search.js";
 import { AgentsAttentionSchema, AgentsListSchema, HomeConversationSchema } from "../schemas/agents-list.js";
 import { AgentChangesSchema, AgentConflictsSchema, AgentIgnoredSchema, AgentScratchSchema, AgentHistorySchema } from "../schemas/git/git.js";
@@ -210,6 +210,19 @@ export const agentsContract = {
         })
         .meta({ floor: "collaborator" })
         .input(AgentBreakPolicySchema)
+        .output(AgentSummarySchema),
+    // A person's answer to what a turn's closing said it left undone (AgentSummary.leftOpen): carrying an item on is a
+    // message like any other, so this is only the other answer.
+    setAsideLeftOpen: procedure
+        .route({
+            method: "POST",
+            path: "/agents/{id}/left-open/set-aside",
+            summary: "Set aside what a conversation's last turn left open",
+            description:
+                "Takes the named items (every item when none is named) off what the conversation's last turn said it left undone, so the card files as finished once none is left. A later turn whose closing names one again brings it back.",
+        })
+        .meta({ floor: "collaborator" })
+        .input(AgentSetAsideLeftOpenSchema)
         .output(AgentSummarySchema),
     // Legal for a workspace conversation too, and mid-turn: it is read as each turn is planned, so it holds from the next.
     proceed: procedure

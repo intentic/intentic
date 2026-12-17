@@ -475,6 +475,8 @@
             "permission": "Autorisation",
             "question": "Question",
             "readyToLand": "Prêt à intégrer",
+            "leftOpen": "En suspens",
+            "seeWhatIsLeft": "Ce qui reste",
             "needsYou": "Vous attend",
             "seeWhatItNeeds": "Ce qu'il lui faut",
             "releaseNeeded": "Libération nécessaire",
@@ -4093,6 +4095,14 @@
             "explain": "Ils continuent après la fin du tour. Celui que le chat attend le réveille à sa fin ; un serveur laissé en marche pour toi ne réveille rien.",
             "running": "{count} tâche en cours | {count} tâches en cours",
             "title": "En arrière-plan"
+        },
+        "chatLeftOpen": {
+            "title": "En suspens",
+            "carryOn": "Continuer",
+            "carryOnAll": "Continuer",
+            "setAside": "Pas utile",
+            "setAsideAll": "Rien de tout ça",
+            "carryOnWith": "Continue avec ce que tu as laissé en suspens :\n{items}"
         },
         "chatLeftRunning": {
             "atPrompt": "En attente d’une saisie depuis {elapsed} · {program}",
@@ -12008,6 +12018,10 @@
             "handoffSummary": {
                 "label": "Résumés de passation",
                 "blurb": "Le résumé avec lequel une nouvelle session démarre quand vous choisissez de résumer une longue conversation qui a atteint une limite d'utilisation, au lieu de tout relire."
+            },
+            "leftOpen": {
+                "label": "Travail laissé ouvert",
+                "blurb": "Lit ce qu'une réponse terminée dit avoir laissé en suspens et garde le travail et les décisions, pas les vérifications omises."
             },
             "spokenReply": {
                 "label": "Réponses vocales",

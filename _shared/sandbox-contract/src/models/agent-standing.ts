@@ -213,6 +213,8 @@ export const blocked = (agent: AgentStanding): boolean =>
     // A need outlives its turn (docs/architecture/needs.md): a conversation still running carries on beside it and
     // stays in Active, one that stopped is waiting on nothing but the answer.
     (agent.attention.need === true && agent.status !== "running") ||
+    // Work its last turn said it left undone: Finished would tell a reader who skimmed the reply that it was done.
+    (agent.attention.leftOpen === true && agent.status !== "running") ||
     landBroken(agent) ||
     heldByPrompt(agent) ||
     deadEnd(agent);

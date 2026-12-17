@@ -37,6 +37,15 @@ describe("laneOf", () => {
         expect(agentStatusMeta(`landing`).label).toBe(`Landing…`);
     });
 
+    // (2026-12-17) A turn whose closing said it left work undone: Finished would tell a reader who skimmed the reply that it
+    // was done. Its own running turn is the one working on it, so it is Active then, as a need is.
+    it("keeps a card whose last turn left work open out of Finished, until a turn takes it up", () => {
+        expect(laneOf({ status: `idle`, attention: { ...none, leftOpen: true } })).toBe(`attention`);
+        expect(laneOf({ status: `ready`, attention: { ...none, leftOpen: true } })).toBe(`attention`);
+        expect(laneOf({ status: `running`, attention: { ...none, leftOpen: true } })).toBe(`active`);
+        expect(attentionReason({ status: `idle`, attention: { ...none, leftOpen: true } })).toBe(`Left open`);
+    });
+
     it("routes pending plan/question/conflict and errors to attention", () => {
         expect(laneOf({ status: `running`, attention: { ...none, plan: true } })).toBe(`attention`);
         expect(laneOf({ status: `running`, attention: { ...none, question: true } })).toBe(`attention`);
@@ -285,7 +294,7 @@ describe("unfinishedMark", () => {
 // Every way a card can be parked on a person must say so in words: `permission` had a verb in one ranked list and no
 // chip word in the other, so it fell back to a bare glyph.
 describe("attentionReason · every park names itself", () => {
-    const FLAGS = [`plan`, `question`, `permission`, `service`, `capability`, `conflict`] as const;
+    const FLAGS = [`plan`, `question`, `permission`, `service`, `capability`, `conflict`, `leftOpen`] as const;
 
     // The reported bug, pinned as itself: not "some chip appears" but the word, since the complaint was that a glyph is
     // not one.

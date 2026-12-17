@@ -46,6 +46,9 @@ const attentionWords = () =>
         // Verb names the report, not the fix: the fix is its own button one line above the drill-in (AgentCard). Two
         // controls both promising to resolve the conflict, only one of which does, is worse than one of each.
         conflict: { chip: t(`agents.agentStatus.landConflict`), verb: t(`agents.agentStatus.seeWhatBlocked`) },
+        // Its last turn said it left work undone (AgentSummary.leftOpen): ranked last, since nothing waits mid-turn, but a
+        // chip all the same, so a card a skimmed reply would have filed as finished says it is not.
+        leftOpen: { chip: t(`agents.agentStatus.leftOpen`), verb: t(`agents.agentStatus.seeWhatIsLeft`) },
     }) as const satisfies Record<keyof AgentAttention, { chip: string; verb: string }>;
 
 // The rank for both readings. Spelled out rather than read off the table above, which is a function now: calling it
@@ -58,6 +61,7 @@ const ATTENTION_RANK = [
     `question`,
     `permission`,
     `conflict`,
+    `leftOpen`,
 ] as const satisfies readonly (keyof AgentAttention)[];
 
 // The flag this card leads with, read once so the chip and verb are always about the same park. Raised flags are

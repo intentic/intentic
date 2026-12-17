@@ -18,6 +18,7 @@ import { StrandedCloneSchema } from "./stranded-clone.js";
 import { EMOJI_MAX_LENGTH, isSingleEmoji } from "../text/emoji.js";
 import { ProgramAskSchema } from "../events/requests.js";
 import { ReviewTallySchema, TurnProofSchema } from "./work-assurance.js";
+import { LeftOpenSchema } from "./left-open.js";
 import { AgentReactionSchema, NotifyChoiceSchema, ParticipantSchema, SessionOwnerSchema } from "./agent-people.js";
 import { SEAL_VIEW_DESCRIPTION, SealViewSchema } from "./seal.js";
 import { LandConflictReasonSchema } from "./agent-land.js";
@@ -110,6 +111,12 @@ export const AgentAttentionSchema = z.object({
         .boolean()
         .optional()
         .describe("It asked a person for something it still needs: a connection, a secret, wider reach, a tool. Absent from a daemon older than needs."),
+    // Read off the closing words of its last turn (LeftOpenSchema), so a turn that says it left work undone does not
+    // file as finished under a reader who skimmed the reply.
+    leftOpen: z
+        .boolean()
+        .optional()
+        .describe("Its last turn said it left work undone, or a decision to a person, and nobody has carried it on or set it aside. Absent from a daemon older than it."),
 });
 export type AgentAttention = z.infer<typeof AgentAttentionSchema>;
 // What the last turn left open, measured at the moment it ended, unlike AgentAttentionSchema's live parked waits.
@@ -140,6 +147,8 @@ export const UnfinishedWorkSchema = z.object({
 export type UnfinishedWork = z.infer<typeof UnfinishedWorkSchema>;
 // What has looked at a conversation's work (its last turn's own checks, its latest code review): work-assurance.ts.
 export * from "./work-assurance.js";
+// What a turn's closing said it left undone: left-open.ts.
+export * from "./left-open.js";
 // How many entries each of a reach's lists carries; past it, the list's `…More` count says how many were left out.
 export const TURN_REACH_LIST_MAX = 10;
 // Where the last turn's work went when it went somewhere other than its own branch, read off what the turn touched and
@@ -622,6 +631,11 @@ export const AgentSummarySchema = z.object({
     // and waiting.
     unfinished: UnfinishedWorkSchema.optional().describe(
         "What its last turn left open: steps it never completed. Absent for a turn that finished what it started.",
+    ),
+    // Kept until a later turn's closing says otherwise or a person sets it aside; on archived cards too, so it outlives
+    // the board.
+    leftOpen: LeftOpenSchema.optional().describe(
+        "What its last turn's closing words said it left undone, sorted. Absent when it said nothing was, or once each item was carried on or set aside.",
     ),
     // Written by the turn's own settle from its tool calls; nothing is asked of the model to earn or clear it.
     proof: TurnProofSchema.optional().describe(

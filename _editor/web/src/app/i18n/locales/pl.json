@@ -472,6 +472,8 @@
             "permission": "Uprawnienie",
             "question": "Pytanie",
             "readyToLand": "Gotowe do scalenia",
+            "leftOpen": "Niedokończone",
+            "seeWhatIsLeft": "Co zostało",
             "needsYou": "Potrzebuje Cię",
             "seeWhatItNeeds": "Czego potrzebuje",
             "releaseNeeded": "Potrzebne zwolnienie",
@@ -4093,6 +4095,14 @@
             "explain": "Działają dalej po zakończeniu tury. Zadanie, na które czat czeka, budzi go, gdy się zakończy; serwer zostawiony dla ciebie niczego nie budzi.",
             "running": "{count} zadanie w toku | {count} zadania w toku | {count} zadań w toku",
             "title": "W tle"
+        },
+        "chatLeftOpen": {
+            "title": "Niedokończone",
+            "carryOn": "Kontynuuj",
+            "carryOnAll": "Kontynuuj",
+            "setAside": "Niepotrzebne",
+            "setAsideAll": "Nic z tego",
+            "carryOnWith": "Dokończ to, co zostało otwarte:\n{items}"
         },
         "chatLeftRunning": {
             "atPrompt": "Czeka na odpowiedź od {elapsed} · {program}",
@@ -11284,6 +11294,10 @@
             "handoffSummary": {
                 "label": "Streszczenia przekazania",
                 "blurb": "Streszczenie, którym otwiera się nowa sesja, gdy zdecydujesz się streścić długą rozmowę, która wyczerpała limit, zamiast odczytywać ją całą od nowa."
+            },
+            "leftOpen": {
+                "label": "Pozostawiona praca",
+                "blurb": "Czyta, co zakończona odpowiedź zostawiła niezrobione, i zostawia pracę oraz decyzje, a nie pominięte sprawdzenia."
             },
             "spokenReply": {
                 "label": "Odpowiedzi głosowe",

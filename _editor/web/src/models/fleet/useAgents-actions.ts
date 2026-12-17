@@ -1,4 +1,4 @@
-import type { AgentStopAnswer, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentStopAnswer, AgentSummary, LeftOpen } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { standingFrom, unregistered } from "../agent-status/agentStatus-standing";
 import { useChat } from "../conversations/run/useChat";
@@ -52,6 +52,16 @@ export const setBreakPolicy = (id: string, ending: TurnBreak, policy: TurnBreakP
 // stopping for a go-ahead; read as each turn is planned, so it holds from the next one.
 export const setProceed = (id: string, proceed: boolean | null): Promise<void> =>
     optimistic(id, { proceedWithoutAsking: proceed ?? undefined }, () => sandboxRpc.agents.proceed({ id, proceed }));
+
+// Sets aside what a turn's closing said it left undone (AgentSummary.leftOpen): the named items, or all of them. Drawn
+// without them at once; the daemon's answer brings the card's lane with it. `at` is the sandbox the chat is in (useSandboxScope).
+export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly string[] | undefined, at: string | undefined): Promise<void> => {
+    const kept = items === undefined ? [] : held.items.filter((item) => !items.includes(item.id));
+    const [first, ...rest] = kept;
+    return optimistic(id, { leftOpen: first === undefined ? undefined : { ...held, items: [first, ...rest] } }, () =>
+        sandboxRpc.agents.setAsideLeftOpen(items === undefined ? { id } : { id, items: [...items] }, { context: { at } }),
+    );
+};
 
 // Puts the auto-approve mark on, or takes it off, several conversations in one write (sandbox-contract
 // schemas/auto-approve.ts): from then on their permission cards, and their subagents', settle as allowed without asking.

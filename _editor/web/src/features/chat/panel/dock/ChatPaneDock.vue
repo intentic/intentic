@@ -1,6 +1,7 @@
 <!-- One chat pane's dock over its composer, in its order: what the work needs next, the turn's way on (the slot), what it left running, and what the agent waits on the reader for. -->
 <script setup lang="ts">
 import ChatLeftRunning from "../jobs/ChatLeftRunning.vue";
+import ChatLeftOpen from "../leftOpen/ChatLeftOpen.vue";
 import ChatWaitingBar from "../pane/ChatWaitingBar.vue";
 import ChatDock from "./ChatDock.vue";
 import ChatPaneLines from "./ChatPaneLines.vue";
@@ -19,6 +20,8 @@ const emit = defineEmits<{ approve: []; keepPlanning: [] }>();
 <template>
     <ChatDock>
         <ChatPaneLines />
+        <!-- What the last turn said it left undone: the work's next step, above the way on from a stopped turn. -->
+        <ChatLeftOpen v-if="!quick && canDrive" />
         <slot />
         <ChatLeftRunning v-if="!quick" />
         <ChatWaitingBar v-if="!quick" :can-drive="canDrive" @approve="emit(`approve`)" @keep-planning="emit(`keepPlanning`)" />

@@ -77,6 +77,17 @@ export const agentsDoors = {
     // As the registry does: `null` clears the conversation's own answer back to the sandbox's.
     autoLand: ({ id, autoLand }) =>
         agentAnswer(amendAgent(id, ({ autoLand: _held, ...card }) => (autoLand === null ? card : { ...card, autoLand }))),
+    // As the registry does: the named items off what the last turn left open (all when none is named), and the card out
+    // of Attention once none is left.
+    setAsideLeftOpen: ({ id, items }) =>
+        agentAnswer(
+            amendAgent(id, ({ leftOpen: held, ...card }) => {
+                const [first, ...rest] = items === undefined ? [] : (held?.items ?? []).filter((item) => !items.includes(item.id));
+                return first === undefined
+                    ? { ...card, attention: { ...card.attention, leftOpen: false } }
+                    : { ...card, leftOpen: { at: held?.at ?? Date.now(), run: held?.run ?? ``, items: [first, ...rest] } };
+            }),
+        ),
     // As the daemon does: the mark on, or off, each card named, worn as its own (a subagent following its parent's is the
     // real registry's to draw).
     autoApprove: ({ ids, on }) => ({

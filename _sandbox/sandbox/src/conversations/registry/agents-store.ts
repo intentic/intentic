@@ -21,6 +21,7 @@ import {
     TurnProofSchema,
     TurnReachSchema,
     UnfinishedWorkSchema,
+    LeftOpenSchema,
 } from "@intentic/sandbox-contract/schemas/agents";
 import { LandingDeliverySchema } from "@intentic/sandbox-contract/schemas/project-delivery";
 import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -295,6 +296,10 @@ export const PersistedAgentSchema = z.object({
     ending: EndingSchema,
     // What the last turn left open, written by the finish that measured it, never cleared for silence.
     unfinished: UnfinishedWorkSchema.optional(),
+    // What a turn's closing words said it left undone, sorted (conversations/left-open/): written as each turn settles,
+    // replaced by the next one's reading and taken down item by item as a person sets them aside. Added 2026-12-17,
+    // optional: a row from before it has never had its closing read.
+    leftOpen: LeftOpenSchema.optional(),
     // What the last turn that touched code showed of its work, read off its tool calls; a turn that touched none leaves
     // it standing, since the work on the branch has not moved.
     proof: TurnProofSchema.optional(),

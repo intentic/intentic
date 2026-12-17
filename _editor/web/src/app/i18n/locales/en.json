@@ -475,6 +475,8 @@
             "permission": "Permission",
             "question": "Question",
             "readyToLand": "Ready to land",
+            "leftOpen": "Left open",
+            "seeWhatIsLeft": "What's left",
             "needsYou": "Needs you",
             "seeWhatItNeeds": "What it needs",
             "releaseNeeded": "Release needed",
@@ -4093,6 +4095,14 @@
             "explain": "These keep going after the turn ends. One the chat waits on wakes it when it exits; a server left running for you wakes nothing.",
             "running": "{count} job running | {count} jobs running",
             "title": "Running in the background"
+        },
+        "chatLeftOpen": {
+            "title": "Left open",
+            "carryOn": "Carry on",
+            "carryOnAll": "Carry on",
+            "setAside": "Not needed",
+            "setAsideAll": "None needed",
+            "carryOnWith": "Carry on with what you left open:\n{items}"
         },
         "chatLeftRunning": {
             "atPrompt": "Waiting for input for {elapsed} · {program}",
@@ -12008,6 +12018,10 @@
             "handoffSummary": {
                 "label": "Hand-off summaries",
                 "blurb": "The summary a fresh session opens with when you choose to summarise a long conversation that hit a usage limit, instead of re-reading it all."
+            },
+            "leftOpen": {
+                "label": "Left-open work",
+                "blurb": "Reads what a finished reply says it left undone and keeps the work and decisions, not the checks it skipped."
             },
             "spokenReply": {
                 "label": "Spoken replies",

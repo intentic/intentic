@@ -475,6 +475,8 @@
             "permission": "Berechtigung",
             "question": "Frage",
             "readyToLand": "Bereit zum Landen",
+            "leftOpen": "Offen",
+            "seeWhatIsLeft": "Was offen ist",
             "needsYou": "Braucht Sie",
             "seeWhatItNeeds": "Was er braucht",
             "releaseNeeded": "Freigabe nötig",
@@ -4093,6 +4095,14 @@
             "explain": "Diese laufen nach dem Ende des Durchgangs weiter. Einer, auf den der Chat wartet, weckt ihn, wenn er endet; ein für dich laufen gelassener Server weckt nichts.",
             "running": "{count} Job läuft | {count} Jobs laufen",
             "title": "Läuft im Hintergrund"
+        },
+        "chatLeftOpen": {
+            "title": "Offen gelassen",
+            "carryOn": "Weitermachen",
+            "carryOnAll": "Weitermachen",
+            "setAside": "Nicht nötig",
+            "setAsideAll": "Nichts davon",
+            "carryOnWith": "Mach weiter mit dem, was offen geblieben ist:\n{items}"
         },
         "chatLeftRunning": {
             "atPrompt": "Wartet seit {elapsed} auf Eingabe · {program}",
@@ -12008,6 +12018,10 @@
             "handoffSummary": {
                 "label": "Übergabezusammenfassungen",
                 "blurb": "Die Zusammenfassung zum Start einer neuen Sitzung, wenn Sie eine lange Unterhaltung nach Erreichen eines Nutzungslimits zusammenfassen lassen, statt alles erneut zu lesen."
+            },
+            "leftOpen": {
+                "label": "Offen gelassene Arbeit",
+                "blurb": "Liest, was eine fertige Antwort als nicht erledigt nennt, und behält Arbeit und Entscheidungen, nicht übersprungene Prüfungen."
             },
             "spokenReply": {
                 "label": "Gesprochene Antworten",

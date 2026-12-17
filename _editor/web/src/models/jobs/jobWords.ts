@@ -31,6 +31,7 @@ const LABELS = {
     "extension-review": () => t(`sandbox.modelRoles.extensionReview.label`),
     "loop-iteration": () => t(`sandbox.modelRoles.loopIteration.label`),
     "spoken-reply": () => t(`sandbox.modelRoles.spokenReply.label`),
+    "left-open": () => t(`sandbox.modelRoles.leftOpen.label`),
 } satisfies Readonly<Record<TranslatedRole, () => string>>;
 
 const BLURBS = {
@@ -53,6 +54,7 @@ const BLURBS = {
     "extension-review": () => t(`sandbox.modelRoles.extensionReview.blurb`),
     "loop-iteration": () => t(`sandbox.modelRoles.loopIteration.blurb`),
     "spoken-reply": () => t(`sandbox.modelRoles.spokenReply.blurb`),
+    "left-open": () => t(`sandbox.modelRoles.leftOpen.blurb`),
 } satisfies Readonly<Record<TranslatedRole, () => string>>;
 
 // The English each translation is of, by id.

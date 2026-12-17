@@ -59,6 +59,8 @@ const rosterOptionsOf = (c: Context<AppEnv>): RosterOptions => {
         repo: repo === "" ? undefined : repo,
         owner: owner === "" ? undefined : owner,
         unlandedBefore: unlanded === undefined ? undefined : unlandedBefore(unlanded, Date.now()),
+        // `?leftOpen`: only conversations whose last turn said it left work undone (conversations/left-open/).
+        leftOpen: flagQuery(c, "leftOpen") === true ? true : undefined,
     });
 };
 

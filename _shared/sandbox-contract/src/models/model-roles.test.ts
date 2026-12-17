@@ -36,8 +36,8 @@ describe(`jobs extensions declare`, () => {
         const moved: readonly string[] = EXTENSION_ROLES_BEFORE_CONTRIBUTIONS.map((role) => role.id);
         expect(moved).toEqual([`pipeline-fix`, `deployment-fix`, `maintenance-chore`, `refactor-run`, `documentation-run`, `acceptance-run`]);
         expect(CORE_MODEL_ROLES.filter((role) => moved.includes(role.id))).toEqual([]);
-        // The sandbox's own jobs added since stand outside the frozen list: `image` (2026-12-14).
-        const since: ReadonlySet<string> = new Set([`image`]);
+        // The sandbox's own jobs added since stand outside the frozen list: `image` (2026-12-14), `left-open` (2026-12-17).
+        const since: ReadonlySet<string> = new Set([`image`, `left-open`]);
         const core = CORE_MODEL_ROLES.map((role) => role.id).filter((id) => !since.has(id));
         expect(ROLES_BEFORE_CONTRIBUTIONS.map((role) => role.id).toSorted()).toEqual([...core, ...moved].toSorted());
         expect(ROLES_BEFORE_CONTRIBUTIONS.slice(8, 11).map((role) => role.id)).toEqual([`pipeline-fix`, `deployment-fix`, `workflow-fix`]);

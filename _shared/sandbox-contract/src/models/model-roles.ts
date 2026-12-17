@@ -87,6 +87,16 @@ export const CORE_MODEL_ROLES = [
         setup: "low",
     },
     {
+        // Reads a finished turn's closing words, only once they speak of something not done, and sorts that into work,
+        // a decision for a person and a rollout, dropping checks it merely did not run (conversations/left-open/).
+        id: "left-open",
+        label: "Left-open work",
+        blurb: "Reads what a finished reply says it left undone and keeps the work and decisions, not the checks it skipped.",
+        kind: "helper",
+        icon: "list-check",
+        setup: "low",
+    },
+    {
         // One reading answering both halves of "what does this chat open on": an offered `provider:model` line with an
         // effort and an account, and a role id, each a classification over a fixed list rather than free text. The
         // id predates the role half and stays as it is, since it is what a settings file already carries.

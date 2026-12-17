@@ -49,6 +49,7 @@ import { cardStopRoutes } from "./card-stops.routes.js";
 import { createAgentQueuedFixes, queuedFixRoutes } from "./land/settle/queued-fixes.routes.js";
 
 import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js";
+import { setAside } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
 // The card as a press left it, for the press to answer with; missing only once the conversation was deleted meanwhile.
@@ -289,6 +290,12 @@ export const createAgentsRoutes = (services: Services) => {
                 throw new ORPCError("NOT_FOUND", { message: "unknown agent, or an answer that ending cannot take" });
             }
             return framed(context, summary);
+        }),
+        // Legal on any conversation the reader may answer for, archived ones too: what a turn left open outlives the board.
+        setAsideLeftOpen: i.setAsideLeftOpen.handler(async ({ input, context }) => {
+            const entry = entryFor(input.id, context);
+            await services.agents.amendLeftOpen(entry.id, (held) => setAside(held, input.items));
+            return framed(context, summaryAfter(services, entry.id));
         }),
         // Legal on any conversation, mid-turn too: it is read as each turn is planned (agent/run/decide/proceed.ts).
         proceed: i.proceed.handler(async ({ input, context }) => {

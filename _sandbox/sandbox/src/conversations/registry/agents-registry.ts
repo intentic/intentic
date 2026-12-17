@@ -1,6 +1,6 @@
 import { inheritedSeal } from "../seal/seal-birth.js";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
-import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type LeftOpen, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import { joinedEntry, notifiedEntry, type Person, personAsking } from "../people/participation.js";
 import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -43,7 +43,7 @@ import type { LandStanding, LandStandings } from "../land/standing.js";
 import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange } from "../land/standing-probe.js";
 import { subagentCountsOf } from "../actor/subagent-roster.js";
 import { sanitizeTitle, withHomeTitle, automaticMayWrite, openingTitle } from "./naming/title-policy.js";
-import { postures, reportedUnfinished, queueClause, describedBy, spentBy, liveReadings } from "./projection/agent-summary.js";
+import { postures, reportedOpenWork, leftOpenFlag, queueClause, describedBy, spentBy, liveReadings } from "./projection/agent-summary.js";
 
 // The persisted half of the fleet: the in-memory entry list (loaded once, written through on persisted mutations), the
 // AgentSummary each card is projected as, and the roster's subscribers. Every card-visible change broadcasts the full
@@ -414,6 +414,10 @@ export interface AgentsRegistry {
     readonly assign: (id: string, to: { email: string; name?: string }, at: number) => Promise<AgentSummary | undefined>;
     // Rewrites one conversation's seal (conversations/seal/): absent makes it shared. Its own writers decide who may.
     readonly setSeal: (id: string, seal: Seal | undefined) => Promise<AgentSummary | undefined>;
+    // Rewrites what its last turn's closing said it left undone (conversations/left-open/): `change` answers the list from
+    // the one held, undefined to clear it, the held one itself to write nothing. Leaves `updatedAt` alone: reading a
+    // closing, or a person setting an item aside, is not the conversation doing something.
+    readonly amendLeftOpen: (id: string, change: (held: LeftOpen | undefined) => LeftOpen | undefined) => Promise<AgentSummary | undefined>;
     // Takes a conversation off the runner it was placed on, for one whose turn could not start there (offRunner).
     readonly placeHere: (id: string) => Promise<AgentSummary | undefined>;
     // Adds or takes back one person's mark. `on` is the intent, not a flip, so a retried request settles where the
@@ -525,6 +529,16 @@ const landFailureOnCard = ({ reason, code, at }: NonNullable<Landing["failure"]>
     ...opt("code", code),
     at,
 });
+
+// The entry with what its last turn left open replaced by `next`, or taken off; undefined when `next` is what it holds.
+const withLeftOpen = ({ leftOpen: held, ...rest }: PersistedAgent, next: LeftOpen | undefined): PersistedAgent | undefined =>
+    next === held ? undefined : next === undefined ? rest : { ...rest, leftOpen: next };
+
+// The entry with a land asked for by `by`, who joins the conversation by asking.
+const landAsked = (entry: PersistedAgent, by: { email: string; name?: string }, at: number): PersistedAgent => {
+    const asked = { ...entry, social: { ...entry.social, landRequested: { email: by.email, ...opt("name", by.name), at } } };
+    return joinedEntry(asked, by, "land", at) ?? asked;
+};
 
 // One override of a sandbox-wide default set, or cleared with null: absent is the only state that means inherit, so a
 // conversation never holds a frozen copy of a default it has quietly stopped following. The others carry through.
@@ -964,11 +978,12 @@ export const createFleet = (
                 conflict: status === "conflict",
                 // Stands while the turn is idle too: a need outlives the turn that raised it.
                 ...((state?.needs.length ?? 0) > 0 ? { need: true } : {}),
+                ...leftOpenFlag(entry, state),
             },
             // The oldest permission beside the flag, so the card can answer it where it is drawn.
             ...opt("permissionAsk", permissionAskOf(state)),
             ...describedBy(entry),
-            ...reportedUnfinished(entry, state),
+            ...reportedOpenWork(entry, state),
             ...opt("proof", entry.proof),
             ...opt("review", entry.review),
             ...opt("reach", entry.reach),
@@ -1192,11 +1207,7 @@ export const createFleet = (
             }
             return moving.length;
         },
-        requestLand: (id, by, at) =>
-            amend(id, (entry) => {
-                const asked = { ...entry, social: { ...entry.social, landRequested: { email: by.email, ...opt("name", by.name), at } } };
-                return joinedEntry(asked, by, "land", at) ?? asked;
-            }),
+        requestLand: (id, by, at) => amend(id, (entry) => landAsked(entry, by, at)),
         join: (id, person, via, at) => amendIf(id, (entry) => joinedEntry(entry, person, via, at)),
         setNotify: (id, email, level, at) => amendIf(id, (entry) => notifiedEntry(entry, email, level, at)),
         assign: (id, to, at) =>
@@ -1204,6 +1215,7 @@ export const createFleet = (
         placeHere: (id) => amendIf(id, offRunner),
         setSeal: (id, seal) =>
             amend(id, ({ seal: _held, ...entry }) => (seal === undefined ? entry : { ...entry, seal })),
+        amendLeftOpen: (id, change) => amendIf(id, (entry) => withLeftOpen(entry, change(entry.leftOpen))),
         react: async (id, emoji, by, on, at) => {
             const entry = entryOf(id);
             if (entry === undefined) {

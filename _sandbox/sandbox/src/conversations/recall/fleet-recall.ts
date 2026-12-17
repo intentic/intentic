@@ -142,6 +142,8 @@ export interface FleetRow {
     readonly drift?: FleetDriftRow;
     // On `--touching`: the paths under the one asked about it has changed and not landed, the first few, and how many.
     readonly touching?: { readonly paths: readonly string[]; readonly count: number };
+    // What its last turn's closing said it left undone and nobody has carried on or set aside (conversations/left-open/).
+    readonly leftOpen?: readonly string[];
 }
 
 const rowOf = (deps: FleetRecallDeps, entry: PersistedAgent, snippet?: FoundLine, touching?: readonly string[]): FleetRow => ({
@@ -163,6 +165,7 @@ const rowOf = (deps: FleetRecallDeps, entry: PersistedAgent, snippet?: FoundLine
         snippet,
         drift: fleetDriftRow(entry),
         touching: touching === undefined ? undefined : { paths: touching.slice(0, TOUCHING_SHOWN), count: touching.length },
+        leftOpen: entry.leftOpen?.items.map((item) => (item.kind === undefined ? item.text : `${item.kind}: ${item.text}`)),
     }),
 });
 
@@ -178,6 +181,8 @@ export interface RosterOptions {
     readonly touching?: string;
     // Only conversations stopped with work never landed, idle since before this instant (fleet-left-off.ts).
     readonly unlandedBefore?: number;
+    // Only conversations whose last turn said it left work undone that nobody has carried on or set aside.
+    readonly leftOpen?: boolean;
 }
 
 const ROSTER_LIMIT = 30;
@@ -194,6 +199,7 @@ const scopedEntries = (deps: FleetRecallDeps, options: RosterOptions): Persisted
                 (options.all === true || entry.archivedAt === undefined) &&
                 (options.repo === undefined || reposOf(entry).some((repo) => repo.repo === options.repo)) &&
                 (options.unlandedBefore === undefined || stoppedUnlanded(deps, entry, options.unlandedBefore)) &&
+                (options.leftOpen !== true || entry.leftOpen !== undefined) &&
                 ownedBy(entry, options.owner),
         )
         .sort((left, right) => right.updatedAt - left.updatedAt);

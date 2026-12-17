@@ -1,4 +1,4 @@
-import type { AgentChecklist, AgentReaction, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { type AgentAttention, type AgentChecklist, type AgentReaction, type AgentSummary, leftOpenCalls } from "@intentic/sandbox-contract/schemas/agents";
 import { keepWarmCap } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { opt } from "../../../opt.js";
 import { sealHeld } from "../../../auth/seal-scope.js";
@@ -89,10 +89,15 @@ const groupedReactions = (reactions: Social["reactions"]): AgentReaction[] | und
     return [...chips.values()];
 };
 
-// What the entry says the last turn left open, except while a turn is running, where it would be noise on a card
-// already working through that very list.
-export const reportedUnfinished = (entry: PersistedAgent, state: ConversationState | undefined): Partial<Pick<AgentSummary, "unfinished">> =>
-    state?.phase.kind === "running" ? {} : opt("unfinished", entry.unfinished);
+// What the entry says the last turn left open, its checklist and what its closing named (conversations/left-open/),
+// except while a turn is running, where it would be noise on a card already working through that very list.
+export const reportedOpenWork = (entry: PersistedAgent, state: ConversationState | undefined): Partial<Pick<AgentSummary, "unfinished" | "leftOpen">> =>
+    state?.phase.kind === "running" ? {} : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", entry.leftOpen) };
+
+// The Attention flag for what the closing left open that waits on work or a person, a rollout alone not; not while a
+// turn runs, for the same reason.
+export const leftOpenFlag = (entry: PersistedAgent, state: ConversationState | undefined): Pick<AgentAttention, "leftOpen"> =>
+    state?.phase.kind !== "running" && leftOpenCalls(entry.leftOpen) ? { leftOpen: true } : {};
 
 // Written onto the entry at every change, so a conversation no actor has heard of since a restart shows it too.
 export const queueClause = ({ queue }: PersistedAgent): Pick<AgentSummary, "queue"> => (queue === undefined ? {} : { queue: queueView(queue) });

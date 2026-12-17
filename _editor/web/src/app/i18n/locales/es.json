@@ -475,6 +475,8 @@
             "permission": "Permiso",
             "question": "Pregunta",
             "readyToLand": "Listo para integrar",
+            "leftOpen": "Pendiente",
+            "seeWhatIsLeft": "Qué queda",
             "needsYou": "Te necesita",
             "seeWhatItNeeds": "Qué necesita",
             "releaseNeeded": "Hace falta una liberación",
@@ -4093,6 +4095,14 @@
             "explain": "Siguen en marcha cuando termina el turno. Uno que el chat espera lo despierta al terminar; un servidor dejado en marcha para ti no despierta nada.",
             "running": "{count} tarea en curso | {count} tareas en curso",
             "title": "En segundo plano"
+        },
+        "chatLeftOpen": {
+            "title": "Pendiente",
+            "carryOn": "Continuar",
+            "carryOnAll": "Continuar",
+            "setAside": "No hace falta",
+            "setAsideAll": "Nada de esto",
+            "carryOnWith": "Continúa con lo que dejaste pendiente:\n{items}"
         },
         "chatLeftRunning": {
             "atPrompt": "Esperando una respuesta desde hace {elapsed} · {program}",
@@ -12008,6 +12018,10 @@
             "handoffSummary": {
                 "label": "Resúmenes de traspaso",
                 "blurb": "El resumen con el que se abre una sesión nueva cuando eliges resumir una conversación larga que ha agotado su límite, en vez de releerla entera."
+            },
+            "leftOpen": {
+                "label": "Trabajo pendiente",
+                "blurb": "Lee lo que una respuesta terminada dice que dejó sin hacer y conserva el trabajo y las decisiones, no las comprobaciones omitidas."
             },
             "spokenReply": {
                 "label": "Respuestas habladas",

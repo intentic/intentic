@@ -82,6 +82,9 @@ LOOK UP — reach for these instead of searching /history by hand
           [--unlanded [--hours <n>]]   only conversations stopped with work that never landed, idle for at least
                                        <n> hours (default 24): work nobody came back for. A plain \`ls\` says how
                                        many there are under its rows. A row running a loop says how far it got
+          [--left-open]                only conversations whose last turn said it left work undone, or a decision
+                                       to a person, that nobody has carried on or set aside; each with the items
+                                       (--all adds archived ones, where such items outlive the board)
   agents find '<text>' [--all] [--limit <n>] [--repo <name>] [--owner <who>] [--json]
                                        which conversations said or did this, with the line that proves it,
                                        marked by kind: user (asked by its user), said, ran (a tool call's
@@ -502,6 +505,9 @@ const writeRoster = (agents) => {
         if (agent.loop !== undefined) {
             process.stdout.write(`${" ".repeat(23)}loop: ${loopLine(agent.loop)}\n`);
         }
+        for (const item of agent.leftOpen ?? []) {
+            process.stdout.write(`${" ".repeat(23)}left open: ${item}\n`);
+        }
         if (agent.snippet !== undefined) {
             // Which kind of line matched: words its user typed, words it said, or something it did (snippet.via).
             const kind = agent.snippet.via ?? (agent.snippet.speaker === "user" ? "user" : "said");
@@ -515,15 +521,18 @@ const writeRoster = (agents) => {
 const touchingPath = (path) => (path === undefined || path === "." || path.startsWith("/") ? path : `${process.cwd()}/${path.replace(/^\.\//u, "")}`);
 
 const ls = async (argv) => {
-    const { flags } = parseFlags(argv, ["all", "limit", "repo", "owner", "json", "on", "touching", "unlanded", "hours"], ["all", "json", "unlanded"], {});
+    const { flags } = parseFlags(argv, ["all", "limit", "repo", "owner", "json", "on", "touching", "unlanded", "hours", "left-open"], ["all", "json", "unlanded", "left-open"], {});
     const touching = touchingPath(flags.touching);
     const unlanded = flags.unlanded === true ? (flags.hours ?? "24") : undefined;
-    const answer = await read(`/fleet?${query({ all: flags.all, limit: flags.limit, repo: flags.repo, owner: flags.owner, touching, unlanded, on: flags.on })}`);
+    const leftOpen = flags["left-open"] === true ? true : undefined;
+    const answer = await read(`/fleet?${query({ all: flags.all, limit: flags.limit, repo: flags.repo, owner: flags.owner, touching, unlanded, leftOpen, on: flags.on })}`);
     if (flags.json === true) {
         process.stdout.write(`${JSON.stringify(answer, undefined, 2)}\n`);
     } else if (answer.agents.length === 0) {
         process.stdout.write(
-            unlanded !== undefined
+            leftOpen !== undefined
+                ? `No ${flags.all === true ? "" : "live "}conversation has work its last turn left open.\n`
+                : unlanded !== undefined
                 ? `No conversation has work stopped and not landed for ${unlanded}h or more.\n`
                 : touching === undefined
                   ? "No conversations.\n"
@@ -793,6 +802,10 @@ const writeRecall = (agent, answeredBy) => {
     }
     if (agent.digest.lastSaid !== undefined) {
         process.stdout.write(`last said:\n  ${agent.digest.lastSaid}\n`);
+    }
+    // What that closing said it left undone, as the sandbox sorted it, until a later turn or a person settles it.
+    for (const [index, item] of (agent.leftOpen ?? []).entries()) {
+        process.stdout.write(`${index === 0 ? "left open:\n" : ""}  - ${item}\n`);
     }
     if (agent.digest.lastTime !== undefined) {
         process.stdout.write(`time, last long turn:\n  ${agent.digest.lastTime}\n`);
