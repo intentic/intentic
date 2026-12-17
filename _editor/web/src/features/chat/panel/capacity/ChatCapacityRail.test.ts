@@ -527,6 +527,34 @@ it(`marks the account the chat beside it runs on, and tells the panel it is sayi
     expect(el.querySelector(`[data-carried]`)?.getAttribute(`data-carried`)).toBe(`claude:b`);
 });
 
+// A lone account's row has no title line to grow "This chat" on; the heading says it instead, so the pick never moves the lanes.
+it(`keeps an unnamed picked row's lanes put by saying This chat on its heading`, async () => {
+    providerAccounts.value = {
+        claude: [
+            claude({
+                id: `a`,
+                label: `only@example.com`,
+                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 30, gates: `all` }] },
+            }),
+        ],
+    };
+    translatorAccounts.value = NO_ROUTED;
+    accountsLoaded.value = true;
+    const el = document.createElement(`div`);
+    document.body.append(el);
+    app = createApp({ render: () => h(ChatCapacityRail, { mine: { provider: `claude`, account: `a` } }) });
+    app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
+    app.mount(el);
+    await nextTick();
+
+    const marked = el.querySelector<HTMLElement>(`[data-mine]`);
+    expect(marked).not.toBeNull();
+    expect(marked?.querySelector(`[data-select-title]`)).toBeNull();
+    expect(drawn(el)).not.toContain(`This chat`);
+    expect(visible(el)).toContain(`This chat`);
+});
+
 // Under a Finished lane scrolling past its window (the board's corner, Agents.vue), the column gives the cards its height:
 // one row with each provider's room, opened in place by a press, folded again by its chevron or by the next fold.
 it(`folds to one row of figures while what it stands under needs the height, and opens in place`, async () => {

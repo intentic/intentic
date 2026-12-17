@@ -58,10 +58,10 @@ const terminals = computed(() => {
 
 <template>
     <div class="flex min-w-0 flex-col gap-2 rounded-xl bg-content/[0.04] p-2">
-        <!-- The open side is inked on its own press, not its region, so a distro side drawn inside it stays unmarked. -->
+        <!-- The selection plate covers the OS button itself and leaves any nested distro independent. -->
         <button
             type="button"
-            class="flex min-w-0 flex-col gap-1.5 rounded-lg px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            class="flex min-w-0 flex-col gap-1.5 rounded-lg px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             :class="{ 'ui-row-select-on': open }"
             :aria-label="environmentTitle(side)"
             :aria-pressed="open"

@@ -98,8 +98,9 @@ const glanceLabel = computed(() =>
         .join(`: `),
 );
 
-// "This chat" on the heading only when no row below carries it: on Auto, or a provider whose one row has no figures.
-const headingMine = (entry: CapacityProvider): boolean => entry.mine && !entry.rows.some((row) => row.mine);
+// "This chat" on the heading when no row below can carry it in its own title line: on Auto, or the one unlabeled row a
+// lone account or a pool draws. An unlabeled row keeps its lanes where they were; a title line only the pick grows would move them.
+const headingMine = (entry: CapacityProvider): boolean => entry.mine && !entry.rows.some((row) => row.mine && row.label !== undefined);
 
 // THE READINGS REPLACE THEIR SKELETON ROW BY ROW, as the chat's checklist above it opens (ChatRailChecklist.vue,
 // reveal.ts): each provider's heading, then its accounts, down the column, so it resolves in the order it is read
@@ -463,12 +464,10 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                             <!-- One lane per allowance (the 5-hour session and the week run out separately; one tightest-of-two bar couldn't say which). -->
                             <!-- Drawn row is decoration, the sentence below is the content (same split as UsageMeter): a bar means nothing to a screen reader. -->
                             <div class="flex flex-col gap-2.5">
-                                <!-- The chat's own account is marked as a pick is: its name in the pick's ink, no ground. The words say
-                                 what the mark means. -->
                                 <div
                                     v-for="row in entry.rows"
                                     :key="row.id"
-                                    class="flex flex-col gap-1"
+                                    class="-mx-1.5 -my-0.5 flex flex-col gap-1 rounded-lg px-1.5 py-0.5"
                                     :class="{ 'ui-row-select-on': row.mine }"
                                     :data-mine="row.mine || undefined"
                                     data-reveal
@@ -480,7 +479,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                         aria-hidden="true"
                                     >
                                         <span
-                                            v-if="row.label !== undefined || row.mine"
+                                            v-if="row.label !== undefined"
                                             class="col-span-3 flex min-w-0 items-baseline gap-2 text-2xs"
                                         >
                                             <span data-select-title class="min-w-0 flex-1 truncate text-muted">{{
