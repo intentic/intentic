@@ -6,7 +6,7 @@ import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { z } from "zod";
-import { useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 import FactsHint from "../../../components/FactsHint.vue";
 import { endpointProviders, keyedBeside } from "../../../models/providers/providerCatalog";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
@@ -44,7 +44,6 @@ const { fit, landed, chatLabel } = defineProps<{
 const emit = defineEmits<{ ready: [provider: string]; stopPrefetch: []; chat: [] }>();
 
 const { capabilities } = useCapabilities();
-const router = useRouter();
 
 // The models the lane below offers, which it also reports on once taken; listed above as well, they would be said twice.
 const offered = computed(() => new Set([fit?.instant?.model, fit?.best?.model].filter((model): model is string => model !== undefined)));
@@ -117,7 +116,7 @@ const madeCopy = (provider: AgentProvider): void => {
                 <LocalModelsExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`connect.localModels.here`) })" />
             </template>
             <template #actions>
-                <Button tier="boring" size="small" :label="t(`connect.localModels.addModel`)" @click="router.push(here(page.capabilities(`localmodel`)))">
+                <Button :as="RouterLink" :to="here(page.capabilities(`localmodel`))" tier="boring" size="small" :label="t(`connect.localModels.addModel`)">
                     <template #icon><Icon name="plus" /></template>
                 </Button>
             </template>
@@ -158,7 +157,7 @@ const madeCopy = (provider: AgentProvider): void => {
                 />
             </template>
             <template #actions>
-                <Button tier="boring" size="small" :label="t(`connect.localModels.addServer`)" @click="router.push(here(page.capabilities(`endpoint`)))">
+                <Button :as="RouterLink" :to="here(page.capabilities(`endpoint`))" tier="boring" size="small" :label="t(`connect.localModels.addServer`)">
                     <template #icon><Icon name="plus" /></template>
                 </Button>
             </template>
