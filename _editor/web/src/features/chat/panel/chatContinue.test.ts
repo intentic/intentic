@@ -665,6 +665,30 @@ it(`continues on the other account in one daemon command when the conversation i
     expect(resume).not.toHaveBeenCalled();
 });
 
+// The reported bug (2026-12-17): a turn held on a spent Gemini allowance, the composer moved to Claude, offered "Continue
+// on" a Claude account, and the one daemon command re-ran it on Gemini with the Claude account pinned, since switchAccount
+// keeps the held turn's provider. Across providers the press goes instead, naming Claude and its model, and no row
+// promises to keep a session no provider shares.
+it(`moves a turn held on another provider by the press, never switchAccount, and offers no carried session`, async () => {
+    twoAccounts(100, 10);
+    const conversation = limitChat();
+    conversation.registered.value = true;
+    conversation.session.value = { id: `s-g`, provider: `gemini`, account: undefined, harness: `native` };
+    conversation.pickUp.value = { reason: `limit`, readyAt: Date.now() + 3_600_000, held: { ran: true } };
+    const moved = jest.spyOn(conversation.turn, `continueOn`);
+    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockResolvedValue(true);
+    await mountPanel();
+
+    await openWays();
+    expect(button(`Continue on second, keeping`)).toBeUndefined();
+    button(`Continue on second`)?.click();
+    await settle();
+
+    expect(await moved.mock.results[0]?.value).toBe(false);
+    expect(conversation.selection.account.value).toBe(`acc-2`);
+    expect(resume).toHaveBeenCalledTimes(1);
+});
+
 it(`offers the other account by name on a spent allowance, and re-runs the held turn on it`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();

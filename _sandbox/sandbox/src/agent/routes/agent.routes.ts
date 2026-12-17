@@ -3,6 +3,7 @@ import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/pl
 import { agentContract } from "@intentic/sandbox-contract/contracts/agent.contract";
 import { type ConversationQueue, DEFAULT_PROVIDER, type FreshOf } from "@intentic/sandbox-contract/schemas/agent";
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
+import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { speakerVoice } from "@intentic/sandbox-contract/schemas/speaker";
 import { type AuditNote, noteAudit } from "../../audit/audit-http.js";
 import { implement, ORPCError } from "@orpc/server";
@@ -98,6 +99,12 @@ const switchAnswer = (outcome: AccountSwitch): { readonly run?: string } => {
     }
     if (outcome.kind === "keyed") {
         throw new ORPCError("BAD_REQUEST", { message: "that conversation runs on an API key, which has no accounts: pick a model of the account's provider instead" });
+    }
+    if (outcome.kind === "elsewhere") {
+        const owner = providerLabel(outcome.owner);
+        throw new ORPCError("BAD_REQUEST", {
+            message: `That account is ${owner}'s, and this conversation runs on ${providerLabel(outcome.runsOn)}: pick a ${owner} model and press Continue to move it there.`,
+        });
     }
     return outcome.run === undefined ? {} : { run: outcome.run };
 };

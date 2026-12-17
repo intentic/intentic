@@ -227,6 +227,15 @@ export const UNPICKED: Selection = {
 
 const unchanged = (selection: Selection): PickOutcome => ({ selection, effects: {} });
 
+/* WHO PAYS MOVES ONLY AMONG THE ACCOUNTS OF THE PROVIDER THE DAEMON HOLDS THE CONVERSATION ON. switchAccount keeps the
+   held turn's provider, loop and model and swaps the account alone, so an account of another provider asked of it pinned
+   that account onto the old provider's turn: on 2026-12-17 conversations held on a spent Gemini allowance, moved in the
+   picker to a Claude account, re-ran on Gemini's model through Gemini's spent pool, twice, until a typed message named
+   Claude itself. Across providers the pick stays on the selection, and the next turn or press names it with its provider
+   and model (accountIntent, heldRouting). Read off the session the daemon last reported; a chat it reported none for is
+   judged by the provider the selection already stood on. */
+const movesAmong = (provider: AgentProvider, selection: Selection, world: PickWorld): boolean => (world.session?.provider ?? selection.provider) === provider;
+
 // The picks a "switched" divider is measured by (ComposerSelection.switchPoint): where the next turn runs, and on what.
 const ROUTING_PICKS = [`provider`, `account`, `harness`, `model`] as const satisfies readonly (keyof Picks)[];
 
@@ -336,11 +345,11 @@ const REDUCERS: Reducers = {
             return { selection: picked, effects };
         }
         // An account named with the row is the person's pick of it, as selectAccount's is, and waits like one on a
-        // generating turn. Across providers the daemon holds the conversation on the provider being left, so nothing is
+        // generating turn. Across providers (from the one the daemon holds the conversation on, movesAmong) nothing is
         // asked of it now: the next turn names the account (accountIntent), onto the provider it belongs to.
         return {
             selection: { ...picked, account, accountPicked: true },
-            effects: pick.provider === selection.provider ? { ...effects, switchAccount: account } : effects,
+            effects: movesAmong(pick.provider, selection, world) ? { ...effects, switchAccount: account } : effects,
         };
     },
     wearModel: (selection, { pin }, world) => {
@@ -394,12 +403,16 @@ const REDUCERS: Reducers = {
     // Allowed while a card waits on the user: the parked turn keeps its credential, and the divider waits for its settle.
     // The daemon is asked to move the conversation (switchAccount); where it refuses, the pick stands here and every
     // turn and press names it until one runs on it (`accountPicked`).
+    // Across providers nothing is asked of the daemon (movesAmong); the words waiting follow the pick instead, as a
+    // provider pick's do, since no switchAccount moves them.
     selectAccount: (selection, { account }, world) =>
         world.generating
             ? unchanged(selection)
             : {
                   selection: { ...selection, account, accountPicked: true, switchedMidTurn: selection.switchedMidTurn || world.streaming },
-                  effects: { kept: true, switchAccount: account, divider: `refresh` },
+                  effects: movesAmong(selection.provider, selection, world)
+                      ? { kept: true, switchAccount: account, divider: `refresh` }
+                      : { kept: true, follow: true, divider: `refresh` },
               },
     // The daemon moved the conversation itself, at this window's press (a held turn continued elsewhere): the selection
     // follows, with the divider a switch owes, and nothing asked of the daemon again.

@@ -386,7 +386,13 @@ const continueOnFallback = async (carry: boolean, way?: HandoffMode): Promise<vo
     conversation.value.selection.apply({ kind: `selectAccount`, account: target.id });
     emit(`continue`, { carry, ...(way === undefined ? {} : { handoff: way }) });
 };
-const canCarry = computed(() => pickUp.value?.held?.ran === true);
+// No session crosses providers: where the composer stands on another provider than the one the daemon holds the turn on,
+// the move is a fresh start or a summary (TurnClient.continueOn hands it to the press), never the session carried.
+const crossesProviders = computed(() => {
+    const session = conversation.value.session.value;
+    return session !== undefined && session.provider !== provider.value;
+});
+const canCarry = computed(() => pickUp.value?.held?.ran === true && !crossesProviders.value);
 // What the `move` answer carries when chosen on a held turn: the same line the daemon draws when it books the move itself.
 const carriesOnMove = computed(() => {
     const tokens = pickUp.value?.held?.contextTokens;

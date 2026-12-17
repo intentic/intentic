@@ -293,3 +293,68 @@ test("a pick re-tests the account's seat at once", async () => {
     await switchAccount(deps, { conversationId: ID, account: "acct-a" });
     expect(asked).toEqual([["acct-a", { force: true }]]);
 });
+
+// Every path here keeps the held turn's provider, loop and model and swaps the account alone. On 2026-12-17 three
+// conversations held on a spent Gemini allowance were moved to a Claude account: each re-ran on Gemini's model through
+// Gemini's spent pool with the Claude account's id pinned on it, said "same session, switched account", and was refused
+// again until the owner typed a message naming Claude. An account another provider lists is refused before anything is
+// re-pointed, re-run or written; moving providers is a turn naming that provider and its model.
+const heldOnGemini = () => {
+    const pressed: unknown[] = [];
+    const sent: unknown[] = [];
+    const moved: unknown[] = [];
+    const deps = {
+        agents: unstubbed<Services["agents"]>("agents", {
+            entry: () => conversationEntry({ id: ID, profile: { provider: "gemini", harness: "native" } }),
+            clearArchived: async () => undefined,
+            switchAccount: async (_id, account) => {
+                moved.push(account);
+                return undefined;
+            },
+        }),
+        conversations: unstubbed<Services["conversations"]>("conversations", {
+            state: () =>
+                ({
+                    phase: { kind: "idle" },
+                    resume: { held: { input: { conversationId: ID, prompt: "go", agent: "gemini", harness: "native", model: "gemini-4-neon-xhigh" }, reason: "limit", ran: true } },
+                }) as never,
+            send: (_id, event) => {
+                sent.push(event);
+                return { settled: Promise.resolve(), reply: undefined } as never;
+            },
+        }),
+        turns: unstubbed<Services["turns"]>("turns", {
+            resume: async (_id, routing) => {
+                pressed.push(routing);
+                return { id: "run-2" } as never;
+            },
+        }),
+        claudeSeatCheck: unstubbed<Services["claudeSeatCheck"]>("claudeSeatCheck", { recheck: async () => true }),
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {}),
+        ...verdictOf({}, []),
+        // Gemini's one subscription, as the translator lists it; the Claude accounts are acct-a and acct-b (ACCOUNTS).
+        // SAFETY: the ownership check reads only each translator account's name.
+        cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", { accounts: async () => ({ gemini: [{ name: "antigravity-me.json", label: "me" }] }) as never }),
+    };
+    return { deps, pressed, sent, moved };
+};
+
+test("refuses an account of another provider than the held turn's, pressed or picked, and moves nothing", async () => {
+    for (const run of [true, undefined]) {
+        const { deps, pressed, sent, moved } = heldOnGemini();
+        expect(await switchAccount(deps, { conversationId: ID, account: "acct-b", ...(run === undefined ? {} : { run }) })).toEqual({
+            kind: "elsewhere",
+            owner: "claude",
+            runsOn: "gemini",
+        });
+        expect([pressed, sent, moved]).toEqual([[], [], []]);
+    }
+});
+
+test("still moves a held turn onto its own provider's account, and onto an id no provider lists", async () => {
+    for (const account of ["antigravity-me.json", "acct-new"]) {
+        const { deps, pressed } = heldOnGemini();
+        expect(await switchAccount(deps, { conversationId: ID, account, run: true })).toEqual({ kind: "moved", run: "run-2" });
+        expect(pressed).toEqual([expect.objectContaining({ agent: "gemini", account })]);
+    }
+});

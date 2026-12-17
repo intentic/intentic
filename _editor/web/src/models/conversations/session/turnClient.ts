@@ -912,12 +912,12 @@ export class TurnClient {
     // Continues a held turn on another account: one command, the daemon moving the conversation and re-running the turn
     // there (switchAccount with `run`). `carry` (always sent: unsent reads as true) keeps the session; false reseeds fresh.
     // `handoff`, where the held turn offers a choice, says which of the three ways it continues and wins over `carry`.
-    // False, having done nothing, where no held turn is this sandbox's to move (nothing held, or another box): the caller
-    // then picks the account and presses, which names it on the turn. Never offered by a sandbox too old for the command
-    // (accountsOutdated), whose continue card says it needs an update instead.
+    // False, doing nothing, where no held turn is this sandbox's to move (none, another box, or one on another provider,
+    // 2026-12-17): the caller picks the account and presses. Never offered by a sandbox too old for it (accountsOutdated).
     async continueOn(account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> {
         const { host } = this;
-        const held = host.registered.value && host.pickUp.value?.held !== undefined;
+        const provider = host.selection.provider.value;
+        const held = host.registered.value && host.pickUp.value?.held !== undefined && (host.session.value?.provider ?? provider) === provider;
         if (this.streaming.value || !held || host.box.value !== undefined) {
             return false;
         }

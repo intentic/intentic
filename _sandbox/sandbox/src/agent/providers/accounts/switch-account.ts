@@ -2,9 +2,12 @@ import { providerHas } from "@intentic/sandbox-contract/models/providers/provide
 import type { SwitchAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AgentHarness, type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
+import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { HeldReading } from "../../../conversations/actor/limit-booking.js";
+import { accountFactsOf } from "../../../usage/serviceability/serviceability.js";
 import type { WallDeps } from "../../run/turn/holds/allowance-gate.js";
 import { pickedReading } from "../../run/turn/holds/held-verdict.js";
 
@@ -53,7 +56,59 @@ export type AccountSwitch =
     | { readonly kind: "busy" }
     // The conversation runs on an API key (an endpoint), which has no accounts to move between: the account belongs to
     // another provider, which only a turn on that provider can move it to.
-    | { readonly kind: "keyed" };
+    | { readonly kind: "keyed" }
+    // The account is another provider's than the one the conversation (or its held turn) runs on: only a turn naming that
+    // provider moves it there, with that provider's model and a session of its own.
+    | { readonly kind: "elsewhere"; readonly owner: AgentProvider; readonly runsOn: AgentProvider };
+
+// Every provider a connected account can belong to: the native ones and the subscriptions the translator routes.
+const ACCOUNT_PROVIDERS: readonly AgentProvider[] = [...new Set<AgentProvider>([...NATIVE_PROVIDERS, ...KeyedProviderSchema.options])];
+
+/* AN ACCOUNT MOVES A CONVERSATION ONLY AMONG ITS OWN PROVIDER'S ACCOUNTS. Every path below keeps the held turn's provider,
+   loop and model and swaps only the account, which is right for a sibling account and nonsense for another provider's.
+   On 2026-12-17 three conversations held on a spent Gemini allowance were moved to a Claude account (the card's "Continue
+   on" offered it once the composer stood on Claude, and the picker's account row asked for it): each re-ran on Gemini's
+   model through Gemini's spent pool with the Claude account's id pinned on it, said "same session, switched account", and
+   was refused again, twice, until the owner typed a message that named Claude itself. So an account another provider
+   lists is refused here, before anything is re-pointed, re-run or written. An id no provider lists (a listing behind a
+   connection made a moment ago) moves as it always did: the refusal answers only a move proved to cross providers. */
+const ownerElsewhere = async (deps: WallDeps, runsOn: readonly AgentProvider[], account: string): Promise<AgentProvider | undefined> => {
+    const lists = async (provider: AgentProvider): Promise<boolean> => {
+        try {
+            return (await accountFactsOf(deps, provider)).some((facts) => facts.account === account);
+        } catch (error) {
+            deps.logger.warn({ err: error, provider, account }, "switch account: a provider's accounts could not be read, so it is not counted as the account's owner");
+            return false;
+        }
+    };
+    if ((await Promise.all(runsOn.map(lists))).every(Boolean)) {
+        return undefined;
+    }
+    for (const provider of ACCOUNT_PROVIDERS.filter((candidate) => !runsOn.includes(candidate))) {
+        if (await lists(provider)) {
+            return provider;
+        }
+    }
+    return undefined;
+};
+
+// The moves refused before anything is written: onto a conversation that runs on a key, or of an account another
+// provider lists. An account moved onto a key's conversation wrote a chimera: the key's provider with a sign-in's
+// account pinned (2026-11-07, a model picked from another provider through "Choose another model"). Its booked Continue
+// then waited for the sign-in's reopen and would have gone on the key whose credit had run out.
+const refusedMove = async (
+    deps: WallDeps,
+    provider: AgentProvider,
+    state: ReturnType<Services["conversations"]["state"]>,
+    account: string,
+): Promise<Extract<AccountSwitch, { kind: "keyed" | "elsewhere" }> | undefined> => {
+    if (endpointIdOf(provider) !== undefined) {
+        return { kind: "keyed" };
+    }
+    const heldOn = state?.resume.held === undefined ? provider : withRuntimeDefaults(state.resume.held.input).agent;
+    const owner = await ownerElsewhere(deps, [...new Set([provider, heldOn])], account);
+    return owner === undefined ? undefined : { kind: "elsewhere", owner, runsOn: heldOn };
+};
 
 export const switchAccount = async (
     services: Pick<Services, "agents" | "claudeSeatCheck" | "conversations" | "sandboxSettings" | "turns"> & WallDeps,
@@ -65,13 +120,11 @@ export const switchAccount = async (
     if (entry === undefined) {
         return { kind: "unknown" };
     }
-    // An account moved onto a conversation that runs on a key wrote a chimera: the key's provider with a sign-in's account
-    // pinned (2026-11-07, a model picked from another provider through "Choose another model"). Its booked Continue then
-    // waited for the sign-in's reopen and would have gone on the key whose credit had run out.
-    if (endpointIdOf(entry.profile.provider) !== undefined) {
-        return { kind: "keyed" };
-    }
     const state = services.conversations.state(conversationId);
+    const refused = await refusedMove(services, entry.profile.provider, state, account);
+    if (refused !== undefined) {
+        return refused;
+    }
     const carry = carriesSession(input, state);
     if (providerHas(entry.profile.provider, "seatProbe")) {
         void services.claudeSeatCheck.recheck(account, { force: true });

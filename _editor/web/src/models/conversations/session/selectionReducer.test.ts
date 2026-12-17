@@ -253,6 +253,22 @@ describe(`the settings`, () => {
         });
     });
 
+    // The reported bug (2026-12-17): conversations held on a spent Gemini allowance, moved in the picker to a Claude
+    // account, were asked to switchAccount, which keeps the held turn's provider and model: they re-ran on Gemini with the
+    // Claude account pinned. Across providers the pick stays here for the next turn or press, and the waiting words follow it.
+    it(`asks the daemon to move only among the accounts of the provider it holds the conversation on`, () => {
+        const onGemini: PickWorld = { ...WORLD, session: { id: `s-g`, provider: `gemini`, account: undefined, harness: `native` } };
+        const onClaude = reduceSelection(SENT, { kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5-5` } }, onGemini).selection;
+
+        expect(reduceSelection(onClaude, { kind: `selectAccount`, account: `artur` }, onGemini)).toEqual({
+            selection: { ...onClaude, account: `artur`, accountPicked: true },
+            effects: { kept: true, follow: true, divider: `refresh` },
+        });
+        expect(reduceSelection(onClaude, { kind: `selectModel`, pick: { provider: `claude`, value: `haiku` }, account: `artur` }, onGemini).effects.switchAccount).toBeUndefined();
+        // Back on the provider the daemon holds it on, a pick is a move again.
+        expect(reduceSelection(onClaude, { kind: `selectAccount`, account: `second` }, { ...WORLD, session: CLAUDE_SESSION }).effects.switchAccount).toBe(`second`);
+    });
+
     it(`follows a move the daemon made at this window's press, asking nothing of it again`, () => {
         expect(reduceSelection(SEEDED, { kind: `accountMoved`, account: `second` }, WORLD)).toEqual({
             selection: { ...SEEDED, account: `second` },
