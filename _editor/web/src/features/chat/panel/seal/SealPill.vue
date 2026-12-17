@@ -52,9 +52,13 @@ const pill = ref<HTMLElement>();
     >
         <!-- The lock says private where the words alone would be read past; in the composer, whose narrow row keeps only the
              glyph, an open one says shared. -->
-        <Icon v-if="closed || composer" :name="closed ? `lock` : `unlock`" class="shrink-0 text-2xs" :class="closed ? 'text-link' : 'text-subtle'" />
-        <span class="min-w-0 truncate" :class="composer ? '@max-md:hidden' : ''">{{ label }}</span>
-        <Icon name="chevron-down" class="shrink-0 text-2xs text-subtle" :class="composer ? '@max-md:hidden' : ''" />
+        <!-- One baseline line, centred in the press's height, so the glyphs centre on the words' capitals (utilities.css,
+             "GLYPHS BESIDE WORDS"); it takes the press's own gap. -->
+        <span class="flex min-w-0 items-baseline gap-[inherit]">
+            <Icon v-if="closed || composer" :name="closed ? `lock` : `unlock`" class="shrink-0 text-2xs" :class="closed ? 'text-link' : 'text-subtle'" />
+            <span class="min-w-0 truncate" :class="composer ? '@max-md:hidden' : ''">{{ label }}</span>
+            <Icon name="chevron-down" class="shrink-0 text-2xs text-subtle" :class="composer ? '@max-md:hidden' : ''" />
+        </span>
     </button>
     <ResponsiveOverlay v-model="open" :anchor="pill" :header="t(`chat.seal.who`)" panel-class="w-80">
         <SealChoice :private="closed" :readers="readers" :people="people" :busy="busy" :error="error" @change="(next) => emit(`change`, next)" />

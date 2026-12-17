@@ -384,8 +384,11 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                         :aria-label="remeasureLabel"
                         @click="remeasure"
                     >
-                        <Icon name="refresh" class="text-[0.6rem]" :spin="measuring" />
-                        <span v-if="capacity.measuredAt !== undefined">{{ formatAge(capacity.measuredAt) }}</span>
+                        <!-- One baseline line, centred in the press's height: the glyph centres on the age's capitals (utilities.css, "GLYPHS BESIDE WORDS"). -->
+                        <span class="flex items-baseline gap-[inherit]">
+                            <Icon name="refresh" class="text-[0.6rem]" :spin="measuring" />
+                            <span v-if="capacity.measuredAt !== undefined">{{ formatAge(capacity.measuredAt) }}</span>
+                        </span>
                     </button>
                     <!-- Back to the one row, while what it stands under still needs the height. -->
                     <button

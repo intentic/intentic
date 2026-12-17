@@ -682,7 +682,7 @@ const grab = (event: PointerEvent): void => {
                      in one line cut short, every place in the hover. A push is the corner's glyph instead (above). -->
                 <p
                     v-if="reach?.tone === `warning`"
-                    class="flex min-w-0 items-center gap-2 text-2xs text-warning"
+                    class="flex min-w-0 items-baseline gap-2 text-2xs text-warning"
                     data-reach
                     v-tooltip.top.lines="reach.detail"
                 >
@@ -707,7 +707,7 @@ const grab = (event: PointerEvent): void => {
                     <CardFacts :agent="agent" :receipt="receipt" :stacked="stack !== undefined" :data-shares="landPresses ? undefined : ''" :class="clockBesideFacts && !dense ? 'grow basis-0' : ''" />
 
                     <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
-                    <p v-if="agent.loop !== undefined" class="flex min-w-0 items-center gap-1.5 text-2xs" :class="loopLine?.class">
+                    <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
                         <Icon name="repeat" :spin="loopLine?.spin" class="shrink-0 text-2xs" />
                         <span class="truncate">{{ loopLine?.text }}</span>
                     </p>
@@ -815,7 +815,7 @@ const grab = (event: PointerEvent): void => {
                             <button
                                 v-else-if="rowDrill"
                                 type="button"
-                                class="inline-flex shrink-0 items-center gap-1 rounded font-medium text-link hover:underline"
+                                class="inline-flex shrink-0 items-baseline gap-1 rounded font-medium text-link hover:underline"
                                 @click.stop="reviewCard"
                             >
                                 {{ review }}<Icon name="arrow-right" class="text-2xs" />

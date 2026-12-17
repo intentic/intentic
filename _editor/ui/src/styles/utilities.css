@@ -152,7 +152,8 @@
     }
 
     /* Not a glyph that states its own alignment (`self-center`) or is taken out of the row (`absolute`). */
-    .items-baseline > .ui-icon:not([class*="self-"], .absolute, .fixed) {
+    .items-baseline > .ui-icon:not([class*="self-"], .absolute, .fixed),
+    .ui-chip:has(> .ui-icon):not(.ui-chip-lead, .ui-chip-trail) > .ui-icon:not([class*="self-"], .absolute, .fixed) {
         translate: 0 calc(0.5em - var(--ui-cap) / 2);
         margin-block: calc(var(--ui-cap) / 2 - 0.5em) calc(0.5em - var(--ui-cap) / 2);
     }
@@ -392,10 +393,11 @@
 
     /* Chips carry state; buttons carry actions. */
     .ui-chip {
+        --ui-chip-height: calc(var(--spacing) * 6.5);
         display: inline-flex;
         align-items: center;
         gap: calc(var(--spacing) * 1.5);
-        min-height: calc(var(--spacing) * 6.5);
+        min-height: var(--ui-chip-height);
         border: 1px solid transparent;
         border-radius: 9999px;
         padding-inline: calc(var(--spacing) * 2.5);
@@ -413,13 +415,13 @@
     }
 
     .ui-chip-sm {
+        --ui-chip-height: calc(var(--spacing) * 5);
         gap: var(--spacing);
-        min-height: calc(var(--spacing) * 5);
         padding-inline: calc(var(--spacing) * 2);
     }
 
     .ui-chip-lg {
-        min-height: calc(var(--spacing) * 8);
+        --ui-chip-height: calc(var(--spacing) * 8);
         padding-inline: calc(var(--spacing) * 3);
         font-size: var(--text-xs);
         line-height: var(--text-xs--line-height);
@@ -439,6 +441,16 @@
 
     .ui-chip-lg.ui-chip-trail {
         padding-inline-end: var(--spacing);
+    }
+
+/* A CHIP OF A GLYPH AND WORDS is a baseline row (`.ui-icon`, "GLYPHS BESIDE WORDS"), so its glyph centres on the
+   words' capitals rather than on the chip's box, which left it 1.2px low at the 110% base. A baseline row puts its line
+   at its top, so the chip's height is laid as padding around the one line instead of a floor under it: the same 20,
+   26 or 32px. A chip that opens on a mark or ends in its own × keeps the centred row: a face or a button stood on the
+   words' baseline would hang below them. */
+    .ui-chip:has(> .ui-icon):not(.ui-chip-lead, .ui-chip-trail) {
+        align-items: baseline;
+        padding-block: max(0px, (var(--ui-chip-height) - 1lh) / 2 - 1px);
     }
 
 /* NOT the accent wash the rail and the rows take in light, and the reason is the chip's own resting plate: it already carries 6% of the ink. */

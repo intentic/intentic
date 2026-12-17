@@ -338,17 +338,22 @@ onBeforeUnmount(() => {
             @click="listOpen = !listOpen"
             @dblclick.prevent.stop="beginRename()"
         >
-            <Icon v-if="onThisComputer" name="desktop" class="shrink-0 text-sm opacity-50" data-chat-computer-mark />
             <SandboxLogo
-                v-else-if="openSandbox"
+                v-if="!onThisComputer && openSandbox"
                 :size="14"
                 :image="openSandbox.image"
                 :name="openSandbox.name"
                 class="rounded-sm opacity-50"
                 data-chat-sandbox-logo
             />
-            <span class="min-w-0 truncate text-[0.8125rem]" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
-            <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />
+            <!-- The glyphs and the title are one baseline line, centred in the tab's 28px, so each glyph centres on the
+                 title's capitals (utilities.css, "GLYPHS BESIDE WORDS"); centred on the tab instead, they sat a pixel low at
+                 the larger text sizes. The title's size is the line's, which is what the glyphs read their capitals from. -->
+            <span class="flex min-w-0 items-baseline gap-1 text-[0.8125rem]">
+                <Icon v-if="onThisComputer" name="desktop" class="shrink-0 text-sm opacity-50" data-chat-computer-mark />
+                <span class="min-w-0 truncate" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
+                <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />
+            </span>
         </button>
         <!-- The corner: who else is in this chat (only when someone is), a new chat, then the two ways out of the way
              (folded into the bookmark, its own window). Past chats live in the switcher's sheet, not here. -->

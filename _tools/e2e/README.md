@@ -76,7 +76,8 @@ flowchart LR
   the workspace, at the text sizes it is given. Each `.ui-icon` beside words must have its middle within 1px of the
   middle of their capitals, read from the font they are set in. Words of one size side by side on a row must share a
   baseline within 1px. A glyph heading two lines (a row's icon beside its title and description) is centred on them by
-  design and is not measured. `alignment/standing.json` holds the findings accepted as standing: they are reported,
+  design and is not measured, nor is a glyph that is a control's whole face (an icon button, an info mark beside a
+  heading). `alignment/standing.json` holds the findings accepted as standing: they are reported,
   and only a new one fails. `--path=<demo path>` measures one page instead (the screen just built), and
   `--write-baseline` rewrites the file once a cleanup has cut it down. The rule it checks is `.ui-icon` in `_editor/ui`'s
   `utilities.css` ("GLYPHS BESIDE WORDS").

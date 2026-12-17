@@ -191,7 +191,7 @@ const chip: Recipe<ChipVariants> = recipe((props: ChipVariants & { class?: Class
 // Not a <Button>, since it isn't ranked against anything; keeps chrome at rest since it overlays text.
 const overlayChipRecipe = tv({
     base: [
-        `touch-target inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-2 py-0.5`,
+        `touch-target inline-flex cursor-pointer items-baseline gap-1.5 rounded-md border border-line px-2 py-0.5`,
         `text-2xs text-muted transition-colors hover:border-line-strong hover:text-content active:border-line-strong active:text-content`,
         OFF,
     ],

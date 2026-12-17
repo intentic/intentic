@@ -106,14 +106,14 @@ const account = computed(() =>
         <!-- Where it's running, shown only when that's somewhere other than here: the fleet spreads work across machines without a per-agent choice. -->
         <span
             v-if="agent.runner !== undefined && !maker"
-            class="flex min-w-3 shrink-[100] items-center gap-1 overflow-hidden"
+            class="flex min-w-3 shrink-[100] items-baseline gap-1 overflow-hidden"
             v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: agent.runner }] }"
         >
             <Icon name="desktop" class="shrink-0 text-2xs" />
             <span class="truncate">{{ agent.runner }}</span>
         </span>
         <!-- Not on a phone: which login served the turn is the line's least-read fact, and on a phone's width it was the one that broke the line in two. -->
-        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-center gap-1 overflow-hidden">
+        <span v-if="account !== undefined && !mobile" v-tooltip.top="account.hint" class="inline-flex min-w-3 shrink-[10000] items-baseline gap-1 overflow-hidden">
             <Icon :name="account.icon" class="shrink-0 text-2xs" />
             <span class="truncate">{{ account.label }}</span>
         </span>

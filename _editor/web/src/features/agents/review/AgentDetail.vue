@@ -522,7 +522,7 @@ const confirmHandOver = async (): Promise<void> => {
             <span
                 v-if="statusShown && status !== undefined"
                 v-tooltip.top="status.label"
-                class="inline-flex shrink-0 items-center gap-1 text-2xs"
+                class="inline-flex shrink-0 items-baseline gap-1 text-2xs"
                 :class="status.class"
                 :aria-label="status.label"
             >

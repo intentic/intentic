@@ -49,9 +49,10 @@ const noticeRecipe = tv({
             md: { box: `gap-2 rounded-lg px-3 py-2 text-xs` },
             lg: { box: `gap-2 rounded-lg px-4 py-3 text-sm` },
         },
-        // A row of actions wraps under the sentence in a narrow column, and the glyph centres on the line it shares. Without
-        // them the glyph leads the sentence's first line, placed there by `.ui-icon` (utilities.css), at every size.
-        actions: { true: { box: `flex-wrap items-center` }, false: { box: `items-start` } },
+        // A baseline row either way (utilities.css, "GLYPHS BESIDE WORDS"): the glyph centres on the capitals of the
+        // sentence's first line, at every size, and a row of actions stands its labels on that line's baseline. The
+        // actions wrap under the sentence in a narrow column.
+        actions: { true: { box: `flex-wrap items-baseline` }, false: { box: `items-baseline` } },
         strip: { true: { box: `shrink-0 rounded-none border-x-0 border-t-0 py-1.5` } },
     },
     defaultVariants: { size: `md`, actions: false, strip: false },

@@ -32,14 +32,16 @@ const emit = defineEmits<{ reveal: [event: MouseEvent] }>();
 const shown = computed(() => shortBranch(branch));
 const fromLabel = computed(() => (compact ? undefined : startedFrom(from)));
 
-const CHROME = `inline-flex min-w-0 items-center gap-1 rounded font-mono text-2xs text-subtle`;
+// A baseline row (utilities.css, "GLYPHS BESIDE WORDS"), so the branch glyph centres on the name's capitals; the
+// compact square holds the glyph alone and centres it on its box.
+const CHROME = `inline-flex min-w-0 gap-1 rounded font-mono text-2xs text-subtle`;
 </script>
 
 <template>
     <button
         v-if="reveal"
         type="button"
-        :class="[CHROME, `transition-colors hover:text-content`, compact ? `h-7 w-7 shrink-0 justify-center hover:bg-overlay` : `max-w-full shrink`]"
+        :class="[CHROME, `transition-colors hover:text-content`, compact ? `h-7 w-7 shrink-0 items-center justify-center hover:bg-overlay` : `max-w-full shrink items-baseline`]"
         :aria-label="t(`agents.sessionChip.sessionName`, { branch })"
         @click.stop="emit(`reveal`, $event)"
     >
@@ -49,14 +51,14 @@ const CHROME = `inline-flex min-w-0 items-center gap-1 rounded font-mono text-2x
             <Icon name="chevron-down" class="shrink-0 text-[0.6rem] opacity-60" />
         </template>
     </button>
-    <span v-else v-tooltip.top="branch" :class="[CHROME, `max-w-full shrink`]">
+    <span v-else v-tooltip.top="branch" :class="[CHROME, `max-w-full shrink items-baseline`]">
         <Icon name="git-branch" class="shrink-0 text-2xs" />
         <span class="truncate">{{ shown }}</span>
     </span>
     <span
         v-if="fromLabel !== undefined"
         v-tooltip.top="{ title: t(`agents.branchStart.fromTitle`), note: t(`agents.branchStart.fromNote`) }"
-        :class="[CHROME, `max-w-full shrink`]"
+        :class="[CHROME, `max-w-full shrink items-baseline`]"
         data-from-branch
         >{{ fromLabel }}</span
     >

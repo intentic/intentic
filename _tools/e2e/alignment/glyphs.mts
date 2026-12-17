@@ -149,6 +149,12 @@ const measure = (page: Page, tolerancePx: number, drawingPx: number): Promise<Fi
                 if (box.width === 0 || box.width > drawingSide || box.height > drawingSide || !shown(glyph) || glyph.closest(`.ui-press-spinner`) || floats(glyph, document.body)) {
                     continue;
                 }
+                // A glyph that is a control's whole face (an icon button, an info mark that opens a card) labels no words:
+                // it is centred on its own box, and the title beside that box is not its words.
+                const control = glyph.closest(`button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])`);
+                if (control !== null && wordsIn(control).length === 0) {
+                    continue;
+                }
                 let beside: ReturnType<typeof wordsBeside> = { block: false };
                 let scope: Element | null = glyph.closest(`.ui-icon`)?.parentElement ?? null;
                 for (let depth = 0; scope !== null && depth < 3 && beside.nearest === undefined; depth++, scope = scope.parentElement) {

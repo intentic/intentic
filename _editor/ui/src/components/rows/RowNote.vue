@@ -58,7 +58,7 @@ const mark = computed(() => (lead === `face` ? FACE_SIZES.row : ROW_TIERS[tier.v
     <button
         v-else-if="variant === `action`"
         type="button"
-        class="ui-row-select ui-off group flex w-full cursor-pointer items-center text-left"
+        class="ui-row-select ui-off group flex w-full cursor-pointer items-baseline text-left"
         :class="[ROW_TIERS[tier].pad, ROW_TOGGLE_GAPS[tier], TEXT[tier]]"
         :disabled="disabled"
         @click="(event: MouseEvent) => emit(`click`, event)"

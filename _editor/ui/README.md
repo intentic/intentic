@@ -176,8 +176,11 @@ flowchart LR
   - a glyph among words in a line (inline) is lifted from their baseline by half their cap height;
   - a glyph in a **baseline row** (`flex items-baseline`) is set from the row's baseline by the same rule, which also
     lines it up with the first line of words that wrap. A baseline row puts its line at its top, so it is content-sized
-    and its holder centres it: `<Button>` sets a label of glyphs and words alone as one inside itself, and
-    `SegmentedControl` sets every pill's content as one;
+    and its holder centres it. A box that keeps a height of its own (a 28px tab, a 36px tap target) stays
+    `items-center` and holds one `<span class="flex items-baseline">` around its glyphs and words. `<Button>` does this
+    for a label of glyphs and words (a `<span>` of words counts), and for a `label` prop beside an `#icon` glyph or
+    the spinner; `SegmentedControl` sets every pill's content as one; a `ui.chip()` of a glyph and words lays its
+    height as padding around one baseline line, so its size is unchanged;
   - a glyph in a centred row is centred on the row's box: right for a glyph with no words (an icon button), about a
     pixel low beside words.
 

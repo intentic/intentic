@@ -34,7 +34,7 @@ const archivedTip = computed(() =>
     <span
         v-if="corner === `working`"
         v-tooltip.bottom="workingTip"
-        class="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-link"
+        class="inline-flex shrink-0 items-baseline gap-1 text-2xs font-medium text-link"
         data-card-when="working"
     >
         <Icon :name="activityIcon(agent.activity?.tool)" class="shrink-0 text-2xs" />
@@ -45,7 +45,7 @@ const archivedTip = computed(() =>
     <span
         v-else-if="corner === `archived` && agent.archivedAt !== undefined"
         v-tooltip.bottom="archivedTip"
-        class="inline-flex shrink-0 items-center gap-1 text-2xs text-subtle"
+        class="inline-flex shrink-0 items-baseline gap-1 text-2xs text-subtle"
         data-card-when="archived"
     >
         <Icon name="box" class="shrink-0 text-2xs" />
