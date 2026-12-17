@@ -27,6 +27,18 @@ test("a whole reading keeps a pool the last one named, marked with when it went 
     expect(continueReading(previous, next, false, NOW).windows).toEqual([THIRD_PARTY]);
 });
 
+// 2026-12-17: an upgraded plan's provider stopped naming the old plan's spent pool, which then held the account at 0%
+// until its window closed, and a re-measure could not move it.
+test("a whole reading somebody pressed for lets a pool it no longer names go, and keeps what it does not restate", () => {
+    const previous: AccountUsage = { windows: [GEMINI, THIRD_PARTY], measuredAt: NOW - 60_000, unavailableModels: { models: ["gpt"] } };
+    const pressed = continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW, false);
+    expect(pressed.windows).toEqual([THIRD_PARTY]);
+    expect(pressed.unavailableModels).toEqual({ models: ["gpt"] });
+    // One already carried goes too.
+    const carried: AccountUsage = { windows: [THIRD_PARTY, { ...GEMINI, missingSince: 5 }], measuredAt: NOW - 60_000 };
+    expect(continueReading(carried, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW, false).windows).toEqual([THIRD_PARTY]);
+});
+
 test("a missing pool whose window has closed is not carried, and neither is a lapsed one", () => {
     const closed = { ...GEMINI, resetsAt: NOW / 1000 - 1 };
     expect(missingPools({ windows: [closed, THIRD_PARTY], measuredAt: NOW - 60_000 }, { windows: [THIRD_PARTY], measuredAt: NOW }, NOW)).toEqual([]);
@@ -132,4 +144,12 @@ test("a full pool disproved by an answered turn is not carried forward once the 
         THIRD_PARTY,
         { ...spentGemini, missingSince: NOW / 1000 },
     ]);
+});
+
+test("a pressed read says the pool it lets go, even one already marked missing", async () => {
+    const { logger, written } = capture();
+    const stored = { "gemini:a.json": { windows: [THIRD_PARTY, { ...GEMINI, missingSince: NOW / 1000 }], measuredAt: NOW } };
+    const swept = sweptReadings({ store: { read: async () => stored }, logger });
+    await swept(target(), { windows: [THIRD_PARTY] }, true);
+    expect(written).toEqual([expect.stringContaining("it is let go")]);
 });

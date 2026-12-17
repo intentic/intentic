@@ -89,8 +89,9 @@ export interface HeadroomService {
     // Marks a reading a turn was answered against (AccountUsageStore.contradict) and announces it; true when marked.
     readonly contradict: (provider: AgentProvider, account: string, contradiction: UsageContradiction, takenBefore: number) => Promise<boolean>;
     readonly read: AccountUsageStore["read"];
-    // Fires on every write, with the account's new snapshot, or undefined when cleared.
-    readonly onChange: (listener: (provider: AgentProvider, account: string, usage: AccountUsage | undefined) => void) => () => void;
+    // Fires on every write, with the account's new snapshot, or undefined when cleared; for a new reading, also the
+    // snapshot it replaced, so a listener can tell what moved (drift/allowance-grew.ts).
+    readonly onChange: (listener: ChangeListener) => () => void;
     // Idle floor: one sweep now, then one whenever a reading has gone `idleMs` without a trigger, while the last sweep
     // listed an account to read. A sweep that lists none lets the floor go; the next one that lists one arms it again.
     readonly start: (idleMs?: number) => () => void;
@@ -106,6 +107,10 @@ const CONCURRENCY = 4;
 // to an hour. A read someone is watching is not held to it.
 const FAILURE_BACKOFF = { floorMs: 60_000, capMs: 60 * 60_000 };
 
+// What hears every write: the account's snapshot now, and for a new reading the one it replaced (undefined for a first
+// reading, a failed read's mark, a contradiction or a clear).
+export type ChangeListener = (provider: AgentProvider, account: string, usage: AccountUsage | undefined, replaced?: AccountUsage) => void;
+
 // Reads what one sweep found due, CONCURRENCY at a time. The count of reads `begun` per target is noted as the sweep
 // decides, and a read another sweep began after that moment began after this sweep's caller asked: its reading is this
 // caller's too, waited for while in flight and already answered once landed. Two sweeps that met (a screen arriving
@@ -113,7 +118,12 @@ const FAILURE_BACKOFF = { floorMs: 60_000, capMs: 60 * 60_000 };
 // reached yet, right behind it, spending the endpoint's budget twice.
 const readDue = async (
     due: readonly HeadroomTarget[],
-    reads: { readonly begun: ReadonlyMap<string, number>; readonly inFlight: SingleFlight<string, void>; readonly readOne: (target: HeadroomTarget) => Promise<void> },
+    reads: {
+        readonly begun: ReadonlyMap<string, number>;
+        readonly inFlight: SingleFlight<string, void>;
+        readonly readOne: (target: HeadroomTarget, watched: boolean) => Promise<void>;
+        readonly watched: boolean;
+    },
 ): Promise<void> => {
     const decided = new Map(due.map((target) => [target.key, reads.begun.get(target.key) ?? 0]));
     const pending = [...due];
@@ -123,13 +133,11 @@ const readDue = async (
                 await reads.inFlight.joined(next.key);
                 continue;
             }
-            await reads.readOne(next);
+            await reads.readOne(next, reads.watched);
         }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, pending.length) }, worker));
 };
-
-type ChangeListener = (provider: AgentProvider, account: string, usage: AccountUsage | undefined) => void;
 
 interface ChangeFeed {
     readonly announce: ChangeListener;
@@ -140,10 +148,10 @@ interface ChangeFeed {
 const changeListeners = (logger: Logger): ChangeFeed => {
     const listeners = new Set<ChangeListener>();
     return {
-        announce: (provider, account, usage) => {
+        announce: (provider, account, usage, replaced) => {
             for (const listener of listeners) {
                 try {
-                    listener(provider, account, usage);
+                    listener(provider, account, usage, replaced);
                 } catch (error) {
                     logger.warn({ err: error, account }, "headroom: a change listener threw");
                 }
@@ -155,6 +163,16 @@ const changeListeners = (logger: Logger): ChangeFeed => {
         },
     };
 };
+
+// Writes a reading and announces what the store now holds, which it may have added to (drift/continuity.ts), beside
+// what it held. `pressed`: somebody pressed for this read, so it is the provider's answer as it stands now.
+const recorder =
+    (store: AccountUsageStore, announce: ChangeListener) =>
+    async (provider: AgentProvider, account: string, usage: AccountUsage, options: { readonly whole?: boolean; readonly pressed?: boolean } = {}): Promise<void> => {
+        const replaced = (await store.read())[account];
+        await store.record(account, usage, options);
+        announce(provider, account, (await store.read())[account] ?? usage, replaced);
+    };
 
 export const createHeadroomService = (deps: {
     readonly store: AccountUsageStore;
@@ -190,9 +208,7 @@ export const createHeadroomService = (deps: {
         await deps.parks.record(account, { provider, until });
     };
 
-    // Announces what the store now holds, which a reading may have added to (drift/continuity.ts).
-    const record = async (provider: AgentProvider, account: string, usage: AccountUsage, whole = false): Promise<void> =>
-        deps.store.record(account, usage, { whole }).then(async () => announce(provider, account, (await deps.store.read())[account] ?? usage));
+    const record = recorder(deps.store, announce);
 
     const swept = sweptReadings(deps);
     // Any attempt that did not land a reading, whatever stopped it, stamped on the snapshot it failed to replace. One
@@ -236,7 +252,7 @@ export const createHeadroomService = (deps: {
         }
     };
 
-    const readOne = (target: HeadroomTarget): Promise<void> =>
+    const readOne = (target: HeadroomTarget, watched: boolean): Promise<void> =>
         inFlight.run(target.key, () =>
             (async (): Promise<void> => {
                 begun.set(target.key, (begun.get(target.key) ?? 0) + 1);
@@ -252,7 +268,7 @@ export const createHeadroomService = (deps: {
                 }
                 if (reading.windows.length > 0 || reading.unavailableModels !== undefined) {
                     succeeded(target);
-                    await record(target.provider, target.key, await swept(target, reading), target.whole === true);
+                    await record(target.provider, target.key, await swept(target, reading, watched), { whole: target.whole === true, pressed: watched });
                     return;
                 }
                 await readFailed(target, reading.failure ?? "the provider gave no reading");
@@ -319,7 +335,7 @@ export const createHeadroomService = (deps: {
                 // `>=`, so a bound of zero reads it regardless of the clock, as the caller meant.
                 now - Math.max(stored[target.key]?.measuredAt ?? 0, attemptedAt.get(target.key) ?? 0) >= bound(target),
         );
-        await readDue(due, { begun, inFlight, readOne });
+        await readDue(due, { begun, inFlight, readOne, watched: options.watched === true });
     };
 
     // Never rejects: an account list must not fail because a quota read did. Seeds before racing the caller's deadline,

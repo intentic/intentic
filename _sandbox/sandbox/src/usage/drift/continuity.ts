@@ -29,8 +29,17 @@ export const missingPools = (previous: AccountUsage | undefined, next: AccountUs
 // it does not, stamped with when it went missing: its last figure stays a valid floor until its window closes, and
 // currentWindows drops it then. A partial reading (a turn's stream, a pushed snapshot) replaces as it always did, and
 // only keeps the models the last whole reading found no pool for, less any its own pools now cover.
-export const continueReading = (previous: AccountUsage | undefined, next: AccountUsage, whole: boolean, now: number = Date.now()): AccountUsage => {
-    const carried = whole
+// `carry` false: a whole reading somebody pressed for is the provider's answer as it stands, so a pool it no longer names
+// is let go rather than carried. 2026-12-17: after a plan changed, the old plan's spent pool, which the provider had
+// stopped reporting, kept an account at 0% for days, and a re-measure could not move it.
+export const continueReading = (
+    previous: AccountUsage | undefined,
+    next: AccountUsage,
+    whole: boolean,
+    now: number = Date.now(),
+    carry: boolean = whole,
+): AccountUsage => {
+    const carried = whole && carry
         ? missingPools(previous, next, now).map((window): UsageWindow => ({ ...window, missingSince: window.missingSince ?? Math.floor(next.measuredAt / 1000) }))
         : [];
     const windows = [...next.windows, ...carried];
@@ -55,7 +64,7 @@ export const continueReading = (previous: AccountUsage | undefined, next: Accoun
 export const sweptReadings = (deps: {
     readonly store: Pick<AccountUsageStore, "read">;
     readonly logger: Logger;
-}): ((target: HeadroomTarget, reading: HeadroomReading) => Promise<AccountUsage>) => {
+}): ((target: HeadroomTarget, reading: HeadroomReading, pressed?: boolean) => Promise<AccountUsage>) => {
     const said = new Map<string, string>();
     const sayUncovered = (target: HeadroomTarget, uncovered: readonly string[]): void => {
         if ((said.get(target.key) ?? "") === uncovered.join(", ")) {
@@ -69,7 +78,7 @@ export const sweptReadings = (deps: {
             );
         }
     };
-    return async (target, reading) => {
+    return async (target, reading, pressed = false) => {
         const now = Date.now();
         const previous = target.whole === true ? (await deps.store.read())[target.key] : undefined;
         const { windows, unavailableModels: stated } = reading;
@@ -81,12 +90,14 @@ export const sweptReadings = (deps: {
         const served = (await servedModels(target, deps.logger)).filter((model) => !gatesModel(unavailableModels, model));
         const uncovered = uncoveredModels(windows, served);
         sayUncovered(target, uncovered);
-        // Only a pool newly gone: one already marked missing was said when it went.
+        // Only a pool newly gone: one already marked missing was said when it went, unless this read lets it go.
         const gone = target.whole === true ? missingPools(previous, usage, now) : [];
-        for (const pool of gone.filter((window) => window.missingSince === undefined)) {
+        for (const pool of gone.filter((window) => pressed || window.missingSince === undefined)) {
             deps.logger.warn(
                 { account: target.key, provider: target.provider, pool: pool.kind, label: pool.label, lastUtilization: pool.utilization },
-                "headroom: the provider stopped reporting a pool it reported before; its last reading stands until its window closes",
+                pressed
+                    ? "headroom: a re-measure somebody asked for no longer names a pool the last reading did; it is let go, as a plan that changed would"
+                    : "headroom: the provider stopped reporting a pool it reported before; its last reading stands until its window closes",
             );
         }
         return uncovered.length === 0 ? usage : { ...usage, uncovered };

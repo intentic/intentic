@@ -318,6 +318,38 @@ test("a reading handed in from elsewhere is recorded and announced like a swept 
     ]);
 });
 
+test("a watched re-measure of a whole reader asks the store to take its answer as it stands, and says what it replaced", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    try {
+        const before: AccountUsage = { windows: [{ kind: "seven_day", utilization: 100, gates: "all" }], measuredAt: NOW - 10 * 60_000 };
+        const { store, recorded } = memoryStore({ a: before });
+        const options: unknown[] = [];
+        const recording: AccountUsageStore = {
+            ...store,
+            record: async (id, usage, given) => {
+                options.push(given);
+                await store.record(id, usage, given);
+            },
+        };
+        const whole: HeadroomSource = { targets: async () => [{ key: "a", provider: "claude", whole: true, read: async () => WINDOWS }] };
+        const service = createHeadroomService({ store: recording, parks: memoryUsageParkStore(), sources: [whole], logger: silent });
+        const replaced: (AccountUsage | undefined)[] = [];
+        service.onChange((_provider, _account, _usage, previous) => replaced.push(previous));
+
+        await service.refresh({ maxAgeMs: 0 });
+        await service.refresh({ maxAgeMs: 0, watched: true });
+        expect(options).toEqual([
+            { whole: true, pressed: false },
+            { whole: true, pressed: true },
+        ]);
+        expect(replaced).toEqual([before, { windows: [...WINDOWS.windows], measuredAt: NOW }]);
+        expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 // A read that gives no pools is a read that failed: it never retires the last snapshot, which it marks unread instead.
 test("a read that gives no pools keeps the last snapshot", async () => {
     const { store, recorded } = memoryStore();

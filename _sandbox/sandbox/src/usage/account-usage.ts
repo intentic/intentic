@@ -22,13 +22,18 @@ export const accountUsageDocument = defineDocument({
     history: [at("windows.*", pinDefault("gates", "all"))],
 });
 
+// The store keys a routed account by `${provider}:${file}` and a native one by its id; over the wire and on a refusal an
+// account is always named the way its provider's list names it, since that is what a caller has in hand to match against.
+export const listedAccount = (provider: string, key: string): string => (key.startsWith(`${provider}:`) ? key.slice(provider.length + 1) : key);
+
 export interface AccountUsageStore {
     // Every account's snapshot, keyed by account; a window already reset is kept as lapsed (currentWindows), and an
     // account with no window still current is absent rather than measured-and-empty.
     readonly read: () => Promise<Record<string, AccountUsage>>;
     // `whole`: the reader vouches this reading names every pool the account has, so a pool the last one named and this
-    // one does not is kept, marked missing (drift/continuity.ts), rather than dropped without a word.
-    readonly record: (account: string, usage: AccountUsage, options?: { readonly whole?: boolean }) => Promise<void>;
+    // one does not is kept, marked missing (drift/continuity.ts), rather than dropped without a word. `pressed`: a whole
+    // reading somebody asked for and is watching, taken as the provider's answer now, so such a pool is let go instead.
+    readonly record: (account: string, usage: AccountUsage, options?: { readonly whole?: boolean; readonly pressed?: boolean }) => Promise<void>;
     // Says a re-read failed on the snapshot it failed to replace, in one write: a read-then-record would put back a
     // reading a turn's stream landed in between. Keeps the first failure's `since` while failures run on. Answers the
     // snapshot as written, or undefined when there is none to mark (nothing on screen for the failure to date).
@@ -70,7 +75,8 @@ export const fileAccountUsageStore = (path: string): AccountUsageStore => {
             }));
         },
         record: async (account, usage, options) => {
-            await file.update((current) => ({ ...current, [account]: continueReading(current[account], usage, options?.whole === true) }));
+            const whole = options?.whole === true;
+            await file.update((current) => ({ ...current, [account]: continueReading(current[account], usage, whole, Date.now(), whole && options?.pressed !== true) }));
         },
         markUnread: async (account, unread) => {
             let marked: AccountUsage | undefined;

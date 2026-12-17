@@ -76,6 +76,15 @@ interface PendingAttempt {
     finishing: boolean;
 }
 
+// What a sign-in landing makes stale. The model list cached before it was asked with no token (or another one), and holds
+// for an hour: a sandbox whose picker opened first went on showing the CLI's one versioned model after connecting. Its
+// plan limits are read now, as a re-measure is: a person is watching the row they just signed in, often because the plan
+// changed, and a reconnect otherwise waited out the endpoint's read budget on the last plan's numbers.
+const signedIn = (services: ClaudeAccountDeps, id: string): void => {
+    services.claudeModels.forget();
+    void services.headroom.refresh({ scope: { providers: ["claude"], account: id }, maxAgeMs: 0, watched: true });
+};
+
 export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
     const pending = new Map<string, PendingAttempt>();
     const outcomes = new Map<string, { readonly status: LoginStatus; readonly at: number }>();
@@ -128,9 +137,7 @@ export const claudeAccountDoor = (services: ClaudeAccountDeps): AccountDoor => {
             const stored = match === undefined ? undefined : await services.claudeStore.read(match.id);
             const account = stored === undefined ? newAccount(tokens, label) : reconnectAccount(stored, tokens, label);
             await services.claudeStore.write(account);
-            // The model list cached before this sign-in was asked with no token (or another one), and holds for an
-            // hour: a sandbox whose picker opened first went on showing the CLI's one versioned model after connecting.
-            services.claudeModels.forget();
+            signedIn(services, account.id);
             const row = toAccount(account);
             settled(handshake, { status: "ok", account: row });
             return row;

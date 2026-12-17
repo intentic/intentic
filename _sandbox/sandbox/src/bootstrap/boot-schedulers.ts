@@ -1,4 +1,5 @@
 import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
+import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
@@ -501,6 +502,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     // Idle backstop: headroom is otherwise re-read only on a turn, refusal or screen.
     shutdown.push(inBackground("headroom", () => services.headroom.start()));
     shutdown.push(inBackground("burn-rates", () => learnBurnRates(services)));
+    // A reading showing an allowance grew within its window (a plan upgraded) takes back the spent allowances it answers.
+    shutdown.push(inBackground("allowance-grew", () => answerGrownAllowances(services)));
     // Anything the watchers see, a repo appearing or going, or a write the daemon made where no watcher looks. Its
     // minute sweep is twenty-odd git processes whenever anything moved, counted as `bg history`.
     inBackground("history", () => services.history.start((changed) => {

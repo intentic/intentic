@@ -5,6 +5,7 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { opt } from "../opt.js";
 import { accountReachAllows } from "../secrets/credential-reach.js";
+import { listedAccount } from "./account-usage.js";
 import { capacitySnapshot, placementOf } from "./serviceability/capacity-feed.js";
 import type { ServiceabilityDeps } from "./serviceability/serviceability.js";
 
@@ -16,10 +17,6 @@ const FORCED_WAIT_MS = 9_000;
 // An unforced call is a screen arriving, and it wants `held` more than it wants a landed read: the sweep it triggers is
 // held to every target's own budget anyway, so waiting the forced wait would only delay the panel.
 const ARRIVAL_WAIT_MS = 1_500;
-
-// The store keys a routed account by `${provider}:${file}` and a native one by its id; over the wire an account is
-// always named the way its provider's list names it, since that is what a caller has in hand to match against.
-const listedAccount = (provider: string, key: string): string => (key.startsWith(`${provider}:`) ? key.slice(provider.length + 1) : key);
 
 // The spend ledger's read side; rows are appended daemon-side at turn end, so this stays read-only.
 export const createUsageRoutes = (services: UsageRoutesDeps) => {

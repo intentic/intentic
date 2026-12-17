@@ -1,0 +1,85 @@
+import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { pino } from "pino";
+import type { ChangeListener } from "../headroom.js";
+import { answerGrownAllowances, grewPast, grownPools } from "./allowance-grew.js";
+
+// A plan that grew mid-window must end the spent allowances it was refused in: use only climbs within a window, so a
+// fall is the cap rising, and nothing else.
+
+const NOW = 1_800_000_000_000;
+const RESET = NOW / 1000 + 3 * 86_400;
+const pool = (over: Partial<UsageWindow> = {}): UsageWindow => ({ kind: "seven_day", utilization: 100, resetsAt: RESET, gates: "all", ...over });
+const reading = (windows: UsageWindow[], measuredAt = NOW): AccountUsage => ({ windows, measuredAt });
+const limit = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({
+    at: NOW - 60_000,
+    kind: "limit",
+    message: "You've hit your limit",
+    account: "acct",
+    resetsAt: RESET,
+    pool: "seven_day",
+    ...over,
+});
+
+test("a pool read less used than before, in the same window, grew; a new window, jitter or a carried pool did not", () => {
+    const before = reading([pool(), pool({ kind: "five_hour", utilization: 40, resetsAt: NOW / 1000 + 3_600 })], NOW - 600_000);
+    expect(grownPools(before, reading([pool({ utilization: 25 }), pool({ kind: "five_hour", utilization: 40, resetsAt: NOW / 1000 + 3_600 })])).map((w) => w.kind)).toEqual([
+        "seven_day",
+    ]);
+    // A reset worked out from a countdown lands a few seconds apart and is still the same window.
+    expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 40 })]))).toHaveLength(1);
+    // A window that reset since starts from nothing: that is renewal, the verdict's own to judge.
+    expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 7 * 86_400 })]))).toEqual([]);
+    // Rounding jitter is not growth.
+    expect(grownPools(before, reading([pool({ utilization: 98 })]))).toEqual([]);
+    // A pool carried forward unread, or none to compare with, says nothing.
+    expect(grownPools(before, reading([pool({ utilization: 25, missingSince: NOW / 1000 })]))).toEqual([]);
+    expect(grownPools(undefined, reading([pool({ utilization: 25 })]))).toEqual([]);
+});
+
+test("a grown pool answers the spent allowance refused in it once its model has room, and nothing a reading cannot measure", () => {
+    const grown = reading([pool({ utilization: 25 })]);
+    const grew = grownPools(reading([pool()], NOW - 600_000), grown);
+    expect(grewPast(limit(), grown, grew)).toBe(true);
+    // Refused in another pool, or filed after this reading: not this growth's to answer.
+    expect(grewPast(limit({ pool: "five_hour" }), grown, grew)).toBe(false);
+    expect(grewPast(limit({ at: NOW + 1 }), grown, grew)).toBe(false);
+    // A person's mark, an admin's credit and a lost seat are no reading's to answer.
+    expect(grewPast(limit({ byHand: true }), grown, grew)).toBe(false);
+    expect(grewPast(limit({ unmetered: true }), grown, grew)).toBe(false);
+    expect(grewPast(limit({ kind: "entitlement" }), grown, grew)).toBe(false);
+    // Grown, but another pool the model spends is still spent.
+    const stillSpent = reading([pool({ utilization: 25 }), pool({ kind: "five_hour", utilization: 100, resetsAt: NOW / 1000 + 3_600 })]);
+    expect(grewPast(limit({ pool: undefined }), stillSpent, grownPools(reading([pool(), pool({ kind: "five_hour", resetsAt: NOW / 1000 + 3_600 })]), stillSpent))).toBe(false);
+    // One the ledger could not pin to a pool is answered by any pool its model spends growing.
+    expect(grewPast(limit({ pool: undefined }), grown, grew)).toBe(true);
+});
+
+test("a reading that grew drops the refusals it answers on that account alone, named as the provider's list names it", async () => {
+    let hear: ChangeListener = () => {};
+    const drops: { provider: string; picked: ProviderRefusal[] }[] = [];
+    const answered = limit({ account: "a.json" });
+    const filed = [answered, limit({ account: "b.json" }), limit({ account: "a.json", byHand: true })];
+    const stop = answerGrownAllowances({
+        headroom: {
+            onChange: (listener) => {
+                hear = listener;
+                return () => {};
+            },
+        },
+        providerRefusals: {
+            drop: async (provider, which) => {
+                drops.push({ provider, picked: filed.filter(which) });
+                return true;
+            },
+        },
+        logger: pino({ level: "silent" }),
+    });
+
+    hear("codex", "codex:a.json", reading([pool({ utilization: 25 })]), reading([pool()], NOW - 600_000));
+    // Nothing grew: nothing is asked of the ledger.
+    hear("codex", "codex:b.json", reading([pool()]), reading([pool()], NOW - 600_000));
+    hear("codex", "codex:b.json", undefined);
+    await Promise.resolve();
+    expect(drops).toEqual([{ provider: "codex", picked: [answered] }]);
+    stop();
+});
