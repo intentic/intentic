@@ -39,8 +39,8 @@ export const segmented = tv({
     },
     compoundVariants: [
         { variant: `pills`, wrap: true, class: { track: `flex-wrap gap-y-1` } },
-        // The picked pill is inked like every pick (utilities.css, `.ui-segment-on`), not raised as a knob (2026-12-16).
-        { variant: `pills`, active: true, class: { option: `ui-segment-on ui-inked` } },
+        // The picked pill stands on the plate every pick stands on (utilities.css, `.ui-segment-on`).
+        { variant: `pills`, active: true, class: { option: `ui-segment-on` } },
         { variant: `pills`, active: false, class: { option: `text-muted hover:text-content` } },
         { variant: `title`, active: true, class: { option: `text-content` } },
         { variant: `title`, active: false, class: { option: `text-subtle hover:text-content` } },

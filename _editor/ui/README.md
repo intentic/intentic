@@ -117,11 +117,13 @@ flowchart LR
   an expanding row is a `DisclosureRow`. `ui-row-select-on` is reserved for selection, the icon rail's current tile
   included (with `ui-row-select-horizontal`). The translucent `--ui-row-open-wash` token uses
   the theme's text color at 3%, preserving the enclosing surface and its texture rather than painting over them.
-- **Elevation is light, not lines; a picked thing is raised** (2026-12-03, every look). A raised surface (a card, a
+- **Elevation is light, not lines; a picked thing stands on the plate** (2026-12-03, softened 2026-12-17, every look). A raised surface (a card, a
   menu, a dialog, the composer, a filled button, the pill that is on) catches a lit lip along its top edge, is set off
-  by a hairline of light rather than a drawn rule, and casts a soft, wide drop in the room's tint. A picked row or rail
-  tile is lifted the same way, with the accent's fine diagonal hatch on its face and a hairline of the accent round it,
-  instead of a wash and an edge bar. A picked session card keeps the hairline over a faint wash of the accent and wears
+  by a hairline of light rather than a drawn rule, and casts a soft, wide drop in the room's tint. Every pick (a row, a
+  rail tile, an on chip, a segmented pill, an on glyph button) stands on one neutral plate lifted by a soft shade, its
+  glyph in the accent and its title a little heavier; pointing (hover, press, the keyboard's cursor) is a wash and adds
+  nothing to a pick (utilities.css, "ONE WAY TO SAY"). The plate wore an accent hatch and an accent hairline until
+  2026-12-16, which read as heavy. A picked session card keeps the hairline over a faint wash of the accent and wears
   no hatch, which read as noise across a card's whole face (web `src/styles.css`). A field is a soft well whose focus is the rim in the accent with
   a halo outside it. The sandbox switcher's tile is a neutral plate, since a logo brings its own colours. A card
   (`.ui-card`) and a section's card of rows (`<RowGroup>`) take their light from the room, one source at the window's
@@ -129,19 +131,19 @@ flowchart LR
   rows under it (2026-12-04). The web app's page casts a soft shade onto the rail it lies on, edged by a hairline of
   light. These are tokens in `src/styles/semantic-colors.css` (`--ui-lip`, `--ui-edge`, `--ui-edge-line`,
   `--ui-drop-sm`/`--ui-drop`/`--ui-drop-lg`, `--ui-face`, `--ui-room-light`, `--ui-card-shadow`, `--ui-rail-cast`,
-  `--ui-hatch`, `--ui-raised`, `--ui-raised-shadow`, `--ui-well-shadow`, `--ui-plate*`),
+  `--ui-well-shadow`, `--ui-plate`, `--ui-plate-shadow`),
   answered per scheme and re-answered by each skin in its own light. A surface reads them; it never spells a shadow
   of its own.
 - **One signal colour.** Each look has one colour for emphasis, and it is the accent ramp (`primary-*`, `text-accent`,
-  `primary-fill`). That colour marks where you are (the current nav row's hatch, the active tab's underline, the
-  current rail tile's hatch and hairline, the current outline entry), what is picked or on (a check, a picked row, an on chip or toggle, a
+  `primary-fill`). That colour marks where you are (the current nav row's and rail tile's glyph on its plate, the
+  active tab's underline, the current outline entry), what is picked or on (a check, a picked row, an on chip or toggle, a
   ticked box, the effort rungs), where focus is, and the primary action (Send). Light and Dark use orange, the same
   for everyone: there is no personal accent (removed 2026-11-24) and no per-sandbox colour (removed 2026-12-04; a
   sandbox is told apart by its logo). Sanctum replaces the whole accent ramp with its gold (`skins/sanctum.css`), so a
   component that names `primary-500` is gold there without a rule of its own. The site and the entry screens use the
   same gold. Ember, the site's orange, is decoration in those looks (the wordmark, the lotus, the full stop, a
   figure's glow, the warmth a site link takes under the pointer). It never marks a state. Status meanings get the status colours (`success`, `warning`, `danger`, `info`), never the
-  accent. The mark carries the state: the hatch and 1px hairline on a raised row or tile, the 1px hairline on a card, 2px for a tab, 1px for
+  accent. The mark carries the state: the plate under a row or tile with its glyph in the accent, the 1px hairline on a card, 2px for a tab, 1px for
   an outline entry. The label next to it can
   get brighter, but it never changes hue. A new emphasis uses the accent ramp. Don't add a second colour for it, and
   don't write a skin rule for one component.

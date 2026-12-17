@@ -74,18 +74,13 @@
     --silver-frost: blur(20px) saturate(1.1);
 
     /* THE KIT'S LIGHT (@intentic/ui semantic-colors.css) in the glass: the glint is the lip, the hairline the edge, and a
-       picked thing is a lifted pane of brighter glass with a silver hatch on its face and a silver hairline round it. */
+       picked thing stands on a lifted pane of brighter glass, glinting along its top, with no hairline round it. */
     --ui-lip: var(--silver-glint);
     --ui-lip-bright: inset 0 1px 0 rgb(255 255 255 / 0.08);
     --ui-edge: 0 0 0 1px rgb(255 255 255 / 0.03);
     --ui-edge-line: var(--silver-hairline);
-    --ui-hatch: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.03) 0 1px, transparent 1px 6px);
-    --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.045));
-    --ui-raised-shadow:
-        var(--ui-lip-bright),
-        0 0 0 1px color-mix(in oklab, var(--silver-bright) 14%, transparent),
-        0 1px 2px rgb(0 0 0 / 0.3),
-        0 3px 8px -4px rgb(0 0 0 / 0.45);
+    --ui-plate: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.045));
+    --ui-plate-shadow: var(--ui-lip-bright), 0 1px 2px rgb(0 0 0 / 0.28), 0 2px 8px -3px rgb(0 0 0 / 0.4);
     --ui-well-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
     /* The room's light is already in the glass (every pane paints the ground, fixed to the window), so a plate takes no
        light of its own on top of it; it lifts by the glint on its top edge and a soft drop, with no ring, and the page
@@ -416,14 +411,15 @@
         background-color: var(--silver-well);
     }
 
-    /* A picked row is lifted as in every look (the tokens above); a pointed-at row is a wash of light. */
+    /* A picked row stands on the plate as in every look (the tokens above); a pointed-at row is a wash of light at half
+       the plate's, so the two never read as one shade (2026-12-17: at 4% they did). */
     @media (hover: hover) {
         [data-skin="silver"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
-            background: rgb(255 255 255 / 0.04);
+            background: rgb(255 255 255 / 0.025);
         }
     }
     [data-skin="silver"] .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
-        background: rgb(255 255 255 / 0.06);
+        background: rgb(255 255 255 / 0.045);
     }
 
     [data-skin="silver"] :is(h1, h2, h3, h4) {
@@ -539,12 +535,13 @@
         var(--silver-ground);
     box-shadow: none;
 }
-/* The picked tile stays lifted under the pointer, and the switcher keeps its neutral plate (iconRail.css). */
+/* The picked tile keeps its plate under the pointer, a pointed-at one a wash at half the plate's light (as on a row,
+   above), and the switcher answers the kit's wash (iconRail.css). */
 [data-skin="silver"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {
-    background: rgb(255 255 255 / 0.06);
+    background: rgb(255 255 255 / 0.025);
 }
 [data-skin="silver"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):active {
-    background: rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.045);
 }
 [data-skin="silver"] .icon-rail-tile.ui-row-select-on > .icon-rail-glyph {
     color: var(--silver-heading-ink);

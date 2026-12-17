@@ -464,8 +464,8 @@ const communityPressed = (): void => {
 </template>
 
 <style scoped>
-/* A face cannot be inked, so its open page stands it on the neutral plate a picked picture keeps (`.ui-row-select-plate`,
-   @intentic/ui utilities.css). */
+/* While its page is open, the face stands on the plate every pick stands on (`.ui-row-select-on`, @intentic/ui
+   utilities.css). */
 .account-plate {
     inset: calc((var(--icon-rail-picture-size, 1.75rem) - var(--icon-rail-tile-size, 2.25rem)) / 2);
     background: var(--ui-plate);

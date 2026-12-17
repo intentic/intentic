@@ -166,25 +166,25 @@
 
 /* THE LOGO STANDS ON NOTHING UNTIL ITS PAGE IS OPEN (2026-12-03). At rest the sandbox switcher is the logo alone on the
    rail: a plate under it at rest read as a tile that was always picked, which no other tile on the rail is. Pointed at,
-   a dim neutral wash; while its own page (the sandbox's settings) is open, the neutral plate every picked picture stands
-   on (`.ui-row-select-plate`, @intentic/ui utilities.css), and the pointer adds nothing to it, as to any pick. This
-   computer's switcher in a local window draws a glyph, not a picture, so it is inked like any tile instead. */
+   the wash every pointing draws; while its own page (the sandbox's settings) is open, the plate every pick stands on
+   (`.ui-row-select-on`, @intentic/ui utilities.css), and the pointer adds nothing to it, as to any pick. This
+   computer's switcher in a local window draws a glyph, so it is picked like any tile, its glyph in the accent. */
 .icon-rail .sandbox-switcher.icon-rail-tile {
     background: transparent;
     box-shadow: none;
 }
-.icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on.ui-row-select-plate {
+.icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on {
     background: var(--ui-plate);
     box-shadow: var(--ui-plate-shadow);
 }
 @media (hover: hover) {
     .icon-rail .sandbox-switcher.icon-rail-tile:not(.ui-row-select-on):hover {
-        background: var(--ui-plate);
+        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
     }
 }
 
-/* A PICKED TILE IS INKED like every pick in the app (@intentic/ui utilities.css, `.ui-row-select-on`): its glyph
-   (`.icon-rail-glyph`) takes the accent and fills its outline, with no plate under it. */
+/* A PICKED TILE stands on the plate like every pick in the app (@intentic/ui utilities.css, `.ui-row-select-on`), its
+   glyph (`.icon-rail-glyph`) in the accent. */
 
 .icon-rail-tile:focus-visible {
     outline: 2px solid var(--color-primary-500);
