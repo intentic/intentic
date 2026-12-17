@@ -110,6 +110,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
     const said: string[] = [];
     const unrouted: string[] = [];
     const offPlan: [string, string][] = [];
+    const answeredCalls: [string, string, string, number][] = [];
     const verificationWanted: [string, string][] = [];
     const gateway = createTranslatorGateway({
         translator: { url: "http://127.0.0.1:8789/", token: TOKEN },
@@ -118,6 +119,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
         candidates: (provider, model) => pinnedCandidates(deps, provider, model),
         refusals: providerRefusals,
         covers: options.covers,
+        answered: async (provider, account, model, askedAt) => void answeredCalls.push([provider, account, model, askedAt]),
         reread: (provider, account) => reread.push([provider, account]),
         unrouted: (_provider, account) => unrouted.push(account),
         offPlan: (_provider, account, model) => offPlan.push([account, model]),
@@ -147,7 +149,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
         }
         return app.request(`/translator-gateway/${base}${path}`, request);
     };
-    return { ledger, settled, reread, warned, said, unrouted, offPlan, verificationWanted, gateway, upstream, send };
+    return { ledger, settled, answeredCalls, reread, warned, said, unrouted, offPlan, verificationWanted, gateway, upstream, send };
 };
 
 const chat = { model: MODEL, stream: true, messages: [{ role: "user", content: "hi" }] };
@@ -700,4 +702,14 @@ test("an account resting from a throttle is still asked before a spent probe", a
     await response.text();
     expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(B)}/${MODEL}`, `${accountPrefix(A)}/${MODEL}`]);
     expect(reread).toStrictEqual([]);
+});
+
+test("a completed pinned answer notifies the reading check with the exact account that served", async () => {
+    const now = Date.now();
+    const { answeredCalls, send } = harness(() => sse(), { seed: [spentOn(A, now - 60_000), spentOn(B, now - 120_000)] });
+
+    const response = await send("/v1/chat/completions", { body: chat });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(STREAM);
+    expect(answeredCalls).toStrictEqual([["gemini", B, MODEL, expect.any(Number)]]);
 });

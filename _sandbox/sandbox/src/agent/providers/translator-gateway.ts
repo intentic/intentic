@@ -16,6 +16,7 @@ import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/
 import { TRANSLATOR_GATEWAY_PATH } from "../../http/translator-gateway-url.js";
 import { defineSlice } from "../../seams/slice.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
+import { checkAnswered } from "../../usage/drift/contradictions.js";
 import { namedReset } from "../../usage/reset-sentences.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { opt } from "../../opt.js";
@@ -100,6 +101,10 @@ export interface TranslatorGatewayDeps {
     // reading): Codex meters every model from one allowance, so an answer on one settles a refusal of another. None
     // given, an answer settles its own model alone.
     readonly covers?: ((provider: KeyedProvider, account: string, model: string) => Promise<(other: string) => boolean>) | undefined;
+    // Checks the account's plan-limit reading against the request it just answered: a reading taken before `askedAt`
+    // that called `model` spent is contradicted and re-read for this exact account (usage/drift/contradictions.ts),
+    // instead of waiting for every account on the provider to read spent.
+    readonly answered?: ((provider: KeyedProvider, account: string, model: string, askedAt: number) => Promise<void>) | undefined;
     // Re-measures one account that just refused, while its refusal is the freshest thing known about it.
     readonly reread: (provider: KeyedProvider, account: string) => void;
     // Re-reads the models one account runs: the translator turned a request for a model away from it (`unroutable`), so
@@ -395,6 +400,9 @@ const settleOn = (g: Gateway, asked: Pinnable, candidate: PinCandidate, askedAt:
     void coveredBy(g, asked, candidate.account)
         .then((covers) => g.refusals.settle(asked.provider, { account: candidate.account, model: asked.model, askedAt, ...opt("covers", covers) }))
         .catch((error: Error) => g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: an answer could not settle"));
+    void g.answered?.(asked.provider, candidate.account, asked.model, askedAt).catch((error: Error) =>
+        g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: an answer could not check the account's reading"),
+    );
 };
 
 // The outcomes that pass an account over for the next, each with the accounts that gave it and the last refusal of it.
@@ -637,6 +645,7 @@ export const translatorGatewaySlice = defineSlice<TranslatorGatewaySlice>({
                 const reading = (await whole().headroom.read())[usageKey(provider, account)];
                 return (other) => other !== model && answerCovers(reading, { id: model }, { id: other });
             },
+            answered: (provider, account, model, askedAt) => checkAnswered(whole(), provider, account, model, askedAt),
             reread: (provider, account) =>
                 void whole().headroom.refresh({ scope: { providers: [provider], account: usageKey(provider, account) }, maxAgeMs: 0 }),
             unrouted: (_provider, account) => whole().cliProxy.recheckModels(account),

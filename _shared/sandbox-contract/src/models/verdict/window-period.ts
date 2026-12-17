@@ -63,7 +63,7 @@ const dayPeriod = (words: string, days: number | undefined): WindowPeriod | unde
  */
 export const namedPeriod = (pool: { readonly kind: string; readonly label?: string | undefined }): WindowPeriod | undefined => {
     const words = periodWords(pool);
-    const hours = counted(words, /\b(\d+) hours?\b/u);
+    const hours = counted(words, /\b(\d+)(?:\s+hours?|h)\b/u);
     // Hours first: a pool named both ("5 hours, weekly cap") runs on the shorter clock.
     if (hours !== undefined || /\bfive hours?\b/u.test(words)) {
         const span = hours ?? 5;

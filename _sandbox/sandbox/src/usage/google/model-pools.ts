@@ -1,7 +1,13 @@
 import type { AccountUsage, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { namedPeriod, wordsOf } from "@intentic/sandbox-contract/models/plan-pools";
+import { namedPeriod, sameAllowance, sameGates, windowPeriod, wordsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
 import { clampPercent, resetFromIso, statedPeriod } from "../payload.js";
+
+// Whether a quota-summary bucket measures the same pool as a per-model weekly view: either the exact same allowance
+// (family and period), or the same family where the summary stated no period at all. A 5-hour summary bucket (`3p-5h`)
+// is a separate short window and must neither be compared against nor suppress the weekly per-model reading.
+export const sameGooglePool = (summaryWindow: UsageWindow, perModelPool: UsageWindow): boolean =>
+    sameAllowance(summaryWindow, perModelPool) || (sameGates(summaryWindow.gates, perModelPool.gates) && windowPeriod(summaryWindow) === undefined);
 
 // Which models a Google pool gates, and the pools Google's per-model view (`fetchAvailableModels`) reads as. The quota
 // summary itself is parsed in translator-usage.ts.
@@ -20,8 +26,6 @@ export const googleGates = (...names: (string | undefined)[]): WindowGates => {
     }
     return "all";
 };
-
-export const sameGates = (left: WindowGates, right: WindowGates): boolean => JSON.stringify(left) === JSON.stringify(right);
 
 // How long a quota-summary bucket's window runs: its own `window` field where it sends one (`"weekly"`, 2026-10-19),
 // else the period its id and name spell (`pro-five-hour`, "Weekly Limit"). Words either way, since Google states no

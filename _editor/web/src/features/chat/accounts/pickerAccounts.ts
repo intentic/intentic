@@ -261,13 +261,13 @@ export const usePickerAccounts = (provider: Ref<AgentProvider>, harness: Ref<Age
     // The model's own name, for the hover on a row whose plan does not include it.
     const modelName = computed(() => (model?.value === undefined || model.value === `` ? undefined : modelLabelFor(family.value, model.value)));
 
-    // When this provider last refused a turn, the observed half of "can I run" beside the polled rings.
-    const providerRefusalNote = computed(() => refusalFor(provider.value));
+    // When this provider last refused a turn for the selected model, the observed half of "can I run" beside the polled rings.
+    const providerRefusalNote = computed(() => refusalFor(provider.value, undefined, modelRef.value));
 
     // Same refusal when no row can carry it: a single account, or a routed refusal naming none.
     const unplacedRefusal = computed(() => {
         const note = providerRefusalNote.value;
-        const refused = lastRefusalOf(provider.value)?.account;
+        const refused = lastRefusalOf(provider.value, modelRef.value)?.account;
         if (note?.current !== true) {
             return undefined;
         }
@@ -287,8 +287,8 @@ export const usePickerAccounts = (provider: Ref<AgentProvider>, harness: Ref<Age
     // Rows decorated with a subtitle (identity or connect date), ring headroom, and any refusal on that account. In the
     // provider's own order, which is what a turn's placement breaks ties by; the list draws them in pickerOrder.
     const accountRows = computed(() => {
-        const refusal = lastRefusalOf(family.value);
-        const note = refusalFor(family.value);
+        const refusal = lastRefusalOf(family.value, modelRef.value);
+        const note = refusalFor(family.value, undefined, modelRef.value);
         const readable = reportsPlanLimits(family.value);
         return accounts.value.map((entry) => {
             const subtitle = subtitleOf(entry, ambiguousLabels.value.has(entry.label));

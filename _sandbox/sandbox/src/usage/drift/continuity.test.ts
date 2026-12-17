@@ -88,3 +88,48 @@ test("a swept reading names the models no pool covers, and says each gap once", 
     const unlisted = await swept(target({ key: "gemini:b.json", served: async () => { throw new Error("proxy down"); } }), { windows: [THIRD_PARTY] });
     expect(unlisted).not.toHaveProperty("uncovered");
 });
+
+// 2026-12-17: Google stopped returning `google:gemini-weekly` while `fetchAvailableModels` reported the same weekly
+// Gemini allowance as `google:models:gemini` at 0%. Carrying the old 100% bucket forward beside the fresh one kept
+// every Gemini 4 Neon model spent for days.
+test("a pool replaced by a live reading of the same allowance under another key is not carried forward", () => {
+    const weeklySummary = window({
+        kind: "google:gemini-weekly",
+        label: "Gemini Models · Weekly Limit Remaining",
+        utilization: 100,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gemini"] },
+    });
+    const weeklyPerModel = window({
+        kind: "google:models:gemini",
+        label: "Gemini models",
+        utilization: 0,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gemini"] },
+    });
+    const previous: AccountUsage = { windows: [weeklySummary, THIRD_PARTY], measuredAt: NOW - 60_000 };
+    const next: AccountUsage = { windows: [THIRD_PARTY, weeklyPerModel], measuredAt: NOW };
+    expect(continueReading(previous, next, true, NOW).windows).toEqual([THIRD_PARTY, weeklyPerModel]);
+
+    // A shorter window of the same family (`google:gemini-5h`) is a separate allowance and is still carried.
+    const fiveHour = window({ kind: "google:gemini-5h", utilization: 80, periodSeconds: 5 * 3_600, gates: { models: ["gemini"] } });
+    expect(continueReading({ windows: [fiveHour, weeklySummary], measuredAt: NOW - 60_000 }, { windows: [weeklyPerModel], measuredAt: NOW }, true, NOW).windows).toEqual([
+        weeklyPerModel,
+        { ...fiveHour, missingSince: NOW / 1000 },
+    ]);
+});
+
+test("a full pool disproved by an answered turn is not carried forward once the provider stops reporting it", () => {
+    const spentGemini = window({ kind: "google:gemini-weekly", utilization: 100, periodSeconds: 7 * 86_400, gates: { models: ["gemini"] } });
+    const previous: AccountUsage = {
+        windows: [spentGemini, THIRD_PARTY],
+        measuredAt: NOW - 60_000,
+        contradicted: { at: NOW - 10_000, model: "gemini-4-neon" },
+    };
+    expect(continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW).windows).toEqual([THIRD_PARTY]);
+    // With paid credits behind it, an answered turn does not disprove the plan pool.
+    expect(continueReading({ ...previous, paidCredits: true }, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW).windows).toEqual([
+        THIRD_PARTY,
+        { ...spentGemini, missingSince: NOW / 1000 },
+    ]);
+});

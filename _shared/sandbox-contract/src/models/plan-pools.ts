@@ -17,6 +17,8 @@ export {
     pinnedFull,
     provenFull,
     runOfWords,
+    sameAllowance,
+    sameGates,
     scopedWindow,
     SPENT_UTILIZATION,
     uncoveredModels,
@@ -169,8 +171,45 @@ const refusedIn = (usage: AccountUsage | undefined, refusal: ProviderRefusal, mo
         return resolved;
     }
     const binding = bindingWindow(usage, refusal.model === undefined ? model : { id: refusal.model });
+    // A refusal resolved to a pool the reading no longer names (retired or renamed) only pins a replacement pool that
+    // still resets at its instant; otherwise it holds the refused model alone rather than hijacking a renewed pool.
+    if (refusal.pool !== undefined) {
+        return binding !== undefined && refusedInstant(refusal, polled) === "published" ? binding : "own";
+    }
     return binding === undefined || refusedInstant(refusal, polled) === "unpublished" ? "own" : binding;
 };
+
+/**
+ * Whether one refusal on file applies to `model` on an account with reading `usage`: auth, entitlement and
+ * provider-wide refusals apply to every model; a model-scoped limit refusal applies only to the refused model itself or
+ * to models gated by the pool that refusal pins (so a Google third-party Opus limit never annotates Gemini rows).
+ */
+export const refusalGatesModel = (refusal: ProviderRefusal, usage: AccountUsage | undefined, model: ModelRef | undefined): boolean => {
+    if (model === undefined || refusal.kind !== "limit" || refusal.model === undefined || refusal.model === model.id) {
+        return true;
+    }
+    const target = refusedIn(usage, refusal, undefined, usage);
+    const gates = target === "own" ? refusedPool(refusal).gates : target.gates;
+    return gatesModel(gates, model);
+};
+
+/** Whether a refusal on file applies to `model` on any account it covers at `now` (refusalGatesModel). */
+export const refusalAppliesToModel = (
+    refusal: ProviderRefusal,
+    accounts: readonly ServiceFacts[],
+    model: ModelRef | undefined,
+    now: number,
+): boolean => {
+    if (model === undefined || refusal.kind !== "limit" || refusal.model === undefined || refusal.model === model.id) {
+        return true;
+    }
+    const covered = accounts.map((facts) => factsAt(facts, now)).filter((facts) => (refusal.account ?? facts.account) === facts.account);
+    return covered.length === 0 ? true : covered.some((facts) => refusalGatesModel(refusal, facts.usage, model));
+};
+
+/** The refusals on file that apply to `model` at `now` (refusalAppliesToModel); every one where no model is named. */
+export const refusalsForModel = (refusals: RefusalsOnFile, accounts: readonly ServiceFacts[], model: ModelRef | undefined, now: number): RefusalsOnFile =>
+    model === undefined ? refusals : refusals.filter((refusal) => refusalAppliesToModel(refusal, accounts, model, now));
 
 // A reading whose contradiction (a turn answered on a model while every pool it spends read empty) a refusal filed after
 // it has outlived, on a pool that model spends: the provider refusing since is the newer word on that pool, which the

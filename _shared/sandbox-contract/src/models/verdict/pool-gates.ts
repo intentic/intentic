@@ -1,4 +1,5 @@
 import type { AccountUsage, UsageWindow, WindowGates } from "../../schemas/providers/plan-limits.js";
+import { windowPeriod } from "./window-period.js";
 
 // Single reading of which account pool gates a given model (or, with none named, the account's tightest pool), shared
 // by the daemon's picker/refusal logic and the browser's rings and rail. A pool gated `none` is excluded from the
@@ -46,6 +47,36 @@ const nameMatches = (name: string, model: ModelRef): boolean => {
 
 export const gatesModel = (gates: WindowGates, model: ModelRef): boolean =>
     gates === "all" ? true : gates === "none" ? false : gates.models.some((name) => nameMatches(name, model));
+
+// The models a pool names, normalised for comparison; none for an account-wide (`all`) or non-gating (`none`) pool.
+const namedGateModels = (gates: WindowGates): string[] | undefined =>
+    gates === "all" || gates === "none" ? undefined : [...new Set(gates.models.map((name) => wordsOf(name).join(" ")).filter(Boolean))].toSorted();
+
+// Whether two pools gate the exact same set of models, regardless of case or listing order.
+export const sameGates = (left: WindowGates, right: WindowGates): boolean => {
+    if (left === right) {
+        return true;
+    }
+    const leftModels = namedGateModels(left);
+    const rightModels = namedGateModels(right);
+    if (leftModels === undefined || rightModels === undefined) {
+        return false;
+    }
+    return leftModels.length === rightModels.length && leftModels.every((name, index) => name === rightModels[index]);
+};
+
+// Whether two gating pools measure the same allowance (same models over the same window length), even when their keys
+// differ across endpoints (Google's `google:gemini-weekly` summary bucket and `google:models:gemini` per-model view).
+// Only pools naming the models they gate are merged: two account-wide (`all`) pools of one length may be separate caps
+// (Google's 3p and Gemini weekly buckets both read `all` where no family was parsed), and non-gating extras (`none`) and
+// pools of unknown length never are.
+export const sameAllowance = (left: UsageWindow, right: UsageWindow): boolean => {
+    if (namedGateModels(left.gates) === undefined || !sameGates(left.gates, right.gates)) {
+        return false;
+    }
+    const leftPeriod = windowPeriod(left)?.seconds;
+    return leftPeriod !== undefined && leftPeriod === windowPeriod(right)?.seconds;
+};
 
 // Served models no pool in `windows` gates: what a reading cannot say anything about. A pool gated `none` covers
 // nothing, and one gated `all` covers every model.

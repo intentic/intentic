@@ -10,10 +10,14 @@ import {
     fleetCapacity,
     readingHeadroom,
     preferredAccount,
+    refusalAppliesToModel,
+    refusalGatesModel,
     refusalVerdict,
     refusedInstant,
     refusedPoolOf,
     refusedPoolReset,
+    sameAllowance,
+    sameGates,
     stampedRefusal,
     bestWithRoom,
     capacityValidUntil,
@@ -1100,4 +1104,124 @@ test("a provider's picture is valid until the soonest instant the clock alone ch
     expect(capacityValidUntil(facts, states, [], { a: [switchedOff] }, now)).toBe(switchedOff + FLAPPING_WINDOW_MS);
     // Instants already past are judged; nothing ahead is nothing to wait for.
     expect(capacityValidUntil([{ account: "a" }], new Map(), [refusal({ kind: "limit", resetsAt: s - 1 })], undefined, now)).toBeUndefined();
+});
+
+// 2026-12-17: Google stopped returning `google:gemini-weekly` from its summary endpoint while `fetchAvailableModels`
+// reported the exact same weekly Gemini allowance as `google:models:gemini` at 0% used. The stale carried-forward
+// `google:gemini-weekly` (100%, `missingSince`) sat beside the fresh `google:models:gemini` (0%) and kept every
+// Gemini 4 Neon model spent for days after the user hit the 5-hour third-party limit on Opus 5.5.
+test("sameAllowance identifies two readings of one allowance across endpoints, and currentWindows drops a stale missingSince copy", () => {
+    const now = Date.parse("2026-12-17T13:44:00Z");
+    const staleSummary = window({
+        kind: "google:gemini-weekly",
+        label: "Gemini Models · Weekly Limit Remaining",
+        utilization: 100,
+        resetsAt: Date.parse("2026-12-21T00:16:50Z") / 1000,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gemini"] },
+        missingSince: Math.floor(now / 1000) - 600,
+    });
+    const freshPerModel = window({
+        kind: "google:models:gemini",
+        label: "Gemini models",
+        utilization: 0,
+        resetsAt: Date.parse("2026-12-24T13:43:49Z") / 1000,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gemini"] },
+    });
+    const fiveHour3p = window({
+        kind: "google:3p-5h",
+        label: "Claude and GPT models",
+        utilization: 100,
+        resetsAt: Date.parse("2026-12-17T18:38:58Z") / 1000,
+        gates: { models: ["claude", "gpt"] },
+    });
+    const weekly3p = window({
+        kind: "google:models:3p",
+        label: "Claude and GPT models",
+        utilization: 0,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gpt", "claude"] },
+    });
+    expect(windowPeriod({ kind: "google:3p-5h" })).toEqual({ seconds: 5 * 3_600, short: "5h" });
+    expect(sameGates({ models: ["claude", "gpt"] }, { models: ["GPT", "Claude"] })).toBe(true);
+    expect(sameAllowance(staleSummary, freshPerModel)).toBe(true);
+    expect(sameAllowance(fiveHour3p, weekly3p)).toBe(false);
+    // Two account-wide weekly pools may be separate caps: only pools naming their models are merged.
+    expect(sameAllowance(window({ kind: "a", periodSeconds: 7 * 86_400 }), window({ kind: "b", periodSeconds: 7 * 86_400 }))).toBe(false);
+    expect(sameAllowance(window({ kind: "a", periodSeconds: 3_600, gates: "none" }), window({ kind: "b", periodSeconds: 3_600, gates: "none" }))).toBe(false);
+
+    // Persisted reading carrying the old missingSince summary pool beside the fresh per-model pool heals on read.
+    const reading = at(now - 5_000, staleSummary, freshPerModel, fiveHour3p);
+    expect(currentWindows(reading, now).map((entry) => entry.kind)).toEqual(["google:models:gemini", "google:3p-5h"]);
+    expect(serviceStates([{ account: "a", usage: reading }], [], { id: "gemini-4-neon" }, now).get("a")).toEqual({
+        kind: "ready",
+        room: 100,
+        renewsAt: freshPerModel.resetsAt,
+    });
+    // Without a fresh replacement for the same allowance, the missingSince pool still stands until its reset.
+    expect(currentWindows(at(now - 5_000, staleSummary, fiveHour3p), now).map((entry) => entry.kind)).toEqual(["google:gemini-weekly", "google:3p-5h"]);
+});
+
+test("a refusal stamped on a retired pool never hijacks a renewed replacement pool for other models in the family", () => {
+    const filed = Date.parse("2026-12-14T00:23:32Z");
+    const oldReset = Date.parse("2026-12-21T00:16:50Z") / 1000;
+    const now = Date.parse("2026-12-17T13:44:00Z");
+    const freshGemini = window({
+        kind: "google:models:gemini",
+        label: "Gemini models",
+        utilization: 0,
+        resetsAt: Date.parse("2026-12-24T13:43:49Z") / 1000,
+        periodSeconds: 7 * 86_400,
+        gates: { models: ["gemini"] },
+    });
+    const oldRefusal = refusal({
+        kind: "limit",
+        account: "a",
+        model: "gemini-4-hydrogen-high",
+        at: filed,
+        resetsAt: oldReset,
+        pool: "google:gemini-weekly",
+    });
+    const accounts: ServiceFacts[] = [{ account: "a", usage: at(now - 5_000, freshGemini) }];
+    // The stamped `google:gemini-weekly` is gone and `google:models:gemini` renewed to Dec 24: hold only the refused
+    // model itself, never `gemini-4-neon`.
+    expect(serviceStates(accounts, [oldRefusal], { id: "gemini-4-neon" }, now).get("a")).toEqual({
+        kind: "ready",
+        room: 100,
+        renewsAt: freshGemini.resetsAt,
+    });
+    expect(serviceStates(accounts, [oldRefusal], { id: "gemini-4-hydrogen-high" }, now).get("a")).toEqual({
+        kind: "spent",
+        reopensAt: oldReset,
+        pool: "Gemini 4 Hydrogen High",
+    });
+    // If the replacement pool still resets at the refusal's instant, it IS the renamed pool and still binds the family.
+    const sameReset = { ...freshGemini, resetsAt: oldReset + 60 };
+    expect(serviceStates([{ account: "a", usage: at(now - 5_000, sameReset) }], [oldRefusal], { id: "gemini-4-neon" }, now).get("a")).toEqual({
+        kind: "spent",
+        reopensAt: oldReset,
+        pool: "Gemini models",
+    });
+});
+
+test("refusalGatesModel and refusalAppliesToModel scope limit refusals to the models their pool gates", () => {
+    const now = Date.parse("2026-12-17T13:44:00Z");
+    const opusReset = Date.parse("2026-12-17T18:38:58Z") / 1000;
+    const reading = at(
+        now - 5_000,
+        window({ kind: "google:models:gemini", label: "Gemini models", utilization: 0, periodSeconds: 7 * 86_400, gates: { models: ["gemini"] } }),
+        window({ kind: "google:3p-weekly", label: "Claude and GPT models", utilization: 0, periodSeconds: 7 * 86_400, gates: { models: ["claude", "gpt"] } }),
+    );
+    const opusRefusal = refusal({ kind: "limit", account: "a", model: "claude-opus-5-5-high", at: now - 10_000, resetsAt: opusReset });
+    const accounts: ServiceFacts[] = [{ account: "a", usage: reading }];
+    expect(refusalGatesModel(opusRefusal, reading, { id: "gemini-4-neon" })).toBe(false);
+    expect(refusalGatesModel(opusRefusal, reading, { id: "claude-opus-5-5-high" })).toBe(true);
+    expect(refusalGatesModel(opusRefusal, reading, { id: "claude-sonnet-5-5-high" })).toBe(true);
+    expect(refusalAppliesToModel(opusRefusal, accounts, { id: "gemini-4-neon" }, now)).toBe(false);
+    expect(refusalAppliesToModel(opusRefusal, accounts, { id: "claude-opus-5-5-high" }, now)).toBe(true);
+    // Auth, entitlement and provider-wide refusals still apply to every model.
+    expect(refusalAppliesToModel(refusal({ kind: "auth", account: "a" }), accounts, { id: "gemini-4-neon" }, now)).toBe(true);
+    expect(refusalAppliesToModel(refusal({ kind: "entitlement", account: "a" }), accounts, { id: "gemini-4-neon" }, now)).toBe(true);
+    expect(refusalAppliesToModel(refusal({ kind: "limit", account: "a" }), accounts, { id: "gemini-4-neon" }, now)).toBe(true);
 });

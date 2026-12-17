@@ -1,4 +1,5 @@
 import type { AccountUsage, UsageWindow } from "../../schemas/providers/plan-limits.js";
+import { sameAllowance } from "./pool-gates.js";
 import { windowPeriod } from "./window-period.js";
 
 // What a reading still says at a given instant: the first thing the serviceability rule does with every account's facts,
@@ -32,14 +33,19 @@ const lapsedWindow = (window: UsageWindow, measuredAt: number): UsageWindow => {
 // while the weekly rows stayed, a partial card that reads as complete. The floor of 0 is what dropping it already meant
 // to every verdict (an absent pool binds nothing). A reading with no window still current says nothing about now and
 // answers none, so the account reads as unmeasured. Idempotent: a pool already lapsed stays as it is.
-// A pool the provider stopped reporting (`missingSince`) is dropped instead once its window closes: nothing will read it
-// again, so its floor of 0 would be a pool that is not there.
+// A pool the provider stopped reporting (`missingSince`) is dropped once its window closes, or once a live reported
+// pool in the same reading already measures the same allowance under another key (e.g. Google's per-model view taking
+// over when the quota summary drops `google:gemini-weekly`).
 export const currentWindows = (usage: AccountUsage, now: number): UsageWindow[] => {
     const live = (window: UsageWindow): boolean => window.lapsedAt === undefined && windowLive(window, usage.measuredAt, now);
     if (!usage.windows.some(live)) {
         return [];
     }
+    const reported = usage.windows.filter((window) => window.missingSince === undefined && live(window));
     return usage.windows.flatMap((window) => {
+        if (window.missingSince !== undefined && reported.some((fresh) => sameAllowance(window, fresh))) {
+            return [];
+        }
         if (window.lapsedAt !== undefined || live(window)) {
             return [window];
         }

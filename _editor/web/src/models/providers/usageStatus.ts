@@ -16,6 +16,7 @@ import {
     judgedReading,
     type ModelRef,
     newestRefusal,
+    refusalsForModel,
     refusalVerdict,
     scopedWindow,
     type ServiceFacts,
@@ -734,13 +735,14 @@ export const refusalNote = (refusal: ProviderRefusal | undefined, accounts: read
     };
 };
 
-// The provider's newest refusal read against everything since, for a caller holding only the provider: what the
+// The newest refusal (of `model`, so one family's limit never annotates another's) read against everything since: what the
 // composer footer and Agent tab print. Whether it still stands is the same verdict liveUsage pins a pool by.
-export const refusalFor = (provider: AgentProvider, now: number = verdictNow()): RefusalNote | undefined =>
-    refusalNote(newestRefusal(refusalsOf(provider)), providerFacts(provider), now);
+export const refusalFor = (provider: AgentProvider, now: number = verdictNow(), model?: ModelRef): RefusalNote | undefined =>
+    refusalNote(lastRefusalOf(provider, model, now), providerFacts(provider), now);
 
-/** The newest refusal a provider has on file: the one a surface with room for a single line about it names. */
-export const lastRefusalOf = (provider: AgentProvider): ProviderRefusal | undefined => newestRefusal(refusalsOf(provider));
+/** The newest refusal a provider has on file (scoped to `model` when given): the one a surface with room for a single line names. */
+export const lastRefusalOf = (provider: AgentProvider, model?: ModelRef, now: number = verdictNow()): ProviderRefusal | undefined =>
+    newestRefusal(refusalsForModel(refusalsOf(provider), providerFacts(provider), model, sandboxNow(now)));
 
 // Readings that stopped moving, grouped by the provider's reason: four accounts Google wants verified are one sentence,
 // not four. Each group carries its own oldest age, the one its numbers are as old as.

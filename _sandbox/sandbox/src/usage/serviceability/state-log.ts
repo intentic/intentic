@@ -1,6 +1,6 @@
 import type { AccountState, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { bindingWindow, type ModelRef, type RefusalsOnFile, reopensAtOf, refusalVerdict, type ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
+import { bindingWindow, type ModelRef, refusalGatesModel, type RefusalsOnFile, reopensAtOf, refusalVerdict, type ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
 
@@ -182,7 +182,9 @@ export const createAccountStateLog = (logger: Pick<Logger, "info">, now: () => n
                     continue;
                 }
                 announceReopened(provider, entry, previous, shape);
-                const refusal = standing.find((candidate) => (candidate.account ?? entry.account) === entry.account);
+                const refusal = standing.find(
+                    (candidate) => (candidate.account ?? entry.account) === entry.account && refusalGatesModel(candidate, entry.usage, model),
+                );
                 logger.info(
                     {
                         provider,

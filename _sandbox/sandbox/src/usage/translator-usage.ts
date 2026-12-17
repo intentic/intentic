@@ -4,7 +4,7 @@ import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleBucketPeriod, googleGates, googleModelsUsage,
-    isThirdPartyGooglePool, sameGates, thirdPartyGoogleAccess,
+    isThirdPartyGooglePool, sameGooglePool, thirdPartyGoogleAccess,
 } from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
@@ -495,11 +495,11 @@ const googleRead = async <T>(
 // Points apart two of Google's own figures for one pool may be and still be the same reading taken moments apart.
 const SOURCES_AGREE_WITHIN = 10;
 
-// Where the summary and the per-model view both name a family's pool, they are two readings of one allowance: a gap
+// Where the summary and the per-model view both name the same pool, they are two readings of one allowance: a gap
 // between them means one is being read wrong, or one of them changed what it reports.
 const compareSources = (summary: readonly UsageWindow[], perModel: readonly UsageWindow[], watch: AnswerWatch | undefined): void => {
     for (const pool of perModel) {
-        const named = summary.find((window) => window.gates !== "all" && window.gates !== "none" && sameGates(window.gates, pool.gates));
+        const named = summary.find((window) => window.gates !== "all" && window.gates !== "none" && sameGooglePool(window, pool));
         if (named !== undefined && Math.abs(named.utilization - pool.utilization) > SOURCES_AGREE_WITHIN) {
             watch?.disagree("gemini:quota-sources", pool.label ?? pool.kind, [named.utilization, pool.utilization]);
         }
@@ -518,7 +518,7 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
     const named = ("value" in summary ? summary.value.windows : []).filter((window) => access === true || !isThirdPartyGooglePool(window));
     const perModel = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt)?.windows ?? []);
     compareSources(named, perModel, read.watch);
-    const filled = perModel.filter((pool) => !named.some((window) => window.gates === "all" || sameGates(window.gates, pool.gates)));
+    const filled = perModel.filter((pool) => !named.some((window) => window.gates === "all" || sameGooglePool(window, pool)));
     const usage: AccountUsage = { windows: [...named, ...filled], measuredAt: read.measuredAt };
     if (access !== undefined) {
         usage.unavailableModels = access ? "none" : GOOGLE_THIRD_PARTY_GATES;

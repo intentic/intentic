@@ -59,6 +59,30 @@ test("judgements scoped to different models are tracked apart", () => {
     expect(lines.map((line) => line["model"])).toEqual([undefined, "claude-opus-5-5"]);
 });
 
+test("a model-scoped transition does not blame a standing limit refusal from another model family", () => {
+    const { lines, logger } = recordingLogger();
+    const log = createAccountStateLog(logger, () => NOW);
+    const usage: ServiceFacts["usage"] = {
+        windows: [
+            { kind: "google:gemini-weekly", utilization: 100, gates: { models: ["gemini"] }, resetsAt: 1_800_100_000 },
+            { kind: "google:3p-weekly", utilization: 0, gates: { models: ["claude", "gpt"] } },
+        ],
+        measuredAt: NOW - 1_000,
+    };
+    const opusRefusal: ProviderRefusal = {
+        at: NOW - 500,
+        kind: "limit",
+        account: "a",
+        model: "claude-opus-5-5-high",
+        resetsAt: Math.floor(NOW / 1000) + 18_000,
+        message: "5-hour third-party usage limit reached.",
+    };
+    const facts = [{ account: "a", usage }];
+    log.note("gemini", facts, serviceStates(facts, [opusRefusal], { id: "gemini-4-neon" }, NOW), [opusRefusal], { id: "gemini-4-neon" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toHaveProperty("refusal");
+});
+
 // 2026-10-17: the second Claude account came back and only this log said so; a waiting parent hears it now.
 test("an account coming back to ready from spent is announced, once, to whoever listens", () => {
     const { logger } = recordingLogger();

@@ -586,6 +586,26 @@ describe(`liveUsage under a standing refusal`, () => {
         expect(verdict(100)).toBe(true);
         usageByAccount.value = {};
     });
+
+    it(`scopes provider refusals to the asked model so a Google third-party Opus limit does not annotate Gemini models`, () => {
+        const opusReset = Math.floor(T / 1000) + 18_000;
+        const googleReading = usage({
+            windows: [
+                window({ kind: `google:models:gemini`, label: `Gemini models`, utilization: 0, periodSeconds: 7 * 86_400, gates: { models: [`gemini`] } }),
+                window({ kind: `google:3p-weekly`, label: `Claude and GPT models`, utilization: 0, periodSeconds: 7 * 86_400, gates: { models: [`claude`, `gpt`] } }),
+            ],
+            measuredAt: T - 1_000,
+        });
+        translatorAccounts.value = { ...noRouted, gemini: [{ name: `g-1`, label: `radarsu@gmail.com`, usage: googleReading }] };
+        providerRefusals.value = {
+            gemini: [{ at: T, kind: `limit`, account: `g-1`, model: `claude-opus-5-5-high`, resetsAt: opusReset, message: `5-hour third-party usage limit reached.` }],
+        };
+        expect(refusalFor(`gemini`, T + 5_000, { id: `gemini-4-neon` })).toBeUndefined();
+        expect(refusalFor(`gemini`, T + 5_000, { id: `claude-opus-5-5-high` })?.current).toBe(true);
+        expect(refusalFor(`gemini`, T + 5_000, { id: `claude-sonnet-5-5-high` })?.current).toBe(true);
+        // Without a model, the provider's newest refusal still surfaces as before.
+        expect(refusalFor(`gemini`, T + 5_000)?.current).toBe(true);
+    });
 });
 
 // Same merge as liveUsage, for callers holding only an account id: the composer chip, picker rows, a

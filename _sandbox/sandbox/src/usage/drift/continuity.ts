@@ -1,5 +1,5 @@
 import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { gatesModel, uncoveredModels, windowLive } from "@intentic/sandbox-contract/models/plan-pools";
+import { gatesModel, provenFull, sameAllowance, uncoveredModels, windowLive } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Logger } from "pino";
 import type { AccountUsageStore } from "../account-usage.js";
 import type { HeadroomReading, HeadroomTarget } from "../headroom.js";
@@ -8,14 +8,20 @@ import type { HeadroomReading, HeadroomTarget } from "../headroom.js";
 // reading that silently loses a pool reads exactly like one whose pool was never there: this is where such a loss stays
 // visible instead.
 
-// Pools the previous reading named that this one omits, while their window is open and their models are still available.
+// Pools the previous reading named that this one omits, while their window is open, their models are still available,
+// no live pool in `next` already measures the same allowance under another key (e.g. `google:models:gemini` taking over
+// when Google's summary drops `google:gemini-weekly`), and no answered turn has already disproved a full carried pool.
 export const missingPools = (previous: AccountUsage | undefined, next: AccountUsage, now: number = Date.now()): UsageWindow[] => {
     const named = new Set(next.windows.map((window) => window.kind));
+    const liveNext = next.windows.filter((window) => window.lapsedAt === undefined && windowLive(window, next.measuredAt, now));
     const unavailableModels = next.unavailableModels ?? previous?.unavailableModels ?? "none";
+    const contradicted = previous?.paidCredits === true ? undefined : previous?.contradicted;
     return (previous?.windows ?? []).filter((window) => {
         const gates = window.gates;
         const retired = gates !== "all" && gates !== "none" && gates.models.every((id) => gatesModel(unavailableModels, { id }));
-        return !retired && !named.has(window.kind) && window.lapsedAt === undefined && windowLive(window, previous?.measuredAt ?? 0, now);
+        const replaced = liveNext.some((fresh) => sameAllowance(window, fresh));
+        const disproved = contradicted !== undefined && provenFull(window) && gatesModel(gates, { id: contradicted.model });
+        return !retired && !replaced && !disproved && !named.has(window.kind) && window.lapsedAt === undefined && windowLive(window, previous?.measuredAt ?? 0, now);
     });
 };
 

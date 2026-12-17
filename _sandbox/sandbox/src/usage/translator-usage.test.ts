@@ -614,3 +614,61 @@ test("each answer reaches the watch, and Google's two sources disagreeing about 
     // The summary reads the Claude and GPT pool spent; the per-model view, 40% used.
     expect(disagreements).toEqual([{ pool: "Claude and GPT models", readings: [100, 40] }]);
 });
+
+test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7-day per-model view", async () => {
+    const disagreements: { pool: string; readings: readonly number[] }[] = [];
+    const watch = {
+        observe: () => undefined,
+        disagree: (_endpoint: string, pool: string, readings: readonly number[]) => void disagreements.push({ pool, readings }),
+    };
+    const bothBuckets = {
+        groups: [
+            {
+                displayName: "Claude and GPT models",
+                buckets: [
+                    { bucketId: "3p-5h", displayName: "5-Hour Limit Remaining", remainingFraction: 0.5 },
+                    { bucketId: "3p-weekly", displayName: "Weekly Limit Remaining", remainingFraction: 1 },
+                ],
+            },
+        ],
+    };
+    const perModelFresh = {
+        models: {
+            "claude-opus-5-5-high": { quotaInfo: { remainingFraction: 1, resetTime: "2026-12-24T13:40:00Z" } },
+            "gemini-4-neon": { quotaInfo: { remainingFraction: 1, resetTime: "2026-12-24T13:40:00Z" } },
+        },
+    };
+    const withBoth = await fetchTranslatorUsage({
+        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: bothBuckets }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []),
+        managementUrl: "http://proxy",
+        managementToken: "t",
+        provider: "gemini",
+        file: GOOGLE_FILE,
+        watch,
+    });
+    expect(disagreements).toEqual([]);
+    expect("usage" in withBoth ? withBoth.usage.windows.map((window) => [window.kind, window.periodSeconds]) : withBoth).toEqual([
+        ["google:3p-5h", 5 * 3_600],
+        ["google:3p-weekly", 7 * 86_400],
+        ["google:models:gemini", 7 * 86_400],
+    ]);
+
+    // When the summary reports only the 5-hour 3p bucket, the per-model 7-day 3p reading still fills in.
+    const fiveHourOnly = {
+        groups: [{ displayName: "Claude and GPT models", buckets: [{ bucketId: "3p-5h", remainingFraction: 0.5 }] }],
+    };
+    const filled = await fetchTranslatorUsage({
+        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: fiveHourOnly }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []),
+        managementUrl: "http://proxy",
+        managementToken: "t",
+        provider: "gemini",
+        file: GOOGLE_FILE,
+        watch,
+    });
+    expect(disagreements).toEqual([]);
+    expect("usage" in filled ? filled.usage.windows.map((window) => window.kind) : filled).toEqual([
+        "google:3p-5h",
+        "google:models:gemini",
+        "google:models:3p",
+    ]);
+});
