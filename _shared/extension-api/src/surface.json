@@ -61502,6 +61502,7 @@
                     "AgentReactSchema",
                     "AgentReactionSchema",
                     "AgentRenameSchema",
+                    "AgentSetAsideLeftOpenSchema",
                     "AgentSpanSchema",
                     "AgentStatusSchema",
                     "AgentStopAnswerSchema",
@@ -61527,6 +61528,9 @@
                     "LandedMessageSchema",
                     "LandedMessageStepSchema",
                     "LandingExtensionsSchema",
+                    "LeftOpenItemSchema",
+                    "LeftOpenKindSchema",
+                    "LeftOpenSchema",
                     "NOTIFY_LEVELS",
                     "NotifyChoiceSchema",
                     "NotifyLevelSchema",
@@ -61540,9 +61544,10 @@
                     "TurnProofSchema",
                     "TurnReachSchema",
                     "UnfinishedWorkSchema",
-                    "awaitsWake"
+                    "awaitsWake",
+                    "leftOpenCalls"
                 ],
-                "schemas": "274e3154b1e7d0f6d2a830d0298e3c7672415ea8468bf00cf9bd2f3db68ccdeb"
+                "schemas": "45c2663c0244b44d6b0148973b56240d621f70100740b6f6a8230400a1a2c485"
             },
             "@intentic/sandbox-contract/schemas/approvals": {
                 "exports": [

@@ -1,4 +1,17 @@
 import { carryPinKnobs, defaultPinRunSettings, honoredPinKnobs, pinKnobSummary } from "./pickerRunSettings";
+import { providerModels } from "./providerCatalog";
+
+// Google's models take only the levels their catalog row publishes (effortScale `published`), so the row these pins
+// name publishes its scale; a row publishing none takes no effort, and its summary names none.
+beforeEach(() => {
+    providerModels.value = {
+        ...providerModels.value,
+        gemini: [
+            { label: `Gemini 3 Flash Lite`, value: `gemini-3-flash-lite`, efforts: [`low`, `medium`, `high`, `xhigh`] },
+            { label: `Gemini 3.8 Flash`, value: `gemini-3.8-flash` },
+        ],
+    };
+});
 
 test("defaultPinRunSettings offers effort and thinking only where the runtime honors them", () => {
     expect(defaultPinRunSettings(`claude`, `native`)).toEqual({ effort: `xhigh`, thinking: true });
@@ -31,6 +44,7 @@ test("pinKnobSummary names the model's default effort for a pin that stores none
     expect(pinKnobSummary({ provider: `claude`, model: `claude-opus-5-5` })).toBe(`default effort`);
     expect(pinKnobSummary({ provider: `codex`, model: `gpt-5.6`, effort: `high` })).toBe(`High`);
     expect(pinKnobSummary({ provider: `gemini`, model: `gemini-3-flash-lite` })).toBe(`default effort`);
+    expect(pinKnobSummary({ provider: `gemini`, model: `gemini-3.8-flash` })).toBeUndefined();
     // A loop that takes no effort at all says nothing about one.
     expect(pinKnobSummary({ provider: `devin`, model: `swe-1-6` })).toBeUndefined();
 });
