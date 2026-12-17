@@ -164,26 +164,26 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
     <button
         ref="trigger"
         type="button"
-        class="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors hover:bg-content/5"
-        :class="open ? `bg-content/5` : ``"
+        class="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left transition-colors"
+        :class="open ? `ui-row-select-on` : `hover:bg-content/5`"
         :aria-label="t(`local.folderMenu.switchFolder`, { name })"
         aria-haspopup="menu"
         :aria-expanded="open"
         v-tooltip.bottom="open ? undefined : chipTip"
         @click="open = !open"
     >
-        <Icon name="folder" class="shrink-0 text-sm text-muted" />
-        <span class="min-w-0 truncate text-xs font-medium">{{ name }}</span>
+        <Icon name="folder" class="shrink-0 text-sm" :class="open ? `` : `text-muted`" data-select-glyph />
+        <span class="min-w-0 truncate text-xs font-medium" data-select-title>{{ name }}</span>
         <Icon name="chevron-down" class="shrink-0 text-2xs text-subtle" />
     </button>
 
     <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="bottom" cross="start" menu>
         <div class="flex w-80 flex-col gap-0.5 p-1">
-            <!-- The folder this window shows, lit, with the whole path the header has no room for. -->
-            <div class="flex items-center gap-2 rounded-md bg-primary-600/15 px-2 py-1 text-xs">
-                <Icon :name="face?.file === undefined ? `folder-open` : `file`" class="shrink-0 text-sm text-link" />
+            <!-- The folder this window shows, picked, with the whole path the header has no room for. -->
+            <div class="ui-row-select-on flex items-center gap-2 rounded-md px-2 py-1 text-xs">
+                <Icon :name="face?.file === undefined ? `folder-open` : `file`" class="shrink-0 text-sm" data-select-glyph />
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-link">{{ name }}</span>
+                    <span class="truncate" data-select-title>{{ name }}</span>
                     <span class="truncate text-2xs text-subtle" v-tooltip.bottom="face?.path">{{ face?.path }}</span>
                 </span>
             </div>

@@ -83,11 +83,12 @@ const hide = (): void => {
                 @header-click="go(row.id)"
             >
                 <template #lead="{ iconClass }">
-                    <!-- Surface rows are flush: keep every marker inset from the selected row's left edge. -->
+                    <!-- Surface rows are flush: keep every marker inset from the hover wash's left edge. -->
                     <span class="flex shrink-0 items-center pl-2">
                         <Icon
                             :name="leadIcon(row.state)"
-                            :class="[iconClass, row.state === 'done' ? 'text-success' : row.state === 'current' ? 'text-accent' : 'text-subtle']"
+                            :class="[iconClass, row.state === 'done' ? 'text-success' : row.state === 'current' ? '' : 'text-subtle']"
+                            data-select-glyph
                         />
                     </span>
                 </template>

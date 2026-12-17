@@ -89,7 +89,7 @@ const words = (): string => search.query.value.trim();
                             :selected="current(result)"
                             interactive
                             class="rounded-lg"
-                            :class="{ 'ui-row-select-on': group.from + index === search.activeIndex.value }"
+                            :class="{ 'ui-row-cursor': group.from + index === search.activeIndex.value }"
                         />
                     </a>
                 </div>

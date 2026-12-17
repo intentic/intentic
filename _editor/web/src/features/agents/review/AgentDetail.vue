@@ -789,13 +789,13 @@ const confirmHandOver = async (): Promise<void> => {
                         v-for="member in presenceOthers"
                         :key="member.email"
                         type="button"
-                        class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-overlay"
-                        :class="handOverTo === member.email ? 'bg-overlay' : ''"
+                        class="ui-row-select flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs"
+                        :class="{ 'ui-row-select-on': handOverTo === member.email }"
                         :aria-pressed="handOverTo === member.email"
                         @click="handOverTo = member.email"
                     >
                         <Avatar :size="18" :name="member.name ?? member.email" :src="member.picture" :hue="identityHue(member.email)" />
-                        <span class="truncate text-content">{{ member.name ?? member.email }}</span>
+                        <span data-select-title class="truncate text-content">{{ member.name ?? member.email }}</span>
                         <span v-if="member.name !== undefined" class="truncate text-2xs text-subtle">{{ member.email }}</span>
                     </button>
                 </div>

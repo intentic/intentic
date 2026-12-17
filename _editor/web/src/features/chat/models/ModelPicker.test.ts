@@ -187,7 +187,7 @@ it(`opens its cursor on the picked model, and on a search's best match while sea
     ];
     const element = mountWith({ model: `claude-sonnet-5` });
     await nextTick();
-    const cursor = (): string | undefined => element.querySelector(`[role="option"].ui-row-select-on`)?.getAttribute(`aria-label`) ?? undefined;
+    const cursor = (): string | undefined => element.querySelector(`[role="option"].ui-row-cursor`)?.getAttribute(`aria-label`) ?? undefined;
     const search = (text: string): void => {
         const field = element.querySelector(`input`)!;
         field.value = text;

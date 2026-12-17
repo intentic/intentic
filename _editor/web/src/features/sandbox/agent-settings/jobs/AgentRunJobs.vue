@@ -99,15 +99,15 @@ const move = (target: DropTarget): void => {
                         <button
                             v-if="editable"
                             type="button"
-                            class="-mx-1 inline-flex items-center gap-1 rounded px-1 text-content transition-colors hover:bg-overlay disabled:cursor-default"
-                            :class="open?.role === job.id && `bg-overlay`"
+                            class="ui-row-select -mx-1 inline-flex items-center gap-1 rounded px-1 text-content disabled:cursor-default"
+                            :class="{ 'ui-row-select-on': open?.role === job.id }"
                             aria-haspopup="dialog"
                             :aria-expanded="open?.role === job.id"
                             :disabled="!loaded"
                             @click="toggle(job.id, $event.currentTarget as HTMLElement)"
                         >
                             {{ placeOf(job.id) }}
-                            <Icon name="chevron-down" class="text-4xs text-subtle" aria-hidden="true" />
+                            <Icon name="chevron-down" class="text-4xs text-subtle" aria-hidden="true" data-select-glyph />
                         </button>
                         <span v-else class="text-content">{{ placeOf(job.id) }}</span>
                     </template>

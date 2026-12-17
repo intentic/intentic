@@ -45,7 +45,7 @@ const frame = phoneRailFrame();
         :aria-label="t(`shared.sandboxes`)"
     >
         <template v-for="box in boxes" :key="box.id">
-            <PhoneSandboxTile v-if="box.id === sandbox.activeSandboxId.value" class="ui-row-select-on shrink-0" aria-current="true" />
+            <PhoneSandboxTile v-if="box.id === sandbox.activeSandboxId.value" class="ui-row-select-on ui-row-select-plate shrink-0" aria-current="true" />
             <button
                 v-else
                 type="button"

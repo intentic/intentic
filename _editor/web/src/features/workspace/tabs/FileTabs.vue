@@ -186,13 +186,14 @@ watch(
             @contextmenu="emit('contextmenu', undefined, $event)"
         >
             <!-- allow(substitutes): open files' tabs, each closable and middle-clickable: documents, not the parts of one view -->
+            <!-- The open tab is the kit's pick: its glyph and name inked over the tab rule, no plate of its own. -->
             <div
                 v-for="tab in tabs"
                 :key="tab.id"
                 :ref="(el) => setTabEl(tab.id, el)"
                 data-tab
                 class="group flex shrink-0 items-center gap-1.5 border-r border-r-line px-3 py-1.5 text-xs"
-                :class="ui.tab(tab.id === active, tab.id === active ? `bg-canvas` : `hover:bg-content/6`)"
+                :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-content/6`)"
                 v-tooltip.bottom="tabHint(tab)"
                 v-middleclick="() => emit('close', tab.id)"
                 @click="emit('select', tab.id)"
@@ -202,15 +203,23 @@ watch(
                 <Icon
                     v-if="tab.kind === 'file'"
                     :name="fileIcon(tab.path)"
+                    data-select-glyph
                     class="text-2xs"
-                    :class="explorerColorClass(basename(tab.path), 'file', false)"
+                    :class="tab.id === active ? `` : explorerColorClass(basename(tab.path), 'file', false)"
                 />
-                <Icon name="cog" v-else-if="tab.kind === 'directory'" class="text-2xs text-link" />
+                <Icon name="cog" v-else-if="tab.kind === 'directory'" data-select-glyph class="text-2xs text-link" />
                 <!-- Provider's own glyph, an open string; an unknown name falls back in the icon set rather than erroring. -->
-                <Icon v-else-if="tab.kind === 'document'" :name="tab.icon as IconName" class="text-2xs text-link" />
+                <Icon v-else-if="tab.kind === 'document'" :name="tab.icon as IconName" data-select-glyph class="text-2xs text-link" />
                 <ChangeStatusMark v-else :status="tab.status" />
-                <!-- Italic slants past its box; truncate would clip the last glyph without room on the right. -->
-                <span class="max-w-40 truncate" :class="tab.id === preview ? `pr-[0.2em] italic` : ``">{{ tabLabel(tab) }}</span>
+                <!-- Italic slants past its box; truncate would clip the last glyph without room on the right. The invisible line
+                     after the name is the name in the pick's weight, so a tab is as wide open or not and the strip never shifts. -->
+                <span
+                    data-select-title
+                    :data-label="tabLabel(tab)"
+                    class="block max-w-40 truncate after:invisible after:block after:h-0 after:font-semibold after:content-[attr(data-label)]"
+                    :class="tab.id === preview ? `pr-[0.2em] italic` : ``"
+                    >{{ tabLabel(tab) }}</span
+                >
                 <!-- A real button, named for the tab it closes, so the × a pointer sees is a control a keyboard and a screen
                      reader reach too; drawn while it has focus as well as on hover. -->
                 <button

@@ -24,9 +24,9 @@ const modes = computed(() => modeOptions(capabilities.value));
                 emit(`selected`);
             "
         >
-            <Icon :name="m.icon" class="text-xs" :class="mode === m.value ? 'text-accent' : 'text-subtle'" />
+            <Icon :name="m.icon" data-select-glyph class="text-xs text-subtle" />
             <span class="flex min-w-0 flex-col">
-                <span class="text-sm text-content md:text-xs">{{ m.label }}</span>
+                <span data-select-title class="text-sm text-content md:text-xs">{{ m.label }}</span>
                 <span class="text-2xs text-subtle">{{ m.description }}</span>
             </span>
         </button>

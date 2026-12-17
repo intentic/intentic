@@ -56,7 +56,7 @@ const closeMenu = (event: MouseEvent): void => {
 </script>
 
 <template>
-    <!-- Hairline between rows, so a picked row and a hovered neighbor read as two highlights, not one block. -->
+    <!-- A face is a picture and takes no ink, so a picked row marks its name (and its tick). -->
     <div class="flex flex-col gap-0.5 p-1">
         <!-- The tick marks the current pick, built-ins included: with none ticked, an unset role would read as a broken menu. -->
         <template v-if="!isGuest">
@@ -71,7 +71,7 @@ const closeMenu = (event: MouseEvent): void => {
             >
                 <RoleFace :role="row" :size="FACE_SIZES.row" class="mt-0.5" />
                 <span class="flex min-w-0 flex-col">
-                    <span class="text-sm text-content md:text-xs">{{ row.label }}</span>
+                    <span data-select-title class="text-sm text-content md:text-xs">{{ row.label }}</span>
                     <span class="text-2xs text-subtle">{{ row.note }}</span>
                 </span>
                 <Icon v-if="row.on" name="check" class="ml-auto shrink-0 text-2xs text-accent" aria-hidden="true" />
@@ -108,7 +108,7 @@ const closeMenu = (event: MouseEvent): void => {
                 <RoleFace :role :size="FACE_SIZES.row" class="mt-0.5" />
                 <span class="flex min-w-0 flex-col">
                     <span class="flex min-w-0 items-baseline gap-1.5">
-                        <span class="truncate text-sm text-content md:text-xs">{{ role.label ?? role.id }}</span>
+                        <span data-select-title class="truncate text-sm text-content md:text-xs">{{ role.label ?? role.id }}</span>
                         <StatusBadge v-if="heldBy(role).length > 0" variant="neutral" size="xs">{{ roleBoundsWords(heldBy(role)) }}</StatusBadge>
                     </span>
                     <!-- An account-less role still bounds the turn and still names the speaker. -->

@@ -151,7 +151,7 @@ onMounted(() => {
                     :aria-selected="row.option.value === selectedValue"
                     class="ui-row-select ui-off flex w-full gap-2 px-3 text-left max-md:min-h-11"
                     :class="[
-                        { 'ui-row-select-on': row.index === activeIndex },
+                        { 'ui-row-cursor': row.index === activeIndex, 'ui-row-select-on': row.option.value === selectedValue },
                         hinted ? `items-start` : `items-center`,
                         faced ? `min-h-10 py-0.5` : hinted ? `py-2` : `py-1.5`,
                     ]"
@@ -166,19 +166,17 @@ onMounted(() => {
                             v-else-if="row.option.icon !== undefined"
                             :name="row.option.icon"
                             class="shrink-0 text-xs"
-                            :class="row.option.value === selectedValue ? `text-accent` : `text-muted`"
+                            :class="row.option.value === selectedValue ? `` : `text-muted`"
+                            data-select-glyph
                             aria-hidden="true"
                         />
                     </slot>
                     <!-- Label and hint share one column, under the words they explain, not the icon; a check must clear both lines. -->
                     <span class="flex min-w-0 shrink flex-col gap-0.5">
                         <span
-                            class="truncate text-sm md:text-xs"
-                            :class="[
-                                row.option.value === selectedValue ? `text-link` : `text-content`,
-                                row.option.mono === true ? `font-mono` : ``,
-                                labelClass,
-                            ]"
+                            class="truncate text-sm text-content md:text-xs"
+                            :class="[row.option.mono === true ? `font-mono` : ``, labelClass]"
+                            data-select-title
                             >{{ row.option.label }}</span
                         >
                         <!-- Wraps on purpose: a sentence cut off mid-clause teaches nothing, and height is the only room left to spend. -->

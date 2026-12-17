@@ -219,14 +219,12 @@ const remove = (path: string): void => {
                         <button
                             type="button"
                             :aria-pressed="isPicked(row.entry.path)"
-                            :class="[
-                                `flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs transition-colors`,
-                                isPicked(row.entry.path) ? `ui-row-select-on font-medium text-content` : `text-muted hover:bg-overlay hover:text-content`,
-                            ]"
+                            class="ui-row-select flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs text-muted hover:text-content"
+                            :class="{ 'ui-row-select-on': isPicked(row.entry.path) }"
                             @click="choose(row.entry.path)"
                         >
-                            <Icon :name="opened.has(row.entry.path) ? `folder-open` : `folder`" class="shrink-0 text-2xs" />
-                            <span class="truncate">{{ row.entry.name }}</span>
+                            <Icon :name="opened.has(row.entry.path) ? `folder-open` : `folder`" class="shrink-0 text-2xs" data-select-glyph />
+                            <span class="truncate" data-select-title>{{ row.entry.name }}</span>
                             <Icon v-if="isPicked(row.entry.path)" name="check" class="ml-auto shrink-0 text-2xs text-link" />
                         </button>
                     </div>

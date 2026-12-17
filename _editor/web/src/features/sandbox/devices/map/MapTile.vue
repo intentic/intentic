@@ -69,8 +69,8 @@ const chips = computed(() => groupChips(tile.group));
         class="relative flex min-w-0 basis-0 flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-[background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
         :class="[
             tile.runner ? `min-w-24` : `min-w-32`,
-            open ? `bg-primary-500/10 ring-1 ring-primary-500/70` : lit ? `bg-content/10` : `bg-content/5 hover:bg-content/10`,
-            picked ? `ring-2 ring-primary-500` : ``,
+            lit ? `bg-content/10` : `bg-content/5 hover:bg-content/10`,
+            (picking ? picked : open) ? `ui-row-select-on` : ``,
             picking && refusal !== undefined ? `cursor-not-allowed opacity-50` : ``,
         ]"
         :style="{ flexGrow: tile.weight }"
@@ -84,7 +84,7 @@ const chips = computed(() => groupChips(tile.group));
     >
         <span class="flex min-w-0 items-center gap-1.5">
             <SandboxLogo :image="image" :name="isUntitled(tile.group) ? undefined : tile.group.title" :size="16" />
-            <span class="min-w-0 flex-1 truncate text-xs font-medium" :class="tile.running ? `text-content` : `text-muted`">{{ name }}</span>
+            <span class="min-w-0 flex-1 truncate text-xs font-medium" :class="tile.running ? `text-content` : `text-muted`" data-select-title>{{ name }}</span>
             <Icon v-if="picking" :name="picked ? `check-circle` : `circle`" class="shrink-0 text-xs" :class="picked ? `text-primary-500` : `text-subtle`" aria-hidden="true" />
         </span>
         <!-- Where it stands, in a dot; a word only where the dot is not enough (stopped, asleep, an interrupted update). -->

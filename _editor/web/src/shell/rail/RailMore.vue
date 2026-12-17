@@ -56,8 +56,8 @@ const keepOnRail = (tile: SectionTile): void => {
     <button
         ref="moreTrigger"
         type="button"
-        class="icon-rail-tile ui-row-select ui-row-select-horizontal flex items-center justify-center rounded-lg text-muted hover:text-content"
-        :class="{ 'ui-row-select-on text-link': moreOpen }"
+        class="icon-rail-tile ui-row-select ui-row-select-horizontal flex items-center justify-center rounded-lg"
+        :class="moreOpen ? `ui-row-select-on text-link` : `text-muted hover:text-content`"
         aria-haspopup="menu"
         :aria-expanded="moreOpen"
         data-rail-key="section:more"
@@ -84,8 +84,8 @@ const keepOnRail = (tile: SectionTile): void => {
                 v-for="tile in tiles"
                 :key="tile.to"
                 :data-tile="tile.id"
-                class="ui-row-select group flex items-center rounded-md text-xs"
-                :class="isNavActive(tile.to) ? 'ui-row-select-on text-link' : 'text-content'"
+                class="ui-row-select group flex items-center rounded-md text-xs text-content"
+                :class="{ 'ui-row-select-on': isNavActive(tile.to) }"
             >
                 <RouterLink
                     :to="tile.to"
@@ -93,7 +93,7 @@ const keepOnRail = (tile: SectionTile): void => {
                     :aria-current="isNavActive(tile.to) ? 'page' : undefined"
                     @click="dismissMore"
                 >
-                    <span class="flex h-5 w-5 shrink-0 items-center justify-center">
+                    <span class="flex h-5 w-5 shrink-0 items-center justify-center" data-select-glyph>
                         <RailIcon
                             :section="tile.id"
                             :fallback="tile.icon"
@@ -102,7 +102,7 @@ const keepOnRail = (tile: SectionTile): void => {
                             :class="isNavActive(tile.to) ? 'text-link' : 'text-muted'"
                         />
                     </span>
-                    <span class="min-w-0 flex-1 truncate">{{ tile.label }}</span>
+                    <span class="min-w-0 flex-1 truncate" data-select-title>{{ tile.label }}</span>
                 </RouterLink>
                 <!-- Hidden until hover, focus, or a coarse pointer, so it doesn't compete with the row's real job. -->
                 <button
@@ -129,14 +129,14 @@ const keepOnRail = (tile: SectionTile): void => {
                 v-if="maker && connects"
                 :to="here(page.capabilities())"
                 data-tile="capabilities"
-                class="ui-row-select flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs"
-                :class="isPage(route, `capabilities`) ? 'ui-row-select-on text-link' : 'text-content'"
+                class="ui-row-select flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs text-content"
+                :class="{ 'ui-row-select-on': isPage(route, `capabilities`) }"
                 @click="dismissMore"
             >
-                <span class="flex h-5 w-5 shrink-0 items-center justify-center">
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center" data-select-glyph>
                     <RailIcon section="capabilities" class="text-base" :class="isPage(route, `capabilities`) ? 'text-link' : 'text-muted'" />
                 </span>
-                <span class="min-w-0 flex-1 truncate">{{ t(`shell.words.addCapability`) }}</span>
+                <span class="min-w-0 flex-1 truncate" data-select-title>{{ t(`shell.words.addCapability`) }}</span>
             </RouterLink>
         </div>
     </AnchoredOverlay>

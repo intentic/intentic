@@ -39,7 +39,7 @@ defineExpose({ move, pickActive, active: (): string | undefined => activeRow.val
             :ref="(el) => setRowEl(command.name, el)"
             type="button"
             class="ui-row-select flex w-full items-baseline gap-2 px-3 py-1.5 text-left"
-            :class="{ 'ui-row-select-on': index === activeIndex }"
+            :class="{ 'ui-row-cursor': index === activeIndex }"
             @mousedown.prevent="emit('pick', command.name)"
         >
             <!-- One tier below the sibling popovers' primary text, since mono reads wider/heavier at the same size (same rule as .chat-markdown code). -->

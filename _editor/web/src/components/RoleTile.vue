@@ -22,8 +22,8 @@ defineProps<{
         </span>
         <span
             :id="nameId"
-            class="line-clamp-2 min-h-[2.5em] w-full min-w-0 break-words text-center text-xs font-medium leading-tight"
-            :class="selected ? 'text-content' : 'text-muted'"
+            class="line-clamp-2 min-h-[2.5em] w-full min-w-0 break-words text-center text-xs font-medium leading-tight text-muted"
+            data-select-title
             >{{ label }}</span
         >
         <slot />

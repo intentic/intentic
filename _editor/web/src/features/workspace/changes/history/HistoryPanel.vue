@@ -112,16 +112,22 @@ const confirmRestore = (id: string): void => {
         <!-- Under a host's tab strip, 8px down like every part's first block; under its own heading, 4px. -->
         <div class="min-h-0 flex-1 overflow-auto" :class="heading ? `py-1` : `pt-2 pb-1`">
             <p v-if="snapshots.length === 0" class="px-3 py-2 text-2xs text-subtle">{{ words.restoreEmpty }}</p>
-            <!-- No hairline per row; the open row gets a tint instead, which is where a boundary is actually needed. -->
-            <div v-for="snapshot in snapshots" :key="snapshot.id" class="cv-row" :class="selectedId === snapshot.id ? `bg-content/4` : ``">
+            <!-- No hairline per row. The open row is the kit's pick: its glyph and label inked, its files stepped in below. -->
+            <div v-for="snapshot in snapshots" :key="snapshot.id" class="cv-row">
                 <button
                     type="button"
-                    class="flex w-full items-center gap-2 pl-3 pr-2 py-1.5 text-left transition-colors hover:bg-overlay max-md:min-h-11"
+                    class="ui-row-select flex w-full items-center gap-2 pl-3 pr-2 py-1.5 text-left max-md:min-h-11"
+                    :class="{ 'ui-row-select-on': selectedId === snapshot.id }"
                     @click="select(snapshot)"
                 >
                     <Icon class="text-2xs text-subtle" :name="selectedId === snapshot.id ? 'chevron-down' : 'chevron-right'" />
-                    <Icon class="shrink-0 text-2xs text-muted" :name="TRIGGER_META[snapshot.trigger].icon" />
-                    <span class="min-w-0 flex-1 truncate text-xs text-content" v-tooltip.right.overflow="snapshot.label">{{
+                    <Icon
+                        data-select-glyph
+                        class="shrink-0 text-2xs"
+                        :class="selectedId === snapshot.id ? `` : `text-muted`"
+                        :name="TRIGGER_META[snapshot.trigger].icon"
+                    />
+                    <span data-select-title class="min-w-0 flex-1 truncate text-xs text-content" v-tooltip.right.overflow="snapshot.label">{{
                         snapshot.label ?? TRIGGER_META[snapshot.trigger].title
                     }}</span>
                     <span class="shrink-0 text-2xs text-muted">{{ timeAgo(snapshot.at) }}</span>

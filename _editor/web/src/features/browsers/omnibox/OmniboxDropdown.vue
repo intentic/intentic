@@ -82,7 +82,7 @@ const partsOf = (row: OmniboxRow): RowParts => {
             role="option"
             :aria-selected="index === highlight"
             class="ui-row-select group/row flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5"
-            :class="[index === highlight ? 'ui-row-select-on' : '', variant === 'hero' ? 'py-2 text-sm' : 'py-1.5 text-xs']"
+            :class="[index === highlight ? 'ui-row-cursor' : '', variant === 'hero' ? 'py-2 text-sm' : 'py-1.5 text-xs']"
             @mousemove="index === highlight || emit(`hover`, index)"
             @click="emit(`choose`, row)"
         >

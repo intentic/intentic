@@ -68,7 +68,7 @@ const measure = (): void => {
         </span>
         <span class="flex min-w-0 flex-1 flex-col">
             <span ref="address" class="flex min-w-0 items-baseline text-sm text-content">
-                <span class="min-w-0 truncate font-medium">{{ local }}</span>
+                <span class="min-w-0 truncate font-medium" data-select-title>{{ local }}</span>
                 <span class="max-w-[65%] shrink-0 truncate text-muted">{{ domain }}</span>
             </span>
             <span v-if="line" class="truncate text-xs text-subtle">{{ line }}</span>

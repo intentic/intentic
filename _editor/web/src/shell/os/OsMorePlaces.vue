@@ -115,8 +115,8 @@ const goFirst = (): void => {
                     v-for="place in found"
                     :key="place.id"
                     type="button"
-                    class="group relative flex min-w-0 flex-col items-center gap-1 rounded-md px-1 pb-1.5 pt-2 transition-colors hover:bg-overlay"
-                    :class="place.id === current && `bg-overlay`"
+                    class="group relative flex min-w-0 flex-col items-center gap-1 rounded-md px-1 pb-1.5 pt-2 transition-colors"
+                    :class="place.id === current ? `ui-row-select-on ui-row-select-plate` : `hover:bg-overlay`"
                     :aria-current="place.id === current ? `true` : undefined"
                     :aria-label="
                         place.waiting > 0 ? t(`shell.os.more.placeWaiting`, { name: place.name, count: place.waiting }, place.waiting) : place.name

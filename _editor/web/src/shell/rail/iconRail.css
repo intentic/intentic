@@ -166,52 +166,25 @@
 
 /* THE LOGO STANDS ON NOTHING UNTIL ITS PAGE IS OPEN (2026-12-03). At rest the sandbox switcher is the logo alone on the
    rail: a plate under it at rest read as a tile that was always picked, which no other tile on the rail is. Pointed at,
-   a dim neutral wash; while its own page (the sandbox's settings) is open, a neutral raised plate (`--ui-plate`,
-   @intentic/ui semantic-colors.css) rather than the accent's hatch: a sandbox's logo brings its own colours, and a
-   coloured plate under it (Sanctum's gold, the accent's wash) turned an orange logo to mud. */
+   a dim neutral wash; while its own page (the sandbox's settings) is open, the neutral plate every picked picture stands
+   on (`.ui-row-select-plate`, @intentic/ui utilities.css), and the pointer adds nothing to it, as to any pick. This
+   computer's switcher in a local window draws a glyph, not a picture, so it is inked like any tile instead. */
 .icon-rail .sandbox-switcher.icon-rail-tile {
     background: transparent;
     box-shadow: none;
 }
-.icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on {
+.icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on.ui-row-select-plate {
     background: var(--ui-plate);
     box-shadow: var(--ui-plate-shadow);
 }
 @media (hover: hover) {
-    .icon-rail .sandbox-switcher.icon-rail-tile:hover {
+    .icon-rail .sandbox-switcher.icon-rail-tile:not(.ui-row-select-on):hover {
         background: var(--ui-plate);
-    }
-    .icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on:hover {
-        background: var(--ui-plate-hover);
     }
 }
 
-/* THE PICKED TILE IS INKED, NOT RAISED (2026-12-16, the owner chose it over the raised plate, a flat fill, and a glyph tinted
-   alone). No plate, ring or shadow under it: its glyph takes the accent and fills its own outline with a wash of that ink, a
-   touch heavier (`--ui-inked-wash`, @intentic/ui semantic-colors.css), so the pick is a change of shape as well as of colour,
-   which the badges in the same accent beside it cannot be mistaken for. The colour is stated here and not only by the tile's
-   `text-link`, which loses to the `text-muted` most call sites write beside it. Only a tile that draws a glyph of the pack
-   is inked (`:has`): a picture or letters cannot be, so a sandbox's logo, a monogram and the account's face keep their
-   plates (above, AccountPanel.vue). The index column beside the rail inks its pick the
-   same way (utilities.css). A skin may still re-colour the picked glyph (Silver's heading ink). */
-.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) {
-    background: transparent;
-    box-shadow: none;
-    color: var(--color-link);
-}
-@media (hover: hover) {
-    .icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph):hover {
-        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
-    }
-}
-.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) > svg.icon-rail-glyph {
-    fill: currentColor;
-    fill-opacity: var(--ui-inked-wash);
-    stroke-width: var(--ui-inked-stroke);
-}
-.icon-rail-tile.ui-row-select-on:not(.sandbox-switcher):has(> svg.icon-rail-glyph) > svg.icon-rail-glyph path[stroke="none"] {
-    fill-opacity: 1;
-}
+/* A PICKED TILE IS INKED like every pick in the app (@intentic/ui utilities.css, `.ui-row-select-on`): its glyph
+   (`.icon-rail-glyph`) takes the accent and fills its outline, with no plate under it. */
 
 .icon-rail-tile:focus-visible {
     outline: 2px solid var(--color-primary-500);

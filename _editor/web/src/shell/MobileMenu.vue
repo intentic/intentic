@@ -142,9 +142,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
                 </template>
                 <MenuRow v-for="option in switchable" :key="option.id" :selected="isActive(option)" @press="sandbox.select(option.id)">
                     <template #lead="{ mark }"><SandboxLogo :size="mark" :image="option.image ?? null" :name="option.name" /></template>
-                    <template #title>
-                        <span :class="isActive(option) ? 'text-link' : ''">{{ option.name }}</span>
-                    </template>
+                    <template #title>{{ option.name }}</template>
                     <template #meta>
                         <!-- Same mark, same meaning as the desktop rail's tile: which machine this box is on, inked on the
                              active row by whether that machine answers. Drawn there even under a "Shared" pill, which says

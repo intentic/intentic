@@ -108,7 +108,7 @@ watch(
             :data-active="index === active"
             :disabled="option.disabled"
             class="ui-row-select ui-off block w-full cursor-default px-3 py-1 text-left whitespace-nowrap"
-            :class="index === active ? `ui-row-select-on` : ``"
+            :class="{ 'ui-row-cursor': index === active, 'ui-row-select-on': index === menu.selected }"
             @mousemove="active = index"
             @click.stop="emit('pick', index)"
         >

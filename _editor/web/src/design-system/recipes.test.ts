@@ -27,7 +27,7 @@ describe(`ui recipes`, () => {
 
     it(`lets a state variant outrank the tone it sits on`, () => {
         const on = words(ui.iconButton({ tone: `subtle`, on: true }));
-        expect(on).toContain(`text-content`);
+        expect(on).toEqual(expect.arrayContaining([`ui-inked`, `text-link`]));
         expect(on).not.toContain(`text-subtle`);
         expect(words(ui.iconButton({ round: true }))).toContain(`rounded-full`);
         expect(words(ui.iconButton({ round: true }))).not.toContain(`rounded-md`);

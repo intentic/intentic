@@ -137,7 +137,7 @@ const openLogo = (): void => {
             type="button"
             :data-rail-key="sandbox.activeSandboxId.value === undefined ? undefined : `sandbox:${sandbox.activeSandboxId.value}`"
             class="sandbox-switcher icon-rail-tile ui-row-select ui-row-select-horizontal flex items-center justify-center overflow-hidden rounded-lg"
-            :class="isPage(route, `sandboxSettings`) ? 'ui-row-select-on text-link' : 'text-muted hover:text-content'"
+            :class="isPage(route, `sandboxSettings`) ? 'ui-row-select-on ui-row-select-plate text-link' : 'text-muted hover:text-content'"
             :aria-label="doorLabel"
             v-tooltip.right="doorTip"
             @click="settingsHere()"

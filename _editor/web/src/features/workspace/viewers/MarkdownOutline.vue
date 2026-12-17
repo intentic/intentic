@@ -53,20 +53,19 @@ watch(
         />
 
         <div ref="list" class="ui-softscroll -mr-1 min-h-0 flex-1 overflow-y-auto pr-1">
-            <!-- Only the section being read is marked on the left edge; a rule down every row would be a track with nothing on it
-                 but that one mark. The transparent edge holds its width so the mark never shifts the text. -->
+            <!-- The section being read is the kit's pick: its heading inked, no rule or fill. -->
             <button
                 v-for="row in rows"
                 :key="row.index"
                 :data-outline-row="row.index"
                 type="button"
-                class="block w-full cursor-pointer border-l py-1 pr-2 text-left text-xs leading-snug transition-colors hover:text-content focus-visible:border-primary-500 focus-visible:text-content focus-visible:outline-none"
-                :class="row.index === active ? `border-primary-500 text-content` : `border-transparent text-subtle`"
+                class="ui-row-select block w-full rounded-sm py-1 pr-2 text-left text-xs leading-snug"
+                :class="row.index === active ? `ui-row-select-on` : `text-subtle hover:text-content`"
                 :style="{ paddingLeft: inset(row.heading) }"
                 :aria-current="row.index === active ? `true` : undefined"
                 @click="emit(`jump`, row.index)"
             >
-                {{ row.heading.text }}
+                <span data-select-title>{{ row.heading.text }}</span>
             </button>
             <p v-if="rows.length === 0" class="px-3 py-1 text-2xs text-subtle">{{ t(`workspace.markdownOutline.noHeadingMatches`) }}</p>
         </div>

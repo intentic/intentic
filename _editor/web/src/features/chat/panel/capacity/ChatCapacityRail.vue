@@ -460,14 +460,13 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                             <!-- One lane per allowance (the 5-hour session and the week run out separately; one tightest-of-two bar couldn't say which). -->
                             <!-- Drawn row is decoration, the sentence below is the content (same split as UsageMeter): a bar means nothing to a screen reader. -->
                             <div class="flex flex-col gap-2.5">
-                                <!-- The chat's own account sits on a faint neutral wash that holds its bars together as one block, bleeding
-                                 into the gutter so they stay in line with the rows around it; the words say what the wash means. Not the
-                                 picker's selected style: its gold edge reads as a press, and nothing in this column is pressed. -->
+                                <!-- The chat's own account is marked as a pick is: its name in the pick's ink, no ground. The words say
+                                 what the mark means. -->
                                 <div
                                     v-for="row in entry.rows"
                                     :key="row.id"
                                     class="flex flex-col gap-1"
-                                    :class="{ '-mx-1.5 -my-1 rounded-md bg-content/4 px-1.5 py-1': row.mine }"
+                                    :class="{ 'ui-row-select-on': row.mine }"
                                     :data-mine="row.mine || undefined"
                                     data-reveal
                                 >
@@ -481,7 +480,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                             v-if="row.label !== undefined || row.mine"
                                             class="col-span-3 flex min-w-0 items-baseline gap-2 text-2xs"
                                         >
-                                            <span class="min-w-0 flex-1 truncate" :class="row.mine ? `text-content` : `text-muted`">{{
+                                            <span data-select-title class="min-w-0 flex-1 truncate text-muted">{{
                                                 row.label
                                             }}</span>
                                             <span v-if="row.mine" class="shrink-0 text-3xs text-subtle">{{

@@ -71,7 +71,7 @@ watch(shown, (now) => {
             ref="trigger"
             type="button"
             class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
-            :class="[{ 'ui-row-select-on': open }, tour.visible.value ? 'text-accent' : 'text-muted hover:text-content']"
+            :class="[{ 'ui-row-select-on': open }, tour.visible.value ? 'text-accent' : open ? 'text-link' : 'text-muted hover:text-content']"
             aria-haspopup="dialog"
             :aria-expanded="open"
             :aria-label="label"
@@ -90,7 +90,7 @@ watch(shown, (now) => {
                     :stroke="2.5"
                     class="absolute inset-0 size-full"
                 />
-                <Icon name="list-check" :class="tour.visible.value ? 'text-xs' : 'icon-rail-glyph'" />
+                <Icon name="list-check" :class="tour.visible.value ? 'text-xs' : 'icon-rail-glyph'" data-select-glyph />
             </span>
             <!-- The same corner and scale as every badge on the rail. aria-hidden: its sentence is in the label. -->
             <ViewBadgeChip :badge="errands.badge.value" class="icon-rail-mark pointer-events-none absolute right-0.5 top-0.5" aria-hidden="true" />

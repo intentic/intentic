@@ -70,8 +70,8 @@ const signIn = async (): Promise<void> => {
     <button
         ref="trigger"
         type="button"
-        class="icon-rail-tile relative flex items-center justify-center rounded-lg text-muted transition-colors hover:bg-overlay hover:text-content"
-        :class="{ 'bg-primary-600/15 text-link': open }"
+        class="icon-rail-tile relative flex items-center justify-center rounded-lg transition-colors"
+        :class="open ? `ui-row-select-on text-link` : `text-muted hover:bg-overlay hover:text-content`"
         :aria-label="label"
         :aria-expanded="open"
         v-tooltip.right="open ? undefined : label"

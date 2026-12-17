@@ -1550,7 +1550,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 <ModuleLabel :name="bucket.name" :packaged="bucket.packaged" />
                             </div>
                             <template v-for="change in bucket.rows" :key="`${group.repo}/${section.side}/${change.path}`">
-                                <!-- The kit's one selected mark, which keeps its tint under the pointer. -->
+                                <!-- The kit's one pick: ink on the row's name, no fill, and nothing added under the pointer. -->
                                 <div
                                     class="ui-row-select group/file flex items-stretch gap-1 rounded pr-1"
                                     @contextmenu="openRowMenu($event, { repo: group.repo, side: section.side, path: change.path }, change)"

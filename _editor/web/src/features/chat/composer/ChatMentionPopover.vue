@@ -85,7 +85,7 @@ defineExpose({ move, pickActive });
                 :ref="(el) => setRowEl(row.key, el)"
                 type="button"
                 class="ui-row-select flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
-                :class="{ 'ui-row-select-on': index === activeIndex }"
+                :class="{ 'ui-row-cursor': index === activeIndex, 'ui-row-select-on': row.kind !== 'file' && row.kind !== 'drill' && row.current }"
                 @mousedown.prevent="emit('pick', row)"
             >
                 <template v-if="row.kind === 'file'">
@@ -103,7 +103,7 @@ defineExpose({ move, pickActive });
                 <template v-else>
                     <!-- The badge says which setting a row changes, since a search mixes them. -->
                     <span class="w-14 shrink-0 text-2xs text-subtle">{{ kindMeta()[row.kind].badge }}</span>
-                    <span class="truncate text-xs text-content">{{ row.label }}</span>
+                    <span data-select-title class="truncate text-xs text-content">{{ row.label }}</span>
                     <span v-if="row.detail" class="truncate text-2xs text-subtle">{{ row.detail }}</span>
                     <Icon v-if="row.current" name="check" class="ml-auto shrink-0 text-2xs text-accent" aria-hidden="true" />
                 </template>

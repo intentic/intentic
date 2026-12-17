@@ -276,15 +276,16 @@ const carrying = (id: string): boolean => carry.value?.ids !== undefined && carr
                         v-tooltip.bottom="{ title: item.group.label, note: item.group.note }"
                         @click="emit('pickGroup', item.group)"
                     >
+                        <!-- The window in front is the kit's pick: its glyph inked (a letter takes the accent), no plate. -->
                         <span
                             class="relative flex size-5 items-center justify-center rounded-md text-2xs font-semibold leading-none transition-colors"
                             :class="
                                 item.group.current
-                                    ? 'bg-content/10 text-content'
+                                    ? 'ui-row-select-on text-link'
                                     : 'text-subtle group-hover/mark:bg-content/5 group-hover/mark:text-content'
                             "
                         >
-                            <Icon v-if="item.group.mark.kind === `icon`" :name="item.group.mark.icon" class="text-xs" />
+                            <Icon v-if="item.group.mark.kind === `icon`" :name="item.group.mark.icon" data-select-glyph class="text-xs" />
                             <template v-else>{{ item.group.mark.letter }}</template>
                             <span
                                 v-if="item.group.dot"

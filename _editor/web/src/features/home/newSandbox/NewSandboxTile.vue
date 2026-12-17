@@ -61,7 +61,7 @@ const show = (): void => {
         v-if="reading && standing"
         type="button"
         class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
-        :class="{ 'ui-row-select-on': shown }"
+        :class="{ 'ui-row-select-on ui-row-select-plate': shown }"
         :aria-label="label"
         :aria-current="shown ? 'true' : undefined"
         v-tooltip.right="{ title: name, note: reading.note, rows }"

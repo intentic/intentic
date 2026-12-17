@@ -61,9 +61,10 @@ const emit = defineEmits<{
 const icon = computed<IconName>(() => (locked ? `lock` : iconForEntry(entry.name, entry.type)));
 const color = computed(() => (locked ? `text-subtle` : explorerColorClass(entry.name, entry.type, dimmed)));
 const quiet = computed(() => dimmed || locked || pending);
-// A chip stands on a faint fill of its own at rest, so a strip of them reads as places to go rather than loose words.
-// The selected tint and a drop's fill are the row's own (`ui-row-select-*`), which a fill set here would paint over.
-const resting = computed(() => !selected && !dropTarget);
+// A chip stands on a faint fill of its own at rest, picked or not, so a strip of them reads as places to go rather than
+// loose words. A pick adds no fill (its glyph and name are inked) and takes no hover; a drop's fill is the row's own
+// (`ui-row-select-drop`), which a fill set here would paint over.
+const resting = computed(() => !dropTarget);
 // A file's size and age; the line the home hands (a result's folder, a time under a date heading) stands for the age.
 const facts = computed(() => {
     if (entry.type === `dir`) {
@@ -89,8 +90,7 @@ const run = (action: RowAction, event: MouseEvent): void => {
 
 <template>
     <!-- A div, as a grid tile's is: the rename field takes keys in Firefox, and no native drag freezes the tab in Brave.
-         Selection is the tint and the name in the selection's colour, as a selected picture's caption wears it, never the
-         left edge a skin draws to mark a row in a column of rows, which a chip is not. -->
+         Picked, its glyph and name are inked (the kit's pick), on the same resting fill as the rest. -->
     <div
         role="option"
         :aria-selected="selected"
@@ -103,7 +103,8 @@ const run = (action: RowAction, event: MouseEvent): void => {
         :class="{
             'ui-row-select-on': selected,
             'ui-row-select-drop': dropTarget,
-            'bg-content/[0.045] hover:bg-content/[0.08]': resting,
+            'bg-content/[0.045]': resting,
+            'hover:bg-content/[0.08]': resting && !selected,
             'opacity-60': pending,
             'opacity-40': dragging,
         }"
@@ -118,7 +119,14 @@ const run = (action: RowAction, event: MouseEvent): void => {
         @dragleave="emit('dragleave', $event)"
         @drop="emit('drop', $event)"
     >
-        <Icon :name="pending ? 'spinner' : icon" :spin="pending" class="shrink-0 text-sm" :class="pending ? 'text-subtle' : color" aria-hidden="true" />
+        <Icon
+            :name="pending ? 'spinner' : icon"
+            :spin="pending"
+            :data-select-glyph="pending ? undefined : ''"
+            class="shrink-0 text-sm"
+            :class="pending ? 'text-subtle' : selected ? '' : color"
+            aria-hidden="true"
+        />
         <input
             v-if="renaming"
             v-model="draft"
@@ -135,8 +143,9 @@ const run = (action: RowAction, event: MouseEvent): void => {
         />
         <span
             v-else
+            data-select-title
             class="min-w-0 flex-1 truncate"
-            :class="selected ? 'text-(--color-selection-edge)' : quiet ? 'text-subtle' : 'text-content/90'"
+            :class="selected ? '' : quiet ? 'text-subtle' : 'text-content/90'"
             v-tooltip.bottom.overflow="entry.name"
             >{{ entry.name }}</span
         >

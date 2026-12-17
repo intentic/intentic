@@ -203,9 +203,8 @@ const pickAny = (): void => {
     <SandboxOutdatedNotice v-if="accountsOutdated" :missing="t(`chat.pickerAccounts.outdatedMissing`)" />
 
     <!-- EVERY ROW HERE IS A MODEL ROW'S SHAPE (ModelPicker): one line, the name in the list's type, a quiet description
-         beside it, what it has left at the end. The account the next turn runs on wears the app's picked row
-         (`ui-row-select-on`: the wash and the skin's leading mark, as the model list's cursor resting on its pick does)
-         and its name in the pick's ink. Never a tick at the row's end (2026-11-24): it was the only picked mark of its
+         beside it, what it has left at the end. The account the next turn runs on is picked (`ui-row-select-on`): its name
+         goes semibold in full ink, no ground, as the model list's pick does. Never a tick at the row's end (2026-11-24): it was the only picked mark of its
          kind among the app's rows, and it pushed that row's meter out of the column the others read down. So the end
          of a row holds its meter and nothing after it; what is wrong with an account is said in its description slot. -->
 
@@ -243,7 +242,7 @@ const pickAny = (): void => {
                 :disabled="accountsLocked || (onKey && providerLocked)"
                 @click="pickAny"
             >
-                <span data-account-name class="max-w-[60%] shrink-0 truncate text-sm md:text-xs" :class="anyPicked ? `text-link` : `text-content`">{{
+                <span data-account-name data-select-title class="max-w-[60%] shrink-0 truncate text-sm text-content md:text-xs">{{
                     t(`chat.pickerAccounts.anyAccount`)
                 }}</span>
                 <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ t(`chat.pickerAccounts.mostRoom`) }}</span>
@@ -262,8 +261,9 @@ const pickAny = (): void => {
                 <!-- A row that can take no turn dims its name and meter, never the words saying why. -->
                 <span
                     data-account-name
-                    class="max-w-[60%] shrink-0 truncate text-sm md:text-xs"
-                    :class="[activeAccountId === a.id ? `text-link` : `text-content`, { 'opacity-50': a.demoted }]"
+                    data-select-title
+                    class="max-w-[60%] shrink-0 truncate text-sm text-content md:text-xs"
+                    :class="{ 'opacity-50': a.demoted }"
                     >{{ a.label }}</span
                 >
                 <!-- The pick nobody made says who made it: the runtime, by allowance left. -->
@@ -313,7 +313,7 @@ const pickAny = (): void => {
                 :disabled="provider !== k.provider && providerLocked"
                 @click="pickProvider(k.provider)"
             >
-                <span data-account-name class="max-w-[60%] shrink-0 truncate text-sm md:text-xs" :class="provider === k.provider ? `text-link` : `text-content`">{{
+                <span data-account-name data-select-title class="max-w-[60%] shrink-0 truncate text-sm text-content md:text-xs">{{
                     k.label
                 }}</span>
                 <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ k.subtitle }}</span>

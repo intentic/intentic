@@ -145,7 +145,7 @@ const pickEffort = (value: string, label: string): void => {
                 :class="{ 'ui-row-select-on': level.value === selection.effort.value }"
                 @click="pickEffort(level.value, level.label)"
             >
-                {{ level.label }}
+                <span data-select-title>{{ level.label }}</span>
             </button>
         </div>
     </div>

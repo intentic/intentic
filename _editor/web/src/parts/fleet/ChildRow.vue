@@ -92,7 +92,7 @@ const menu = (event: MouseEvent): void => {
         <!-- One guide per step in, under the text of the row above it, so a starter's rows hang off one line. -->
         <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
         <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span class="min-w-0 truncate text-xs" :class="look.quiet ? 'text-muted' : 'text-content'" v-tooltip.top="look.titleHint">
+            <span class="min-w-0 truncate text-xs" :class="look.quiet ? 'text-muted' : 'text-content'" v-tooltip.top="look.titleHint" data-select-title>
                 <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
             </span>
             <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->

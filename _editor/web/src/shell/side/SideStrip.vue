@@ -145,7 +145,7 @@ onScopeDispose(() => resized.disconnect());
             :key="tab.id"
             role="presentation"
             class="group flex max-w-48 shrink-0 items-center gap-1.5 border-r border-r-line pl-3 pr-2 text-xs"
-            :class="ui.tab(tab.id === active, tab.id === active ? `bg-canvas` : `hover:bg-content/6`)"
+            :class="ui.tab(tab.id === active, tab.id === active ? `ui-row-select-on` : `hover:bg-content/6`)"
             v-tooltip.bottom="hint(tab)"
             v-middleclick="() => emit('close', tab.id)"
             @click="emit('select', tab.id)"
@@ -162,11 +162,17 @@ onScopeDispose(() => resized.disconnect());
                 class="flex min-w-0 items-center gap-1.5 self-stretch rounded-sm outline-offset-[-2px]"
                 @keydown="onKeydown($event, tab.id)"
             >
-                <Icon :name="tab.label.icon" class="shrink-0 text-2xs" :class="tab.label.iconClass ?? `text-muted`" />
+                <Icon
+                    :name="tab.label.icon"
+                    class="shrink-0 text-2xs"
+                    :class="tab.label.iconClass ?? (tab.id === active ? `` : `text-muted`)"
+                    data-select-glyph
+                />
                 <!-- Italic slants past its box; the padding keeps truncation from clipping the last glyph. -->
                 <span
                     class="min-w-0 truncate"
                     :class="tab.id === peek ? `pr-[0.2em] italic` : ``"
+                    data-select-title
                     v-tooltip.bottom.overflow="hint(tab) === undefined ? tab.label.title : undefined"
                     >{{ tab.label.title }}</span
                 >

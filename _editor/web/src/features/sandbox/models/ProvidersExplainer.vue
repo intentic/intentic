@@ -17,7 +17,7 @@ const { label, canShip } = defineProps<{ label: string; canShip: boolean }>();
 // Sample tiles; the pressed one is the first. Brand names are the same in every language.
 const TILES = [`claude`, `codex`, `gemini`] as const;
 
-const TILE = `relative flex min-w-0 flex-col items-center gap-1 rounded-md border bg-card px-1 py-1.5`;
+const TILE = `relative flex min-w-0 flex-col items-center gap-1 rounded-md border border-line bg-card px-1 py-1.5`;
 // A name drawn as a bar: the tile's shape matters here, not its words.
 const BAR = `h-1 rounded-full bg-line-strong`;
 </script>
@@ -34,10 +34,11 @@ const BAR = `h-1 rounded-full bg-line-strong`;
                     <span
                         v-for="(tile, index) in TILES"
                         :key="tile"
-                        :class="[TILE, index === 0 ? `border-primary ring-1 ring-primary/40` : `border-line`]"
+                        :class="TILE"
                     >
-                        <ProviderLogo :provider="tile" class="text-sm text-content" />
-                        <span :class="BAR" class="w-5" />
+                        <!-- Pressed as the real tile is: its name inked, no frame. -->
+                        <ProviderLogo :provider="tile" class="text-sm" :class="index === 0 ? `text-content` : `text-muted`" />
+                        <span class="h-1 w-5 rounded-full" :class="index === 0 ? `bg-content` : `bg-line-strong`" />
                         <Icon v-if="index === 0" name="pointer" class="absolute -bottom-1.5 -right-1 text-xs text-content" />
                     </span>
                     <Icon name="arrow-right" :class="ARROW" />

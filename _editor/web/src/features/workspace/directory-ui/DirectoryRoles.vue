@@ -220,14 +220,14 @@ const submit = async (): Promise<void> => {
                                 v-for="role in shown"
                                 :key="role.id"
                                 type="button"
-                                class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors"
-                                :class="chosen === role.id ? `ui-row-select-on` : `ui-row-select`"
+                                class="ui-row-select flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left"
+                                :class="{ 'ui-row-select-on': chosen === role.id }"
                                 :aria-label="t(`workspace.directoryRoles.startHere`, { id: role.label ?? role.id })"
                                 :aria-pressed="chosen === role.id"
                                 @click="chosen = role.id"
                             >
                                 <RoleFace :role :size="FACE_SIZES.row" />
-                                <span class="min-w-0 flex-1 truncate text-sm text-content">{{ role.label ?? role.id }}</span>
+                                <span data-select-title class="min-w-0 flex-1 truncate text-sm text-content">{{ role.label ?? role.id }}</span>
                                 <span class="max-w-[45%] shrink-0 truncate text-xs text-subtle">
                                     {{
                                         role.workspace?.startIn === undefined

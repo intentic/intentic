@@ -130,9 +130,9 @@ const place = (at: { box?: string; runner?: string }): void => {
 <template>
     <div v-if="settled" class="flex flex-col p-1">
         <div class="ui-row-select-on flex items-start gap-2 rounded-lg px-2.5 py-1.5 max-md:py-3">
-            <Icon :name="placedRow.icon" class="text-xs text-accent" />
+            <Icon :name="placedRow.icon" data-select-glyph class="text-xs text-subtle" />
             <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-sm text-content md:text-xs">{{ placedRow.name }}</span>
+                <span data-select-title class="truncate text-sm text-content md:text-xs">{{ placedRow.name }}</span>
                 <span v-if="placedRow.line !== undefined" class="text-2xs text-subtle">{{ placedRow.line }}</span>
             </span>
             <Icon name="lock" class="shrink-0 text-2xs text-subtle" :aria-label="t(`chat.chatPlacementMenu.fixedAria`)" />
@@ -155,13 +155,9 @@ const place = (at: { box?: string; runner?: string }): void => {
             :class="{ 'ui-row-select-on': picked === undefined && pickedRunner === undefined }"
             @click="place({})"
         >
-            <Icon
-                name="box"
-                class="text-xs"
-                :class="picked === undefined && pickedRunner === undefined ? 'text-accent' : 'text-subtle'"
-            />
+            <Icon name="box" data-select-glyph class="text-xs text-subtle" />
             <span class="flex min-w-0 flex-col">
-                <span class="text-sm text-content md:text-xs">{{ t(`shared.thisSandbox`) }}</span>
+                <span data-select-title class="text-sm text-content md:text-xs">{{ t(`shared.thisSandbox`) }}</span>
                 <span class="text-2xs text-subtle">{{ hereLine }}</span>
             </span>
         </button>
@@ -174,10 +170,10 @@ const place = (at: { box?: string; runner?: string }): void => {
             :disabled="!runner.online"
             @click="place({ runner: runner.id })"
         >
-            <Icon name="desktop" class="text-xs" :class="pickedRunner === runner.id ? 'text-accent' : 'text-subtle'" />
+            <Icon name="desktop" data-select-glyph class="text-xs text-subtle" />
             <span class="flex min-w-0 flex-1 flex-col">
                 <span class="flex items-center gap-1.5">
-                    <span class="text-sm text-content md:text-xs">{{ runnerTitle(runner) }}</span>
+                    <span data-select-title class="text-sm text-content md:text-xs">{{ runnerTitle(runner) }}</span>
                     <!-- The machine the fleet would start this chat on, said where the person is already choosing. -->
                     <span v-if="suggested === runner.id" class="rounded-full bg-primary-500/15 px-1.5 text-2xs font-medium text-link">{{
                         t(`chat.fleetAdvice.suggested`)
@@ -199,9 +195,9 @@ const place = (at: { box?: string; runner?: string }): void => {
                 :disabled="!answering(box)"
                 @click="place({ box: box.sandbox.id })"
             >
-                <Icon name="boxes" class="text-xs" :class="picked === box.sandbox.id ? 'text-accent' : 'text-subtle'" />
+                <Icon name="boxes" data-select-glyph class="text-xs text-subtle" />
                 <span class="flex min-w-0 flex-col">
-                    <span class="truncate text-sm text-content md:text-xs">{{ box.sandbox.name }}</span>
+                    <span data-select-title class="truncate text-sm text-content md:text-xs">{{ box.sandbox.name }}</span>
                     <span class="text-2xs text-subtle">{{ boxDetail(box) }}</span>
                 </span>
             </button>

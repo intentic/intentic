@@ -95,7 +95,7 @@ function download(): void {
                 @click="choose(sample)"
             >
                 <RoleFace :role="sample" :size="FACE_SIZES.card" />
-                <span class="text-xs text-content">{{ sample.label }}</span>
+                <span class="text-xs text-content" data-select-title>{{ sample.label }}</span>
             </button>
         </div>
     </section>

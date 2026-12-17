@@ -247,8 +247,7 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                     data-map-kept
                     class="ui-chip ui-chip-sm min-w-0 max-w-56 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                     :class="[
-                        samePart(part, { kind: `sandbox`, id: group.sandboxId }) ? `bg-primary-500/10 text-content ring-1 ring-primary-500/70` : `hover:text-content`,
-                        picked.has(group.sandboxId) ? `ring-2 ring-primary-500` : ``,
+                        (picking ? picked.has(group.sandboxId) : samePart(part, { kind: `sandbox`, id: group.sandboxId })) ? `ui-row-select-on` : `hover:text-content`,
                         picking && unpickable(group) !== undefined ? `cursor-not-allowed opacity-50` : ``,
                     ]"
                     :aria-pressed="picking ? picked.has(group.sandboxId) : samePart(part, { kind: `sandbox`, id: group.sandboxId })"
@@ -256,8 +255,8 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                     @click="(event) => press(group, event)"
                 >
                     <Icon v-if="picking" :name="picked.has(group.sandboxId) ? `check-circle` : `circle`" class="shrink-0 text-2xs" :class="picked.has(group.sandboxId) ? `text-primary-500` : `text-subtle`" aria-hidden="true" />
-                    <Icon v-else :name="group.folder?.mode === `sync` ? `folder` : `ports`" class="shrink-0 text-2xs" aria-hidden="true" />
-                    <span class="truncate">{{ keptName(group) }}</span>
+                    <Icon v-else :name="group.folder?.mode === `sync` ? `folder` : `ports`" class="shrink-0 text-2xs" aria-hidden="true" data-select-glyph />
+                    <span class="truncate" data-select-title>{{ keptName(group) }}</span>
                 </button>
                 <button
                     v-if="layout.idle.length > 0"
@@ -323,9 +322,9 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                 v-for="port in ports"
                 :key="port.kind"
                 type="button"
-                class="relative flex size-9 items-center justify-center rounded-r-lg shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                class="relative flex size-9 items-center justify-center rounded-r-lg bg-card shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 :class="[
-                    wholeOpen(port.kind) ? `bg-primary-500/15 text-content` : `bg-card hover:text-content`,
+                    wholeOpen(port.kind) ? `ui-row-select-on` : `hover:text-content`,
                     port.lit ? (wholeOpen(port.kind) ? `` : `text-muted`) : `text-subtle`,
                 ]"
                 :aria-label="port.count ? `${port.label} · ${port.count.label}` : port.label"
@@ -333,7 +332,7 @@ const wholeOpen = (kind: `remote` | `sound` | `camera` | `backups` | `runners`):
                 v-tooltip.left="port.count ? { title: port.label, note: port.count.label } : port.label"
                 @click="emit(`open`, { kind: port.kind })"
             >
-                <Icon :name="port.icon" class="text-sm" :class="port.lit ? `` : `opacity-50`" aria-hidden="true" />
+                <Icon :name="port.icon" class="text-sm" :class="port.lit ? `` : `opacity-50`" aria-hidden="true" data-select-glyph />
                 <span
                     v-if="port.count"
                     class="pointer-events-none absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums ring-2 ring-canvas"

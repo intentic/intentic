@@ -267,13 +267,13 @@ const communityPressed = (): void => {
     <!-- The dot sits outside the avatar's clip circle; the wrapper positions it, the button keeps overflow-hidden. -->
     <!-- The active plate is a sibling so the avatar image remains undecorated. -->
     <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }" @pointerenter="arriveFromBar?.($event)">
-        <!-- The lit plate is a tile's, whatever the avatar's own size, so the open account lights like an open section. -->
+        <!-- The plate is a tile's, whatever the avatar's own size: a face is a picture, so its pick keeps a plate. -->
         <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg" aria-hidden="true"></span>
         <button
             ref="trigger"
             type="button"
-            class="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border transition-colors hover:border-line-strong hover:bg-content/5 hover:text-content"
-            :class="onAccountPage ? `border-line text-link` : `border-line text-muted`"
+            class="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border border-line transition-colors"
+            :class="onAccountPage ? `text-link` : `text-muted hover:border-line-strong hover:bg-content/5 hover:text-content`"
             :aria-label="accountHint"
             :aria-current="onAccountPage ? 'page' : undefined"
             aria-haspopup="dialog"
@@ -464,11 +464,12 @@ const communityPressed = (): void => {
 </template>
 
 <style scoped>
-/* Raised like any picked tile (`.ui-row-select-on`, @intentic/ui utilities.css), from the look's own tokens. */
+/* A face cannot be inked, so its open page stands it on the neutral plate a picked picture keeps (`.ui-row-select-plate`,
+   @intentic/ui utilities.css). */
 .account-plate {
     inset: calc((var(--icon-rail-picture-size, 1.75rem) - var(--icon-rail-tile-size, 2.25rem)) / 2);
-    background: var(--ui-hatch), var(--ui-raised);
-    box-shadow: var(--ui-raised-shadow);
+    background: var(--ui-plate);
+    box-shadow: var(--ui-plate-shadow);
 }
 
 .account-control {

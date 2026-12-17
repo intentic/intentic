@@ -71,8 +71,8 @@ const pinLabel = (tile: SectionTile): string =>
     <button
         ref="trigger"
         type="button"
-        class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg text-muted active:text-content"
-        :class="{ 'ui-row-select-on text-link': open }"
+        class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
+        :class="open ? `ui-row-select-on text-link` : `text-muted active:text-content`"
         aria-haspopup="dialog"
         :aria-expanded="open"
         data-tile="more"
@@ -105,7 +105,7 @@ const pinLabel = (tile: SectionTile): string =>
                     @header-click="go(tile.to)"
                 >
                     <template #lead="{ iconClass }">
-                        <RailIcon :section="tile.id" :fallback="tile.icon" :label="tile.label" :monogram="tile.monogram" :class="iconClass" />
+                        <RailIcon :section="tile.id" :fallback="tile.icon" :label="tile.label" :monogram="tile.monogram" :class="iconClass" data-select-glyph />
                     </template>
                     <template v-if="tile.badge" #meta>
                         <ViewBadgeChip :badge="tile.badge" aria-hidden="true" />
@@ -137,7 +137,7 @@ const pinLabel = (tile: SectionTile): string =>
                     @header-click="go(row.to)"
                 >
                     <template #lead="{ iconClass }">
-                        <RailIcon :section="row.id" :fallback="row.icon" :label="row.label" :class="iconClass" />
+                        <RailIcon :section="row.id" :fallback="row.icon" :label="row.label" :class="iconClass" data-select-glyph />
                     </template>
                 </Row>
             </RowGroup>

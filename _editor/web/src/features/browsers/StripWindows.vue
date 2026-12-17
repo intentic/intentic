@@ -100,9 +100,7 @@ const agentAsking = computed(() => agents.find((session) => session.help !== und
                     <span class="size-1.5 shrink-0 rounded-full" :class="dotOf(session)" />
                     <img v-if="activePageOf(session.pages, undefined)?.favicon" :src="activePageOf(session.pages, undefined)?.favicon" alt="" class="size-4 shrink-0" />
                     <span class="min-w-0 flex-1">
-                        <span class="block truncate text-xs" :class="session.name === selected && webInFront ? 'text-link' : 'text-content'">{{
-                            nameOf(session)
-                        }}</span>
+                        <span data-select-title class="block truncate text-xs text-content">{{ nameOf(session) }}</span>
                         <span class="block truncate text-3xs text-muted">{{ metaOf(session) }}</span>
                     </span>
                     <Icon v-if="session.help !== undefined" name="exclamation-triangle" class="shrink-0 text-2xs text-warning" />

@@ -133,6 +133,7 @@ const { activeIndex, activeRow, move, setRowEl } = useListNavigation(rows, (row)
 const listId = `scope-${useId()}`;
 const optionId = (key: string): string => `${listId}-${indexOf.value.get(key) ?? 0}`;
 const on = (scope: ViewScope): boolean => sameScope(scope, current);
+// The keyboard's cursor (`ui-row-cursor`), apart from `on`, the copy on screen (`ui-row-select-on`).
 const activeOn = (key: string): boolean => activeIndex.value === indexOf.value.get(key);
 const hover = (key: string): void => {
     activeIndex.value = indexOf.value.get(key) ?? 0;
@@ -227,13 +228,13 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                 type="button"
                 role="option"
                 :aria-selected="on(SHARED_SCOPE)"
-                :class="[ROW, `max-md:min-h-12`, { 'ui-row-select-on': activeOn(SHARED) }]"
+                :class="[ROW, `max-md:min-h-12`, { 'ui-row-cursor': activeOn(SHARED), 'ui-row-select-on': on(SHARED_SCOPE) }]"
                 @click="emit(`pick`, SHARED_SCOPE)"
                 @mouseenter="hover(SHARED)"
             >
-                <Icon name="folder" class="w-4 shrink-0 text-sm" :class="on(SHARED_SCOPE) ? `text-accent` : `text-muted`" aria-hidden="true" />
+                <Icon name="folder" data-select-glyph class="w-4 shrink-0 text-sm" :class="on(SHARED_SCOPE) ? `` : `text-muted`" aria-hidden="true" />
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-sm font-medium md:text-xs" :class="on(SHARED_SCOPE) ? `text-link` : `text-content`">{{ sharedLabel }}</span>
+                    <span data-select-title class="truncate text-sm text-content md:text-xs" :class="on(SHARED_SCOPE) ? `` : `font-medium`">{{ sharedLabel }}</span>
                     <span class="truncate text-2xs text-subtle">{{ sharedHint }}</span>
                 </span>
                 <Icon name="check" class="w-3 shrink-0 text-2xs text-accent" :class="on(SHARED_SCOPE) ? `` : `invisible`" aria-hidden="true" />
@@ -253,14 +254,14 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                     type="button"
                     role="option"
                     :aria-selected="on(row.scope)"
-                    :class="[ROW, `max-md:min-h-11`, { 'ui-row-select-on': activeOn(keyOf(row.scope)) }]"
+                    :class="[ROW, `max-md:min-h-11`, { 'ui-row-cursor': activeOn(keyOf(row.scope)), 'ui-row-select-on': on(row.scope) }]"
                     @click="emit(`pick`, row.scope)"
                     @mouseenter="hover(keyOf(row.scope))"
                 >
-                    <Icon name="git-branch" class="w-4 shrink-0 text-xs text-muted" aria-hidden="true" />
+                    <Icon name="git-branch" data-select-glyph class="w-4 shrink-0 text-xs" :class="on(row.scope) ? `` : `text-muted`" aria-hidden="true" />
                     <span
-                        class="min-w-0 flex-1 truncate font-mono text-sm md:text-xs"
-                        :class="on(row.scope) ? `font-medium text-link` : `text-content`"
+                        data-select-title
+                        class="min-w-0 flex-1 truncate font-mono text-sm text-content md:text-xs"
                         v-tooltip.bottom.overflow="row.branch"
                         >{{ row.branch }}</span
                     >
@@ -291,7 +292,11 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                     type="button"
                     role="option"
                     :aria-selected="row.agent.id === currentAgent"
-                    :class="[ROW, `max-md:min-h-11`, { 'ui-row-select-on': activeOn(keyOf(agentScope(row.agent.id))) }]"
+                    :class="[
+                        ROW,
+                        `max-md:min-h-11`,
+                        { 'ui-row-cursor': activeOn(keyOf(agentScope(row.agent.id))), 'ui-row-select-on': row.agent.id === currentAgent },
+                    ]"
                     @click="emit(`pick`, agentScope(row.agent.id))"
                     @mouseenter="hover(keyOf(agentScope(row.agent.id)))"
                 >
@@ -304,9 +309,10 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                         v-tooltip.left="row.standing.label"
                     />
                     <span class="sr-only">{{ row.standing.label }}</span>
+                    <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
                     <span
-                        class="min-w-0 flex-1 truncate text-sm md:text-xs"
-                        :class="row.agent.id === currentAgent ? `font-medium text-link` : `text-content`"
+                        data-select-title
+                        class="min-w-0 flex-1 truncate text-sm text-content md:text-xs"
                         v-tooltip.bottom.overflow="row.title"
                         >{{ row.title }}</span
                     >

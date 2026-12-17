@@ -233,9 +233,9 @@ const flat = computed<readonly PickerEntry[]>(() =>
 const isSelected = (entry: PickerEntry): boolean =>
     leadSelected === undefined ? entry.provider === provider && entry.value === model : entry.key === leadSelected;
 
-// The cursor wears the picked row's mark, so browsing it rests on the pick, as a listbox opens on the value it holds;
-// resting on the first row drew that mark on "Auto" while another model was picked, beside the account footer's mark on
-// its own pick (2026-11-24). A search rests on its best match, so Enter takes it.
+// The cursor (`ui-row-cursor`, a wash) opens on the pick (`ui-row-select-on`, ink), as a listbox opens on the value it
+// holds; resting on the first row put it on "Auto" while another model was picked (2026-11-24). A search rests on its
+// best match, so Enter takes it.
 const { activeIndex, activeRow, move, setRowEl } = useListNavigation(
     flat,
     (entry) => entry.key,
@@ -471,22 +471,22 @@ onMounted(() => {
                             :aria-label="rowAriaLabel(row.entry)"
                             class="ui-row-select ui-off flex w-full items-center gap-2 px-3 py-1.5 text-left max-md:min-h-11"
                             :class="{
-                                'ui-row-select-on': row.index === activeIndex,
+                                'ui-row-cursor': row.index === activeIndex,
+                                'ui-row-select-on': isSelected(row.entry),
                                 'opacity-60': isLocked(row.entry) || isCooling(row.entry) || isHelperOnly(row.entry) || isWithheld(row.entry),
                             }"
                             :disabled="isDisabled(row.entry)"
                             @click="pick(row.entry)"
                             @mouseenter="activeIndex = row.index"
                         >
+                            <!-- A brand mark is a plain svg the kit's pick ink does not reach, so it takes the accent here. -->
                             <ProviderLogo
                                 :provider="row.entry.provider"
+                                data-select-glyph
                                 class="shrink-0 text-xs"
                                 :class="isSelected(row.entry) ? 'text-accent' : 'text-muted'"
                             />
-                            <span
-                                class="max-w-[55%] shrink-0 truncate text-sm md:text-xs"
-                                :class="isSelected(row.entry) ? 'text-link' : 'text-content'"
-                            >
+                            <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
                                 {{ shortModelLabel(row.entry.label) }}
                             </span>
                             <span

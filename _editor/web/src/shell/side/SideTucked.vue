@@ -79,8 +79,8 @@ defineExpose({ focusActive });
             :tabindex="tab.id === active ? 0 : -1"
             :aria-label="t(`shell.sidePanel.showTab`, { title: tab.label.title })"
             :aria-current="tab.id === active ? `true` : undefined"
-            class="touch-target ui-row-select flex shrink-0 items-center justify-center rounded-md hover:text-content"
-            :class="[edge ? `size-6` : `size-7`, tab.id === active ? `ui-row-select-on text-content` : `text-muted`]"
+            class="touch-target ui-row-select flex shrink-0 items-center justify-center rounded-md"
+            :class="[edge ? `size-6` : `size-7`, tab.id === active ? `ui-row-select-on text-content` : `text-muted hover:text-content`]"
             v-tooltip.left="tab.label.tip ?? tab.label.title"
             v-middleclick="() => emit('close', tab.id)"
             @click="emit('reveal', tab.id)"
@@ -88,7 +88,7 @@ defineExpose({ focusActive });
             @contextmenu.prevent="emit('contextmenu', tab.id, $event)"
         >
             <!-- In the glyph's own colour (a file's type), as on the strip: on a column of icons alone, it tells them apart. -->
-            <Icon :name="tab.label.icon" class="text-xs" :class="tab.label.iconClass" />
+            <Icon :name="tab.label.icon" class="text-xs" :class="tab.label.iconClass" data-select-glyph />
         </button>
     </div>
 </template>

@@ -182,7 +182,7 @@ watch(at, async () => {
                             :key="item.picture.key"
                             type="button"
                             class="chat-inset aspect-[16/10] h-12 shrink-0 cursor-pointer overflow-hidden rounded border transition-[border-color,opacity]"
-                            :class="item.index === index ? `border-primary-500` : `border-line opacity-60 hover:opacity-100`"
+                            :class="item.index === index ? `ui-row-select-on ui-row-select-plate border-transparent` : `border-line opacity-60 hover:opacity-100`"
                             :aria-current="item.index === index"
                             :aria-label="t(`chat.pictureViewer.show`, { name: item.picture.name })"
                             @click="go(item.index)"

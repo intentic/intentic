@@ -94,7 +94,7 @@ const labelOf = (lane: PickerLane): string =>
             :aria-label="t(`shared.allProviders`)"
             @click="emit(`select`, undefined)"
         >
-            <Icon name="th-large" class="text-sm" :class="rail === undefined ? 'text-accent' : 'text-subtle'" />
+            <Icon name="th-large" data-select-glyph class="text-sm text-subtle" />
         </button>
         <div class="mx-0.5 my-auto h-5 w-px shrink-0 bg-line" aria-hidden="true"></div>
         <button
@@ -109,7 +109,12 @@ const labelOf = (lane: PickerLane): string =>
             :aria-label="labelOf(lane)"
             @click="emit(`select`, lane.key)"
         >
-            <ProviderLogo :provider="lead(lane)" :class="[rail === lane.key ? 'text-accent' : 'text-subtle', { 'opacity-50': !ready(lane) }]" />
+            <!-- The kit inks a pick's `svg.ui-icon` only: a brand mark is a plain svg, so it takes the accent here. -->
+            <ProviderLogo
+                :provider="lead(lane)"
+                data-select-glyph
+                :class="[rail === lane.key ? 'text-accent' : 'text-subtle', { 'opacity-50': !ready(lane) }]"
+            />
             <!-- The current provider's dot: independent of the filter selection; both must be legible at once. -->
             <span v-if="active(lane)" class="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary-500" aria-hidden="true"></span>
             <!-- One corner, one fault, the one a person can act on first: a broken account, then the provider failing turns

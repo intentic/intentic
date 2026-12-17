@@ -1,4 +1,4 @@
-<!-- ChoiceRows: one answer of a few, each a row with its title over one line of what it means, the pick raised with a
+<!-- ChoiceRows: one answer of a few, each a row with its title over one line of what it means, the pick inked (its title heavier) with a
      filled check. For the answer a surface is ABOUT, the kind that changes how something behaves, on a surface that IS
      that question (a sandbox's Hands-off / Hands-on in its dialog and popover, a computer's Full control / Observe on its
      card), where the reader needs the line under each title to choose. Not on a settings page of row groups: there an
@@ -106,7 +106,7 @@ const step = (event: KeyboardEvent): void => {
                 <span v-if="slots.lead" class="flex shrink-0 self-center"><slot name="lead" :option="option" :on="pick === option.value" :mark="CHOICE_MARK" /></span>
                 <span class="flex min-w-0 flex-1 flex-col">
                     <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span class="text-sm font-medium text-content">{{ option.title }}</span>
+                        <span class="text-sm font-medium text-content" data-select-title>{{ option.title }}</span>
                         <StatusBadge v-if="option.tag" variant="neutral" size="xs" :label="option.tag" data-choice-tag />
                     </span>
                     <span v-if="option.note" class="text-xs leading-snug text-muted">{{ option.note }}</span>

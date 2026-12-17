@@ -63,6 +63,8 @@ const { activeIndex, activeRow, move, setRowEl } = useListNavigation(rows, keyOf
 
 const iconOf = (row: Row): IconName => (row.kind === `all` ? `th-large` : iconForEntry(row.name, `file`));
 const labelOf = (row: Row): string => (row.kind === `all` ? t(`workspace.homeCover.allFiles`) : row.name);
+// The row standing for what the home shows now: the cover's name, or every file when there is none.
+const current = (row: Row): boolean => (row.kind === `all` ? cover === undefined : row.name === cover);
 
 // What the trigger says it does to a screen reader; its hover says the same as a card.
 const label = computed(() => (cover === undefined ? t(`workspace.homeCover.choose`) : t(`workspace.homeCover.showing`, { name: cover })));
@@ -186,12 +188,12 @@ const onFieldKey = (event: KeyboardEvent): void => {
                     role="option"
                     :aria-selected="index === activeIndex"
                     class="ui-row-select flex h-8 items-center gap-2 rounded-md px-2 text-xs"
-                    :class="index === activeIndex ? `ui-row-select-on` : ``"
+                    :class="{ 'ui-row-cursor': index === activeIndex, 'ui-row-select-on': current(row) }"
                     @pointermove="activeIndex = index"
                     @click="pick(row)"
                 >
-                    <Icon :name="iconOf(row)" class="shrink-0 text-sm text-muted" aria-hidden="true" />
-                    <span class="min-w-0 flex-1 truncate" :class="row.kind === `all` ? `` : `font-mono`">{{ labelOf(row) }}</span>
+                    <Icon :name="iconOf(row)" data-select-glyph class="shrink-0 text-sm" :class="current(row) ? `` : `text-muted`" aria-hidden="true" />
+                    <span data-select-title class="min-w-0 flex-1 truncate" :class="row.kind === `all` ? `` : `font-mono`">{{ labelOf(row) }}</span>
                     <span v-if="row.kind === `choice`" class="shrink-0 text-2xs tabular-nums text-subtle">{{
                         t(`workspace.homeCover.inFolders`, { count: row.folders }, row.folders)
                     }}</span>

@@ -49,7 +49,7 @@ const label = computed(() =>
         :is="barOpen === undefined ? RouterLink : `button`"
         v-bind="barOpen === undefined ? { to: here(page.menu()) } : { type: `button`, 'aria-expanded': barOpen }"
         class="icon-rail-tile relative flex items-center justify-center overflow-visible rounded-xl"
-        :class="{ 'ui-row-select-on': barOpen === true }"
+        :class="{ 'ui-row-select-on ui-row-select-plate': barOpen === true }"
         :aria-label="label"
         @click="barOpen !== undefined && emit(`toggleBar`)"
     >

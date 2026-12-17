@@ -194,7 +194,7 @@ const duration = computed(() => {
         :tabindex="tabindex"
         class="group flex shrink-0 cursor-pointer flex-col rounded-lg p-1 outline-none select-none"
         v-tooltip.bottom="pending ? provisionalTooltip(provisionalAt(entry.path)) : undefined"
-        :class="{ 'ui-row-select-drop': dropTarget, 'opacity-60': pending, 'opacity-40': dragging }"
+        :class="{ 'ui-row-select-on': selected, 'ui-row-select-drop': dropTarget, 'opacity-60': pending, 'opacity-40': dragging }"
         @click="emit('select', $event)"
         @dblclick="emit('open')"
         @contextmenu="emit('contextmenu', $event)"
@@ -207,16 +207,15 @@ const duration = computed(() => {
         @drop="emit('drop', $event)"
     >
         <!-- The box is the row's, set before anything loads, so a picture arriving never moves its neighbours. The faint
-             fill behind it is what a transparent or letterboxed picture sits on. Selection is a ring round the picture
-             itself, the way a photo library marks one, never a card round picture and name: a picture has an edge of its
-             own, and a second one a few pixels out reads as a box in a box. The card's padding is the ring's room. A
-             hover and a keyboard's focus draw the same ring, quieter. -->
+             fill behind it is what a transparent or letterboxed picture sits on. A hover and a keyboard's focus draw a ring
+             round the picture itself; the card's padding is the ring's room. A picture cannot be inked, so a picked one
+             is marked by its caption, never by a ring. -->
         <span
             ref="art"
             class="relative block overflow-hidden rounded-md bg-content/[0.045] outline-offset-2"
             :class="
                 selected
-                    ? 'outline-2 outline-(--color-selection-edge)'
+                    ? 'group-focus-visible:outline-2 group-focus-visible:outline-content/50'
                     : 'group-hover:outline-2 group-hover:outline-content/25 group-focus-visible:outline-2 group-focus-visible:outline-content/50'
             "
             :style="{ width: `${width}px`, height: `${height}px` }"
@@ -303,13 +302,14 @@ const duration = computed(() => {
             @vue:mounted="focusInput"
         />
         <!-- One line, one height for every picture, so the home can place its rows by arithmetic (HomeProbe.vue measures
-             it). Centred under the picture, as a grid tile's name is, clear of the selection ring, and in its colour while
-             selected. Each part keeps its spaces, which a flex item would otherwise trim off its ends. -->
+             it). Centred under the picture, as a grid tile's name is, and inked while picked. Each part keeps its spaces,
+             which a flex item would otherwise trim off its ends. -->
         <span v-else class="mt-2 flex h-5 min-w-0 items-center justify-center gap-2 px-1 text-xs" :style="{ width: `${width}px` }">
             <span
                 ref="caption"
+                data-select-title
                 class="flex min-w-0"
-                :class="selected ? 'text-(--color-selection-edge)' : quiet ? 'text-subtle' : 'text-content/90'"
+                :class="selected ? '' : quiet ? 'text-subtle' : 'text-content/90'"
                 v-tooltip.bottom="cut ? entry.name : undefined"
                 @pointerenter="measureCut"
             >

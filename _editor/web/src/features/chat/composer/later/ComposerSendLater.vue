@@ -181,7 +181,7 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(NAM
                     :class="agentStatusMeta(agent.status).class"
                 />
                 <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-sm text-content md:text-xs">{{ agentDisplayTitle(agent) }}</span>
+                    <span data-select-title class="truncate text-sm text-content md:text-xs">{{ agentDisplayTitle(agent) }}</span>
                     <span class="truncate text-2xs text-subtle">{{ agentStatusMeta(agent.status).label }} · {{ landsWords(lands) }}</span>
                 </span>
                 <!-- Work that waits for a land would hold this message as long: the press that lets it land by itself is offered right on its row. -->
@@ -222,7 +222,7 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(NAM
                         :aria-pressed="pickedAt === hour.at"
                         @click="emit(`pick`, { kind: `at`, at: hour.at })"
                     >
-                        <span class="text-sm text-content tabular-nums md:text-xs">{{ formatClock(hour.at) }}</span>
+                        <span data-select-title class="text-sm text-content tabular-nums md:text-xs">{{ formatClock(hour.at) }}</span>
                         <span class="text-3xs text-subtle tabular-nums">{{ waitText(hour.at, now) }}</span>
                     </button>
                 </template>
@@ -274,8 +274,8 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(NAM
                 :class="{ 'ui-row-select-on': pickedOwn }"
                 @click="view = `picker`"
             >
-                <Icon name="calendar" class="shrink-0 text-xs text-subtle" />
-                <span class="truncate text-sm text-content md:text-xs">{{ t(`chat.sendLater.pickTime`) }}</span>
+                <Icon name="calendar" data-select-glyph class="shrink-0 text-xs text-subtle" />
+                <span data-select-title class="truncate text-sm text-content md:text-xs">{{ t(`chat.sendLater.pickTime`) }}</span>
                 <span v-if="pickedOwn && pickedAt !== undefined" class="ml-auto shrink-0 text-2xs text-subtle tabular-nums">{{
                     formatUntil(pickedAt, now)
                 }}</span>
@@ -289,8 +289,8 @@ const uncommitted = computed(() => props.conversation.isolated.value && byId(NAM
                 :class="{ 'ui-row-select-on': pickedAfter !== undefined }"
                 @click="view = `agents`"
             >
-                <Icon name="link" class="shrink-0 text-xs text-subtle" />
-                <span class="truncate text-sm text-content md:text-xs">{{ t(`chat.sendLater.afterAgent`) }}</span>
+                <Icon name="link" data-select-glyph class="shrink-0 text-xs text-subtle" />
+                <span data-select-title class="truncate text-sm text-content md:text-xs">{{ t(`chat.sendLater.afterAgent`) }}</span>
                 <span class="ml-auto max-w-28 shrink-0 truncate text-2xs text-subtle">{{
                     pickedAgentTitle ?? (targets.length > 0 ? targets.length : ``)
                 }}</span>

@@ -879,13 +879,12 @@
         background-color var(--motion-hover),
         color var(--motion-hover);
 }
-.chat-tab:hover {
+.chat-tab:not(.chat-tab-on):hover {
     background: color-mix(in srgb, var(--color-content) 6%, transparent);
     color: var(--color-content);
 }
-/* Open, the switcher is a fill and no outline: the bar it sits in draws no lines either. */
+/* Open, the switcher is ink, never a fill: its title in full ink and its chevron turned, as a pick is marked. */
 .chat-tab-on {
-    background: var(--color-overlay);
     color: var(--color-content);
 }
 /* The switcher's chevron says "this opens a list" to a pointer that is asking, not to every glance at the title. Kept in
@@ -1040,10 +1039,6 @@ button.chat-arrival-line:focus-visible {
     font-size: var(--text-2xs);
     line-height: 1.5;
     white-space: pre;
-}
-/* The taken option on a DECIDED card: the live `.ui-row-select-on`'s raised face and hatch, without its hairline or drop. */
-.chat-option-picked {
-    background: var(--ui-hatch), var(--ui-raised);
 }
 /* THE TWO HALVES OF A HELD COMMAND: the fragment the gate stopped it for, and everything else. */
 .chat-command-dim {

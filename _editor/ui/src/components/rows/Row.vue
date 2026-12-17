@@ -144,8 +144,8 @@ const washes = computed(() => interactive || selected || href !== undefined || a
             // The tier's height for a bare or a described row (row.ts), which a flush row leaves to the container padding it.
             flush ? `` : [pad, described ? TIERS[tier].heightDescribed : TIERS[tier].heightBare],
             flushInline ? (washes ? ROW_WASH_BLEED_FULL : `!px-0`) : ``,
-            // The app's one hover tint and one selected tint (styles/utilities.css). This used to carry
-            // its own `hover:bg-content/5`: the same 5% by luck rather than by reference.
+            // The app's one hover wash and one pick, inked on the row's icon and title (styles/utilities.css). This used to
+            // carry its own `hover:bg-content/5`: the same 5% by luck rather than by reference.
             washes ? `ui-row-select` : ``,
             selected ? `ui-row-select-on` : ``,
         ]"

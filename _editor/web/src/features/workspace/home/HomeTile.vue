@@ -137,7 +137,14 @@ const { src, as, shown, failed, onPicture, onVideoMetadata, onVideoFrame, onErro
                 </span>
             </span>
             <!-- The glyph holds the place until a thumbnail has painted, and stays where none can. -->
-            <Icon v-if="!shown" :name="icon" class="text-[2.125rem]" :class="[color, src !== undefined && !failed ? 'absolute' : '']" />
+            <!-- Picked, the glyph drops its hue for the kit's accent. -->
+            <Icon
+                v-if="!shown"
+                :name="icon"
+                data-select-glyph
+                class="text-[2.125rem]"
+                :class="[selected ? '' : color, src !== undefined && !failed ? 'absolute' : '']"
+            />
             <!-- The tree's own sign that it is on its way: a dimmed tile alone reads as disabled, not as working. -->
             <span
                 v-if="pending"
@@ -174,8 +181,9 @@ const { src, as, shown, failed, onPicture, onVideoMetadata, onVideoFrame, onErro
              its name or its mode would leave the row below it in the wrong place, and Date would space rows wider than Kind. -->
         <span v-else class="flex h-[2.75em] w-full flex-col text-xs leading-snug">
             <span
+                data-select-title
                 class="w-full [overflow-wrap:anywhere]"
-                :class="[quiet ? 'text-subtle' : 'text-content/90', where ? 'line-clamp-1' : 'line-clamp-2']"
+                :class="[selected ? '' : quiet ? 'text-subtle' : 'text-content/90', where ? 'line-clamp-1' : 'line-clamp-2']"
                 v-tooltip.bottom.overflow="where ? entry.name : undefined"
                 >{{ entry.name }}</span
             >

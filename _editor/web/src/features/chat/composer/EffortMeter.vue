@@ -92,8 +92,8 @@ const pick = (value: string): void => {
                         v-for="(option, index) in efforts"
                         :key="option.value"
                         type="button"
-                        class="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors active:bg-overlay"
-                        :class="effort === option.value ? `text-link` : `text-content`"
+                        class="ui-row-select flex h-12 items-center gap-3 rounded-lg px-3 text-left text-sm text-content"
+                        :class="{ 'ui-row-select-on': effort === option.value }"
                         :aria-pressed="effort === option.value"
                         @click="pick(option.value)"
                     >
@@ -106,8 +106,8 @@ const pick = (value: string): void => {
                                 :style="fillStyle(at, index)"
                             ></span>
                         </span>
-                        <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-                        <Icon v-if="effort === option.value" name="check" class="shrink-0 text-base" />
+                        <span data-select-title class="min-w-0 flex-1 truncate">{{ option.label }}</span>
+                        <Icon v-if="effort === option.value" name="check" class="shrink-0 text-base text-accent" />
                     </button>
                 </div>
             </ResponsiveOverlay>

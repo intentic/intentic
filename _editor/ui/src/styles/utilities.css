@@ -40,8 +40,16 @@
         background-color: var(--ui-hover-wash, var(--color-overlay));
     }
 
-/* THE PILL THAT IS ON, in a <SegmentedControl>: RAISED, so a row of pills reads as a switch with its knob up — a step
-   lighter than the ground, lit along its top and set on a small drop (semantic-colors.css, "A picked thing is raised"). */
+/* THE PICKED PILL of a <SegmentedControl> is INKED like every pick (`.ui-row-select-on`; 2026-12-16): no plate, the accent
+   and a heavier stroke on its label, its glyph filled (`.ui-inked`). The stroke is drawn over the letters rather than set
+   as a heavier weight, which would widen the pill and move its neighbours. Until then it was raised, a knob up. */
+    .ui-segment-on {
+        color: var(--color-link);
+        -webkit-text-stroke: 0.3px currentColor;
+    }
+
+/* A SWITCH'S KNOB (ChatChangesSwitch's sliding thumb): raised, a step lighter than the ground, lit along its top and set
+   on a small drop. A switch's fill is its value, so it stays drawn. */
     .ui-pill-on {
         background-color: var(--ui-pill-on, color-mix(in oklab, var(--color-content) 10%, var(--color-card)));
         background-image: var(--ui-face);
@@ -99,35 +107,6 @@
     }
     .ui-nav-index [data-row-icon].text-base {
         font-size: var(--text-lg);
-    }
-    .ui-nav-index .ui-row-select-on [data-row-title] {
-        font-weight: 600;
-    }
-/* THE PICKED ROW OF AN INDEX IS INKED, NOT RAISED (2026-12-16, the owner chose it over the raised plate, a flat fill, and a
-   glyph tinted alone): no plate under it, its title in the heavier weight (above) and its glyph in the accent (Row.vue)
-   filling its own outline (`--ui-inked-wash`, semantic-colors.css). Pointed at, it takes the hover wash like any row.
-   Only a still glyph of the pack is inked: a turning one, a face or a logo keeps its colour and the weight says the rest.
-   A solid part of a glyph is solid already, so the wash's opacity is taken off it again. */
-    .ui-nav-index .ui-row-select-on,
-    .ui-nav-index .ui-row-select-on:hover:not(:disabled) {
-        background: transparent;
-        box-shadow: none;
-    }
-    @media (hover: hover) {
-        .ui-nav-index .ui-row-select-on:hover:not(:disabled) {
-            background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
-        }
-    }
-    .ui-nav-index .ui-row-select-on:focus-visible {
-        box-shadow: inset 0 0 0 1px var(--color-primary-500);
-    }
-    .ui-nav-index .ui-row-select-on [data-row-icon] svg.ui-icon {
-        fill: currentColor;
-        fill-opacity: var(--ui-inked-wash);
-        stroke-width: var(--ui-inked-stroke);
-    }
-    .ui-nav-index .ui-row-select-on [data-row-icon] svg.ui-icon path[stroke="none"] {
-        fill-opacity: 1;
     }
 /* A title slot's text that asks to truncate is often an inline <span>, where `truncate` clips nothing and a long name
    (a package path in mono) pushes the row past the column instead of ending in an ellipsis. */
@@ -257,7 +236,29 @@
     }
 }
 
-/* Selectable rows share hover and selected tints. */
+/* ONE WAY TO SAY "THIS ONE", EVERYWHERE (2026-12-16, the owner: "that approach should be unified, applied everywhere").
+   Two families, never mixed:
+
+   - POINTING is ground. The pointer over a row (hover), a finger pressing it, and the keyboard's cursor in a list
+     (`.ui-row-cursor`: the row arrow keys rest on in a picker, a menu, a palette) draw the one wash. It is transient:
+     it follows the hand. The pointer adds nothing to a row that is already picked, so a press does not leave a plate
+     behind on what it just picked; the keyboard's cursor does show on a picked row, or a reader arrowing through a
+     list would lose it there.
+   - PICKED is ink, never ground (`.ui-row-select-on`: where you are, the chosen option, the rows of a marked set). No
+     plate, ring or shadow: its glyph takes the accent and fills its own outline with a wash of that ink, a touch heavier
+     (`--ui-inked-wash`, semantic-colors.css), and its title takes the heavier weight and full ink. So the pick is a
+     change of shape and weight as well as of colour, and it reads apart from badges in the same accent.
+
+   What gets inked is named, not guessed, so a trailing check or a meta icon never fills: a <Row>'s own glyph and title
+   (`data-row-icon`, `data-row-title`), the icon rail's glyph (`.icon-rail-glyph`), and in hand-built markup the parts
+   marked `data-select-glyph` (an <Icon>, or a box holding one) and `data-select-title`. A picked thing marking none of
+   them is set in the heavier weight whole, so no pick is ever drawn as nothing. A PICTURE (a sandbox's logo, a face)
+   cannot be inked: its tile says so with `.ui-row-select-plate` and is picked by the neutral plate the logo has always
+   stood on, the one ground a pick keeps. A control whose fill IS its value (a switch, a checkbox, a radio's dot, a
+   segmented control's pill, a calendar's day) is not a pick in this sense and keeps its own drawing.
+
+   Until 2026-12-03 a pick was a 15% wash of the accent with a skin's 3px capsule at its edge; until 2026-12-16 it was
+   raised (a hatched, lit, ringed plate). */
 @layer components {
     .ui-row-select {
         cursor: pointer;
@@ -266,15 +267,21 @@
 
 /* Light re-answers this in the accent, for the reason `--ui-hover-wash` gives: 5% of the ink on paper is 1.06:1 against the card under it. */
     @media (hover: hover) {
-        .ui-row-select:hover:not(:disabled) {
+        .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
             background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
         }
     }
 
     /* The press every pointer gets, a finger included: the hover wash, drawn at once. */
-    .ui-row-select:active:not(:disabled) {
+    .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
         background: var(--ui-press-wash, var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent)));
         transition-duration: 0s;
+    }
+
+    /* The keyboard's cursor: the hover wash, on a picked row too. */
+    .ui-row-cursor,
+    .ui-row-cursor.ui-row-select-on {
+        background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
     }
 
     .ui-row-select:focus-visible {
@@ -282,20 +289,20 @@
         box-shadow: inset 0 0 0 1px var(--color-primary-500);
     }
 
-/* A PICKED ROW IS RAISED (2026-12-03): lifted out of its column, lit along its top, the accent's fine hatch on its face and
-   a hairline of the accent round it (semantic-colors.css). No flood and no edge bar: the lift alone says which one, and
-   the words on it keep their own ink. After the hover rule, so the lift survives the pointer resting on it. A row and a
-   tile (the icon rail's, a horizontal strip's) are lifted alike. Until then a picked row was a 15% wash of the accent,
-   and a skin drew a 3px capsule at its leading edge. Places to go are the exception: the icon rail's tiles and an index
-   column's rows ink their glyph instead (`.ui-nav-index` above, shell/rail/iconRail.css; 2026-12-16). */
-    .ui-row-select-on,
-    .ui-row-select-on:hover:not(:disabled) {
-        background: var(--ui-hatch), var(--ui-raised);
-        box-shadow: var(--ui-raised-shadow);
+    /* No fade either: a press's wash fading out under a row that has just become picked read as a plate left behind. */
+    .ui-row-select-on {
+        background: transparent;
+        box-shadow: none;
+        transition: none;
     }
 
-    .ui-row-select-on:focus-visible {
-        box-shadow: var(--ui-raised-shadow), inset 0 0 0 1px var(--color-primary-500);
+    .ui-row-select-on:not(.ui-row-select-plate):not(:has([data-row-title], [data-select-title], [data-row-icon], [data-select-glyph], .icon-rail-glyph)) {
+        font-weight: 600;
+    }
+
+    .ui-row-select-on.ui-row-select-plate {
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
 
 /* A folder about to take a drop (a tree row, a home tile, a breadcrumb): fuller than the selected tint, with a rule. */
@@ -396,7 +403,7 @@
     }
 
 /* NOT the accent wash the rail and the rows take in light, and the reason is the chip's own resting plate: it already carries 6% of the ink. */
-    .ui-chip:hover:not(:disabled) {
+    .ui-chip:where(:not(.ui-chip-on, .ui-row-select-on)):hover:not(:disabled) {
         background: color-mix(in srgb, var(--color-content) 11%, transparent);
         color: var(--color-content);
     }
@@ -406,12 +413,13 @@
         box-shadow: 0 0 0 1px var(--color-primary-500);
     }
 
-/* After the hover, for the same reason the row's on-tint is: a chip that forgets it is lit the moment you point at it is the chip you are most likely to be. */
-    .ui-chip-on,
-    .ui-chip-on:hover:not(:disabled) {
-        background: color-mix(in srgb, var(--color-primary-500) 15%, transparent);
-        border-color: color-mix(in srgb, var(--color-primary-500) 30%, transparent);
+/* A LIT CHIP IS INKED, like every pick (`.ui-row-select-on`, above; 2026-12-16): it keeps the plate every chip rests on and
+   takes the accent and a heavier stroke, its glyph filled (`.ui-inked`, below). The stroke is drawn over the letters rather
+   set as a heavier weight, which would widen the chip and push the ones beside it along the line. Until then it was a 15% wash of the
+   accent with a rim of it, the last picked thing in the app drawn as ground. The pointer adds nothing to it. */
+    .ui-chip-on {
         color: var(--color-link);
+        -webkit-text-stroke: 0.3px currentColor;
     }
 
 /* One disabled answer for every pressable thing in the kit — the button's, read from the same three variables (tokens.css). */
@@ -438,6 +446,45 @@
     .ui-off[aria-disabled="true"] {
         opacity: var(--ui-off-dim);
         cursor: default;
+    }
+}
+
+/* `.ui-inked` is the same ink for a thing that is ON without being a row: a bare glyph button's on (`ui.iconButton({ on })`).
+
+   THE INK OF A PICK outranks a colour or weight the call site writes on the same element (`text-muted`, a file type's
+   colour, `font-medium`): it is in the utilities layer, where those are, and more specific than any one of them, so a
+   pick inks the same whatever its markup says at rest. */
+@layer utilities {
+    .ui-row-select-on :is([data-row-icon], [data-select-glyph]) svg.ui-icon,
+    .ui-row-select-on :is(svg.ui-icon[data-select-glyph], svg.icon-rail-glyph),
+    :is(.ui-inked, .ui-chip-on) svg.ui-icon {
+        color: var(--color-link);
+        fill: currentColor;
+        fill-opacity: var(--ui-inked-wash);
+        stroke-width: var(--ui-inked-stroke);
+    }
+
+    /* A glyph's solid part is solid already. */
+    .ui-row-select-on :is([data-row-icon], [data-select-glyph]) svg.ui-icon path[stroke="none"],
+    .ui-row-select-on :is(svg.ui-icon[data-select-glyph], svg.icon-rail-glyph) path[stroke="none"],
+    :is(.ui-inked, .ui-chip-on) svg.ui-icon path[stroke="none"] {
+        fill-opacity: 1;
+    }
+
+    .ui-row-select-on :is([data-row-title], [data-select-title]) {
+        color: var(--color-content);
+        font-weight: 600;
+    }
+
+    /* The pointer adds nothing to a thing that is on (the bare glyph button's own `hover:bg-overlay`). */
+    .ui-inked.ui-inked:hover:not(:disabled) {
+        background-color: transparent;
+    }
+
+    /* A marked mark that is not a glyph of the pack (a provider's brand mark, drawn filled in `currentColor`) takes the
+       accent and nothing else: it has no outline to fill. */
+    .ui-row-select-on :is([data-select-glyph] svg:not(.ui-icon), svg[data-select-glyph]:not(.ui-icon)) {
+        color: var(--color-link);
     }
 }
 

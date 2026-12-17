@@ -226,10 +226,8 @@ const configure = (pin: ModelPin): void => {
                                 :key="account.id"
                                 type="button"
                                 :aria-pressed="picked(account.id)"
-                                :class="[
-                                    `group flex cursor-pointer items-center gap-2 rounded-lg border py-1.5 pl-2 pr-2.5 text-left transition-colors`,
-                                    picked(account.id) ? `ui-row-select-on border-line` : `border-line hover:border-line-strong hover:bg-card`,
-                                ]"
+                                class="ui-row-select group flex items-center gap-2 rounded-lg border border-line py-1.5 pl-2 pr-2.5 text-left"
+                                :class="{ 'ui-row-select-on': picked(account.id) }"
                                 @click="toggleAccount(account.id)"
                             >
                                 <!-- Brand marks retain site colour in both selection states. -->
@@ -242,7 +240,7 @@ const configure = (pin: ModelPin): void => {
                                 />
                                 <!-- Name and detail share one size, told apart by tone rather than a second smaller size. -->
                                 <span class="flex min-w-0 items-baseline gap-1.5 text-xs">
-                                    <span class="truncate font-medium" :class="picked(account.id) ? `text-content` : `text-muted`">
+                                    <span class="truncate font-medium text-muted" data-select-title>
                                         {{ account.id }}
                                     </span>
                                     <span v-if="detailOf(account) !== undefined" class="truncate text-subtle">{{ detailOf(account) }}</span>

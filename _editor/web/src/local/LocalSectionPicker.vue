@@ -62,13 +62,19 @@ const choose = (section: LocalSection): void => {
                 :key="section.to"
                 type="button"
                 role="listitem"
-                class="ui-row-select ui-row-select-horizontal flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs"
-                :class="active(section.to) ? `ui-row-select-on text-link` : `text-content`"
+                class="ui-row-select ui-row-select-horizontal flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-xs text-content"
+                :class="{ 'ui-row-select-on': active(section.to) }"
                 :aria-current="active(section.to) ? `page` : undefined"
                 @click="choose(section)"
             >
-                <RailIcon :section="section.section" :label="section.label" class="shrink-0 text-base" />
-                <span class="min-w-0 flex-1 truncate">{{ section.label }}</span>
+                <RailIcon
+                    :section="section.section"
+                    :label="section.label"
+                    class="shrink-0 text-base"
+                    :class="{ 'text-link': active(section.to) }"
+                    data-select-glyph
+                />
+                <span class="min-w-0 flex-1 truncate" data-select-title>{{ section.label }}</span>
                 <ViewBadgeChip :badge="section.badge" class="shrink-0 text-2xs" />
             </button>
         </div>

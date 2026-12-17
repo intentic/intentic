@@ -220,9 +220,10 @@
     --ui-hatch: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-primary-600) 6%, transparent) 0 1px, transparent 1px 6px);
     --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.62));
     --ui-raised-shadow: var(--ui-lip), 0 0 0 1px color-mix(in oklab, var(--color-primary-600) 16%, transparent), var(--ui-drop-sm);
-/* A PICKED PLACE TO GO IS INKED, not raised (the icon rail's tiles, an index column's rows; 2026-12-16): its glyph fills its
-   own outline with a wash of its ink and its stroke thickens a touch, so the pick changes the glyph's shape as well as its
-   colour. The wash is the fill's opacity, the weight the stroke in the pack's 24-unit drawing (its rest weight is 2). */
+/* A PICKED THING IS INKED, not raised (utilities.css, `.ui-row-select-on`; 2026-12-16): its glyph fills its own outline
+   with a wash of its ink and its stroke thickens a touch, so the pick changes the glyph's shape as well as its colour.
+   The wash is the fill's opacity, the weight the stroke in the pack's 24-unit drawing (its rest weight is 2). The raised
+   tokens above now draw only a decided card's taken option and other leftovers being moved off them. */
     --ui-inked-wash: 0.24;
     --ui-inked-stroke: 2.35;
 /* A field is a soft well: a gentle shadow under its top edge. */

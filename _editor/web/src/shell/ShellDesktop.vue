@@ -418,8 +418,8 @@ useGettingStarted();
                             <RouterLink
                                 v-else
                                 :to="tile.to"
-                                class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg text-muted hover:text-content"
-                                :class="{ 'ui-row-select-on text-link': isNavActive(tile.to) }"
+                                class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex items-center justify-center rounded-lg"
+                                :class="isNavActive(tile.to) ? `ui-row-select-on text-link` : `text-muted hover:text-content`"
                                 :data-rail-key="`section:${tile.to}`"
                                 data-rail-into="sections"
                                 :data-tile="tile.id"
@@ -489,8 +489,10 @@ useGettingStarted();
                         v-else-if="connects"
                         :to="here(page.capabilities())"
                         :class="[
-                            ui.addTile(`icon-rail-tile ui-row-select-horizontal rounded-lg hover:bg-overlay`),
-                            { 'ui-row-select-on text-link': isPage(route, `capabilities`) },
+                            ui.addTile(
+                                `icon-rail-tile ui-row-select-horizontal rounded-lg`,
+                                isPage(route, `capabilities`) ? `ui-row-select-on text-link` : `hover:bg-overlay`,
+                            ),
                         ]"
                         data-rail-key="section:capabilities"
                         data-rail-into="sections"

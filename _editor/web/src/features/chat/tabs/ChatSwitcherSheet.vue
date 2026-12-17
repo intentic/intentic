@@ -93,13 +93,13 @@ const startNew = (): void => {
                 v-for="c in conversations"
                 :key="c.conversationId"
                 type="button"
-                class="flex h-12 items-center gap-2.5 rounded-lg px-2 text-left transition-colors active:bg-overlay"
+                class="ui-row-select flex h-12 items-center gap-2.5 rounded-lg px-2 text-left"
                 :class="{ 'ui-row-select-on': activeId === c.conversationId }"
                 @click="pick(c.conversationId)"
             >
                 <!-- What it is doing, as its card says it (statusLook.ts): the rail's reading, its window's only without a card. -->
                 <Icon v-bind="headerGlyph(statusLookOf(c, agentById(c.conversationId)))" />
-                <span class="min-w-0 flex-1 truncate text-sm" :class="activeId === c.conversationId ? 'text-link' : 'text-content'">{{
+                <span data-select-title class="min-w-0 flex-1 truncate text-sm text-content">{{
                     c.title.value ?? (c.isolated.value ? vocabulary.newAgent : t(`chat.words.newChat`))
                 }}</span>
                 <span v-if="twinFact(c) !== undefined" class="max-w-32 shrink-0 truncate text-2xs text-subtle">{{ twinFact(c) }}</span>

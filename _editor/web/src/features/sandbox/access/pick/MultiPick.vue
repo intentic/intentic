@@ -180,7 +180,7 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                     />
                     <slot name="mark" :value="option.value" :size="22" />
                     <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span class="truncate text-content" :class="option.mono ? `font-mono text-xs` : `text-sm`">{{ option.label }}</span>
+                        <span class="truncate text-content" :class="option.mono ? `font-mono text-xs` : `text-sm`" data-select-title>{{ option.label }}</span>
                         <!-- The detail takes what the name leaves, so on a narrow row it is cut short and the name is not. -->
                         <span v-if="option.detail" class="min-w-0 flex-1 truncate font-mono text-2xs text-subtle">{{ option.detail }}</span>
                     </span>
@@ -295,7 +295,7 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                             :aria-selected="stateOfRow(row) === `all`"
                             class="ui-row-select ui-off flex w-full items-center gap-2 pr-3 text-left max-md:min-h-11"
                             :class="[
-                                { 'ui-row-select-on': indexOf(row) === activeIndex },
+                                { 'ui-row-cursor': indexOf(row) === activeIndex, 'ui-row-select-on': stateOfRow(row) === `all` },
                                 row.kind === `option` && row.inFamily ? `pl-8` : `pl-3`,
                                 row.kind === `section` ? `pb-1 pt-2` : `py-1.5`,
                             ]"
@@ -312,18 +312,18 @@ const optionNote = (option: PickOption, inFamily: boolean): string | undefined =
                                 <Icon v-else-if="stateOfRow(row) === `some`" name="minus" class="text-4xs" />
                             </span>
                             <template v-if="row.kind === `section`">
-                                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-subtle">{{ row.section.label }}</span>
+                                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-subtle" data-select-title>{{ row.section.label }}</span>
                                 <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ stateOfRow(row) === `none` ? row.values.length : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}` }}</span>
                             </template>
                             <template v-else-if="row.kind === `family`">
                                 <slot name="mark" :value="row.family.lead" :size="18" />
-                                <span class="min-w-0 flex-1 truncate text-sm font-medium text-content md:text-xs">{{ row.family.label }}</span>
+                                <span class="min-w-0 flex-1 truncate text-sm font-medium text-content md:text-xs" data-select-title>{{ row.family.label }}</span>
                                 <span class="shrink-0 text-2xs tabular-nums text-subtle">{{ stateOfRow(row) === `none` ? row.values.length : `${row.values.filter((value) => held.has(value)).length}/${row.values.length}` }}</span>
                             </template>
                             <template v-else>
                                 <slot name="mark" :value="row.option.value" :size="18" />
                                 <span class="flex min-w-0 flex-1 items-baseline gap-2">
-                                    <span class="truncate text-content" :class="row.option.mono ? `font-mono text-xs` : `text-sm md:text-xs`">{{ row.option.label }}</span>
+                                    <span class="truncate text-content" :class="row.option.mono ? `font-mono text-xs` : `text-sm md:text-xs`" data-select-title>{{ row.option.label }}</span>
                                     <span v-if="row.option.detail" class="min-w-0 flex-1 truncate font-mono text-2xs text-subtle">{{ row.option.detail }}</span>
                                 </span>
                                 <span v-if="optionNote(row.option, row.inFamily)" class="inline-flex shrink-0 items-center gap-1 text-2xs text-subtle">

@@ -266,7 +266,12 @@ onBeforeUnmount(() => clearTimeout(flashTimer));
                             <!-- A sandbox nothing named says so, and keeps its id on the line below like any other card. -->
                             <h3
                                 class="min-w-0 truncate text-sm font-medium"
-                                :class="item.group.sandbox === undefined || untitled(item.group) ? `text-muted` : `text-content`"
+                                :class="
+                                    (item.group.sandbox === undefined || untitled(item.group)) && !selected.includes(item.group.sandboxId)
+                                        ? `text-muted`
+                                        : `text-content`
+                                "
+                                data-select-title
                                 v-tooltip.top="idTip(item.group)"
                             >
                                 {{ untitled(item.group) ? t(`ui.deviceDetail.unnamed`) : item.group.title }}

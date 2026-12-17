@@ -64,6 +64,8 @@ const selects = (group: readonly string[]): boolean => selecting.selection.value
 // Flattened in strip order, so a joined pane reads left to right as the strip did.
 const selectedNames = computed(() => selectedGroups.value.flat());
 const activeGroupIndex = computed(() => groups.value.findIndex((group) => activeName.value !== undefined && group.includes(activeName.value)));
+// Picked: the group on screen, or one in the marked set.
+const picks = (group: readonly string[], index: number): boolean => selects(group) || index === activeGroupIndex.value;
 
 const onSegmentClick = (event: MouseEvent, groupIndex: number, name: string): void => {
     const kind = clickIntent(event);
@@ -364,18 +366,16 @@ onBeforeUnmount(() => {
             class="flex min-w-0 flex-1 gap-x-0.5 gap-y-1 overflow-x-hidden overflow-y-auto"
             :class="vertical ? 'min-h-0 flex-col items-stretch' : 'max-h-13 flex-wrap items-center'"
         >
+            <!-- The group on screen and the groups of a marked set are both the kit's pick: glyphs and labels inked, no plate. -->
             <div
                 v-for="(group, gi) in groups"
                 :key="groupKey(group)"
                 data-term-tab
-                class="group flex h-6 shrink-0 cursor-pointer select-none items-center rounded-md transition-colors"
+                :data-marked="selects(group) || undefined"
+                class="ui-row-select group flex h-6 shrink-0 select-none items-center rounded-md"
                 :class="[
                     vertical ? 'w-full min-w-0' : '',
-                    selects(group)
-                        ? 'ui-row-select-horizontal ui-row-select-on text-content'
-                        : gi === activeGroupIndex
-                          ? 'bg-overlay text-content'
-                          : 'text-muted hover:bg-content/6 hover:text-content',
+                    selects(group) || gi === activeGroupIndex ? 'ui-row-select-on text-content' : 'text-muted hover:text-content',
                 ]"
             >
                 <template v-for="(name, si) in group" :key="name">
@@ -389,11 +389,17 @@ onBeforeUnmount(() => {
                         @dblclick.prevent.stop="beginRename(name)"
                         @contextmenu.prevent.stop="openTabMenu($event, gi, name)"
                     >
+                        <!-- A colour of its own outlasts the pick's accent; the pick still fills the glyph. -->
                         <Icon
                             :name="iconFor(name, tabByName.get(name))"
+                            data-select-glyph
                             class="text-2xs"
                             :class="
-                                segmentColor(name) === undefined ? (tabByName.get(name)?.kind === 'agent' ? 'text-link' : 'text-muted') : undefined
+                                segmentColor(name) !== undefined || picks(group, gi)
+                                    ? undefined
+                                    : tabByName.get(name)?.kind === 'agent'
+                                      ? 'text-link'
+                                      : 'text-muted'
                             "
                             :style="segmentColor(name) === undefined ? undefined : { color: segmentColor(name) }"
                         />
@@ -413,7 +419,15 @@ onBeforeUnmount(() => {
                             @blur="commitRename"
                             @vue:mounted="focusInput"
                         />
-                        <span v-else :class="vertical ? 'min-w-0 flex-1 truncate text-left' : undefined">{{ segmentLabel(name) }}</span>
+                        <!-- The invisible line after the label is the label in the pick's weight, so the pill is as wide picked or not. -->
+                        <span
+                            v-else
+                            data-select-title
+                            :data-label="segmentLabel(name)"
+                            class="block whitespace-nowrap after:invisible after:block after:h-0 after:font-semibold after:content-[attr(data-label)]"
+                            :class="vertical ? 'min-w-0 flex-1 truncate text-left' : undefined"
+                            >{{ segmentLabel(name) }}</span
+                        >
                         <!-- The pill identifies the live terminal target. -->
                         <span
                             v-if="hasWork(tabByName.get(name)) && (vertical || group.length === 1)"

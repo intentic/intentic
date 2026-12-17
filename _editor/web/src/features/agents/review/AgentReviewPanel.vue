@@ -750,10 +750,10 @@ const seamWidth = computed<number>({
                                             v-for="file in bucket.rows"
                                             :key="file.key"
                                             :ref="(el) => setRowEl(file.key, el)"
-                                            class="group/file flex items-center transition-colors"
+                                            class="ui-row-select group/file flex items-center"
                                             :class="[
-                                                // Tint only, no edge stripe: the same way the workspace's Changes list marks its picked row.
-                                                file.key === selectedKey ? 'bg-primary-600/10' : 'hover:bg-overlay',
+                                                // The kit's pick, as the workspace's Changes list marks its row: glyph and name inked, no fill.
+                                                file.key === selectedKey ? 'ui-row-select-on' : '',
                                                 // Under a header the rows step in, so the module reads as holding them.
                                                 viewOf(group.key).named ? 'pl-2' : '',
                                             ]"
@@ -767,8 +767,9 @@ const seamWidth = computed<number>({
                                                 <ChangeStatusMark :status="file.change.status" />
                                                 <Icon
                                                     :name="iconForEntry(basename(file.change.path), 'file', false)"
+                                                    data-select-glyph
                                                     class="shrink-0 text-2xs"
-                                                    :class="explorerColorClass(basename(file.change.path), 'file', false)"
+                                                    :class="file.key === selectedKey ? '' : explorerColorClass(basename(file.change.path), 'file', false)"
                                                 />
                                                 <!-- How a changed file is named, shared with the workspace's Changes list (ChangeRowName). -->
                                                 <ChangeRowName :path="file.change.path" :label="file.label" :named="viewOf(group.key).named" />

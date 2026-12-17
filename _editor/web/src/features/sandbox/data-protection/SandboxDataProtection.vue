@@ -108,7 +108,7 @@ const tiles = computed<readonly Tile[]>(() => {
 
 // The number's disc: a tick once the step is done, the accent while it is open, and otherwise only a disc, since a
 // step not opened yet is no signal of anything.
-const discOf = (tile: Tile): string => (tile.done ? toneWash(`success`) : step.value === tile.key ? toneWash(`primary`) : `bg-content/10 text-muted`);
+const discOf = (tile: Tile): string => (tile.done ? toneWash(`success`) : step.value === tile.key ? `bg-content/10 text-link` : `bg-content/10 text-muted`);
 
 // The tiles are a tab list: arrows move between them, as between any tabs.
 const panelId = useId();
@@ -157,7 +157,7 @@ const pageNotice = computed<NoticeModel | undefined>(() =>
                     <template v-else>{{ index + 1 }}</template>
                 </span>
                 <span class="flex min-w-0 flex-col gap-0.5">
-                    <span class="text-sm font-medium text-content">{{ tile.title }}</span>
+                    <span class="text-sm font-medium text-content" data-select-title>{{ tile.title }}</span>
                     <span v-for="part in tile.line" :key="part" class="text-xs text-muted">{{ part }}</span>
                     <span v-if="tile.note !== undefined" :class="toneInk(tile.note.tone, `text-xs`)">{{ tile.note.text }}</span>
                     <span v-for="width in tile.pending" :key="width" class="flex h-4 items-center" aria-hidden="true"><span class="skeleton block h-2.5" :class="width" /></span>

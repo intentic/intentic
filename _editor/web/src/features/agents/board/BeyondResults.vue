@@ -118,11 +118,9 @@ const pressable = (id: string): boolean => coarse.value || live.value === id;
 const DAY = `grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] gap-x-2 border-t border-line py-1.5 first:border-t-0`;
 const GUTTER = `sticky top-0 flex flex-col self-start px-2.5 py-1 leading-4`;
 const HEADING = `sticky top-0 z-10 flex items-baseline gap-1.5 bg-card px-2.5 pb-1 pt-3`;
-// Two pixels between rows, so the open row's wash and the hovered row's never touch.
-const ROW = `group relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-1 transition-colors`;
-// The open row: a wash and a bar at its edge, instead of a ring that read as one more hover. Stronger than Light's own
-// hover, which is the accent at 8%, so the two never read as one state.
-const OPEN = `bg-primary-600/15 before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary-500`;
+// Two pixels between rows, so two hovered rows' washes never touch. The open row is the kit's pick: its title inked, no
+// fill, so it never reads as one more hover.
+const ROW = `ui-row-select group relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-1`;
 // The title is the row's press, stretched over the whole row; the row's own presses sit above it (`relative`).
 const PRESS = `min-w-0 truncate rounded-sm text-left text-xs font-medium text-content outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60`;
 const HIT = `rounded-sm bg-primary-600/30 text-content`;
@@ -156,7 +154,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                     <template v-for="row in day.rows" :key="row.key">
                         <li
                             v-if="row.kind === `agent`"
-                            :class="[ROW, row.ringed ? OPEN : 'hover:bg-overlay', row.busy ? 'opacity-60' : '']"
+                            :class="[ROW, row.ringed ? 'ui-row-select-on' : '', row.busy ? 'opacity-60' : '']"
                             @contextmenu.prevent="(event) => emit(`menu`, row.agent, event)"
                             @pointerenter="live = row.key"
                             @focusin="live = row.key"
@@ -180,7 +178,10 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                         @click="(event) => emit(`open`, row.agent, event)"
                                         @dblclick="emit(`changes`, row.agent)"
                                     >
-                                        <span v-for="(run, at) in row.titleRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
+                                        <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
+                                        <span data-select-title
+                                            ><span v-for="(run, at) in row.titleRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span></span
+                                        >
                                     </button>
                                     <OwnerMark v-if="row.owner !== undefined" :mark="row.owner" class="relative ml-auto shrink-0 text-2xs text-subtle" />
                                 </div>
@@ -206,7 +207,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                             </span>
                         </li>
                         <!-- Conversations no agent entry owns: no card to draw, so they open as tabs, the act the History menu performs. -->
-                        <li v-else :class="[ROW, 'hover:bg-overlay']">
+                        <li v-else :class="ROW">
                             <span class="flex h-6 shrink-0 items-center">
                                 <Icon name="history" v-tooltip.top="earlierChat" :aria-label="earlierChat" role="img" class="relative text-sm text-faint" />
                             </span>

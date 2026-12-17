@@ -147,8 +147,13 @@ const dropOnFolder = (target: string): void => {
                     @dragleave="over = over === choice.id ? undefined : over"
                     @drop.prevent="dropOnFolder(choice.id)"
                 >
-                    <Icon :name="folder === choice.id ? `folder-open` : `folder`" class="shrink-0 text-2xs text-subtle" />
-                    <span class="min-w-0 flex-1 truncate text-content">{{ choice.title }}</span>
+                    <Icon
+                        :name="folder === choice.id ? `folder-open` : `folder`"
+                        data-select-glyph
+                        class="shrink-0 text-2xs"
+                        :class="folder === choice.id && search === `` ? `` : `text-subtle`"
+                    />
+                    <span data-select-title class="min-w-0 flex-1 truncate text-content">{{ choice.title }}</span>
                 </button>
             </nav>
 

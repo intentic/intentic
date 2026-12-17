@@ -140,8 +140,8 @@ const { stopping, failure, stop } = useWatchingStop();
                             <li v-for="each in shown" :key="each.file">
                                 <button
                                     type="button"
-                                    class="flex w-full flex-col gap-1 rounded-md p-1 text-left transition-colors hover:bg-overlay"
-                                    :class="each.file === large.file ? `bg-overlay ring-1 ring-primary-500` : ``"
+                                    class="ui-row-select flex w-full flex-col gap-1 rounded-md p-1 text-left"
+                                    :class="{ 'ui-row-select-on': each.file === large.file }"
                                     :aria-pressed="each.file === large.file"
                                     @click="picked = each.file"
                                 >
@@ -149,7 +149,7 @@ const { stopping, failure, stop } = useWatchingStop();
                                         <img v-if="tileUrl(each)" :src="tileUrl(each)" alt="" class="absolute inset-0 h-full w-full object-cover" />
                                     </span>
                                     <span class="flex items-center gap-1 text-2xs">
-                                        <span class="tabular-nums text-muted">{{ at(each.at) }}</span>
+                                        <span class="tabular-nums text-muted" data-select-title>{{ at(each.at) }}</span>
                                         <span v-if="each.why === `change`" class="truncate text-subtle">{{ formatPercent((each.change ?? 0) * 100) }}</span>
                                     </span>
                                 </button>

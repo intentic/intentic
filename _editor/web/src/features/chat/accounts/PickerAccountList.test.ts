@@ -86,11 +86,11 @@ it(`ticks the account a turn naming none runs on, says the runtime picked it, an
     expect(ticked(element)).toEqual([`spare@example.com`]);
     const spare = rows(element).find((row) => labelOf(row) === `spare@example.com`)!;
     expect(spare.textContent).toContain(`Auto`);
-    // Marked as the app marks a picked row, and only that row: its wash and leading mark, its name in the pick's ink, and
-    // no tick at its end to push its meter out of the column.
+    // Marked as the app marks a picked row, and only that row: its name marked for the pick's ink, no ground, and no
+    // tick at its end to push its meter out of the column.
     expect(rows(element).filter((row) => row.classList.contains(`ui-row-select-on`)).map(labelOf)).toEqual([`spare@example.com`]);
     expect(rows(element).filter((row) => row.getAttribute(`aria-current`) === `true`).map(labelOf)).toEqual([`spare@example.com`]);
-    expect(nameOf(spare)?.className).toContain(`text-link`);
+    expect(nameOf(spare)?.hasAttribute(`data-select-title`)).toBe(true);
     expect(element.querySelector(`[data-icon="check"]`)).toBeNull();
 });
 

@@ -227,15 +227,11 @@ const choose = (id: string, input: `click` | `enter`): void => {
             }}</RouterLink>
         </div>
         <!-- A phone has no right-click, so a sandbox's settings are the cog at the end of its row, as in the switcher. -->
-        <div
-            v-for="box in boxes"
-            :key="box.id"
-            class="flex w-full shrink-0 items-center gap-1 rounded-xl"
-            :class="{ 'ring-2 ring-link': selected(box.id) }"
-        >
+        <div v-for="box in boxes" :key="box.id" class="flex w-full shrink-0 items-center gap-1 rounded-xl">
             <button
                 type="button"
-                class="relative flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left hover:bg-content/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-link"
+                class="relative flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-link"
+                :class="selected(box.id) ? `ui-row-select-on` : `hover:bg-content/5`"
                 :aria-label="labelOf(box)"
                 :aria-current="selected(box.id) ? 'true' : undefined"
                 @click="choose(box.id, 'click')"
@@ -245,7 +241,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
                     <SandboxLogo :size="36" :image="box.image ?? null" :name="box.name" :class="{ 'opacity-40 grayscale': fadedPresence(presenceAt(box)) }" />
                     <SandboxPresenceDot :presence="presenceAt(box)" />
                 </span>
-                <span class="min-w-0 flex-1 truncate">{{ box.name }}</span>
+                <span class="min-w-0 flex-1 truncate" data-select-title>{{ box.name }}</span>
                 <InSandbox :sandbox-id="box.id"><HomeTileBadge class="text-[0.625rem]" /></InSandbox>
             </button>
             <button
@@ -314,7 +310,7 @@ const choose = (id: string, input: `click` | `enter`): void => {
                 :class="
                     drag.carried.value === box.id
                         ? 'pointer-events-none'
-                        : { 'ui-row-select-on': selected(box.id) }
+                        : { 'ui-row-select-on ui-row-select-plate': selected(box.id) }
                 "
                 :aria-label="labelOf(box)"
                 :aria-current="selected(box.id) ? 'true' : undefined"

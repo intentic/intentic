@@ -49,7 +49,7 @@ const elsewhereRunning = computed(() => (elsewhere.value !== undefined && `runni
 </script>
 
 <template>
-    <!-- The rail's picked row, raised the same way (`ui-row-select-on`), so the narrow pane and the wide one name the open
+    <!-- The rail's picked row, inked the same way (`ui-row-select-on`), so the narrow pane and the wide one name the open
          section alike; the chevron says the rest of the index is under it. Its own chip rides beside its name, as on the
          rail; the news of the rows folded away is a mark on the control's corner, the app's sign for "something inside"
          (AccountPanel's), since beside the name it read as the open section's own. -->
@@ -63,8 +63,8 @@ const elsewhereRunning = computed(() => (elsewhere.value !== undefined && `runni
         v-tooltip.bottom="open ? undefined : (elsewhereRunning ?? (elsewhereTone === undefined ? undefined : t(`shell.hubLayout.elsewhere`)))"
         @click="open = !open"
     >
-        <Icon v-if="current !== undefined" :name="current.icon" class="shrink-0 text-sm text-link" aria-hidden="true" />
-        <span class="min-w-0 truncate text-sm font-semibold text-content">{{ current?.label ?? t(`shell.hubLayout.sections`) }}</span>
+        <Icon v-if="current !== undefined" :name="current.icon" class="shrink-0 text-sm" data-select-glyph aria-hidden="true" />
+        <span class="min-w-0 truncate text-sm font-semibold text-content" data-select-title>{{ current?.label ?? t(`shell.hubLayout.sections`) }}</span>
         <HubRowBadge v-if="current?.badge !== undefined && badgeSpeaks(current.badge)" :badge="current.badge" />
         <Icon name="chevron-down" class="ml-1 shrink-0 text-2xs text-subtle" aria-hidden="true" />
         <span

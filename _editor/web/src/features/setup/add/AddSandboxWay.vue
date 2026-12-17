@@ -32,7 +32,7 @@ const parts = computed(() => option.note?.split(SEPARATOR) ?? []);
         <BrandMark :size="CHOICE_MARK" :name="option.label" :icon="option.mark?.icon ?? option.icon" :tint="option.mark?.tint" />
         <span class="flex min-w-0 flex-1 flex-col">
             <span class="flex min-w-0 items-center gap-2">
-                <span class="truncate text-sm font-medium text-content">{{ option.label }}</span>
+                <span class="truncate text-sm font-medium text-content" data-select-title>{{ option.label }}</span>
                 <StatusBadge v-if="option.tag" variant="neutral" size="xs" :label="option.tag" class="shrink-0" data-add-sandbox-tag />
             </span>
             <span v-if="parts.length > 0" class="text-xs leading-snug text-muted">

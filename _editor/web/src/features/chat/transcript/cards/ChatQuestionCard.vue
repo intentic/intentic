@@ -292,7 +292,7 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                             />
                             <!-- Muted, not subtle: the description is read before choosing, not glanced past. -->
                             <span class="flex min-w-0 flex-col gap-0.5">
-                                <span class="text-xs font-medium text-content">{{ option.label }}</span>
+                                <span data-select-title class="text-xs font-medium text-content">{{ option.label }}</span>
                                 <span class="text-2xs leading-snug text-muted">{{ option.description }}</span>
                                 <!-- Preformatted mock-up (ASCII layout, diff, config), so options are compared side by side. -->
                                 <pre v-if="option.preview" class="chat-option-preview">{{ option.preview }}</pre>
@@ -313,7 +313,7 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                                 :class="isSelected(index, OTHER_LABEL) ? 'text-accent' : 'text-subtle'"
                             />
                             <span class="flex min-w-0 flex-col gap-0.5">
-                                <span class="text-xs font-medium text-content">{{ t(`chat.chatQuestionCard.other`) }}</span>
+                                <span data-select-title class="text-xs font-medium text-content">{{ t(`chat.chatQuestionCard.other`) }}</span>
                                 <span class="text-2xs leading-snug text-muted">{{
                                     question.multiSelect ? t(`chat.chatQuestionCard.addAnswerInOwn`) : t(`chat.chatQuestionCard.answerInOwnWords`)
                                 }}</span>
@@ -373,7 +373,8 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                         <span v-if="otherPending(index)" class="text-2xs text-subtle">{{ t(`chat.chatQuestionCard.writeAnswerToSubmit`) }}</span>
                     </div>
                 </template>
-                <!-- Frozen view of a decided question: no affordances and no preview, since choosing is already done. -->
+                <!-- Frozen view of a decided question: no affordances and no preview, since choosing is already done. The taken
+                     option is marked as a live pick is, by its check and its label's ink, never a ground. -->
                 <template v-else>
                     <div role="list">
                         <div
@@ -381,13 +382,13 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
                             :key="option.label"
                             role="listitem"
                             class="chat-option"
-                            :class="{ 'chat-option-picked': option.picked }"
+                            :class="{ 'ui-row-select-on': option.picked }"
                         >
                             <span class="chat-option-mark">
                                 <Icon v-if="option.picked" name="check" class="text-2xs text-accent" />
                             </span>
                             <span class="flex min-w-0 flex-col gap-0.5">
-                                <span class="text-xs font-medium" :class="option.picked ? 'text-content' : 'text-muted'">
+                                <span data-select-title class="text-xs font-medium" :class="option.picked ? 'text-content' : 'text-muted'">
                                     <span v-if="option.picked" class="sr-only">{{ t(`chat.chatQuestionCard.chosen`) }} </span>{{ option.label }}
                                 </span>
                                 <!-- Rejected options keep the live card's description colour; only the label dims. -->
@@ -405,9 +406,9 @@ const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =
             </div>
             <!-- The one answer the reader wrote to all of them, as a picked row of its own after the last question. -->
             <div v-if="!choosing && sharedAnswer !== undefined" class="flex flex-col gap-1">
-                <div class="chat-option chat-option-picked">
+                <div class="chat-option ui-row-select-on">
                     <span class="chat-option-mark"><Icon name="check" class="text-2xs text-accent" /></span>
-                    <span class="min-w-0 whitespace-pre-wrap text-xs font-medium text-content"
+                    <span data-select-title class="min-w-0 whitespace-pre-wrap text-xs font-medium text-content"
                         ><span class="sr-only">{{ t(`chat.chatQuestionCard.chosen`) }} </span>{{ sharedAnswer }}</span
                     >
                 </div>

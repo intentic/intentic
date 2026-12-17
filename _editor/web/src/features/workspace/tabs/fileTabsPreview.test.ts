@@ -49,15 +49,16 @@ beforeEach(() => {
     kept.length = 0;
 });
 
-// Checks the whole class list, not a substring: `not-italic` contains `italic`, so a substring match would pass
-// a dropped class silently.
+// Checks class tokens, not a substring: `not-italic` contains `italic`, so a substring match would pass a dropped class
+// silently.
+const slant = (name: string): string[] => [...labelOf(name).classList].filter((token) => token === `italic` || token === `pr-[0.2em]`);
 it(`draws the peeked tab in italic and leaves the kept ones upright`, async () => {
     preview.value = `src/peeked.ts`;
 
     await mountStrip();
 
-    expect(labelOf(`peeked.ts`).className).toBe(`max-w-40 truncate pr-[0.2em] italic`);
-    expect(labelOf(`kept.ts`).className).toBe(`max-w-40 truncate`);
+    expect(slant(`peeked.ts`)).toEqual([`pr-[0.2em]`, `italic`]);
+    expect(slant(`kept.ts`)).toEqual([]);
 });
 
 it(`tells the reader how to keep the tab it is about to replace`, async () => {
@@ -83,5 +84,5 @@ it(`asks to keep the tab that was double-clicked`, async () => {
 it(`draws every tab upright when nothing is being peeked at`, async () => {
     await mountStrip();
 
-    expect(labelOf(`peeked.ts`).className).toBe(`max-w-40 truncate`);
+    expect(slant(`peeked.ts`)).toEqual([]);
 });

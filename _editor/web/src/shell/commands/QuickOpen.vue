@@ -145,7 +145,7 @@ const onShow = async (): Promise<void> => {
                             tabindex="-1"
                             :aria-selected="section.from + index === activeIndex"
                             class="ui-row-select flex w-full items-center gap-2 px-3 py-1.5 text-left"
-                            :class="{ 'ui-row-select-on': section.from + index === activeIndex }"
+                            :class="{ 'ui-row-cursor': section.from + index === activeIndex }"
                             @click="run(row)"
                             @mouseenter="activeIndex = section.from + index"
                         >

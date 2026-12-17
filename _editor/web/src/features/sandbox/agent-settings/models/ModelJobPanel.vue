@@ -138,8 +138,8 @@ const choices = computed<readonly Choice[]>(() => [
                 type="button"
                 role="radio"
                 :aria-checked="choice.on"
-                class="flex items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-overlay text-xs"
-                :class="choice.on && `bg-overlay`"
+                class="ui-row-select flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs"
+                :class="{ 'ui-row-select-on': choice.on }"
                 @click="choice.on ? undefined : emit(`move`, choice.target)"
             >
                 <Icon
@@ -148,7 +148,7 @@ const choices = computed<readonly Choice[]>(() => [
                     :class="choice.on ? `text-link` : `text-subtle`"
                 />
                 <span class="flex min-w-0 flex-col">
-                    <span class="truncate text-xs text-content">{{ choice.label }}</span>
+                    <span class="truncate text-xs text-content" data-select-title>{{ choice.label }}</span>
                     <span class="truncate text-2xs text-subtle">{{ choice.detail }}</span>
                 </span>
             </button>

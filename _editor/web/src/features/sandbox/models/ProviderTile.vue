@@ -94,10 +94,12 @@ watch(
         <span v-if="corner" class="absolute right-1.5 top-1.5 flex size-4 items-center justify-center text-xs text-accent" aria-hidden="true">
             <Icon :name="corner.icon" />
         </span>
-        <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. -->
+        <!-- The mark itself, no plate: the provider's logo is what the tile is recognised by. It is a glyph drawn in
+             `currentColor`, so the pick inks it in the accent like any glyph (`data-select-glyph`). -->
         <span
             class="relative flex shrink-0 items-center justify-center px-1 py-0.5 text-3xl"
-            :class="selected ? `text-content` : `text-muted group-hover:text-content`"
+            :class="selected ? `` : `text-muted group-hover:text-content`"
+            data-select-glyph
         >
             <Icon v-if="tile === LOCAL_TILE" name="cpu" />
             <ProviderLogo v-else :provider="tile" />
@@ -109,7 +111,7 @@ watch(
             />
         </span>
         <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-0.5 text-center">
-            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight" :class="selected ? `text-content` : `text-muted`">{{
+            <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{
                 name
             }}</span>
             <span v-if="free" :class="toneWash(`success`, `shrink-0 rounded px-0.5 text-[0.6rem] font-medium leading-4`)">{{

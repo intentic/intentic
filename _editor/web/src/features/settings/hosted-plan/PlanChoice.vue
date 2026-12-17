@@ -95,7 +95,7 @@ const step = (event: KeyboardEvent): void => {
                 />
                 <span class="flex min-w-0 flex-1 flex-col">
                     <span class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span class="text-sm font-medium text-content">{{ rung.name }}</span>
+                        <span class="text-sm font-medium text-content" data-select-title>{{ rung.name }}</span>
                         <span v-if="rung.id === current" class="text-2xs text-subtle">{{ t(`settings.plans.tagCurrent`) }}</span>
                         <span v-else-if="rung.id === scheduled?.tier" class="text-2xs text-warning">{{ scheduled.when }}</span>
                     </span>

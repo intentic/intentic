@@ -10,7 +10,6 @@ import {
     nearestSwatch,
     readLogoStyle,
     SandboxLogo,
-    ui,
 } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -80,7 +79,8 @@ const save = async (): Promise<void> => {
                         :aria-label="entry.label"
                         :aria-pressed="style.icon === entry.icon"
                         v-tooltip.bottom="entry.label"
-                        :class="[ui.iconButton({ size: `xl`, on: style.icon === entry.icon }), style.icon === entry.icon ? `ring-1 ring-accent` : ``]"
+                        class="ui-row-select touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+                        :class="{ 'ui-row-select-on ui-row-select-plate': style.icon === entry.icon }"
                         @click="style.icon = entry.icon"
                     >
                         <img :src="entry.image" alt="" class="h-[1.625rem] w-[1.625rem]" draggable="false" />

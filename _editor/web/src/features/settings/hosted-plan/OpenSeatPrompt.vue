@@ -76,7 +76,7 @@ const listId = useId();
             >
                 <Icon :name="pick === option.id ? `check-circle` : `circle`" class="shrink-0 text-sm" :class="pick === option.id ? `text-accent` : `text-subtle`" />
                 <span class="flex min-w-0 flex-col">
-                    <span class="text-sm font-medium text-content">{{ option.name }}</span>
+                    <span class="text-sm font-medium text-content" data-select-title>{{ option.name }}</span>
                     <span v-if="option.note" class="text-xs text-muted">{{ option.note }}</span>
                 </span>
             </button>

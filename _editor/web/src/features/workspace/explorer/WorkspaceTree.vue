@@ -394,12 +394,14 @@ defineExpose({ focusTree });
                                 </span>
                                 <span v-else class="w-[0.7rem] shrink-0"></span>
                                 <!-- Row icons use explorer sizing; locked rows show a padlock. -->
+                                <!-- The hue sits on the box, not the glyph, so a picked row's glyph can take the accent over it. -->
                                 <span
+                                    data-select-glyph
                                     class="flex shrink-0 items-center justify-center"
-                                    :class="treat(row).slotClass"
+                                    :class="[treat(row).slotClass, treat(row).colorClass]"
                                     v-tooltip.right="isLockedWorkspacePath(row.entry.path) ? t(`workspace.workspaceTree.keptPrivate`) : undefined"
                                 >
-                                    <Icon :name="treat(row).icon" :class="[treat(row).sizeClass, treat(row).colorClass]" />
+                                    <Icon :name="treat(row).icon" :class="treat(row).sizeClass" />
                                 </span>
                                 <input
                                     v-if="edit.kind === 'renaming' && edit.path === row.entry.path"
@@ -415,6 +417,7 @@ defineExpose({ focusTree });
                                 <!-- Collapsed barren chains act as one selectable path. -->
                                 <span
                                     v-else
+                                    data-select-title
                                     class="min-w-0 flex-1 truncate"
                                     :class="[
                                         row.entry.ignored ||
@@ -642,8 +645,9 @@ defineExpose({ focusTree });
 </template>
 
 <style scoped>
-/* States `.ui-row-select` doesn't cover: a changed-on-disk row, and one the sweep line points at. The drop tint sits in
-   utilities.css beside `.ui-row-select-on`, since the home's tiles and crumbs wear it too. */
+/* States the kit's row rules don't cover: a changed-on-disk row, and one the sweep line points at. A selected row is
+   the kit's pick (`.ui-row-select-on`: its glyph and name inked, no fill), and the drop tint sits beside it in
+   utilities.css, since the home's tiles and crumbs wear both. */
 
 /* The chevron glyph is ~10px inside a 22px row, small enough that a trackpad press misses it and the row toggles
    instead. The press target is the row's full height and a quarter rem either side of the glyph, taken from the row's

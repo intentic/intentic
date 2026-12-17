@@ -62,7 +62,8 @@ const iconButtonRecipe = tv({
             danger: [`text-muted`, toneHover(`danger`)],
         },
         round: { true: `rounded-full` },
-        on: { true: `bg-overlay text-content` },
+        // On is ink, never ground, like every pick (utilities.css, `.ui-inked`): its glyph takes the accent and fills.
+        on: { true: `ui-inked text-link` },
     },
     defaultVariants: { size: `sm`, tone: `muted` },
 });

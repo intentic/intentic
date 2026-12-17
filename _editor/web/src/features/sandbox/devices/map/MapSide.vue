@@ -57,20 +57,19 @@ const terminals = computed(() => {
 </script>
 
 <template>
-    <div
-        class="flex min-w-0 flex-col gap-2 rounded-xl p-2 transition-colors"
-        :class="open ? `bg-primary-500/10 ring-1 ring-primary-500/70` : `bg-content/[0.04]`"
-    >
+    <div class="flex min-w-0 flex-col gap-2 rounded-xl bg-content/[0.04] p-2">
+        <!-- The open side is inked on its own press, not its region, so a distro side drawn inside it stays unmarked. -->
         <button
             type="button"
             class="flex min-w-0 flex-col gap-1.5 rounded-lg px-1 py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+            :class="{ 'ui-row-select-on': open }"
             :aria-label="environmentTitle(side)"
             :aria-pressed="open"
             @click="emit(`press`)"
         >
             <span class="flex min-w-0 items-center gap-2">
                 <BrandMark :size="16" :name="environmentTitle(side)" :icon="mark.icon" :tint="mark.tint" :plain="true" :idle="tone === `neutral`" />
-                <span class="min-w-0 truncate text-xs font-medium text-content">{{ environmentTitle(side) }}</span>
+                <span class="min-w-0 truncate text-xs font-medium text-content" data-select-title>{{ environmentTitle(side) }}</span>
                 <Icon v-if="working" name="spinner" spin class="shrink-0 text-2xs text-info" aria-hidden="true" />
                 <span v-else class="size-1.5 shrink-0 rounded-full" :class="DOT[tone]" aria-hidden="true" />
                 <span v-if="tone !== `success`" class="shrink-0 text-2xs" :class="tone === `neutral` ? `text-subtle` : toneInk(`warning`)">{{

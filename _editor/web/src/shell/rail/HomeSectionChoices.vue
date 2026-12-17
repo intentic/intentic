@@ -120,15 +120,15 @@ const onFieldKey = (event: KeyboardEvent): void => {
             role="option"
             :aria-selected="index === activeIndex"
             class="ui-row-select flex h-8 items-center gap-2 rounded-md px-2 text-xs"
-            :class="index === activeIndex ? `ui-row-select-on` : ``"
+            :class="{ 'ui-row-cursor': index === activeIndex, 'ui-row-select-on': isChosen(row) }"
             @pointermove="activeIndex = index"
             @click="pick(row)"
         >
-            <span class="flex w-4 shrink-0 justify-center text-sm text-muted">
+            <span class="flex w-4 shrink-0 justify-center text-sm text-muted" data-select-glyph>
                 <Icon v-if="row.section === undefined" name="home" aria-hidden="true" />
                 <RailIcon v-else :section="row.section.id" :fallback="row.section.icon" :label="row.label" :monogram="row.section.monogram" />
             </span>
-            <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
+            <span class="min-w-0 flex-1 truncate" data-select-title>{{ row.label }}</span>
             <!-- What the section's tile wears on the folded rail (its count, its mark), so nothing it says is lost here. -->
             <ViewBadgeChip :badge="row.badge" class="shrink-0 text-[0.625rem]" />
             <Icon v-if="isChosen(row)" name="check" class="shrink-0 text-2xs text-link" aria-hidden="true" />

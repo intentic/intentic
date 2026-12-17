@@ -72,7 +72,7 @@ const words = (row: Element): string =>
 const rowTexts = (element: HTMLElement): string[] => [...element.querySelectorAll(`button`)].map(words);
 const header = (element: HTMLElement): string => (element.querySelector(`[data-popover-header]`)?.textContent ?? ``).trim();
 const highlighted = (element: HTMLElement): string => {
-    const row = element.querySelector(`.ui-row-select-on`);
+    const row = element.querySelector(`.ui-row-cursor`);
     return row === null ? `` : words(row);
 };
 

@@ -717,7 +717,7 @@ describe(`ChatMessageView question card`, () => {
         expect(settled.querySelector(`button[role="radio"]`), `a decided card offers nothing to press`).toBeNull();
 
         const rows = optionRows(settled);
-        expect(rows.map((row) => row.classList.contains(`chat-option-picked`))).toEqual([false, true, true]);
+        expect(rows.map((row) => row.classList.contains(`ui-row-select-on`))).toEqual([false, true, true]);
         expect(rows[0]?.textContent).toContain(`The conversation panel.`);
         expect(rows[2]?.textContent).toContain(`Only the release notes page`);
         expect(settled.textContent).toContain(`Answered`);

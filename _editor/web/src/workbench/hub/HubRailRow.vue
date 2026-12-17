@@ -17,7 +17,7 @@ defineProps<{
 <template>
     <!-- Internal navigation wraps the presentational row to provide its href. -->
     <RouterLink :to="to" class="block">
-        <Row as="div" density="dense" :icon="tab.icon" :title="tab.label" :selected="selected" class="rounded-lg">
+        <Row as="div" density="dense" interactive :icon="tab.icon" :title="tab.label" :selected="selected" class="rounded-lg">
             <!-- A fact about the section, so it rides the row's #meta cluster. -->
             <!-- The test stays out here, unlike the corner badges, because `#meta` is a slot Row only draws when it is filled. -->
             <template v-if="tab.badge !== undefined && badgeSpeaks(tab.badge)" #meta>

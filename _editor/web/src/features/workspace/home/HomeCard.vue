@@ -111,7 +111,7 @@ onBeforeUnmount(forget);
         :tabindex="tabindex"
         class="group flex min-w-0 cursor-pointer flex-col rounded-lg p-1 outline-none select-none"
         v-tooltip.bottom="pending ? provisionalTooltip(provisionalAt(entry.path)) : undefined"
-        :class="{ 'ui-row-select-drop': dropTarget, 'opacity-60': pending, 'opacity-40': dragging }"
+        :class="{ 'ui-row-select-on': selected, 'ui-row-select-drop': dropTarget, 'opacity-60': pending, 'opacity-40': dragging }"
         @click="emit('select', $event)"
         @dblclick="emit('open')"
         @contextmenu="emit('contextmenu', $event)"
@@ -123,14 +123,14 @@ onBeforeUnmount(forget);
         @dragleave="emit('dragleave', $event)"
         @drop="emit('drop', $event)"
     >
-        <!-- The page: a fixed height, so the home places its rows by arithmetic (HomeProbe.vue). Selected, hovered and
-             focused, it wears the ring a gallery picture does, round the page itself, never a card round page and name. -->
+        <!-- The page: a fixed height, so the home places its rows by arithmetic (HomeProbe.vue). Hovered or focused, it
+             wears a ring round the page itself. Picked, it wears nothing: the caption's glyph and name are inked. -->
         <span
             ref="sheet"
             class="relative block h-32 overflow-hidden rounded-md bg-card outline-offset-2"
             :class="
                 selected
-                    ? 'outline-2 outline-(--color-selection-edge)'
+                    ? 'group-focus-visible:outline-2 group-focus-visible:outline-content/50'
                     : 'group-hover:outline-2 group-hover:outline-content/25 group-focus-visible:outline-2 group-focus-visible:outline-content/50'
             "
         >
@@ -185,12 +185,13 @@ onBeforeUnmount(forget);
             @blur="emit('commit')"
             @vue:mounted="focusInput"
         />
-        <!-- Its kind's glyph, its name and its facts on one line, in the selection's colour while selected. -->
+        <!-- Its kind's glyph, its name and its facts on one line; picked, the glyph and the name are inked. -->
         <span v-else class="mt-2 flex h-5 min-w-0 items-center gap-1.5 px-1 text-xs">
-            <Icon :name="icon" class="shrink-0 text-[0.8rem]" :class="color" aria-hidden="true" />
+            <Icon :name="icon" data-select-glyph class="shrink-0 text-[0.8rem]" :class="selected ? '' : color" aria-hidden="true" />
             <span
+                data-select-title
                 class="min-w-0 flex-1 truncate"
-                :class="selected ? 'text-(--color-selection-edge)' : quiet ? 'text-subtle' : 'text-content/90'"
+                :class="selected ? '' : quiet ? 'text-subtle' : 'text-content/90'"
                 v-tooltip.bottom.overflow="entry.name"
                 >{{ entry.name }}</span
             >

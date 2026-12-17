@@ -16,11 +16,11 @@ defineProps<{
 </script>
 
 <template>
-    <span v-if="named" class="min-w-0 flex-1 truncate text-2xs font-medium text-content max-md:text-xs" v-tooltip.right="label">{{
+    <span v-if="named" class="min-w-0 flex-1 truncate text-2xs font-medium text-content max-md:text-xs" data-select-title v-tooltip.right="label">{{
         basename(path)
     }}</span>
     <span v-else class="min-w-0 flex-1 truncate text-2xs max-md:text-xs" v-tooltip.right.overflow="label">
-        <span class="font-medium text-content">{{ basename(path) }}</span>
+        <span class="font-medium text-content" data-select-title>{{ basename(path) }}</span>
         <span class="ml-1 text-subtle">{{ parentDir(path) }}</span>
     </span>
 </template>

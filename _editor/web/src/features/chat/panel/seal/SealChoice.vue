@@ -75,7 +75,7 @@ const addFirst = (): void => {
                 :class="{ 'ui-row-select-on': !closed }"
                 @click="choose(false)"
             >
-                <span class="text-sm text-content md:text-xs">{{ t(`chat.seal.shared`) }}</span>
+                <span data-select-title class="text-sm text-content md:text-xs">{{ t(`chat.seal.shared`) }}</span>
                 <span class="text-2xs text-subtle">{{ t(`chat.seal.sharedHint`) }}</span>
             </button>
             <button
@@ -87,7 +87,7 @@ const addFirst = (): void => {
                 :class="{ 'ui-row-select-on': closed }"
                 @click="choose(true)"
             >
-                <span class="text-sm text-content md:text-xs">{{ t(`chat.seal.private`) }}</span>
+                <span data-select-title class="text-sm text-content md:text-xs">{{ t(`chat.seal.private`) }}</span>
                 <span class="text-2xs text-subtle">{{ t(`chat.seal.privateHint`) }}</span>
             </button>
         </div>
