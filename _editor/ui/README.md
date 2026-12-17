@@ -167,6 +167,25 @@ flowchart LR
   Attention and warnings use `exclamation-circle`; legacy `exclamation-triangle` and `exclamation` names resolve
   to that same drawing. Attention badges use the glyph itself as their circular plate. Use `check` for a completed
   action or selection, `check-circle` for a completed status, and `times` for closing or dismissing, not for errors.
+- **Glyphs beside words** (2026-12-17). A glyph that labels words has its middle on the middle of their capitals,
+  placed from the baseline the letters are painted on, never from a box's centre (`.ui-icon` in
+  `src/styles/utilities.css`). Chromium and WebKit round a face's ascent and descent to whole pixels and floor the
+  half-leading, so at the 110% base the letters sit up to 1.2px above the middle of their own line, by a different
+  amount at each size and text-size rung, and a glyph centred on the line (`flex items-center`) sits that much low.
+  So:
+  - a glyph among words in a line (inline) is lifted from their baseline by half their cap height;
+  - a glyph in a **baseline row** (`flex items-baseline`) is set from the row's baseline by the same rule, which also
+    lines it up with the first line of words that wrap. A baseline row puts its line at its top, so it is content-sized
+    and its holder centres it: `<Button>` sets a label of glyphs and words alone as one inside itself, and
+    `SegmentedControl` sets every pill's content as one;
+  - a glyph in a centred row is centred on the row's box: right for a glyph with no words (an icon button), about a
+    pixel low beside words.
+
+  Never place a glyph by a typed offset (`mt-px`, `translate-y-px`, `align-[-0.1em]`), and never start an
+  `inline-flex` box with a glyph where it sits on a line of words: the box takes its baseline from its first item, a
+  glyph has none, and the box rides the line by the glyph's bottom edge (a pill with a glyph stood 5px taller than one
+  without, its label 2px above the "Next" beside it). `mark-alignment` refuses both in a template, and
+  `pnpm -C _tools/e2e e2e:alignment --origin=<demo>` measures what renders.
 - **Markdown.** `renderMarkdown` turns untrusted markdown into sanitized HTML with Shiki-coloured code blocks. Each
   surface adds its own pass through the `decorate` hook, such as the editor's file links. A page that calls
   `highlightInWorker()` (the editor does) colours code in a worker (`highlightWorker.ts`), one block at a time, with

@@ -219,11 +219,8 @@ const leadOf = (finding: ActivityFinding): { icon: `eye-slash` | `eye` | `times`
                             <p
                                 class="rounded-md border border-line bg-content/5 px-2.5 py-1.5 font-mono text-2xs leading-relaxed text-muted [overflow-wrap:anywhere]"
                             >
-                                <span
-                                    v-if="row.finding.replacement.image === true"
-                                    class="mr-1.5 inline-flex items-center gap-1 font-sans text-subtle"
-                                >
-                                    <Icon name="image" />{{ t(`sandbox.agentPrivacyShield.inImage`) }}
+                                <span v-if="row.finding.replacement.image === true" class="mr-1.5 font-sans text-subtle">
+                                    <Icon name="image" class="mr-1" />{{ t(`sandbox.agentPrivacyShield.inImage`) }}
                                 </span>
                                 <template v-for="(part, index) in row.parts" :key="index">
                                     <span

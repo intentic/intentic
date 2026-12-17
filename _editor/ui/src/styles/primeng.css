@@ -19,6 +19,18 @@
         gap: var(--spacing);
     }
 
+/* A label of glyphs and words alone (Button.vue) is one baseline row (`items-baseline`) inside the button, so its glyphs centre on the
+   words' capitals (utilities.css, "GLYPHS BESIDE WORDS"). It fills the button and takes the button's own spacing and
+   justification, so it lays out what it holds exactly as the button would; the button still centres it top to bottom,
+   at its own height or a thumb's 44px. */
+    .p-button > .ui-button-line {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        justify-content: inherit;
+        gap: inherit;
+    }
+
 /* A compact LABEL is 11px; a bare glyph is not. */
     .p-button.p-button-sm.p-button-icon-only,
     .p-button.p-button-sm.p-button-icon-only .p-button-icon {

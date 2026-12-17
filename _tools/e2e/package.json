@@ -8,6 +8,7 @@
         "e2e:browser": "playwright test",
         "e2e:mobile": "node --experimental-strip-types mobile/audit.mts",
         "e2e:skeletons": "node --experimental-strip-types skeletons/fidelity.mts",
+        "e2e:alignment": "node --experimental-strip-types alignment/glyphs.mts",
         "e2e:local": "playwright test -c local-face/local-face.playwright.config.ts",
         "e2e:signin": "playwright test -c signin/signin.playwright.config.ts",
         "e2e:compat": "playwright test -c compat/compat.playwright.config.ts",

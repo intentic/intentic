@@ -2,7 +2,8 @@
 // judge every view by, in one place so their tests read the same functions the checks run. Each refuses a decision the
 // owner made once, and had re-made view by view while a view could still state it: a header's count, caption, fill or
 // spacing; a card laid in a card; rows of different heights; an icon nudged onto its line by a pixel that is right for
-// one type size only; a section label, a tab strip, a search field or an open row drawn by hand; a chip's own box.
+// one type size only, or riding a line by its own bottom edge; a section label, a tab strip, a search field or an open
+// row drawn by hand; a chip's own box.
 import { extensionUiRetired } from "../names.mjs";
 import { at, classWordsOf, tags, VOID } from "./scan.mjs";
 
@@ -203,34 +204,82 @@ const misreadLine = (line, words) => {
         : `the words this <Icon> leads state \`${stated}\` and their \`items-start\` line ${own === `` ? `states none` : `states \`${own}\``}: \`.ui-icon\` reads the line's height where its type is stated, so state the size on the line (the words inherit it)`;
 };
 
+// A box laid on its parent's line as an inline flex or grid container, and a parent whose classes lay out its children
+// as flex or grid items (so a box inside it is not on a line at all), at any breakpoint. A recipe call or a kit class
+// (`ui.chip()`, `ui-row-select`) lays its box out in CSS this walk cannot read, and so does a class bound to a name
+// (`:class="ROW"`), so their children are left alone.
+const INLINE_BOX = /(?:^|\s)inline-(?:flex|grid)(?:\s|$)/u;
+const LAYS_OUT = /(?:^|\s)(?:[\w@-]+:)*(?:flex|grid|inline-flex|inline-grid|contents)(?:\s|$)|\bui[.-]/u;
+
+// An inline flex box led by a glyph, sitting on a line of words: it takes its baseline from its first item, and a glyph
+// has none, so the box sits on the line by the glyph's bottom edge. The line grows and the box's words ride above the
+// words beside it (a pill 5px taller with a glyph than without, its label 2px above the "Next" beside it, 2026-12-17).
+const glyphLedBox = (holder, parent, scan, index) =>
+    holder?.inline === true &&
+    holder.kids === 0 &&
+    scan.slice(holder.end, index).trim() === `` &&
+    parent !== undefined &&
+    /^[a-z]/u.test(parent.name) &&
+    !parent.bound &&
+    !LAYS_OUT.test(parent.words)
+        ? `an \`inline-flex\` box led by an <Icon> sits on its <${parent.name}>'s line by the glyph's bottom edge (a glyph has no baseline), so it stands taller than the line and lifts its words above the words beside it: make the box a flex item (\`flex\` on the <${parent.name}>) or a baseline row (\`flex items-baseline\`); inside a sentence, drop \`inline-flex\`, since a glyph set inline among the words sits on them exactly`
+        : undefined;
+
 /**
- * A blanked template's glyph findings: an `<Icon>` nudged by hand, and a glyph-led `items-start` line whose first words
- * state a type size the line does not (`.ui-icon` reads the line's height where its type is stated).
+ * A blanked template's glyph findings: an `<Icon>` nudged by hand, a glyph-led `items-start` line whose first words
+ * state a type size the line does not (`.ui-icon` reads the line's height where its type is stated), and an inline flex
+ * box led by a glyph on a line of words (it sits on the line by the glyph's bottom edge).
  */
 export const glyphFindings = (path, scan) => {
     const findings = [];
-    walk(scan, ({ name, attrs, index }, stack) => {
+    walk(scan, ({ name, attrs, index, end }, stack) => {
         const words = classWordsOf(attrs);
-        const holder = stack.findLast((frame) => frame.name !== `template`);
-        const nudge = name === `Icon` ? nudgeOf(words) : undefined;
-        const why =
-            nudge === undefined
-                ? undefined
-                : `\`${nudge}\` nudges an <Icon> by hand: \`.ui-icon\` sits on the text it labels, and leading an \`items-start\` line it centres on the first row itself, at every size`;
+        const frames = stack.filter((frame) => frame.name !== `template`);
+        const holder = frames.at(-1);
         // A line is read once, at the first element after its glyph: the words whose line the glyph centres on.
         const led = holder?.glyphLed === true && holder.read !== true && name !== `Icon` && name !== `template`;
-        for (const said of [why, led ? misreadLine(holder, words) : undefined]) {
-            if (said !== undefined) {
-                findings.push({ at: at(path, scan, index), why: said });
-            }
+        for (const why of glyphSays(name, words, led, frames, scan, index)) {
+            findings.push({ at: at(path, scan, index), why });
         }
-        if (holder !== undefined && holder.line) {
-            holder.glyphLed ||= name === `Icon` && holder.read !== true;
-            holder.read ||= led;
-        }
-        return { name, words, line: /(?:^|\s)items-start(?:\s|$)/u.test(words) };
+        noteChild(holder, name, led);
+        return {
+            name,
+            words,
+            line: /(?:^|\s)items-start(?:\s|$)/u.test(words),
+            inline: INLINE_BOX.test(words),
+            bound: /(?:^|\s)(?::|v-bind:)class=/u.test(attrs),
+            end,
+            kids: 0,
+        };
     });
     return findings;
+};
+
+// What one tag says about its glyph: a nudge on an <Icon>, the first words of a glyph-led line misread, an inline box
+// the <Icon> leads.
+const glyphSays = (name, words, led, frames, scan, index) => {
+    const holder = frames.at(-1);
+    const nudge = name === `Icon` ? nudgeOf(words) : undefined;
+    return [
+        nudge === undefined
+            ? undefined
+            : `\`${nudge}\` nudges an <Icon> by hand: \`.ui-icon\` sits on the text it labels, and leading an \`items-start\` line it centres on the first row itself, at every size`,
+        led ? misreadLine(holder, words) : undefined,
+        name === `Icon` ? glyphLedBox(holder, frames.at(-2), scan, index) : undefined,
+    ].filter((why) => why !== undefined);
+};
+
+// What its holder learns from a child: whether a glyph leads its line, whether that line's words were read, and that it
+// has a first child now.
+const noteChild = (holder, name, led) => {
+    if (holder === undefined || name === `template`) {
+        return;
+    }
+    if (holder.line) {
+        holder.glyphLed ||= name === `Icon` && holder.read !== true;
+        holder.read ||= led;
+    }
+    holder.kids += 1;
 };
 
 // ── Substitutes ──────────────────────────────────────────────────────────────────────────────────────────────────

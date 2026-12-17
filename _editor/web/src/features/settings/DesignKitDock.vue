@@ -1,6 +1,7 @@
 <!-- The design kit's dock over the composer: its lines in every tone, alone and together, at a desktop pane's width and a phone's. -->
 <script setup lang="ts">
-import { Button, SectionHeader, ui } from "@intentic/ui";
+import { Button, SectionHeader, SegmentedControl, ui } from "@intentic/ui";
+import { ref } from "vue";
 import ChatDock from "../chat/panel/dock/ChatDock.vue";
 import ChatDockRow from "../chat/panel/dock/ChatDockRow.vue";
 
@@ -10,6 +11,20 @@ const WIDTHS = [
     { key: `wide`, label: `Pane`, frame: `w-full max-w-2xl` },
     { key: `phone`, label: `Phone`, frame: `w-full max-w-90` },
 ] as const;
+
+// The pick-up card's two questions (TurnBreakQuestion, HandoffQuestion): a quiet word, then glyph-led pills on its line,
+// drawn the way those draw them. The alignment audit (_tools/e2e/alignment) reads them here: the word and the pills' words
+// share a baseline, and each glyph sits on its label's capitals (the pills once stood 2px above the word, 2026-12-17).
+const NEXT = [
+    { label: `Wait for me`, value: `wait`, icon: `pause` },
+    { label: `Send again`, value: `send`, icon: `clock` },
+] as const;
+const HANDOFF = [
+    { label: `Carry everything`, value: `carry`, icon: `history` },
+    { label: `Summary`, value: `summary`, icon: `align-left` },
+] as const;
+const next = ref<string>(`send`);
+const handoff = ref<string>(`summary`);
 </script>
 
 <template>
@@ -50,6 +65,14 @@ const WIDTHS = [
                             <Button size="small" thumb tier="quiet">Try now</Button>
                             <Button size="small" thumb tier="accent"><Icon name="clock" />Continue at 14:00</Button>
                         </template>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span class="shrink-0 text-subtle">Next</span>
+                            <SegmentedControl v-model="next" :options="NEXT" size="xs" :wrap="true" aria-label="Next" class="shrink-0" />
+                        </div>
+                        <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span class="shrink-0 text-subtle">Hand-off</span>
+                            <SegmentedControl v-model="handoff" :options="HANDOFF" size="xs" :wrap="true" aria-label="Hand-off" class="shrink-0" />
+                        </div>
                     </ChatDockRow>
                     <ChatDockRow icon="comments" tone="ask" kind="Question" title="Which store should the cache use?" opens="Answer">
                         <template #tail>

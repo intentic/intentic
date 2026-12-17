@@ -1,7 +1,7 @@
 <!-- The app's action button: PrimeVue's, drawn in one of four tiers (button.ts), plus automatic press-locking when the `@click` handler returns a promise that outlives a beat. -->
 <script setup lang="ts">
 import PrimeButton from "primevue/button";
-import { computed, useAttrs, useSlots } from "vue";
+import { Comment, computed, Fragment, Text, useAttrs, useSlots, type VNode } from "vue";
 import Icon from "./Icon.vue";
 import { type ButtonTier, type ButtonTone, primeLook } from "./button.js";
 import { usePress } from "../../lib/pressLock.js";
@@ -56,6 +56,31 @@ const OWN = new Set([`default`, `loadingicon`]);
 const wrapped = (): boolean => slots[`default`] !== undefined;
 const forwarded = (): string[] => Object.keys(slots).filter((name) => !OWN.has(name));
 const ownSpinner = (): boolean => slots[`loadingicon`] === undefined;
+
+// A label of glyphs and words alone (`<Icon name="check" />Approve`) is set as one baseline row, so each glyph centres on
+// the capitals from the baseline the words are painted on (utilities.css, "GLYPHS BESIDE WORDS"). The button's own row
+// centres its items on their boxes, which left every such glyph about a pixel low at the 110% base. Anything else a
+// caller puts in (a count, a face, a span of its own) keeps that centred row: a baseline row would stand a face on the
+// words' baseline. Read while rendering, like the slots above.
+const glyphsAndWords = (nodes: readonly VNode[], found: { glyph: boolean; words: boolean }): boolean =>
+    nodes.every((node) => {
+        if (node.type === Comment) {
+            return true;
+        }
+        if (node.type === Text) {
+            found.words ||= String(node.children).trim() !== ``;
+            return true;
+        }
+        if (node.type === Fragment && Array.isArray(node.children)) {
+            return glyphsAndWords(node.children as VNode[], found);
+        }
+        found.glyph ||= node.type === Icon;
+        return node.type === Icon;
+    });
+const setsAsLine = (): boolean => {
+    const found = { glyph: false, words: false };
+    return glyphsAndWords(slots[`default`]?.() ?? [], found) && found.glyph && found.words;
+};
 </script>
 
 <template>
@@ -78,6 +103,7 @@ const ownSpinner = (): boolean => slots[`loadingicon`] === undefined;
                 <!-- Absolutely centred over the button (its 1em box, `m-auto` between `inset-0`) so the hidden content keeps its width; `ui-press-spinner` is now only the press-lock tests' hook, not a style. -->
                 <Icon name="spinner" spin class="ui-press-spinner absolute inset-0 m-auto" />
             </template>
+            <span v-else-if="setsAsLine()" class="ui-button-line items-baseline"><slot /></span>
             <slot v-else />
         </template>
     </PrimeButton>

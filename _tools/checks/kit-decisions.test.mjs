@@ -115,6 +115,22 @@ test(`a glyph-led line states its own type, which the glyph's offset is read fro
     assert.deepEqual(glyphs(`<div class="flex items-center gap-2"><Icon name="u" /><span class="text-sm">not a leading line</span></div>`), []);
 });
 
+test(`an inline flex box led by a glyph, on a line of words, is refused: it sits on the line by the glyph's bottom edge`, () => {
+    assert.match(glyphs(`<button type="button"><span class="inline-flex items-center"><Icon name="x" />Send again</span></button>`)[0], /bottom edge/u);
+    assert.match(glyphs(`<p class="text-2xs">Moved <span class="inline-flex gap-1"><Icon name="x" />here</span></p>`)[0], /drop `inline-flex`/u);
+    // A flex item, not on a line: the parent lays its children out.
+    assert.deepEqual(glyphs(`<div class="flex items-center"><span class="inline-flex items-center"><Icon name="x" />t</span></div>`), []);
+    assert.deepEqual(glyphs(`<div class="md:flex"><span class="inline-flex"><Icon name="x" />t</span></div>`), []);
+    // Words first: the box takes its baseline from them.
+    assert.deepEqual(glyphs(`<p><span class="inline-flex items-center">Label <Icon name="x" /></span></p>`), []);
+    assert.deepEqual(glyphs(`<p><span class="inline-flex items-center"><span>Label</span><Icon name="x" /></span></p>`), []);
+    // A parent laid out by CSS the walk cannot read, or a component's own root, is left alone.
+    assert.deepEqual(glyphs(`<div :class="ROW"><span class="inline-flex items-center"><Icon name="x" />t</span></div>`), []);
+    assert.deepEqual(glyphs(`<button :class="ui.chip()"><span class="inline-flex"><Icon name="x" />t</span></button>`), []);
+    assert.deepEqual(glyphs(`<span class="inline-flex items-center"><Icon name="x" />t</span>`), []);
+    assert.deepEqual(glyphs(`<Button><span class="inline-flex items-center"><Icon name="x" />t</span></Button>`), []);
+});
+
 test(`a chip's or a pill's box restated at its call site is refused; layout, weight and ink are the call site's`, () => {
     assert.deepEqual(boxOverrides(`ui-chip shrink-0 gap-1 px-2 py-px`), { kind: `chip`, words: [`gap-1`, `px-2`, `py-px`] });
     assert.deepEqual(boxOverrides(`ui-status-pill shrink-0 text-2xs font-semibold`), { kind: `pill`, words: [`text-2xs`] });
