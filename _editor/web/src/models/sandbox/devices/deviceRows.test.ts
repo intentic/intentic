@@ -97,6 +97,14 @@ test(`calls a machine that has not reported in a minute gone quiet`, () => {
     expect(deviceTone(quiet, NOW)).toBe(`warning`);
 });
 
+// A copy the daemon held past a minute, of a machine that answered the ask sent to renew it, is live (deviceFacts.ts).
+test(`keeps a machine that answers every ask live, however old the copy it was served`, () => {
+    const answering = device({ report: report({ capturedAt: NOW - 70_000 }), silentFor: 0 });
+    expect(deviceState(answering, NOW)).toBe(`live`);
+    expect(deviceTone(answering, NOW)).toBe(`success`);
+    expect(deviceState(device({ silentFor: 61_000 }), NOW)).toBe(`gone quiet`);
+});
+
 test(`agrees with itself about a dead loop: the word is amber, so it cannot read "live"`, () => {
     const dead = device({ report: report({ agent: { running: false } }) });
     expect(deviceState(dead, NOW)).toBe(`needs attention`);

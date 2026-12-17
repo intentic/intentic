@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 import type { Services } from "../composition.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { opt } from "../opt.js";
 import type { PullResult } from "./device-reports.js";
 
@@ -139,6 +140,32 @@ export const worthAnnouncing = (before: { at: number; result: PullResult | undef
     gapOf(before.result) !== gapOf(after) ||
     containersOf(before.result) !== containersOf(after) ||
     at - before.at > REPORT_QUIET_AFTER_MS;
+
+// SILENCE, as distinct from an old reading. A held reading is renewed only when a reader asks and it is past the TTL, so a
+// healthy machine's report routinely reaches REPORT_QUIET_AFTER_MS before anyone asks again, and the web called that
+// machine "gone quiet" (2026-12-16: rog, whose reading takes 5-8 s, read quiet every minute or two). What is worth that
+// word is an ask for the machine's report it has not answered, counted from when it went out, on this daemon's clock.
+interface Asking {
+    unansweredSince?: number | undefined;
+    readonly inflight: unknown;
+    readonly sentAt: number;
+}
+
+export const silenceOf = (asking: Asking | undefined, now: number): number =>
+    asking?.unansweredSince === undefined ? 0 : Math.max(0, now - asking.unansweredSince);
+
+// Whether the machine `answered` the ask for its report sent at `askedAt`: if so its silence ends, or counts from a later
+// ask still on the wire, and a silence that had already read as quiet is announced, since a view is showing it.
+export const heard = (asking: Asking, askedAt: number, answered: boolean): void => {
+    if (!answered) {
+        return;
+    }
+    const wasQuiet = silenceOf(asking, Date.now()) > REPORT_QUIET_AFTER_MS;
+    asking.unansweredSince = asking.inflight !== undefined && asking.sentAt > askedAt ? asking.sentAt : undefined;
+    if (wasQuiet) {
+        publishRuntimeChange("devices");
+    }
+};
 
 // Why a half is late when the reading stopped waiting for it.
 const deadlineReason = (deadlineMs: number): string => `no answer within ${deadlineMs / 1000} s`;

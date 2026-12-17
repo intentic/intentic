@@ -18,6 +18,11 @@ const FACTS_EVERY_MS = 2 * 60_000;
 // (LINK_STAMP_MS in the machine's device/config.ts), and the agent closes the dropped links on its next pass first.
 const LINKS_SETTLE_MS = 12_000;
 
+// How often a drop's count is asked again until it moves: under the stamp's period, so an agent that counts its stamp
+// alone is read within a pass of catching up. A current one leaves out the links it no longer holds, and the first ask,
+// as the drop ends, already answers.
+const LINKS_ASK_EVERY_MS = 4_000;
+
 // When each machine was last asked to describe itself beside a reading.
 const askedAt = new Map<string, number>();
 
@@ -69,10 +74,21 @@ export const factsTakenAtHello = (id: string): void => void askedAt.set(id, Date
 /** The next reading of a machine that just changed asks for its facts too, however recently one did. */
 export const factsDue = (id: string): void => void askedAt.delete(id);
 
-// A drop leaves the agent running on the same socket, so no hello re-describes it. The read the view makes right after
-// the drop lands before the machine's stamp catches up; this one lands after it.
-export const refreshFactsOnceSettled = (services: Services, id: string): void =>
-    void sleep(LINKS_SETTLE_MS, { unref: true })
-        .then(async () => await refreshFacts(services, id))
-        // allow(silent-catch): detached once the flow has ended; refreshFacts already keeps the last facts on a failed ask
-        .catch(() => undefined);
+const linksOf = (services: FactServices, id: string): string => JSON.stringify(services.hostHub.state(id).facts?.links);
+
+// A drop leaves the agent running on the same socket, so no hello re-describes it. Asked as the drop ends, and again until
+// the count moves or the stamp has surely caught up: one ask 12 s later left "Unlink them" offered for the links it had
+// just dropped for 12-20 s (2026-12-16). A change is announced as it lands (refreshFacts).
+export const refreshFactsUntilSettled = (services: FactServices, id: string): void => {
+    const before = linksOf(services, id);
+    const deadline = Date.now() + LINKS_SETTLE_MS;
+    const ask = async (): Promise<void> => {
+        await refreshFacts(services, id);
+        if (linksOf(services, id) === before && Date.now() < deadline) {
+            await sleep(LINKS_ASK_EVERY_MS, { unref: true });
+            await ask();
+        }
+    };
+    // allow(silent-catch): detached once the flow has ended; refreshFacts already keeps the last facts on a failed ask
+    void ask().catch(() => undefined);
+};

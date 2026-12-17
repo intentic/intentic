@@ -470,6 +470,7 @@ export const DeviceSchema = z.object({
     agentVersion: z.string().optional(),
     lastSeen: z.number().optional(),
     report: DeviceReportSchema.optional(),
+    silentFor: z.number().optional(), // (2026-12-16) ms the machine has left the daemon's asks unanswered (hosts/device-listing.ts)
     // The containers this machine holds, read through the host door's own `list_sandboxes` and so behind its own
     // switch ("Manage sandboxes on this device", or "Run commands"). Beside the report rather than inside it because
     // the two ride different switches: a card granting sandbox management and nothing else answers this and no

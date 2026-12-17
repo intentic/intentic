@@ -5,6 +5,7 @@ import {
     type DeviceSandbox,
     type DeviceSandboxFlow,
     hostRunningSandbox,
+    reportQuiet,
 } from "@intentic/sandbox-contract/schemas/devices";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { ORPCError } from "@orpc/server";
@@ -515,6 +516,67 @@ test("serves a quiet reading at once from a machine whose last reading took long
     release();
     await waitFor(() => expect(published).toEqual(["devices"]));
     expect((await devices(services))[0]?.report?.hostname).toBe("after");
+});
+
+// The same held copy, now with the silence it carries. Its report is past the quiet age when it is handed over, but the
+// machine answered every ask it was sent: rog's reading takes 5-8 s, so the web called it "gone quiet" every minute or two
+// on the copy's age alone (2026-12-16). Silence is an ask left unanswered, and this one went out a moment ago.
+test("hands over an old copy from a machine that answers every ask as no silence at all", async () => {
+    jest.useFakeTimers();
+    let held: Promise<void> = Promise.resolve();
+    let release = (): void => undefined;
+    const { services } = fakeServices("prompt-pc", async (call) => {
+        if (call.tool === "report") {
+            jest.setSystemTime(Date.now() + 3_000);
+        }
+        await held;
+        return call.tool === "report" ? report("prompt", { capturedAt: Date.now() }) : answer("[]");
+    });
+    expect((await devices(services))[0]?.silentFor).toBe(0);
+
+    held = new Promise((resolve) => (release = resolve));
+    jest.setSystemTime(Date.now() + 61_000);
+    const [row] = await devices(services);
+    if (row?.report === undefined) {
+        throw new Error("the held copy carries the machine's report");
+    }
+    expect(reportQuiet(row.report, Date.now())).toBe(true);
+    // Only as old as the ask that just went out to renew it: the three seconds this machine takes to answer.
+    expect(row.silentFor).toBe(3_000);
+    release();
+});
+
+// A machine that stops describing itself is counted from the first ask it left unanswered, however many asks follow and
+// however its late reading is kept meanwhile; its answer ends the silence and is announced, since the view said quiet.
+test("counts a machine's silence from the first ask it left unanswered, and announces the answer that ends it", async () => {
+    jest.useFakeTimers();
+    let held: Promise<void> = Promise.resolve();
+    let release = (): void => undefined;
+    const { services } = fakeServices("mute-report-pc", async (call) => {
+        if (call.tool === "report") {
+            await held;
+        }
+        return call.tool === "report" ? report("mute", { capturedAt: Date.now() }) : answer("[]");
+    });
+    await devices(services);
+
+    held = new Promise((resolve) => (release = resolve));
+    jest.setSystemTime(Date.now() + 31_000);
+    const asked = Date.now();
+    expect((await devices(services))[0]?.silentFor).toBe(0);
+    // The reading stops waiting at its deadline and keeps the last report; the ask is still unanswered.
+    await advanceTimersByTimeAsync(8_000);
+    expect((await devices(services))[0]?.silentFor).toBe(Date.now() - asked);
+
+    jest.setSystemTime(asked + 61_000);
+    const [quiet] = await devices(services);
+    expect(quiet?.silentFor).toBe(61_000);
+    expect(quiet?.gap).toBeUndefined();
+
+    published.length = 0;
+    release();
+    await waitFor(() => expect(published).toContain("devices"));
+    expect((await devices(services))[0]?.silentFor).toBeLessThan(60_000);
 });
 
 // A pull that failed or ran out its deadline is an attempt like any other: the reading it established (offline) is
@@ -1216,9 +1278,14 @@ test("a removed runner loses its enrollment here, but only when the machine says
 
 // The agent's own two ops: both stop the process carrying the request, so the stream ending badly is the normal
 // ending, and only an answer the device's RPC layer actually sent is a failure worth printing.
-const agentServices = (said: () => AsyncGenerator<DeviceFlowLine>, refreshed: string[] = []): Services =>
+// `refreshed` hears each ask for the machine's description; `facts`, when given, is what the hub holds of it as asked.
+const agentServices = (said: () => AsyncGenerator<DeviceFlowLine>, refreshed: string[] = [], facts: () => unknown = () => undefined): Services =>
     ({
-        hostHub: { client: () => ({ runAgentFlow: async () => said() }), refresh: async (id: string) => void refreshed.push(id), state: () => ({}) },
+        hostHub: {
+            client: () => ({ runAgentFlow: async () => said() }),
+            refresh: async (id: string) => void refreshed.push(id),
+            state: () => ({ facts: facts() }),
+        },
     }) as unknown as Services;
 
 test("an update the device narrates all the way through keeps every frame it sent", async () => {
@@ -1269,6 +1336,25 @@ test("a power change asks the computer to describe itself again as its flow ends
     await drain(runDeviceAgentFlow(agentServices(changed, refreshed), "rog", { op: "upgrade" }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(refreshed).toEqual(["rog"]);
+});
+
+// One ask twelve seconds after the drop left "Unlink them" on the page for the links it had just dropped, 12-20 s on rog
+// (2026-12-16). Asked as the drop ends, and again until the count moves: a current agent answers the first time, an
+// older one, counting its stamp alone, a pass later. Nothing more is asked once it has moved.
+test("a drop of dead links asks for the count as it ends, and again only until the count moves", async () => {
+    jest.useFakeTimers();
+    const asked: string[] = [];
+    // The stamp catches up on the agent's next pass: the hub holds the new count from the second ask on.
+    const facts = () => ({ links: asked.length >= 2 ? { total: 2, unreachable: 0 } : { total: 7, unreachable: 5 } });
+    const dropped = async function* (): AsyncGenerator<DeviceFlowLine> {
+        yield { kind: "result", message: "The drop ran on this device." };
+    };
+    await drain(runDeviceAgentFlow(agentServices(dropped, asked, facts), "rog", { op: "forget-unreachable" }));
+    await waitFor(() => expect(asked).toEqual(["rog"]));
+    await advanceTimersByTimeAsync(4_000);
+    expect(asked).toEqual(["rog", "rog"]);
+    await advanceTimersByTimeAsync(20_000);
+    expect(asked).toHaveLength(2);
 });
 
 // An agent too old to have this route answers through its RPC layer rather than dying, and that answer names

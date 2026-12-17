@@ -24,6 +24,24 @@ test("a link that is only down is never unreachable, however many dials it has f
     expect(linkFacts({ "https://a.example": down(LONG_OUTAGE_ATTEMPTS * 50, 1_700_000_000_000) })).toEqual({ total: 1, unreachable: 0 });
 });
 
+// The drop removes its links from device.json and returns; the agent closes them on its next pass and the stamp follows
+// within LINK_STAMP_MS. A describe in between counted the links just dropped, and the card offered the drop again.
+test("counts only the links this device still holds, while the stamp still lists the ones a drop just removed", () => {
+    const stamped = {
+        "https://a.example": { state: "open" },
+        "https://b.example": gone(1_700_000_500_000),
+        "https://c.example": gone(1_700_000_000_000),
+    } as const;
+    expect(linkFacts(stamped, new Set(["https://a.example"]))).toEqual({ total: 1, unreachable: 0 });
+    expect(linkFacts(stamped, new Set(["https://a.example", "https://b.example"]))).toEqual({
+        total: 2,
+        unreachable: 1,
+        unreachableSince: 1_700_000_500_000,
+    });
+    // With no config to read, the stamp answers alone, as it always did.
+    expect(linkFacts(stamped, undefined)).toEqual({ total: 3, unreachable: 2, unreachableSince: 1_700_000_000_000 });
+});
+
 // Not the same fact as "none unreachable": an agent that has not stamped yet, or is too old to, has said nothing,
 // and a card that read that as tidy would be answering on no evidence.
 test("says nothing at all when the agent has not stamped its links", () => {

@@ -348,6 +348,18 @@ test(`ages a reading by when it landed, not by how long it has been held`, () =>
     expect(deviceQuiet(held, NOW + 60 * 60_000)).toBe(true);
 });
 
+// Where the daemon measured how long the machine left its asks unanswered, that decides, not the report's age: a held
+// copy renewed only when someone asks, on a machine slower than the cache, reached a minute every other poll and put
+// "gone quiet" on a machine answering every ask (2026-12-16). A clock out by minutes against ours says nothing either.
+test(`calls a machine quiet on the silence the daemon measured, not on how old its report is`, () => {
+    const old = watching({ capturedAt: NOW - 3 * 60_000 });
+    expect(deviceQuiet(device({ report: old, silentFor: 0 }), NOW)).toBe(false);
+    expect(deviceQuiet(device({ report: old, silentFor: 8_000 }), NOW)).toBe(false);
+    expect(deviceQuiet(device({ report: watching(), silentFor: 61_000 }), NOW)).toBe(true);
+    // A silence on a machine that never described itself is its gap's to say, as it always was.
+    expect(deviceQuiet(device({ silentFor: 61_000 }), NOW)).toBe(false);
+});
+
 // Both stamps come off the machine's own clock; comparing the tick against ours made every old reading, and every
 // device whose clock is off, read as a dead loop.
 test(`judges the agent's rounds on the machine's own clock`, () => {

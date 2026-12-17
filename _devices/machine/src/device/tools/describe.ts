@@ -27,7 +27,7 @@ import {
     type DeviceFeature,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { type LinkReading, readLinkStates, unreachableIn } from "../config.js";
+import { type LinkReading, readLinks, readLinkStates, unreachableIn } from "../config.js";
 import { rootsOf, rootsText } from "../policy.js";
 import { shellFor } from "./shell.js";
 import { listDistros, WINDOWS_SIDE, wslEnvironment } from "../../environments/wsl.js";
@@ -104,14 +104,18 @@ const wslDistros = async (): Promise<string[] | undefined> => await distrosReadi
 // `unreachableIn`'s to say, so this and the drop that acts on it can never disagree about what is gone.
 // Takes the reading rather than fetching it: the decision is what is worth pinning, and a pure one is pinnable without
 // a filesystem. No stamp at all answers undefined rather than zero — an agent that has not stamped is not a tidy one.
-export const linkFacts = (stamped: Readonly<Record<string, LinkReading>> | undefined): DeviceFacts["links"] => {
+// `held` is the sandboxes device.json still links to, when it could be read: a link a drop has just removed stays in the
+// stamp until the agent's next pass, and counted, the card kept offering "Unlink them" for the links it had just
+// dropped (2026-12-16, rog: 12-20 s).
+export const linkFacts = (stamped: Readonly<Record<string, LinkReading>> | undefined, held?: ReadonlySet<string>): DeviceFacts["links"] => {
     if (stamped === undefined) {
         return undefined;
     }
-    const gone = unreachableIn(stamped);
+    const kept = held === undefined ? stamped : Object.fromEntries(Object.entries(stamped).filter(([url]) => held.has(url)));
+    const gone = unreachableIn(kept);
     const since = gone.map((link) => link.since);
     return {
-        total: Object.keys(stamped).length,
+        total: Object.keys(kept).length,
         unreachable: gone.length,
         ...(since.length === 0 ? {} : { unreachableSince: Math.min(...since) }),
     };
@@ -142,6 +146,8 @@ const adminRunsFor = async (sandboxUrl: string | undefined, log: (message: strin
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts). `sandboxUrl` is the
 // link's, whose key an administrator run must be signed with (admin/admin-ready.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined, sandboxUrl?: string): Promise<DeviceFacts> => {
+    // allow(silent-catch): an unreadable device.json is its own fault, said wherever it is written; the stamp alone answers here
+    const holding = readLinks().then((links) => new Set(links.map((link) => link.sandboxUrl)), () => undefined);
     const [os, engine, disk, gpus, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported, adminRuns] = await Promise.all([
         osName(),
         engineFacts(),
@@ -159,7 +165,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         ownsReachSettings(),
         adminRunsFor(sandboxUrl, log),
     ]);
-    const links = linkFacts(stamped);
+    const links = linkFacts(stamped, await holding);
     // Read after deviceFeatures, which fetched (or failed to fetch) the current ic first.
     const stale = icOutOfDate();
     const facts: DeviceFacts = {

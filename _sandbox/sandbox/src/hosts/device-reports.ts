@@ -29,8 +29,8 @@ import type { SyncEnrollmentRow } from "../peers/desktop-sync.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type HostClient, type HostFiles, hostConnections, hostSummaries, readHostFiles } from "./host-peer.js";
 import { hostIdFrom, setupHostCard } from "./host-seed.js";
-import { factsDue, factsTakenAtHello, refreshFactsBeside, refreshFactsNow, refreshFactsOnceSettled } from "./device-facts-refresh.js";
-import { type AnswerMemory, type DescribedHalf, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, LIST_SANDBOXES_ARGS, type ListedHalf, listedOf, noteReading, type Reading, readHalf, whenLanded, worthAnnouncing } from "./device-listing.js";
+import { factsDue, factsTakenAtHello, refreshFactsBeside, refreshFactsNow, refreshFactsUntilSettled } from "./device-facts-refresh.js";
+import { type AnswerMemory, type DescribedHalf, heard, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, LIST_SANDBOXES_ARGS, type ListedHalf, listedOf, noteReading, type Reading, readHalf, silenceOf, whenLanded, worthAnnouncing } from "./device-listing.js";
 
 // Every machine reachable from this sandbox, via two doors: the desktop-sync agent's volunteered report (free, no
 // capability needed) and a `host` capability's pull (adds containers, never a mounted docker socket). The pull asks the
@@ -72,6 +72,7 @@ export type PullResult = ({ readonly report: DeviceReport } | { readonly gap: De
     readonly sandboxesUnread?: string;
     // The stopped copies it keeps of sandboxes that moved away, listed beside `sandboxes` (Device.movedAway).
     readonly movedAway?: readonly MovedAway[];
+    readonly silentFor?: number; // set as the reading is served (`served`), never held: Device.silentFor
 };
 
 // One machine's last reading, plus any refresh currently in flight for it. `inflight` de-dupes concurrent readers into
@@ -91,6 +92,7 @@ interface PullEntry {
     answered: AnswerMemory;
     /** Moved by `stalePull`: a refresh sent under an older count read the machine before it changed, and lands nowhere. */
     epoch: number;
+    unansweredSince?: number | undefined; // when the oldest ask for its report not answered yet went out (device-listing.ts)
 }
 
 const pulled = new Map<string, PullEntry>();
@@ -192,7 +194,8 @@ const pull = async (services: Services, id: string): Promise<Reading> => {
 // under it (stalePull) or a reading sent after it has already answered that half.
 const takeLateHalves = (services: Services, id: string, entry: PullEntry, sentAt: number, landing: LateLandings | undefined): void => {
     const epoch = entry.epoch;
-    const take = (half: DescribedHalf | ListedHalf, newerAt: number | undefined): void => {
+    const take = (half: DescribedHalf | ListedHalf, newerAt: number | undefined, which: "report" | "sandboxes"): void => {
+        heard(entry, sentAt, which === "report");
         if (entry.epoch !== epoch || (newerAt ?? 0) > sentAt || entry.result === undefined) {
             return;
         }
@@ -203,7 +206,7 @@ const takeLateHalves = (services: Services, id: string, entry: PullEntry, sentAt
             publishRuntimeChange("devices");
         }
     };
-    whenLanded(landing, (half, which) => take(half, entry.answered[which]?.at));
+    whenLanded(landing, (half, which) => take(half, entry.answered[which]?.at, which));
 };
 
 // One refresh per machine, stamped when it lands, not when it started, so a slow pull's duration is already spent
@@ -212,6 +215,7 @@ const refresh = (services: Services, id: string, entry: PullEntry): Promise<Pull
     const had = { at: entry.at, result: entry.result };
     const sentAt = Date.now();
     const epoch = entry.epoch;
+    entry.unansweredSince ??= sentAt;
     const inflight = services.perf
         .track("devices.pull", { id }, () => pull(services, id))
         // Never rejects (an abandoned caller leaves nothing unhandled); a pull that threw whole got no answer at all.
@@ -220,6 +224,7 @@ const refresh = (services: Services, id: string, entry: PullEntry): Promise<Pull
             return { result: { gap: "offline" }, late: { report: reason, sandboxes: reason } };
         })
         .then((reading) => {
+            heard(entry, sentAt, reading.late.report === undefined);
             // Read before the machine changed under it (stalePull): its reader is answered, the memory is not touched.
             if (entry.epoch !== epoch) {
                 return reading.result;
@@ -271,6 +276,9 @@ const pullCached = async (services: Services, id: string): Promise<PullResult> =
     return (await within(inflight, settle, undefined, { unref: true })) ?? held;
 };
 
+// The reading a reader is handed, with how long the machine has left its asks unanswered as of now (device-listing.ts).
+const served = async (services: Services, id: string) => ({ ...(await pullCached(services, id)), silentFor: silenceOf(entryOf(id), Date.now()) });
+
 // A machine's first reading, asked for as it connects rather than by the first reader, who would otherwise wait out the
 // whole pull with nothing held to serve meanwhile. A machine already read is left to its readers.
 export const warmPull = (services: Services, id: string): void => {
@@ -316,6 +324,7 @@ const pulledHost = (
             ...(host.facts === undefined ? {} : { facts: host.facts }),
             ...(host.version === undefined ? {} : { agentVersion: host.version }),
             ...(host.lastSeen === undefined ? {} : { lastSeen: host.lastSeen }),
+            ...opt("silentFor", result.silentFor),
             ...opt("manages", host.manages),
             ...(result.sandboxes === undefined ? {} : { sandboxes: [...result.sandboxes] }),
             ...(result.sandboxesUnread === undefined ? {} : { sandboxesUnread: result.sandboxesUnread }),
@@ -464,7 +473,7 @@ export const devices = async (services: Services, given?: HostFiles): Promise<De
                 host,
                 // An offline machine is never asked; the call would just hang until the deadline for an answer already
                 // known.
-                result: host.online ? await pullCached(services, host.id) : ({ gap: "offline" } as const),
+                result: host.online ? await served(services, host.id) : ({ gap: "offline" } as const),
             })),
         );
         const fleet = await services.syncFleet();
@@ -579,7 +588,7 @@ export async function* runDeviceAgentFlow(services: Services, id: string, input:
         stalePull(id);
         // A drop leaves the agent running on the same socket, so no hello re-describes it (device-facts-refresh.ts).
         if (input.op === "forget-unreachable") {
-            refreshFactsOnceSettled(services, id);
+            refreshFactsUntilSettled(services, id);
         }
         // (2026-11-22) The agent drops its own cached reading of the power settings as the op ends, so asking now finds
         // them changed: the Devices view's warning and an open host-power card clear without waiting for the next read. So

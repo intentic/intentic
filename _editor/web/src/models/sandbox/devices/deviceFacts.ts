@@ -1,4 +1,4 @@
-import { agentBuildSkew, agentStalled, type Device, type DeviceAgent, deviceDistro, reportQuiet } from "@intentic/sandbox-contract/schemas/devices";
+import { agentBuildSkew, agentStalled, type Device, type DeviceAgent, deviceDistro, REPORT_QUIET_AFTER_MS, reportQuiet } from "@intentic/sandbox-contract/schemas/devices";
 import { isBehind } from "@intentic/sandbox-contract/state/versions";
 import { timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -131,10 +131,13 @@ export const syncNote = (device: Device, readAt: number): string | undefined => 
 // agentBuildSkew's restart instead.
 export const agentBehind = (device: Device, latest?: string): boolean => isBehind(device.report?.agent.installed, latest);
 
-// Whether the machine had gone quiet by the time this reading reached us (REPORT_QUIET_AFTER_MS). Aged against the
-// reading, never the clock, so a cached list painted on open says what it said, instead of inventing a silence.
+// Whether the machine had gone quiet by the time this reading reached us: how long it had left the daemon's asks
+// unanswered (`silentFor`), never how old the daemon's held copy was, which counted the wait between asks and any skew
+// between its clock and ours and put "gone quiet" on healthy machines every other poll (2026-12-16). From an older
+// daemon, the report's age, read against the reading rather than the clock, so a cached list says what it said.
 export const deviceQuiet = (device: Device, readAt: number): boolean =>
-    device.report !== undefined && reportQuiet(device.report, readAt);
+    device.report !== undefined &&
+    (device.silentFor === undefined ? reportQuiet(device.report, readAt) : device.silentFor > REPORT_QUIET_AFTER_MS);
 
 // How long a socket that has just dropped reads as a machine coming back rather than one that is away. Restarting
 // the agent is what Update agent, Restart agent and every CLI action that reloads its config do, and a fresh loop
