@@ -37,6 +37,7 @@ import { host } from "./host";
 import PostBody from "./PostBody.vue";
 import { countdownWords, limitOf, postsATitle } from "./postText";
 import PostText from "./PostText.vue";
+import HoldControl from "./HoldControl.vue";
 import ScheduleControl from "./ScheduleControl.vue";
 import { approveWithPasskey, passkeyCosignOf } from "./passkeyApprove";
 import { BULK, headlineOf as headline, startBulk } from "./writes/bulkRun";
@@ -314,6 +315,8 @@ const closeEdit = (): Promise<void> => run(() => edit.close(), t(`approvalsView.
 const holdBack = (item: ApprovalSummary): Promise<void> => patch(item, { status: `proposed`, scheduledAt: undefined });
 
 const holdBackAll = (): void => void startBulk(`hold`, holding.value, reread);
+// Skips the rest of the mis-click hold: dated now, which re-arms the executor on the spot.
+const goNow = (item: ApprovalSummary): Promise<void> => patch(item, { scheduledAt: Date.now() });
 
 // One line at the top covers the case where the eye has moved on from the row itself. `info`, not `warning`: nothing's
 // wrong. A fixed `key` keeps each tick as one notice, not a new one per second.
@@ -679,19 +682,8 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                                 />
                                 <span v-else class="tabular-nums text-warning">{{ countdownWords((item.scheduledAt ?? 0) - now) }}</span>
                             </template>
-                            <template v-if="item.status === `approved`" #control>
-                                <Button
-                                    v-if="canShip"
-                                    :label="t(`approvalsView.stop`)"
-                                    size="small"
-                                    tier="boring"
-                                    :disabled="save.isPending.value"
-                                    :aria-label="t(`approvalsView.stopPutBackIn`, { item: headline(item) })"
-                                    v-tooltip.top="{ title: t(`approvalsView.backToReview`), note: t(`approvalsView.wontGoAhead`) }"
-                                    @click="holdBack(item)"
-                                >
-                                    <template #icon><Icon name="undo" /></template>
-                                </Button>
+                            <template v-if="item.status === `approved` && canShip" #control>
+                                <HoldControl :item="item" :label="headline(item)" :disabled="save.isPending.value" @stop="holdBack(item)" @now="goNow(item)" />
                             </template>
                             <template #below>
                                 <div :class="QUIET_COLUMN">

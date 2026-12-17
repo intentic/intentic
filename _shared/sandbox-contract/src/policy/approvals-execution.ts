@@ -1,5 +1,7 @@
-// A held item is dated this far out (an ordinary scheduledAt), to catch a mis-click before it's public.
-export const APPROVAL_HOLD_MS = 60_000;
+// A held item is dated this far out (an ordinary scheduledAt), to catch a mis-click before it's public: an undo window
+// like a mail client's "Undo send", long enough to see the countdown and press Stop, short enough not to be a wait.
+// The row's "Start now" skips it (ApprovalsView.vue). Was 60 s until 2026-12-17: a minute with no way past it was friction.
+export const APPROVAL_HOLD_MS = 10_000;
 
 // The workspace-relative directory both prompts below name, spelled once.
 const APPROVALS_DIR = ".intentic/config/approvals";
