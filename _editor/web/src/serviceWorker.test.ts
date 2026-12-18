@@ -9,7 +9,11 @@ import { withPrecache, type PrecacheManifest } from "../vite.offline";
 
 const ORIGIN = `https://app.intentic.dev`;
 const WORKER_SOURCE = readFileSync(resolve(import.meta.dirname, `../public/sw.js`), `utf8`);
-const MANIFEST: PrecacheManifest = { build: `1793020000000`, urls: [`/`, `/assets/js/env.js`, `/assets/index-a1.css`, `/assets/index-b2.js`, `/assets/Shell-c3.js`] };
+const MANIFEST: PrecacheManifest = {
+    build: `1793020000000`,
+    urls: [`/`, `/assets/js/env.js`, `/assets/index-a1.css`, `/assets/index-b2.js`, `/assets/Shell-c3.js`],
+    warm: [`/assets/SandboxOverview-o1.js`, `/assets/SettingsProfile-s1.js`],
+};
 const PATIENCE_MS = 3000;
 
 // A request as the worker reads one: a constructed Request cannot be a navigation, so the fake carries its own mode.
@@ -185,7 +189,9 @@ describe(`the app's service worker, without a precache list (the dev server, the
         expect(worker.ask(navigation(`/agents`)).answer).toBeUndefined();
         expect(worker.ask(request(`/assets/index-b2.js`)).answer).toBeUndefined();
         expect(await worker.caches.keys()).toEqual([]);
-        expect([...worker.listeners.keys()].sort()).toEqual([`activate`, `fetch`, `install`, `notificationclick`, `push`]);
+        expect([...worker.listeners.keys()].sort()).toEqual([`activate`, `fetch`, `install`, `message`, `notificationclick`, `push`]);
+        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
+        expect(await worker.caches.keys()).toEqual([]);
     });
 });
 
@@ -354,5 +360,22 @@ describe(`install and activate`, () => {
         ]);
         const left = [...assets.entries.keys()];
         expect([left.length, new URL(left[0] ?? ORIGIN).pathname]).toEqual([400, `/assets/chunk-5.js`]);
+    });
+
+    it(`warms the build's remaining views into its precache on message, skipping files already kept and surviving failures`, async () => {
+        const worker = boot({
+            network: {
+                "/assets/SandboxOverview-o1.js": script(`overview`),
+            },
+        });
+        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
+        expect(await worker.caches.text(PRECACHE, `/assets/SandboxOverview-o1.js`)).toBe(`overview`);
+        expect(await worker.caches.text(PRECACHE, `/assets/SettingsProfile-s1.js`), `failed fetch is skipped`).toBeUndefined();
+        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SandboxOverview-o1.js`))).toHaveLength(1);
+
+        // Second message skips the already-kept overview and retries the missing one.
+        await worker.dispatch(`message`, { data: { type: `intentic-warm-offline` } }).settled();
+        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SandboxOverview-o1.js`))).toHaveLength(1);
+        expect(worker.fetched.filter((url) => url.endsWith(`/assets/SettingsProfile-s1.js`))).toHaveLength(2);
     });
 });

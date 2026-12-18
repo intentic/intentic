@@ -3,7 +3,11 @@
 // when app.intentic.dev cannot (public/sw.js, README "Offline copy"). It used to be registered only when push was
 // switched on, so the copy never existed for the readers who need it most: the ones who never asked for notifications.
 
+import { platformHealth } from "../../lib/platform/platformHealth";
+import { whenIdle } from "../../lib/whenIdle";
+
 const APP_WORKER_URL = `/sw.js`;
+const WARM_OFFLINE_MESSAGE = { type: `intentic-warm-offline` } as const;
 
 /** Where this page was loaded, and what kind of build and window it is. */
 export interface WorkerPlace {
@@ -34,6 +38,12 @@ export const keepsOfflineCopy = (place: WorkerPlace): boolean =>
     place.hostname !== `tauri.localhost`;
 
 /**
+ * Whether the signed-in shell should ask the service worker to warm this build's remaining view and hub section chunks
+ * into CacheStorage at idle. Skipped when the browser explicitly asks to save data. Pure.
+ */
+export const shouldWarmOfflineCopy = (place: WorkerPlace, saveData: boolean): boolean => keepsOfflineCopy(place) && !saveData;
+
+/**
  * The registration, once its worker is active: what push subscribes through, and what the copy is kept by. Registered
  * with `updateViaCache: none` everywhere, push included, since a second register() naming another mode would start an
  * update of its own.
@@ -58,6 +68,11 @@ const placeOfThisPage = (): WorkerPlace => ({
     localWindow: window.__INTENTIC_LOCAL__ !== undefined || window.__INTENTIC_SANDBOX_FACE__ === true,
 });
 
+const prefersReducedData = (): boolean => {
+    const connection = (navigator as Navigator & { readonly connection?: { readonly saveData?: boolean } }).connection;
+    return connection?.saveData === true;
+};
+
 /** Registers the worker once the page has loaded, so its install never competes with the first start for the network. */
 export const installOfflineCopy = (): void => {
     if (!(`serviceWorker` in navigator) || !keepsOfflineCopy(placeOfThisPage())) {
@@ -76,4 +91,38 @@ export const installOfflineCopy = (): void => {
     } else {
         window.addEventListener(`load`, () => void register(), { once: true });
     }
+};
+
+// allow(module-state): armed once when the signed-in shell mounts, surviving shell breakpoint remounts
+let warmArmed = false;
+
+const askWorkerToWarm = (): void => {
+    whenIdle(() => {
+        if (platformHealth.down.value || globalThis.navigator?.onLine === false || prefersReducedData()) {
+            return;
+        }
+        void navigator.serviceWorker.ready
+            .then((registration) => {
+                // oxlint-disable-next-line unicorn/require-post-message-target-origin -- ServiceWorker.postMessage takes no targetOrigin.
+                registration.active?.postMessage(WARM_OFFLINE_MESSAGE);
+            })
+            .catch(() => {
+                // allow(silent-catch): background offline cache warming; the app keeps working if no worker is active.
+            });
+    }, 5_000);
+};
+
+/**
+ * Arms background offline warming once the signed-in shell is mounted: asks the active service worker at idle to cache
+ * the rest of this build's view and hub section chunks without evaluating them on the main thread, and repeats if a
+ * newer service worker takes over in a long-lived desktop window or after an outage ends.
+ */
+export const warmOfflineCopy = (): void => {
+    if (warmArmed || !(`serviceWorker` in navigator) || !shouldWarmOfflineCopy(placeOfThisPage(), prefersReducedData())) {
+        return;
+    }
+    warmArmed = true;
+    askWorkerToWarm();
+    navigator.serviceWorker.addEventListener(`controllerchange`, askWorkerToWarm);
+    platformHealth.onRecovered(askWorkerToWarm);
 };

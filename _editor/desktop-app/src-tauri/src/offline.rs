@@ -1,7 +1,8 @@
 /* THE WORKSPACE THAT CANNOT BE REACHED — our own screen, not the browser's. */
-// On network navigation failure, show bundled offline.html with retries and a native frame; chrome_is_up removes it when the workspace returns.
+// On network navigation failure, show the bundled sandbox face (machine_face.rs) for the workspace window when this
+// computer hosts sandboxes, or bundled offline.html with retries and a native frame otherwise; chrome_is_up removes
+// the native frame when the workspace returns.
 // Detect failure through WebView2 NavigationCompleted or WebKitGTK load-failed because Tauri provides no shared hook.
-// On Linux prefer machine_face.rs when local sandboxes exist, preserving offline access; otherwise the fallback page offers it.
 // A top-level answer of 500 or 502–599 counts as a failure too ([`unusable_status`], 2026-10-26): the platform's editor and
 // API sit behind one Cloudflare tunnel, so a dead platform host is Cloudflare's 530 or 52x page, not a network error,
 // and a window left on it had no way to this computer's sandboxes and never retried.
@@ -37,6 +38,23 @@ pub fn page_for(target: &str, status: &str) -> String {
         .append_pair("status", status)
         .append_pair("face", crate::machine_face::FACE_URL);
     url.to_string()
+}
+
+/// What a page window shows when `target` could not be reached: the bundled sandbox face for the workspace window on a
+/// computer that hosts sandboxes (the one webview granted the face's commands, capabilities/machine-face.json), else
+/// the offline page, which keeps trying. Returns `(url, needs_platform_bar)`: the offline page draws no bar of its own,
+/// whereas the bundled face draws the editor's bar. Pure.
+pub fn fallback_for_window(
+    label: &str,
+    hosts_sandboxes: bool,
+    target: &str,
+    status: &str,
+) -> (String, bool) {
+    let use_face = label == crate::windows::WORKSPACE
+        && crate::machine_face::FACE_BUILT
+        && hosts_sandboxes;
+    let url = crate::machine_face::fallback_for(use_face, target, status);
+    (url, !use_face)
 }
 
 /// The failures that mean "this computer cannot reach the page", by WebView2's name for them. Everything else
@@ -136,18 +154,23 @@ pub fn watch(window: &tauri::Webview, app_origin: &url::Url) {
         }
     });
 
-    /// The window to the offline page for `target`, which failed with `status`, marked away so the next load of the
-    /// workspace that works is the one that recovers.
+    /// The window to this computer's sandboxes (workspace on a computer that hosts them) or the offline page for
+    /// `target`, which failed with `status`, marked away so the next load of the workspace that works is the one that
+    /// recovers.
     fn leave(window: &tauri::Webview, away: &AtomicBool, target: &str, status: &str) {
         away.store(true, Ordering::SeqCst);
         crate::launch::note_unreachable(status);
+        let app = tauri::Manager::app_handle(window).clone();
+        let hosts = tauri::Manager::state::<crate::state::AppState>(&app).hosts_sandboxes();
+        let (page, needs_bar) = fallback_for_window(window.label(), hosts, target, status);
         let window = window.clone();
-        let page = page_for(target, status);
         // Off the event: navigating from inside WebView2's own callback re-enters it (the same rule as the window
         // handlers in windows.rs).
         tauri::async_runtime::spawn(async move {
-            // The offline page draws no bar: the window it is shown in wears the platform's (windows.rs).
-            crate::windows::chrome::page_has_no_bar(&window);
+            if needs_bar {
+                // The offline page draws no bar: the window it is shown in wears the platform's (windows.rs).
+                crate::windows::chrome::page_has_no_bar(&window);
+            }
             if let Ok(page) = page.parse() {
                 let _ = window.navigate(page);
             }
@@ -273,7 +296,7 @@ pub fn watch(window: &tauri::Webview, app_origin: &url::Url) {
 fn leave_for_fallback(window: &tauri::Webview, target: &str, status: &str) {
     let app = tauri::Manager::app_handle(window).clone();
     let hosts = tauri::Manager::state::<crate::state::AppState>(&app).hosts_sandboxes();
-    let page = crate::machine_face::fallback_for(hosts, target, status);
+    let (page, _) = fallback_for_window(window.label(), hosts, target, status);
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(page) = page.parse() {
@@ -401,6 +424,28 @@ mod tests {
             !unreachable(&pairs["status"]),
             "an HTTP status is not one of WebView2's names"
         );
+    }
+
+    #[test]
+    fn only_the_workspace_window_falls_back_to_this_computers_sandboxes() {
+        let (workspace_url, workspace_bar) =
+            fallback_for_window(crate::windows::WORKSPACE, true, "https://app.intentic.dev/", "http-530");
+        if crate::machine_face::FACE_BUILT {
+            assert_eq!(workspace_url, crate::machine_face::FACE_URL);
+            assert!(!workspace_bar, "the bundled face draws its own bar");
+        } else {
+            assert!(is_offline_page(&workspace_url.parse().unwrap()));
+            assert!(workspace_bar);
+        }
+        let (no_sandboxes, no_sandboxes_bar) =
+            fallback_for_window(crate::windows::WORKSPACE, false, "https://app.intentic.dev/", "http-530");
+        assert!(is_offline_page(&no_sandboxes.parse().unwrap()));
+        assert!(no_sandboxes_bar);
+        // Floating panels lack the machine-face capability and always show the offline page.
+        let (floating, floating_bar) =
+            fallback_for_window("floating-chat", true, "https://app.intentic.dev/floating/chat", "http-530");
+        assert!(is_offline_page(&floating.parse().unwrap()));
+        assert!(floating_bar);
     }
 
     #[test]

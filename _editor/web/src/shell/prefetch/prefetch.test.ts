@@ -8,9 +8,14 @@ import { prefetchOrder, prefetchViewsAtIdle } from "./prefetch";
 
 it(`pulls every registered view once, at idle, and survives a loader that fails`, async () => {
     jest.useFakeTimers();
-    const first = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
-    const failing = jest.fn(() => Promise.reject(new Error(`offline`)));
     const last = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
+    const nested = jest.fn(() => Promise.resolve({ default: { render: () => h(`div`) } }));
+    const first = jest.fn(() => {
+        // A view registering a nested asyncView as it evaluates (WorkspaceDesktop inside Workspace) is picked up too.
+        asyncView(nested);
+        return Promise.resolve({ default: { render: () => h(`div`) } });
+    });
+    const failing = jest.fn(() => Promise.reject(new Error(`offline`)));
     asyncView(first);
     asyncView(failing);
     asyncView(last);
@@ -26,10 +31,11 @@ it(`pulls every registered view once, at idle, and survives a loader that fails`
     await advanceTimersByTimeAsync(1_500);
     expect(first).toHaveBeenCalledTimes(1);
     expect(failing).not.toHaveBeenCalled();
-    await advanceTimersByTimeAsync(500);
+    await advanceTimersByTimeAsync(600);
     expect(first).toHaveBeenCalledTimes(1);
     expect(failing).toHaveBeenCalledTimes(1);
     expect(last).toHaveBeenCalledTimes(1);
+    expect(nested).toHaveBeenCalledTimes(1);
     expect(extra).toHaveBeenCalledTimes(1);
 
     // A shell remount calls again; the walk is once per window and the loaders stay fetched-once.

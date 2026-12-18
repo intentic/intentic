@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { ViewRegistration } from "@intentic/extension-api";
 import type { Component } from "vue";
-import { type ViewChunk, viewChunk } from "../components/viewChunk";
+import { type ViewChunk, viewChunk } from "../components/chunk/viewChunk";
 
 /* Renders one extension activation's view with its `repo` (+ props) bound: the single source consumed by every host. */
 
@@ -25,7 +25,8 @@ import type { Activation } from "@intentic/extension-api";
 import { Await, EmptyState } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useChunkLoaded } from "../components/viewChunk";
+import ChunkLoadNotice from "../components/chunk/ChunkLoadNotice.vue";
+import { useChunkLoaded } from "../components/chunk/viewChunk";
 import ExtensionErrorBoundary from "./ExtensionErrorBoundary.vue";
 import ExtensionViewOutline from "./ExtensionViewOutline.vue";
 
@@ -54,7 +55,7 @@ const imprint = computed(() => imprintName ?? `ext:${extension?.id ?? ``}/${acti
 // From the host's first question to the view's first answers, one wait: the activation being found, its chunk, then
 // whatever the view reads as it first draws (every read joins <Await>'s wait), all under the view's remembered look.
 // A view the host has stopped looking for, with nothing to draw, asks for nothing (the host says why); never a wait.
-const view = useChunkLoaded(
+const { loaded: view, offline } = useChunkLoaded(
     () => (extension === undefined || activation === undefined ? undefined : chunkOf(extension)),
     () => waiting,
 );
@@ -68,8 +69,10 @@ const view = useChunkLoaded(
             </ExtensionErrorBoundary>
         </template>
         <template #fallback><ExtensionViewOutline :title="activation?.title" /></template>
-        <template #failed="{ error }">
+        <template #failed="{ error, retry }">
+            <div v-if="offline" class="ui-page"><ChunkLoadNotice :retry="retry" /></div>
             <EmptyState
+                v-else
                 tone="danger"
                 :title="t(`views.extensionErrorBoundary.extensionCrashedRenderingView`, { extensionId: extension?.id ?? `` })"
                 :line="error"

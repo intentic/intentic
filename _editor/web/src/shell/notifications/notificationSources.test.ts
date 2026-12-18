@@ -162,6 +162,13 @@ describe(`the card for this computer's own sandboxes`, () => {
         expect(card({ platform: undefined })).toBeUndefined();
         expect(card({ direct: true })).toBeUndefined();
     });
+
+    it(`can be dismissed for the outage when a dismiss handler is provided`, () => {
+        const dismiss = jest.fn();
+        const shown = card({ dismiss });
+        shown?.dismiss?.();
+        expect(dismiss).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe(`the card for files dropped into the workspace`, () => {

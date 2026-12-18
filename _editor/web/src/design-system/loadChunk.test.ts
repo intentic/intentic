@@ -2,7 +2,7 @@
 // shell, extension views, Monaco, mermaid, the highlighter), so these are the rules all of them follow.
 import "@intentic/testing/dom";
 import { takeReloadReason } from "@intentic/ui/reload-reason";
-import { installChunkRecovery, isStaleChunkError, loadChunk } from "@intentic/ui/chunk";
+import { installChunkRecovery, isStaleChunkError, loadChunk, recoverStaleChunkChecked, setChunkReloadGuard } from "@intentic/ui/chunk";
 
 // window.location is unforgeable in jsdom; the reload is observed through a replaced global, read at call time.
 const assign = jest.fn();
@@ -15,6 +15,10 @@ beforeAll(() => {
 beforeEach(() => {
     sessionStorage.clear();
     assign.mockClear();
+    setChunkReloadGuard(undefined);
+});
+afterEach(() => {
+    setChunkReloadGuard(undefined);
 });
 
 const deadChunk = new TypeError(`Failed to fetch dynamically imported module: /deps/mermaid.js?v=stale`);
@@ -157,4 +161,72 @@ it(`does not read the same error from one generation as stale: that is a bug in 
     const error = new TypeError(`boom`);
     error.stack = `TypeError: boom\n    at a (/node_modules/.vite/deps/vue.js?v=aaaa1111:1:1)\n    at b (/node_modules/.vite/deps/shiki.js?v=bbbb2222:1:1)`;
     expect(isStaleChunkError(error)).toBe(false);
+});
+
+it(`does not reload when the browser reports offline`, async () => {
+    // An own property shadows the prototype's getter; deleting it hands `onLine` back to the prototype.
+    Object.defineProperty(navigator, `onLine`, { configurable: true, value: false });
+    try {
+        await expect(loadChunk(dead)).rejects.toBe(deadChunk);
+        expect(assign.mock.calls).toEqual([]);
+    } finally {
+        Reflect.deleteProperty(navigator, `onLine`);
+    }
+});
+
+it(`skips reloading when the origin guard says the host is down, and passes the failing asset's status`, async () => {
+    const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
+    const entries = jest
+        .spyOn(performance, `getEntriesByType`)
+        .mockReturnValue([refused(`http://localhost/assets/SandboxOverview-CJ7gEgN0.js`, 530)]);
+    const check = jest.fn(async () => `skip` as const);
+    setChunkReloadGuard({ allowSync: () => false, check });
+    try {
+        const outageError = new TypeError(`Failed to fetch dynamically imported module: http://localhost/assets/SandboxOverview-CJ7gEgN0.js`);
+        await expect(loadChunk(() => Promise.reject(outageError))).rejects.toBe(outageError);
+        expect(check).toHaveBeenCalledWith({ hasMissingAsset: false, hasOutageAsset: true });
+        expect(assign.mock.calls).toEqual([]);
+        expect(await recoverStaleChunkChecked(`/sandbox/overview`, outageError)).toBe(false);
+        expect(assign.mock.calls).toEqual([]);
+    } finally {
+        entries.mockRestore();
+    }
+});
+
+it(`retries the dynamic import once without reloading when the guard returns retry`, async () => {
+    let calls = 0;
+    const flaky = jest.fn(() => {
+        calls += 1;
+        return calls === 1 ? Promise.reject(deadChunk) : Promise.resolve(`ok`);
+    });
+    setChunkReloadGuard({ check: async () => `retry` });
+    expect(await loadChunk(flaky)).toBe(`ok`);
+    expect(flaky).toHaveBeenCalledTimes(2);
+    expect(assign.mock.calls).toEqual([]);
+});
+
+it(`does not let vite:preloadError reload synchronously when the guard says the origin is down or Resource Timing saw a 530`, () => {
+    const target = new EventTarget() as Window;
+    installChunkRecovery(target);
+
+    setChunkReloadGuard({ allowSync: () => false });
+    const whileDown = new Event(`vite:preloadError`, { cancelable: true });
+    target.dispatchEvent(whileDown);
+    expect(whileDown.defaultPrevented).toBe(false);
+    expect(assign.mock.calls).toEqual([]);
+
+    // Even before platformHealth flips down, a 530 in Resource Timing stops the synchronous reload.
+    const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
+    const entries = jest
+        .spyOn(performance, `getEntriesByType`)
+        .mockReturnValue([refused(`http://localhost/assets/SandboxOverview-CJ7gEgN0.js`, 530)]);
+    try {
+        setChunkReloadGuard({ allowSync: () => true });
+        const onOutageStatus = new Event(`vite:preloadError`, { cancelable: true });
+        target.dispatchEvent(onOutageStatus);
+        expect(onOutageStatus.defaultPrevented).toBe(false);
+        expect(assign.mock.calls).toEqual([]);
+    } finally {
+        entries.mockRestore();
+    }
 });

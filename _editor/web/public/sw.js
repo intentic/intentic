@@ -30,6 +30,8 @@ const NAVIGATION_PATIENCE_MS = 3000;
 const ASSET_CAP = 400;
 // Parallel fetches while precaching, so an install never queues the whole list on one connection.
 const PRECACHE_BATCH = 6;
+// Parallel fetches while warming the rest of this build's views at idle: gentle, so it never crowds live work.
+const WARM_BATCH = 3;
 
 // Not the app, whatever the mode: a navigation to one of these gets the network's answer and nothing else.
 const NOT_THE_SHELL = /^\/(?:api|assets|fonts|ext-shims|wire|\.well-known)\//;
@@ -141,11 +143,11 @@ const networkFirst = async (event) => {
     return (fallsBack(response.status) ? await keptCopy(event.request) : undefined) ?? response;
 };
 
-// This build's shell and critical chunks, each on its own: one that fails is said and skipped, never a failed install,
+// This build's shell and chunks, each on its own: one that fails is said and skipped, never a failed install,
 // since an install that fails is also a push worker that never arrives.
-const precache = async (manifest) => {
-    const store = await caches.open(`${PRECACHE_PREFIX}${manifest.build}`);
-    const pending = [...manifest.urls];
+const cacheUrls = async (build, urls, batchSize) => {
+    const store = await caches.open(`${PRECACHE_PREFIX}${build}`);
+    const pending = [...urls];
     const fetchOne = async (url) => {
         if (url === SHELL_KEY) {
             const response = await fetch(url, { cache: `no-store`, credentials: `omit` });
@@ -171,7 +173,21 @@ const precache = async (manifest) => {
             }
         }
     };
-    await Promise.all(Array.from({ length: PRECACHE_BATCH }, worker));
+    await Promise.all(Array.from({ length: batchSize }, worker));
+};
+
+const precache = (manifest) => cacheUrls(manifest.build, manifest.urls, PRECACHE_BATCH);
+
+let warming = null;
+const warm = (manifest) => {
+    const urls = Array.isArray(manifest.warm) ? manifest.warm : [];
+    if (urls.length === 0) {
+        return Promise.resolve();
+    }
+    warming ??= cacheUrls(manifest.build, urls, WARM_BATCH).finally(() => {
+        warming = null;
+    });
+    return warming;
 };
 
 // Builds are named by their start time, so the newest sorts first.
@@ -198,6 +214,12 @@ self.addEventListener("install", (event) => {
     }
 });
 self.addEventListener("activate", (event) => event.waitUntil(Promise.all([self.clients.claim(), PRECACHE === null ? undefined : prune(PRECACHE)])));
+
+self.addEventListener("message", (event) => {
+    if (PRECACHE !== null && event.data?.type === "intentic-warm-offline") {
+        event.waitUntil(warm(PRECACHE));
+    }
+});
 
 self.addEventListener("fetch", (event) => {
     if (PRECACHE === null) {

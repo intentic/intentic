@@ -61,6 +61,7 @@ import { installStartHooks } from "./router/startHooks";
 import { startEditorRunners } from "./shell/editorRunners";
 import { productRouteWords, productWords, routePatternOf } from "./router/routePattern";
 import { installNotificationTaps } from "./workbench/notifications/notificationTaps";
+import { installWebChunkRecovery } from "./lib/platform/chunkRecovery";
 import { installOfflineCopy } from "./workbench/offline/appWorker";
 import "./styles.css";
 
@@ -253,7 +254,9 @@ app.use(router);
 // Our own client so requireAuth can hydrate it from IndexedDB (per-user) before any route mounts.
 app.use(VueQueryPlugin, { queryClient });
 installUi(app);
-// Every lazy chunk goes through `loadChunk`; this catches the preload Vite fails for one that doesn't.
+// Every lazy chunk goes through `loadChunk`; this catches the preload Vite fails for one that doesn't, and keeps an
+// outage on app.intentic.dev from triggering pointless reloads into the same cached shell.
+installWebChunkRecovery();
 installChunkRecovery();
 // The app's record answers in a few milliseconds; one that does not within LOCAL_ROSTER_WAIT_MS is drawn when it does.
 if (localRoster !== undefined) {

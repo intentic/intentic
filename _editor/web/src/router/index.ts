@@ -1,5 +1,5 @@
 import { overlayBackSettled, useDevice } from "@intentic/ui";
-import { isStaleChunkError, recoverStaleChunk } from "@intentic/ui/chunk";
+import { isStaleChunkError, recoverStaleChunkChecked } from "@intentic/ui/chunk";
 import {
     createRouter,
     createWebHashHistory,
@@ -361,7 +361,7 @@ installNativeApp(router, { show: openInPage, activeConversation, adoptSession: u
 // invite, the shell); a dead chunk here reloads onto the route asked for.
 router.onError((error, to) => {
     if (isStaleChunkError(error)) {
-        recoverStaleChunk(router.resolve(to).href);
+        void recoverStaleChunkChecked(router.resolve(to).href, error);
     }
 });
 

@@ -51,6 +51,75 @@ const here = (): string => `${location.pathname}${location.search}`;
 // The longest a reload waits on the refetches below; past it the page reloads with whatever they managed.
 const REFETCH_WAIT_MS = 3_000;
 const BUILD_FILE = /\.(?:m?js|css)(?:\?|$)/;
+const ERROR_URL = /https?:\/\/[^\s"'()]+/;
+
+/** What Resource Timing says about the build asset whose load just failed. */
+export interface ChunkAssetStatus {
+    /** A same-origin script/stylesheet returned 404 or 410 (origin answered, chunk hash is gone). */
+    readonly hasMissingAsset: boolean;
+    /** A same-origin script/stylesheet failed at the network (0) or with an outage status (500, 502–599). */
+    readonly hasOutageAsset: boolean;
+}
+
+/** What `loadChunk` should do after a chunk fetch failed. */
+export type ChunkReloadDecision = `reload` | `retry` | `skip`;
+
+/**
+ * Origin-aware guard registered by the app so an outage on the editor's host never triggers pointless reloads into the
+ * same cached shell. Without one (tests, standalone kit consumers), a stale-chunk error reloads as before unless the
+ * browser itself reports offline.
+ */
+export interface ChunkReloadGuard {
+    /** Synchronous fast-path check for sync callers (`vite:preloadError`, `recoverStaleChunk`). */
+    readonly allowSync?: () => boolean;
+    /** Async check for `loadChunk` / `recoverStaleChunkChecked` before replacing the page. */
+    readonly check?: (status: ChunkAssetStatus) => Promise<ChunkReloadDecision>;
+}
+
+// allow(module-state): one chunk-recovery guard per document, registered at boot by the host app
+let reloadGuard: ChunkReloadGuard | undefined;
+
+/** Registers (or clears) the origin-health guard consulted before a failed chunk reloads the window. */
+export const setChunkReloadGuard = (guard: ChunkReloadGuard | undefined): void => {
+    reloadGuard = guard;
+};
+
+const isOutageHttpStatus = (status: number): boolean => status === 0 || status === 500 || (status >= 502 && status <= 599);
+
+const errorAssetUrl = (error: unknown): string | undefined => {
+    if (error === undefined) {
+        return undefined;
+    }
+    const match = ERROR_URL.exec(String(error));
+    return match?.[0].replace(/[.,;)]+$/, ``);
+};
+
+// Inspects Resource Timing for the failed asset (named in the error when available, else the latest non-2xx/3xx build
+// file on this origin). Engines without `responseStatus` (Firefox) answer both false so an async guard can probe.
+const assetStatusOf = (error?: unknown): ChunkAssetStatus => {
+    try {
+        const originPrefix = `${location.origin}/`;
+        const entries = performance.getEntriesByType(`resource`).filter((entry) => entry.name.startsWith(originPrefix) && BUILD_FILE.test(entry.name));
+        const named = errorAssetUrl(error);
+        const target =
+            named !== undefined && named.startsWith(originPrefix) && BUILD_FILE.test(named)
+                ? entries.findLast((entry) => entry.name === named)
+                : entries.findLast((entry) => {
+                      // SAFETY: entries of type `resource` are PerformanceResourceTiming; `responseStatus` is still read as optional.
+                      const status = (entry as PerformanceResourceTiming).responseStatus as number | undefined;
+                      return status !== undefined && (status === 0 || status >= 400);
+                  });
+        // SAFETY: as above.
+        const status = (target as PerformanceResourceTiming | undefined)?.responseStatus as number | undefined;
+        if (status === undefined) {
+            return { hasMissingAsset: false, hasOutageAsset: false };
+        }
+        return { hasMissingAsset: status === 404 || status === 410, hasOutageAsset: isOutageHttpStatus(status) };
+    } catch {
+        // allow(silent-catch): no Resource Timing means no status evidence; the guard decides without it
+        return { hasMissingAsset: false, hasOutageAsset: false };
+    }
+};
 
 // This origin's scripts and stylesheets the page was refused, as Resource Timing saw them: it reports a refusal the
 // browser answered from its own cache too, and it names the dependency that failed, where an import's error names only
@@ -98,11 +167,7 @@ const reloadedRecently = (target: string): boolean => {
 // How much of the refused list a report carries: enough for the handful a broken deploy leaves.
 const REFUSED_REPORT_CHARS = 1_000;
 
-/**
- * Reloads onto `target` (the page the reader is on by default), unless this destination had its reload in the last few
- * minutes or the tab has spent its budget of reloads nobody pressed for (reloadReason.ts).
- */
-export const recoverStaleChunk = (target: string = here()): boolean => {
+const executeReload = (target: string): boolean => {
     try {
         if (reloadedRecently(target)) {
             return false;
@@ -130,16 +195,71 @@ export const recoverStaleChunk = (target: string = here()): boolean => {
 };
 
 /**
+ * Reloads onto `target` (the page the reader is on by default), unless this browser is offline, the registered guard
+ * says the origin is unreachable, this destination had its reload in the last few minutes, or the tab has spent its
+ * budget of reloads nobody pressed for (reloadReason.ts).
+ */
+export const recoverStaleChunk = (target: string = here()): boolean => {
+    if (globalThis.navigator?.onLine === false) {
+        return false;
+    }
+    if (reloadGuard !== undefined) {
+        if (reloadGuard.allowSync?.() === false) {
+            return false;
+        }
+        const status = assetStatusOf();
+        if (status.hasOutageAsset && !status.hasMissingAsset) {
+            return false;
+        }
+    }
+    return executeReload(target);
+};
+
+/**
+ * Async counterpart of `recoverStaleChunk` for callers that can wait on the origin check (such as `router.onError`):
+ * consults `reloadGuard.check` before reloading so an outage on the editor's host never reloads the tab into the same
+ * cached shell.
+ */
+export const recoverStaleChunkChecked = async (target: string = here(), error?: unknown): Promise<boolean> => {
+    if (globalThis.navigator?.onLine === false) {
+        return false;
+    }
+    if (reloadGuard?.check !== undefined) {
+        const verdict = await reloadGuard.check(assetStatusOf(error));
+        return verdict === `reload` ? executeReload(target) : false;
+    }
+    return recoverStaleChunk(target);
+};
+
+/**
  * Loads a lazy chunk. A dead one reloads the page once onto `target` (where the reader is, by default) and the promise
  * then never settles: the page is being replaced, so the caller keeps showing what it showed while loading instead of
- * flashing an error. Any other failure, or a dead chunk whose reload is spent or refused, rejects as it came. Never cache a
- * rejected `loadChunk` for the life of the tab: a later call is what retries.
+ * flashing an error. When the browser is offline or the registered guard says the editor's origin is unreachable, no
+ * reload is attempted and the error rejects cleanly so the view can show an offline notice instead. Any other failure,
+ * or a dead chunk whose reload is spent or refused, rejects as it came. Never cache a rejected `loadChunk` for the life
+ * of the tab: a later call is what retries.
  */
 export const loadChunk = async <T>(load: () => Promise<T>, target?: string): Promise<T> => {
     try {
         return await load();
     } catch (error) {
-        if (isStaleChunkError(error) && recoverStaleChunk(target)) {
+        if (!isStaleChunkError(error) || globalThis.navigator?.onLine === false) {
+            throw error;
+        }
+        if (reloadGuard?.check !== undefined) {
+            const verdict = await reloadGuard.check(assetStatusOf(error));
+            if (verdict === `skip`) {
+                throw error;
+            }
+            if (verdict === `retry`) {
+                return await load();
+            }
+            if (executeReload(target ?? here())) {
+                return new Promise<T>(() => undefined);
+            }
+            throw error;
+        }
+        if (recoverStaleChunk(target)) {
             return new Promise<T>(() => undefined);
         }
         throw error;

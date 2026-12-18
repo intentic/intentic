@@ -6077,6 +6077,9 @@
         "asyncView": {
             "viewCouldntLoad": "This view couldn't load."
         },
+        "viewChunk": {
+            "loadsWhenBack": "This view loads once it's back."
+        },
         "matchLine": {
             "agent": "Agent:",
             "you": "You:"

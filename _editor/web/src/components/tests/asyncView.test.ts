@@ -3,9 +3,11 @@
 // anything else a notice with retry.
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS } from "@intentic/ui";
+import { MINIMUM_HOLD_MS, setChunkReloadGuard } from "@intentic/ui";
 import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter, RouterView, type Router } from "vue-router";
+import { startAppI18n } from "../../app/i18n";
+import { platformHealth } from "../../lib/platform/platformHealth";
 import { asyncView } from "../asyncView";
 
 // window.location is unforgeable in jsdom; the reload is observed via a replaced global, per staleChunk.test.
@@ -28,6 +30,8 @@ afterEach(() => {
         app.unmount();
         el.remove();
     }
+    setChunkReloadGuard(undefined);
+    platformHealth.noteStatus(200);
     jest.useRealTimers();
 });
 
@@ -178,4 +182,30 @@ it(`hands the view what the route gives it as props`, async () => {
     await router.push(`/process/sync:shop`);
     await settle();
     expect(el.querySelector(`[data-id]`)?.getAttribute(`data-id`)).toBe(`sync:shop`);
+});
+
+it(`shows the offline notice instead of reloading during a platform outage, and auto-recovers once back`, async () => {
+    await startAppI18n();
+    setChunkReloadGuard({ allowSync: () => false, check: async () => `skip` });
+    platformHealth.noteStatus(530);
+
+    let down = true;
+    const load = jest.fn(() =>
+        down
+            ? Promise.reject(new TypeError(`Failed to fetch dynamically imported module: https://app.intentic.dev/assets/Workspace-a1.js`))
+            : Promise.resolve({ default: defineComponent({ render: () => h(`div`, { "data-view": `` }) }) }),
+    );
+    const { router, el } = await mountAt(asyncView(load));
+    await router.push(`/target`);
+    await settle();
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(el.textContent).toContain(`Intentic isn't answering`);
+    expect(el.textContent).not.toContain(`Failed to fetch dynamically imported module`);
+
+    down = false;
+    platformHealth.noteStatus(200);
+    await settle();
+    expect(el.querySelector(`[data-view]`)).not.toBeNull();
+    expect(load).toHaveBeenCalledTimes(2);
 });

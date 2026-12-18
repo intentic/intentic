@@ -4,7 +4,8 @@ import { useRouter } from "vue-router";
 import { t } from "@intentic/ui/i18n";
 import { finishBoot } from "../app/perf/boot";
 import { pageImprint } from "../lib/routes/pageImprint";
-import { useChunkLoaded, viewChunk } from "./viewChunk";
+import ChunkLoadNotice from "./chunk/ChunkLoadNotice.vue";
+import { useChunkLoaded, viewChunk } from "./chunk/viewChunk";
 
 // Wraps a route's `() => import(...)` so navigation completes immediately, and waits for the chunk as every view waits
 // (<Await>, over viewChunk.ts): a dead chunk gets loadChunk's one reload onto the page just landed on, anything else a
@@ -51,7 +52,7 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
         inheritAttrs: false,
         setup(_, { attrs }) {
             const router = useRouter();
-            const view = useChunkLoaded(() => chunk);
+            const { loaded: view, offline } = useChunkLoaded(() => chunk);
             // The page load ends where its first view has drawn (app/perf/boot.ts; a no-op after the first).
             const drawn = (): void => finishBoot(String(router.currentRoute.value.name ?? router.currentRoute.value.path));
             onMounted(() => {
@@ -80,14 +81,16 @@ export const asyncView = (load: Loader, outline?: Component, options: { readonly
                         fallback: () => (outline === undefined ? h(`div`, { class: `contents`, "aria-busy": `true` }) : h(outline)),
                         failed: ({ error, retry }: { readonly error: string; readonly retry: (() => void) | undefined }) =>
                             h(`div`, { class: `ui-page` }, [
-                                h(Notice, {
-                                    of: {
-                                        tone: `danger`,
-                                        title: t(`common.asyncView.viewCouldntLoad`),
-                                        detail: error,
-                                        action: retry === undefined ? undefined : { label: t(`ui.action.tryAgain`), run: retry },
-                                    },
-                                }),
+                                offline.value
+                                    ? h(ChunkLoadNotice, { retry })
+                                    : h(Notice, {
+                                          of: {
+                                              tone: `danger`,
+                                              title: t(`common.asyncView.viewCouldntLoad`),
+                                              detail: error,
+                                              action: retry === undefined ? undefined : { label: t(`ui.action.tryAgain`), run: retry },
+                                          },
+                                      }),
                             ]),
                     },
                 );

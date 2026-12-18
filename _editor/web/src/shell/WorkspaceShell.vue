@@ -13,6 +13,7 @@ import { openBrowsersBeside } from "../workbench/browsers/browsersSurface";
 import { parseTabKey } from "../workbench/browsers/browsersPaths";
 import { revealSideView } from "../workbench/side/sideViews";
 import { prefetchViewsAtIdle } from "./prefetch/prefetch";
+import { warmOfflineCopy } from "../workbench/offline/appWorker";
 import { useChat } from "../models/conversations/run/useChat";
 import { mobileChatPath } from "../lib/routes/phoneScreens";
 import { here, isPage, page } from "../lib/routes/links";
@@ -80,7 +81,12 @@ const loadAddSandbox = async (): Promise<void> => {
 };
 setAddSandboxWarmer(loadAddSandbox);
 // Pulls every view's chunk, then the add's, in the background once the shell is up (idempotent); see shell/prefetch/prefetch.ts.
-onMounted(() => prefetchViewsAtIdle([{ load: loadAddSandbox }]));
+// Also asks the service worker at idle to cache this build's hub sections and remaining views on disk without
+// evaluating them on the main thread, so a platform outage doesn't leave unvisited settings views unable to load.
+onMounted(() => {
+    prefetchViewsAtIdle([{ load: loadAddSandbox }]);
+    warmOfflineCopy();
+});
 onMounted(() => markBoot(`shell`));
 const router = useRouter();
 const route = useRoute();

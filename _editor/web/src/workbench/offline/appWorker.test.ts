@@ -1,4 +1,4 @@
-import { keepsOfflineCopy, type WorkerPlace } from "./appWorker";
+import { keepsOfflineCopy, shouldWarmOfflineCopy, type WorkerPlace } from "./appWorker";
 
 // Which loads register the worker that keeps the editor's offline copy: the hosted editor wherever it is served from,
 // never the dev server and never the desktop app's own bundle, which is a copy already.
@@ -23,5 +23,14 @@ describe(`keepsOfflineCopy`, () => {
         [`a page that is not a secure context`, { ...hosted, protocol: `http:`, hostname: `192.168.1.20`, secure: false }],
     ])(`keeps none for %s`, (_where, place) => {
         expect(keepsOfflineCopy(place)).toBe(false);
+    });
+});
+
+describe(`shouldWarmOfflineCopy`, () => {
+    it(`warms on hosted production loads unless the browser asks to save data`, () => {
+        expect(shouldWarmOfflineCopy(hosted, false)).toBe(true);
+        expect(shouldWarmOfflineCopy(hosted, true)).toBe(false);
+        expect(shouldWarmOfflineCopy({ ...hosted, production: false }, false)).toBe(false);
+        expect(shouldWarmOfflineCopy({ ...hosted, localWindow: true }, false)).toBe(false);
     });
 });

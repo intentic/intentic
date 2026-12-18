@@ -6077,6 +6077,9 @@
         "asyncView": {
             "viewCouldntLoad": "Nie udało się wczytać tego widoku."
         },
+        "viewChunk": {
+            "loadsWhenBack": "Ten widok wczyta się, gdy Intentic wróci."
+        },
         "matchLine": {
             "agent": "Agent:",
             "you": "Ty:"

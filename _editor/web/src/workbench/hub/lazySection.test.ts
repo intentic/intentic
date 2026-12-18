@@ -5,10 +5,12 @@
 // time, so the next section opened draws at once.
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS, REVEAL_DELAY_MS } from "@intentic/ui";
+import { MINIMUM_HOLD_MS, REVEAL_DELAY_MS, setChunkReloadGuard } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, type Component, createApp, defineComponent, h, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { startAppI18n } from "../../app/i18n";
+import { platformHealth } from "../../lib/platform/platformHealth";
 import { lazySection, sectionLanded, useSectionWarmup } from "./lazySection";
 import { seekSetting } from "./settingAnchor";
 
@@ -77,6 +79,9 @@ const outline = (el: HTMLElement): Element | null => el.querySelector(`[role="st
 afterEach(() => {
     jest.useRealTimers();
     unstubAllGlobals();
+    setChunkReloadGuard(undefined);
+    platformHealth.noteStatus(200);
+    delete window.__INTENTIC_DESKTOP__;
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -214,4 +219,31 @@ it(`warms the other sections one at a time once the open one has drawn, and stop
     await runIdle();
     expect(third.asked()).toBe(1);
     expect(idle).toHaveLength(0);
+});
+
+it(`shows an offline notice with this computer's sandboxes during a platform outage, and loads on its own once back`, async () => {
+    await startAppI18n();
+    setChunkReloadGuard({ allowSync: () => false, check: async () => `skip` });
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, machineFace: true } as unknown as Window[`__INTENTIC_DESKTOP__`];
+    platformHealth.noteStatus(530);
+
+    const chunk = gate(Shown);
+    const Section = lazySection(`outage-section`, chunk.load);
+    const el = await mount(() => h(Section, { label: `overview` }));
+    chunk.fail(new TypeError(`Failed to fetch dynamically imported module: https://app.intentic.dev/assets/SandboxOverview-CJ7gEgN0.js`));
+    await settle();
+
+    // The outage in plain words and the way to this computer's sandboxes, never the browser's TypeError.
+    expect(el.textContent).toContain(`Intentic isn't answering`);
+    expect(el.textContent).toContain(`Use this computer's sandboxes`);
+    expect(el.textContent).not.toContain(`Failed to fetch dynamically imported module`);
+    expect(chunk.asked()).toBe(1);
+
+    // Once the platform answers again, the section retries automatically and renders without a click.
+    platformHealth.noteStatus(200);
+    await nextTick();
+    expect(chunk.asked()).toBe(2);
+    chunk.open();
+    await settle();
+    expect(el.querySelector(`[data-section="overview"]`)).not.toBeNull();
 });

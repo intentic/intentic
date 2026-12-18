@@ -1,7 +1,8 @@
 import { Await } from "@intentic/ui";
 import { type Component, computed, defineComponent, h, onBeforeUnmount, onMounted } from "vue";
 import { useRouter } from "vue-router";
-import { useChunkLoaded, type ViewChunk, viewChunk } from "../../components/viewChunk";
+import { useChunkLoaded, type ViewChunk, viewChunk } from "../../components/chunk/viewChunk";
+import ChunkLoadNotice from "../../components/chunk/ChunkLoadNotice.vue";
 import { pageImprint } from "../../lib/routes/pageImprint";
 import { whenIdle } from "../../lib/whenIdle";
 import SectionsOutline from "../../components/SectionsOutline.vue";
@@ -47,7 +48,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>, 
             // `?section=`) stays mounted while they change, and each part is remembered as itself. A new name alone
             // never takes a drawn region back (Await), it only moves where its look is kept.
             const imprint = computed(() => `hub:${pageImprint(router.currentRoute.value)}#${name}`);
-            const section = useChunkLoaded(() => chunk);
+            const { loaded: section, offline } = useChunkLoaded(() => chunk);
             if (chunk.landed() === undefined) {
                 // The same fetch the wait above made; settled either way, the warm-up may go on.
                 const arrival = chunk.fetch();
@@ -61,6 +62,7 @@ export const lazySection = <T extends Component>(name: string, load: Loader<T>, 
                     {
                         default: ({ data }: { readonly data: Component }) => h(data, { ...attrs }, slots),
                         fallback: () => h(outline),
+                        ...(offline.value ? { failed: ({ retry }: { readonly retry: (() => void) | undefined }) => h(ChunkLoadNotice, { retry }) } : {}),
                     },
                 );
         },

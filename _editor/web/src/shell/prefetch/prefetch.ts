@@ -38,11 +38,16 @@ const whenIdle = (fallbackMs: number): Promise<void> =>
 // Chunks that are not views (a dialog's run, say) follow the views, one idle moment each like them.
 const walk = async (extra: readonly ViewLoader[]): Promise<void> => {
     let fallbackMs = FIRST_FALLBACK_MS;
-    for (const { load } of [...prefetchOrder(viewLoaders, useDevice().mobile.value), ...extra]) {
+    // Re-read on each step so nested asyncViews registered when a view evaluates (WorkspaceDesktop) join the walk too.
+    const seen = new Set<ViewLoader[`load`]>();
+    const nextLoader = (): ViewLoader | undefined =>
+        [...prefetchOrder(viewLoaders, useDevice().mobile.value), ...extra].find((loader) => !seen.has(loader.load));
+    for (let loader = nextLoader(); loader !== undefined; loader = nextLoader()) {
+        seen.add(loader.load);
         await whenIdle(fallbackMs);
         fallbackMs = NEXT_FALLBACK_MS;
         try {
-            await load();
+            await loader.load();
         } catch {
             // Background work; the click path surfaces and recovers its own failures.
         }

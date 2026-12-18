@@ -4,9 +4,12 @@
 // restart that delay and blink to nothing in between. A chunk that fails is the error boundary's to say.
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { MINIMUM_HOLD_MS } from "@intentic/ui";
+import { MINIMUM_HOLD_MS, setChunkReloadGuard } from "@intentic/ui";
+import { IconStub } from "@intentic/ui/testing";
 import type { Activation, ViewRegistration } from "@intentic/extension-api";
 import { type App, type Component, createApp, defineComponent, h, nextTick, reactive } from "vue";
+import { startAppI18n } from "../../app/i18n";
+import { platformHealth } from "../../lib/platform/platformHealth";
 
 jest.mock(`../../app/clientDiagnostics`, () => ({
     describeError: (error: unknown) => ({ message: String(error), fields: {} }),
@@ -24,6 +27,8 @@ afterEach(() => {
         app.unmount();
         el.remove();
     }
+    setChunkReloadGuard(undefined);
+    platformHealth.noteStatus(200);
     jest.useRealTimers();
 });
 
@@ -39,6 +44,7 @@ const mountView = (shown: Shown) => {
     const el = document.createElement(`div`);
     document.body.append(el);
     const app = createApp({ render: () => h(ExtensionView, { ...props, imprint: `ext:demo/demo` }) });
+    app.component(`Icon`, IconStub);
     app.mount(el);
     mounted.push({ app, el });
     return { el, props };
@@ -113,4 +119,27 @@ it(`says nothing while the host has stopped waiting and no view was found`, asyn
     await advanceTimersByTimeAsync(250);
     expect(waitShown(el)).toBeNull();
     expect(el.textContent).toBe(``);
+});
+
+it(`shows the offline notice instead of claiming the extension crashed when its chunk fails during an outage`, async () => {
+    await startAppI18n();
+    setChunkReloadGuard({ allowSync: () => false, check: async () => `skip` });
+    platformHealth.noteStatus(530);
+
+    let down = true;
+    const load = jest.fn(() =>
+        down
+            ? Promise.reject(new TypeError(`Failed to fetch dynamically imported module: https://app.intentic.dev/assets/Ext-a1.js`))
+            : Promise.resolve(landed),
+    );
+    const { el } = mountView({ extension: registration(load), activation, waiting: false });
+    await settle();
+
+    expect(el.textContent).toContain(`Intentic isn't answering`);
+    expect(el.textContent).not.toContain(`Failed to fetch dynamically imported module`);
+
+    down = false;
+    platformHealth.noteStatus(200);
+    await settle();
+    expect(el.querySelector(`[data-view]`)).not.toBeNull();
 });

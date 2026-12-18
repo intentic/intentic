@@ -32,6 +32,7 @@ import { useRouter } from "vue-router";
 import { toTop } from "../../lib/routes/links";
 import { useDeviceDirectory } from "../../client/directory/deviceDirectory";
 import { directMode } from "../../client/directory/directState";
+import { platformHealth } from "../../lib/platform/platformHealth";
 import { diagnosisEvidence } from "../../features/sandbox/diagnosis/useDiagnosis";
 import { openThisComputersSandboxes, thisComputerOffered } from "../../app/environments/thisComputer";
 import { useHandover } from "../../features/sandbox/placement/handoverWatch";
@@ -239,15 +240,17 @@ const holdTransportNotice = (activeSandboxId: Readonly<Ref<string | undefined>>)
     );
 };
 
-// The open sandbox stopped answering and the platform with it (diagnosis/useDiagnosis.ts): the sandboxes on this very
-// computer still open, without either, in the desktop app's own copy of the editor (app/environments/thisComputer.ts).
-// Offered only where the app can open them, and not over a window already open without the platform, whose own card
-// carries the offer; the recovery panel says the rest.
+// The platform stopped answering while this window is open in the desktop app on a computer that runs sandboxes of its
+// own (app/environments/thisComputer.ts): those still open, with every view built in, without Intentic. Offered only
+// where the app can open them, and not over a window already open in direct mode, whose own card carries the offer.
+// Dismissible when the active sandbox itself is still answering (so a reader working on remote sandboxes can put it
+// away for this outage), and kept standing when the open sandbox is down too.
 export const thisComputerCard = (input: {
     readonly offered: boolean;
     readonly direct: boolean;
     readonly platform: Evidence[`platform`];
     readonly open: () => void;
+    readonly dismiss?: () => void;
 }): NotificationInput | undefined =>
     input.offered && !input.direct && input.platform === `down`
         ? {
@@ -257,6 +260,7 @@ export const thisComputerCard = (input: {
               title: t(`setup.platformUnavailable.intenticIsntReachable`),
               detail: t(`setup.platformUnavailable.thisComputerNote`),
               actions: [{ label: t(`setup.platformUnavailable.useThisComputer`), tier: `boring`, run: input.open }],
+              ...(input.dismiss === undefined ? {} : { dismiss: input.dismiss }),
           }
         : undefined;
 
@@ -297,9 +301,22 @@ const holdOutageNotices = (): void => {
             : undefined,
     );
     const offered = thisComputer.length > 0;
-    hold(`this-computer`, () =>
-        thisComputerCard({ offered, direct: directMode.value, platform: diagnosisEvidence.value?.platform, open: openThisComputersSandboxes }),
-    );
+    const thisComputerDismissedAt = ref<number | undefined>(undefined);
+    hold(`this-computer`, () => {
+        const diagnosisDown = diagnosisEvidence.value?.platform === `down`;
+        const downSince = platformHealth.downSince.value;
+        const platform = diagnosisEvidence.value?.platform ?? (platformHealth.down.value ? (`down` as const) : undefined);
+        if (!diagnosisDown && downSince !== undefined && thisComputerDismissedAt.value === downSince) {
+            return undefined;
+        }
+        return thisComputerCard({
+            offered,
+            direct: directMode.value,
+            platform,
+            open: openThisComputersSandboxes,
+            dismiss: diagnosisDown || downSince === undefined ? undefined : () => (thisComputerDismissedAt.value = downSince),
+        });
+    });
 };
 
 // Call order is stack order, growing up from the corner: most transient first (upload, seconds) to most permanent
