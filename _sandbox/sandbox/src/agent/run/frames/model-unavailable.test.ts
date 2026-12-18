@@ -1,5 +1,6 @@
+import type { SDKAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
 import { routedRefusal } from "../../providers/routed-refusal.js";
-import { modelUnavailableFrame } from "./error-frames.js";
+import { errorFrame, modelUnavailableFrame } from "./error-frames.js";
 
 /* A routed refusal that is really a spent allowance must not be filed as the model being off the plan: that hides the
    model for a day, where a sibling refused by the same limit was held for its reset and re-run (2026-10-17). */
@@ -66,4 +67,23 @@ test.each([
     ["a spent allowance", "Failed to authenticate. API Error: 403 You've reached your 5-hour usage limit.", "rate_limit"],
 ])("%s keeps its classification", (_case, refusal, code) => {
     expect(modelUnavailableFrame("lab/m", refusal)).toMatchObject({ code });
+});
+
+/* Kimi's plan refusal for a model the subscription lacks arrives in the CLI's authentication_failed envelope, verbatim
+   from the daemon log (2026-12-18): coded claude-token-refused it benched the whole account and left the model on the
+   picker, where every later turn failed the same way. It is the model being off the plan. */
+const KIMI_OFF_PLAN =
+    "API Error: 403 Your current subscription does not have access to k3.1-pro-highspeed. Upgrade to higher-tier Kimi Code plans. Upgrade: https://www.kimi.com/code?from=server_k31-pro-highspeed_error#pricing";
+// SAFETY: Partial SDKAssistantMessage; errorFrame reads only the category and the text block.
+const offPlanMessage = { error: "authentication_failed", message: { content: [{ type: "text", text: KIMI_OFF_PLAN }] } } as SDKAssistantMessage;
+
+test("a plan refusal in the credential envelope is the model being unavailable, said with the turn's model", async () => {
+    const frame = await errorFrame(offPlanMessage, undefined, false, "kimi-k3.1-pro-highspeed");
+    expect(frame).toMatchObject({ kind: "error", code: "model-unavailable" });
+    expect(frame.message).toContain("does not have access");
+    expect(frame.message).toContain("kimi-k3.1-pro-highspeed is off the list until the plan covers it");
+});
+
+test("the same refusal with no model to name keeps the code on the vendor's sentence alone", async () => {
+    expect(await errorFrame(offPlanMessage, undefined)).toEqual({ kind: "error", code: "model-unavailable", message: KIMI_OFF_PLAN });
 });

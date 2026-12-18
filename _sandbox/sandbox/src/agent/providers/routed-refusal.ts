@@ -53,8 +53,12 @@ export const routedRefusal = (body: string): string | undefined => {
 // Causes that clear on their own, in the words the proxy's Go transport and the vendors' gateways use. The proxy files
 // the credential away for any of them and then reports "no auth available", which is why the envelope can't be read
 // alone. `Service Unavailable` is deliberately absent: it wraps every one of these 503s, terminal ones included.
+// A vendor's generic 5xx sentence ("The server had an error while processing your request", a bare overloaded or bad
+// gateway) is the outage it names, never a plan's refusal: read as terminal through the "no auth available" envelope,
+// one hid kimi-k3.1-pro from the picker for a day behind a Moonshot 500 (2026-12-18). Only the bare sentences are here:
+// a 500 with a cause of its own (a template's refusal) keeps its reading.
 const TRANSIENT_CAUSES =
-    /i\/o timeout|context deadline exceeded|connection (?:refused|reset)|no such host|temporary failure in name resolution|dial (?:tcp|upstream)|\bEOF\b|tls handshake|no capacity available/i;
+    /i\/o timeout|context deadline exceeded|connection (?:refused|reset)|no such host|temporary failure in name resolution|dial (?:tcp|upstream)|\bEOF\b|tls handshake|no capacity available|server had an error|internal server error|bad gateway|gateway timeout|\boverloaded\b/i;
 
 // True when the failure behind a refusal envelope is transport or capacity, so the credential is worth another call.
 // Reads the cause the proxy names, not the envelope around it.

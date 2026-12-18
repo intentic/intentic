@@ -637,7 +637,7 @@ class TurnFold {
      * fifteen minutes ended the turn as a provider outage, which replaced the refusal's hold and was re-run by nothing:
      * five hours of work ended failed for a press (2026-12-05, owl-mf86; 2026-12-03 and 2026-12-01 the same). */
     private async *onFailure(message: SDKAssistantMessage): AsyncGenerator<AgentEvent, boolean> {
-        const read = await errorFrame(message, this.args.allowance, this.args.trial);
+        const read = await errorFrame(message, this.args.allowance, this.args.trial, this.args.routed?.model);
         // A routed turn sent with no key has no Claude sign-in behind it to renew or reconnect: the key is what is missing.
         const keyless = this.args.routed !== undefined && this.args.routed.authToken.trim() === "" && read.code === "claude-token-refused";
         const failure = keyless ? keyMissingFrame(read.message) : read;

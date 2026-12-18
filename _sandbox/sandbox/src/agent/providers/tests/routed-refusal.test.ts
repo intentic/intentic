@@ -78,6 +78,23 @@ test.each([
     expect(routedRefusal(body)).toBeUndefined();
 });
 
+// The vendor's generic 500 inside the same envelope: an outage, never the plan (one hid kimi-k3.1-pro from the picker
+// for a day behind a Moonshot 500, 2026-12-18).
+const UPSTREAM_500 = JSON.stringify({
+    type: "error",
+    error: {
+        type: "api_error",
+        message:
+            "auth_unavailable: no auth available (providers=kimi, model=kimi-k3.1-pro; last upstream error: " +
+            '{"error":{"code":500,"The server had an error while processing your request. Sorry about that!","type":"server_error"}})',
+    },
+});
+
+test("a generic upstream 500 wears the refusal envelope but keeps riding the retry ladder", () => {
+    expect(transientUpstream(UPSTREAM_500)).toBe(true);
+    expect(routedRefusal(UPSTREAM_500)).toBeUndefined();
+});
+
 test("a plan that does not cover the model is not transient, however often it is asked", () => {
     expect(transientUpstream(AUTH_UNAVAILABLE)).toBe(false);
     expect(transientUpstream(UPSTREAM_401)).toBe(false);

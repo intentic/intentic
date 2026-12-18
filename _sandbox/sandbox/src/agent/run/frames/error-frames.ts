@@ -22,6 +22,7 @@ import {
 import { opt } from "../../../opt.js";
 import type { RefusalPoint } from "../refusal-fork.js";
 import type { TurnRefusal } from "../../providers/adapter.js";
+import { planLacksModel } from "../../providers/routed-refusal.js";
 import { limitCause, limitFrame, throttled } from "./limits/limit-cause.js";
 
 type ErrorEvent = Extract<AgentEvent, { kind: "error" }>;
@@ -274,8 +275,9 @@ const trialFrame = (message: SDKAssistantMessage): ErrorEvent => {
 };
 
 // Reads `rate_limit`, `server_error`, and `overloaded` from the SDK's category, since a resume must be safe regardless
-// of wording; everything else is decided in sentenceFrame, the category first where it names the case.
-export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAllowance | undefined, trial = false): Promise<ErrorEvent> => {
+// of wording; everything else is decided in sentenceFrame, the category first where it names the case. `model` is the
+// turn's routed model, for a refusal that is really the plan not covering it (sentenceFrame).
+export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAllowance | undefined, trial = false, model?: string): Promise<ErrorEvent> => {
     if (trial) {
         return trialFrame(message);
     }
@@ -286,14 +288,14 @@ export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAl
     if (message.error === "server_error" || message.error === "overloaded") {
         return { kind: "error", code: "provider-outage", message: apiErrorMessage(message) };
     }
-    return sentenceFrame(apiErrorMessage(message), message.error);
+    return sentenceFrame(apiErrorMessage(message), message.error, model);
 };
 
 // The half that reads the message text, in the order it must be read: each condition below can wear another's clothes,
 // so ordering is the correctness. Where the CLI's category names a case (the org-disabled seat, a refused credential),
 // it decides that case whatever the sentence says, and the sentence is the fallback for a message without one; the
 // conditions the category cannot see (a spent plan behind a 403) are still read first.
-const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]): ErrorEvent => {
+const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"], model?: string): ErrorEvent => {
     // The seat, not the credential: read before auth failures, since a re-mint cannot fix a disabled seat.
     if (category === "oauth_org_not_allowed" || isEntitlementRefusalText(explained)) {
         return { kind: "error", code: "claude-not-entitled", message: explained };
@@ -311,6 +313,14 @@ const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]
     // A spent allowance wearing a credential's clothes; read before the auth branch to avoid coding it as refused.
     if (mentionsSpentAllowance(explained)) {
         return { kind: "error", code: "rate_limit", message: explained };
+    }
+    // The plan does not cover this model (Kimi's "does not have access … Upgrade to higher-tier", ChatGPT's
+    // model_not_found): read before the auth branch, since the refusal arrives in the same 401/403 envelope, and
+    // coded as the credential it benched the whole account while the model stayed on the picker (2026-12-18). The
+    // model leaves the picker for a day (model-refusals.ts); nothing is held against the account, which serves its
+    // other models fine.
+    if (planLacksModel(explained)) {
+        return model === undefined ? { kind: "error", code: "model-unavailable", message: explained } : modelUnavailableFrame(model, explained);
     }
     // A key with no credit left: no reopen to wait for, and no sign-in to renew.
     if (isOutOfCreditText(explained)) {
@@ -343,6 +353,9 @@ export type FailureRule = readonly [recognizes: (message: string) => boolean, co
 // a routed account the provider will not serve until its owner verifies it. A provider's wording does not depend on the
 // loop in front of it, so neither does this list.
 const SHARED_RULES: readonly FailureRule[] = [
+    // The plan not covering the model, in any vendor's words (routed-refusal.ts): the model leaves the picker, and the
+    // account is not blamed for one model it cannot serve.
+    [planLacksModel, "model-unavailable"],
     [isContextOverflowText, "context-overflow"],
     [isVerificationAskText, "account-not-verified"],
 ];
