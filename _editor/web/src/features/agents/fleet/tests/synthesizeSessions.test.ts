@@ -76,7 +76,7 @@ beforeEach(() => {
     // surfaces as an unhandled rejection on whichever test happens to be running.
     sandboxRequestMock.mockImplementation(() => Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) } as Response));
     transcript.mockRejectedValue(new SandboxHttpError(404, `No such conversation.`));
-    sandboxUploadMock.mockResolvedValue(undefined);
+    sandboxUploadMock.mockResolvedValue(``);
 });
 
 afterEach(() => {
