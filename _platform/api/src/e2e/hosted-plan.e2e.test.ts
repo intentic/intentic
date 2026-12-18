@@ -369,10 +369,13 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         const woken = await wake();
         expect(woken.status).toBe(200);
         expect(woken.body).toEqual({ ok: true });
-        /* The read, then the start: the wake reads the machine's config to heal a missing or stale tunnel grant
-         * (wakeHosted), and this machine's config is current (the tier move above just wrote it), so no update runs
-         * and the wake flips power and nothing else. */
+        /* Two reads, then the start. The tier move started the machine and opened its stretch (hosted-migrate.ts
+         * meterStart), so the wake first settles that stretch, reading whether the machine still runs
+         * (settleHostedStretch). It then reads the machine's config to heal a missing or stale tunnel grant (wakeHosted),
+         * and this machine's config is current (the tier move above just wrote it), so no update runs and the wake flips
+         * power and nothing else. */
         expect(fly.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+            expect.stringMatching(/^GET \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+$/u),
             expect.stringMatching(/^GET \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+$/u),
             expect.stringMatching(/^POST \/v1\/apps\/e2e-[0-9a-f]+\/machines\/m-[0-9a-f]+\/start$/u),
         ]);
