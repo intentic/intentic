@@ -242,6 +242,7 @@ export interface PlanLimitRow {
     readonly pools: readonly PlanLimitPool[];
     // Pool the percent came from, the one gating this account's next turn; carried, not re-derived.
     readonly binding: PlanLimitPool | undefined;
+    // When the account was last READ: undefined for one only refusals speak for (a provider that publishes no limits).
     readonly measuredAt: number | undefined;
     // Re-reading this account keeps failing, and why; `measuredAt` is then the last read that succeeded.
     readonly unread: UsageUnread | undefined;
@@ -309,7 +310,10 @@ const planLimitRow = (provider: AgentProvider, source: PlanLimitSource, now: num
         percent: binding?.percent,
         pools,
         binding,
-        measuredAt: usage?.measuredAt,
+        // The polled reading's instant, never the judged one's: a refusal laid on an account with no reading dates the
+        // reading it makes by when the refusal was filed (plan-pools.ts pinRefusal), which no re-read can move. Two Devin
+        // refusals from two days back held Usage left at "1d ago" through every press (2026-12-18).
+        measuredAt: facts.usage?.measuredAt,
         unread: usage?.unread,
         stale: usage !== undefined && isStale(usage),
         readable: reportsPlanLimits(provider),

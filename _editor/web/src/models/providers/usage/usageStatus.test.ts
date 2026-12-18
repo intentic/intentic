@@ -861,6 +861,18 @@ describe(`planLimitRows`, () => {
         providerAccounts.value = { ...providerAccounts.value, claude: [] };
     });
 
+    // 2026-12-18: two Devin refusals from two days back dated Usage left "1d ago" through every press. Devin publishes no
+    // limits, so the only "reading" was the one the refusals made, stamped with when they were filed.
+    it(`dates a row by its last reading, never by the refusal laid on an account with none`, () => {
+        providerRefusals.value = { claude: [{ at: T, kind: `limit`, message: `limit reached`, account: `claude-1`, model: `claude-opus-5-5` }] };
+        const [row] = planLimitRows({ claude: [account()] }, noRouted, T + 60_000);
+        expect(row?.pools.map((pool) => pool.percent)).toEqual([100]);
+        expect(row?.measuredAt).toBeUndefined();
+        const [read] = planLimitRows({ claude: [account({ usage: usage({ measuredAt: T + 500 }) })] }, noRouted, T + 60_000);
+        expect(read?.measuredAt).toBe(T + 500);
+        providerRefusals.value = {};
+    });
+
     it(`judges each row by the contract's rule on the facts it carries, as the daemon does`, () => {
         const seat = `Your organization has disabled Claude Code`;
         const [seatless] = planLimitRows({ claude: [account({ usage: usage(), seatRefusal: seat })] }, noRouted);
