@@ -323,9 +323,16 @@ const parseJest = (lines) => {
     for (const [index, line] of lines.entries()) {
         file = /^(?:PASS|FAIL)\s+(\S+)/.exec(line)?.[1] ?? file;
         const fail = /^\s+● (.+?)\s*$/.exec(line);
-        if (fail !== null && fail[1] !== "Test suite failed to run") {
-            tests.push(testOf({ file, name: fail[1].replaceAll(" › ", " > "), outcome: "fail" }, nextLine(lines, index)));
+        if (fail === null || fail[1] === "Test suite failed to run") {
+            continue;
         }
+        // Jest's buffered console section uses the same bullet as a failure. Its body starts with `console.<method>`;
+        // require that too, so a genuine top-level test named "Console" is still a failure when its own output says otherwise.
+        const firstBodyLine = lines.slice(index + 1, index + 8).find((following) => following.trim() !== "") ?? "";
+        if (fail[1] === "Console" && /^\s+console\.\w+\s*$/.test(firstBodyLine)) {
+            continue;
+        }
+        tests.push(testOf({ file, name: fail[1].replaceAll(" › ", " > "), outcome: "fail" }, nextLine(lines, index)));
     }
     return { runner: "jest", tests, counts: countsOfWords(countWords(JEST_TESTS.exec(summary)?.[1] ?? "")) };
 };

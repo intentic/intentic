@@ -318,6 +318,38 @@ Tests:       1 failed, 1 passed, 2 total`),
         expect(run?.tests).toEqual([{ file: "src/b.test.js", name: "suite > test b", outcome: "fail", line: "expect(received).toBe(expected) // Object.is equality" }]);
     });
 
+    it("jest: a buffered console section is not a failed test", () => {
+        const run = parseTestRun(
+            lines(`FAIL src/b.test.js
+  ● Console
+
+    console.log
+      diagnostic from the real test
+
+      at Object.log (src/b.test.js:2:13)
+
+  ● suite › test b
+
+    expect(received).toBe(expected) // Object.is equality
+
+Tests:       1 failed, 1 passed, 2 total`),
+        );
+        expect(run?.counts).toEqual({ passed: 1, failed: 1, ignored: 0 });
+        expect(run?.tests).toEqual([{ file: "src/b.test.js", name: "suite > test b", outcome: "fail", line: "expect(received).toBe(expected) // Object.is equality" }]);
+    });
+
+    it("jest: a failing test named Console is not mistaken for its console section", () => {
+        const run = parseTestRun(
+            lines(`FAIL src/console.test.js
+  ● Console
+
+    Error: expected the test to fail
+
+Tests:       1 failed, 1 total`),
+        );
+        expect(run?.tests).toEqual([{ file: "src/console.test.js", name: "Console", outcome: "fail", line: "Error: expected the test to fail" }]);
+    });
+
     it("pytest: the short summary's FAILED lines and the closing counts", () => {
         const run = parseTestRun(
             lines(`tests/test_x.py::test_ok PASSED
