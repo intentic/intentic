@@ -86,8 +86,9 @@ const cards = (board: HTMLElement): string[] =>
     [...board.querySelectorAll(`button[aria-label^="Focus agent: "]`)].map((card) => card.getAttribute(`aria-label`) ?? ``);
 const tray = (board: HTMLElement): HTMLElement | null =>
     board.querySelector(`[role="group"][aria-label="${t(`agents.childRows.startedBy`, { title: `ship the release` })}"]`);
+// The rows of agents that exist: not the fold, nor the dashed stand-ins for children still starting.
 const rows = (board: HTMLElement): string[] =>
-    [...(tray(board)?.querySelectorAll(`button:not([aria-expanded])`) ?? [])].map((row) => row.textContent?.replace(/\s+/g, ` `).trim() ?? ``);
+    [...(tray(board)?.querySelectorAll(`button:not([aria-expanded]):not([data-starting-child])`) ?? [])].map((row) => row.textContent?.replace(/\s+/g, ` `).trim() ?? ``);
 const fold = (board: HTMLElement): HTMLButtonElement | null => tray(board)?.querySelector<HTMLButtonElement>(`button[aria-expanded]`) ?? null;
 // The reader's press on a card, which rings it and so opens its tray.
 const focus = async (board: HTMLElement, title: string): Promise<void> => {
@@ -315,7 +316,8 @@ it(`rings the subagent's row alone, and lets it go when the chat moves to anothe
 
 // The daemon files a spawned child the moment its parent asks for it, but the fleet holds it only once its first turn
 // begins, and a start can wait minutes before that (behind its lane's first child, for a seat, for memory, on the
-// owner). Until then a dashed stand-in holds its place in the tray, with nothing to press, and the card counts it.
+// owner). Until then a dashed stand-in holds its place in the tray, and the card counts it. Its press shows what it was
+// asked and why it waits in its parent's column, as an in-process subagent's row does: it had none until 2026-12-18.
 it(`stands in for a spawned child whose first turn has not begun, and gives way to its own row once the fleet holds it`, async () => {
     setAgents([lead], 100);
     const starting = (id: string, description: string, over: Partial<SubagentSession> = {}): SubagentSession => ({
@@ -342,6 +344,14 @@ it(`stands in for a spawned child whose first turn has not begun, and gives way 
     // Newest asked for first, as working rows are; held ones say so, the rest are starting.
     expect(standIns()).toEqual([`WS3 cook models offline: ${t(`agents.childRows.queued`)}`, `WS2 near-field veil: ${t(`agents.childRows.starting`)}`]);
     expect(rows(board)).toEqual([]);
+
+    const held = tray(board)?.querySelector<HTMLButtonElement>(`[data-starting-child]`);
+    held?.click();
+    await settle();
+    expect(useChat().activeId.value).toBe(`lead`);
+    expect(subagentOnScreen.value).toEqual({ parentId: `lead`, id: `sub-ws3` });
+    expect(held?.classList.contains(`ui-row-select-on`)).toBe(true);
+    closeSubagent();
 
     setAgents([lead, helper(`sub-ws2`, { title: `WS2 near-field veil`, status: `running`, startedAt: 4 })], 101);
     await settle();

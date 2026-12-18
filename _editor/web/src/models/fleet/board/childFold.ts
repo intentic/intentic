@@ -328,7 +328,7 @@ export const inProcess = (child: TrayChild): child is SubagentSession => `conver
 
 // A spawned child the roster holds before the fleet does (subagentRoster.rowsOf): its start waits on the owner, on its
 // lane's first child, on a seat or on memory, or its first turn is about to begin. Not an agent yet, so its row stands in
-// for the one that will arrive (ChildStartingRow), with nothing to open.
+// for the one that will arrive (ChildStartingRow), opening in its parent's column as an in-process one's does.
 export const startingChild = (child: TrayChild): child is SubagentSession => inProcess(child) && child.kind === `spawned`;
 
 // What an in-process subagent is called on its row: the one-line ask, else the kind of subagent it ran as.

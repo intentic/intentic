@@ -39,8 +39,9 @@ const delegation = (over: Partial<TranscriptTool> = {}): TranscriptTool => ({
     ...over,
 });
 
-// Deps whose stores answer as told, recording what they were asked; `found` is what a search of the session finds.
-const deps = (own: TranscriptRow[] = [], recorded?: TranscriptTool, found?: SubagentSdkRecord) => {
+// Deps whose stores answer as told, recording what they were asked; `found` is what a search of the session finds, and
+// `children` what each spawned child its parent holds was asked.
+const deps = (own: TranscriptRow[] = [], recorded?: TranscriptTool, found?: SubagentSdkRecord, children: Record<string, string> = {}) => {
     const asked: { sdk: [string, string][]; record: [string, string][]; search: string[] } = { sdk: [], record: [], search: [] };
     const value: SubagentTranscriptDeps = {
         conversations: actors,
@@ -56,6 +57,7 @@ const deps = (own: TranscriptRow[] = [], recorded?: TranscriptTool, found?: Suba
             asked.search.push(toolUseId);
             return found;
         },
+        childAsk: (id) => children[id],
     };
     return { value, asked };
 };
@@ -192,5 +194,21 @@ describe("readSubagentTranscript", () => {
     it("sends a spawned subagent to its own conversation's transcript", async () => {
         openSpawnedChild(turn(), { id: "child-1", description: "Write the webhook handler", provider: "codex" });
         await expect(readSubagentTranscript(deps().value, "conv-1", "child-1")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
+    // Its dashed row on the board opens here while it waits for a seat, its lane or the owner: nothing else holds its ask.
+    it("answers a spawned child still waiting for its first turn with what its parent asked", async () => {
+        openSpawnedChild(turn(), { id: "child-1", description: "Write the webhook handler", provider: "codex", effort: "high" });
+        const ask = "Write the webhook handler for Stripe's checkout.session.completed event.";
+        const { value, asked } = deps([], undefined, undefined, { "child-1": ask });
+        expect(await readSubagentTranscript(value, "conv-1", "child-1")).toEqual([{ role: "user", text: ask }]);
+        expect([asked.sdk, asked.record, asked.search]).toEqual([[], [], []]);
+    });
+
+    it("keeps another conversation off a waiting child's ask", async () => {
+        openSpawnedChild(turn(), { id: "child-1", description: "Write the webhook handler", provider: "codex" });
+        await expect(readSubagentTranscript(deps([], undefined, undefined, { "child-1": "secret" }).value, "conv-2", "child-1")).rejects.toMatchObject({
+            code: "NOT_FOUND",
+        });
     });
 });

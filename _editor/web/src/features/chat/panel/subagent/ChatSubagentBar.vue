@@ -6,7 +6,8 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { childLook } from "../../../../models/fleet/board/childLook";
 import RunFacts from "../../../../parts/fleet/RunFacts.vue";
-import { inProcess, type TrayChild } from "../../../../models/fleet/board/childFold";
+import { inProcess, startingChild, type TrayChild } from "../../../../models/fleet/board/childFold";
+import { subagentLive } from "../../../../models/fleet/subagentRoster";
 import { useAudience } from "../../../../app/useAudience";
 import { useDriveRefusal } from "../../session/driveRefusal";
 
@@ -24,7 +25,8 @@ import { useDriveRefusal } from "../../session/driveRefusal";
 // it while it works. Once stopped short (the reader's Stop, most often) it offers Continue in Stop's place, since the
 // strip a chat shows for that is the composer's and gives way here with it: without it, the one way back was "Write to
 // it" and the strip behind it. One its parent's runtime ran in-process has no conversation to send to: its press is the
-// parent's.
+// parent's. Nor has a spawned one whose first turn has not begun (childFold.startingChild): its line says what it waits
+// on, in the sandbox's words, and its clock how long it has waited, so a press on its dashed row answers why it sits there.
 
 const props = defineProps<{
     // The subagent: a conversation the parent spawned, or the roster's record of one its runtime ran in-process.
@@ -46,13 +48,16 @@ const t = useT();
 const readOnly = useDriveRefusal();
 
 const look = computed(() => childLook(props.child, props.provider, props.account));
-const now = useNow(() => look.value.working);
+// Spawned, and still waiting for its first turn: its clock counts the wait.
+const waiting = computed(() => startingChild(props.child) && subagentLive(props.child));
+const now = useNow(() => look.value.working || waiting.value);
 const { maker } = useAudience();
 const runner = computed(() => (maker.value ? undefined : look.value.runner));
 const spawned = computed(() => !inProcess(props.child));
-// The clock the pill carries: how long it has worked, else when it settled.
+const starting = computed(() => startingChild(props.child));
+// The clock the pill carries: how long it has worked or waited to start, else when it settled.
 const clock = computed(() =>
-    look.value.working && look.value.since !== undefined && look.value.since > 0
+    (look.value.working || waiting.value) && look.value.since !== undefined && look.value.since > 0
         ? formatElapsed((now.value - look.value.since) / 1000)
         : look.value.at > 0
           ? timeAgo(look.value.at, { days: true })
@@ -107,17 +112,20 @@ const clock = computed(() =>
             </div>
         </div>
         <!-- What the reader can do instead of typing: why there is no box, and the presses there are. -->
-        <div class="flex min-w-0 items-center gap-2 border-t border-line py-1.5 pr-1.5 pl-3">
+        <!-- A child still waiting has no press here, only its line: its own right edge, and the height a button gave the rest. -->
+        <div class="flex min-w-0 items-center gap-2 border-t border-line pl-3" :class="starting ? `min-h-10 py-1.5 pr-3` : `py-1.5 pr-1.5`">
             <p class="min-w-0 flex-1 text-2xs text-subtle">
                 {{
-                    !spawned
-                        ? t(`chat.chatSubagentBar.inProcessNote`)
-                        : continuable
-                          ? t(`chat.chatSubagentBar.stoppedNote`)
-                          : t(`chat.chatSubagentBar.spawnedNote`)
+                    starting
+                        ? look.hint
+                        : !spawned
+                          ? t(`chat.chatSubagentBar.inProcessNote`)
+                          : continuable
+                            ? t(`chat.chatSubagentBar.stoppedNote`)
+                            : t(`chat.chatSubagentBar.spawnedNote`)
                 }}
             </p>
-            <Button v-if="!spawned" size="small" thumb tier="quiet" class="shrink-0" @click="emit(`back`)">
+            <Button v-if="!spawned && !starting" size="small" thumb tier="quiet" class="shrink-0" @click="emit(`back`)">
                 <Icon name="arrow-left" class="text-2xs" />{{ t(`chat.chatSubagentBar.writeParent`) }}
             </Button>
             <Button v-if="spawned && !readOnly" size="small" thumb tier="quiet" class="shrink-0" @click="emit(`write`)">

@@ -74,6 +74,32 @@ describe(`what a child says it runs on`, () => {
     });
 });
 
+// A spawned child the roster holds before the fleet does: its dashed row and the bar its press opens read it from here.
+describe(`what a spawned child still waiting for its first turn says`, () => {
+    const waiting = (over: Partial<SubagentSession> = {}): SubagentSession => inProcess({ id: `sub-1`, kind: `spawned`, agentType: `Codex`, status: `pending`, ...over });
+
+    it(`runs on its own provider, at the tier it was told, and names it where its parent's differs`, () => {
+        const look = childLook(waiting({ provider: `codex`, model: `gpt-x`, effort: `low` }), `claude`);
+        expect(look.run).toMatchObject({ provider: `codex`, modelId: `gpt-x`, effort: { label: `Low` } });
+        expect(look.titleHint).toEqual({ title: providerLabel(`codex`) });
+        expect(childLook(waiting({ provider: `claude` }), `claude`).titleHint).toBeUndefined();
+    });
+
+    it(`says what it waits on in the sandbox's words, else that its turn is about to begin`, () => {
+        const said = `Waiting for a seat: 6 of your children are running, the most that may run at once (6).`;
+        expect(childLook(waiting({ summary: said }), `claude`)).toMatchObject({ hint: said, glyph: { label: `Queued` }, working: false, since: 1_000 });
+        expect(childLook(waiting({ status: `running`, summary: `` }), `claude`)).toMatchObject({
+            hint: `Waiting for the sandbox to start its first turn`,
+            glyph: { label: `Starting`, spin: true },
+        });
+    });
+
+    it(`says why a start that never ran ended`, () => {
+        const look = childLook(waiting({ status: `failed`, error: `Not started: the owner declined.`, endedAt: 2_000 }), `claude`);
+        expect(look).toMatchObject({ hint: `Not started: the owner declined.`, at: 2_000, glyph: { class: `text-subtle` } });
+    });
+});
+
 describe(`what a fresh session on the parent's work says it is`, () => {
     it(`names its kind, and what its review found once it reported`, () => {
         expect(childLook(spawned(), `claude`).fresh).toBeUndefined();

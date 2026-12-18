@@ -160,7 +160,7 @@ export const agentsContract = {
             path: "/agents/{id}/subagents/{subagentId}/transcript",
             summary: "One in-process subagent's own record",
             description:
-                "What a subagent this conversation's runtime ran in-process said and did, as a transcript of its own: its ask, its thinking, its calls and its words. Read from the runtime's own record of the subagent where it keeps one, which it writes as the subagent works, else from the calls the delegation's card holds in this conversation's record. A subagent spawned as a conversation of its own is read through `transcript` instead.",
+                "What a subagent this conversation's runtime ran in-process said and did, as a transcript of its own: its ask, its thinking, its calls and its words. Read from the runtime's own record of the subagent where it keeps one, which it writes as the subagent works, else from the calls the delegation's card holds in this conversation's record. A subagent spawned as a conversation of its own is read through `transcript` instead, once its first turn begins; until then (waiting for a seat, its lane, the owner's answer or memory) this answers its ask alone.",
         })
         .meta({ guest: true })
         .input(AgentSubagentQuerySchema)

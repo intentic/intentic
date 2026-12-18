@@ -22,11 +22,17 @@ import { closeSubagent } from "../../../../models/conversations/panel/subagentVi
 import { conversationView, PANE_VIEW } from "../../../../models/conversations/panel/useChat-view";
 import { onScreen } from "../../../../workbench/window/onScreen";
 import { onSubagentActivity } from "./subagentActivity";
+import { agentSeed } from "../../../../models/fleet/useAgents-actions";
+import { agentTabOf } from "../../../../models/conversations/panel/useChat-reveal";
+import { summonChat } from "../../../../models/conversations/run/summon";
 
 // A SUBAGENT ITS PARENT'S RUNTIME RAN IN-PROCESS, SHOWN IN THE PARENT'S COLUMN (subagentView.ts): its own transcript,
 // read from the daemon and drawn by the chat's own turns, with the subagent bar where the composer stands. Nothing here
 // sends: the subagent took its ask from the parent's turn and answers to it. Read again every few seconds while it
 // works, and once more when it settles, since the daemon has no stream of its own for it.
+// A spawned child still waiting for its first turn (ChildStartingRow) is shown here too, having no chat yet: the daemon
+// answers its parent's ask as its transcript, and the bar says why it waits. Once the fleet holds it, its own chat takes
+// the column, opening on that same ask.
 
 const props = defineProps<{
     // The conversation whose turn ran it, and whose column this is.
@@ -96,6 +102,19 @@ const session = computed<SubagentSession>(() => {
     };
 });
 const live = computed(() => subagentLive(session.value));
+// A spawned child shown while it waited, now a card of the fleet's: a conversation of its own, whose chat replaces this.
+const arrived = computed(() => (session.value.kind === `spawned` ? agentById(props.subagentId) : undefined));
+watch(
+    arrived,
+    (card) => {
+        if (card === undefined) {
+            return;
+        }
+        closeSubagent(props.parent.conversationId);
+        summonChat({ kind: `reveal`, verb: `focus`, entries: [agentTabOf(agentSeed(card))], focus: card.id, caret: false, peek: true });
+    },
+    { immediate: true },
+);
 
 const scroller = ref<HTMLElement | null>(null);
 const content = ref<HTMLElement | null>(null);

@@ -15,10 +15,13 @@ import { thawClaudeSession } from "../../sessions/session-freeze.js";
 import { sharedClaudeStore } from "../../sessions/session-store.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { closeSubagents, pair, readMeta, type SubagentRecord, type SubagentTurn } from "./subagents.js";
+import { CHILDREN } from "./child-records.js";
 
 // One in-process subagent's own transcript: what a subagent its parent's runtime ran inside the parent's turn asked,
 // thought, called and said, in the shape every transcript route answers in, so the chat draws it with its own rows. A
-// spawned subagent is a conversation and is read as one (`agents.transcript`); this is for the kind that has none.
+// spawned subagent is a conversation and is read as one (`agents.transcript`); this is for the kind that has none, and
+// for a spawned one still waiting for its first turn (a seat, its lane, the owner's answer, memory), which has no
+// conversation to read yet: what its parent asked of it is all there is so far, and the board's dashed row opens on it.
 //
 // Two stores, the fuller first:
 // - the Claude runtime keeps each subagent's record beside its session, written as the subagent works, so it serves a
@@ -159,6 +162,8 @@ export interface SubagentTranscriptDeps {
     // Where the Claude runtime keeps the record of the subagent this call started, searched for in the session the
     // conversation runs in; undefined for another runtime, or when no session holds it.
     readonly findSdkRecord: (toolUseId: string) => Promise<SubagentSdkRecord | undefined>;
+    // What its parent asked a spawned child, while the parent holds its record; undefined for any other id.
+    readonly childAsk: (id: string) => string | undefined;
 }
 
 // The ask, as the first user bubble: the calls alone carry no prompt of their own.
@@ -210,7 +215,11 @@ export const readSubagentTranscript = async (deps: SubagentTranscriptDeps, paren
         throw new ORPCError("NOT_FOUND", { message: "no subagent of this conversation has that id" });
     }
     if (source?.kind === "spawned") {
-        throw new ORPCError("BAD_REQUEST", { message: "a spawned subagent is a conversation of its own: read its transcript" });
+        const asked = deps.childAsk(id);
+        if (asked === undefined) {
+            throw new ORPCError("BAD_REQUEST", { message: "a spawned subagent is a conversation of its own: read its transcript" });
+        }
+        return askedOf(asked);
     }
     // Read once whichever needs it first: the card is a walk back through the record.
     let held: Promise<TranscriptTool | undefined> | undefined;
@@ -252,6 +261,7 @@ export const subagentTranscriptOf = (
             toolCard: (agent, toolId) => services.transcripts.toolCard(agent, toolId),
             findSdkRecord: async (toolUseId) =>
                 sessionId === undefined ? undefined : findSubagentRecord(services.agentWorktrees.sessionStore(parent), sessionId, toolUseId),
+            childAsk: (id) => services.conversations.holdings(CHILDREN).get(id)?.spec.prompt,
         },
         parent.id,
         id,

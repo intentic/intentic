@@ -25,7 +25,8 @@ import { pressStopFamily } from "../../models/fleet/presses/familyStop";
 import { CHILD_ROWS } from "../../models/fleet/board/childRows";
 
 // Show spawned conversations and runtime subagents in a card's unboxed tray: reader asks, active work, grouped stopped reasons, then folded history.
-// Active work includes spawned children still starting (no conversation yet), each a dashed stand-in (ChildStartingRow).
+// Active work includes spawned children still starting (no conversation yet), each a dashed stand-in (ChildStartingRow)
+// that opens like an in-process subagent's row: in this card's column, on what it was asked.
 // Require CHILD_ROWS and actual children. Open trays for focused cards, visible children or active filters; otherwise show stable ChildCount.
 // Reader-only asks remain visible even under unfocused cards because chat cards have no other place to show that news.
 // So do the workflow runs the card's agent started (ScriptRunRow): a run starts the next agent as each one stops, so its
@@ -160,13 +161,16 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
             <div v-if="shown">
                 <div class="flex flex-col" :class="tray.asks.length === 0 && runs.length === 0 ? `pt-1` : ``">
                     <template v-for="child in tray.lead" :key="child.id">
-                        <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, nothing to press. -->
+                        <!-- A spawned child whose first turn has not begun: a stand-in where its row will arrive, whose press
+                             shows what it was asked and why it waits in this card's chat, as an in-process one's does. -->
                         <ChildStartingRow
                             v-if="startingChild(child)"
                             :child="child"
+                            :selected="selected(child)"
                             :provider="agent.provider"
                             :needle="board.needle.value"
                             :match-case="board.matchCase.value"
+                            @open="board.openSubagent(agent, child)"
                         />
                         <ChildRow
                             v-else

@@ -750,11 +750,11 @@ export const rosterHandle = (services: Services, parent: string): SubagentTurn =
     subagentsDir: undefined,
 });
 
-// A child's roster row as it opens: named by its task, wearing its provider's label and its model. Every turn of the
-// child reopens it the same way, so a follow-up never retitles it with its own words.
+// A child's roster row as it opens: named by its task, wearing its provider's label, its model and its tier. Every turn
+// of the child reopens it the same way, so a follow-up never retitles it with its own words.
 const childBirth = (id: string, spec: ChildSpawnSpec, depth: number): SpawnedChildBirth => {
     const { provider, model } = childRouting(spec);
-    return { id, description: taskLine(spec), agentType: labelOf(provider), provider, spawnDepth: depth, model };
+    return { id, description: taskLine(spec), agentType: labelOf(provider), provider, spawnDepth: depth, model, ...opt("effort", spec.effort) };
 };
 
 /**

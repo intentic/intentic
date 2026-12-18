@@ -708,6 +708,9 @@ export interface SpawnedChildBirth {
     // Provider display label ("Cursor", "Codex"); the first half of the row's `Cursor · Port the parser`.
     readonly agentType?: string;
     readonly model?: string;
+    // The tier it was told to think at, where its spawn named one or the sandbox chose it: shown on its row before its
+    // first turn begins, when nothing else could say it.
+    readonly effort?: string;
     readonly provider?: AgentProvider;
     readonly spawnDepth?: number;
     // Another turn of a subagent already started (a follow-up, a turn begun without its parent), never another subagent,
@@ -733,6 +736,7 @@ export const openSpawnedChild = (turn: SubagentTurn, birth: SpawnedChildBirth, r
         ...(birth.description !== undefined ? { description: birth.description } : {}),
         ...(birth.agentType !== undefined ? { agentType: birth.agentType } : {}),
         ...(birth.model !== undefined ? { model: birth.model } : {}),
+        ...(birth.effort !== undefined ? { effort: birth.effort } : {}),
         ...(birth.provider !== undefined ? { provider: birth.provider } : {}),
         ...(birth.spawnDepth !== undefined ? { spawnDepth: birth.spawnDepth } : {}),
     });

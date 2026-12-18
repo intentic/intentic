@@ -13,7 +13,7 @@ import { subagentLive } from "../subagentRoster";
 import { modelLabelFor } from "../../providers/providerCatalog";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { clampEffort, effortsFor } from "../../providers/effortScale";
-import { inProcess, subagentTitle, type TrayChild } from "./childFold";
+import { inProcess, startingChild, subagentTitle, type TrayChild } from "./childFold";
 import { FRESH_ICONS } from "../freshKinds";
 
 // What a row in a card's tray draws, read the same way off either kind of child: a conversation the card spawned, or a
@@ -164,6 +164,40 @@ const inProcessLook = (child: SubagentSession, provider: AgentProvider, account:
     };
 };
 
+// A spawned child the roster holds before the fleet does (childFold.startingChild): no chat yet, so its press shows what
+// its parent asked of it in the parent's column, as an in-process one's shows its transcript there. Held (`pending`) is
+// the roster's own word for a start that waits, on a seat, its lane, the owner or memory; past every hold, the seconds
+// before its turn begins. It runs on its own provider, which its parent's need not be. One that ended before it ever
+// started (refused, cancelled) keeps its pane until the reader leaves it, so it reads as settled there.
+const startingLook = (child: SubagentSession, provider: AgentProvider): ChildLook => {
+    const live = subagentLive(child);
+    const meta = subagentStatusMeta(child.status);
+    const glyph =
+        !live
+            ? { ...meta, class: `text-subtle` }
+            : child.status === `pending`
+              ? meta
+              : { icon: `spinner` as const, spin: true, label: t(`agents.childRows.starting`), class: `text-muted` };
+    const said = child.summary?.trim() === `` ? undefined : child.summary?.trim();
+    const own = child.provider ?? provider;
+    return {
+        title: subagentTitle(child) ?? t(`shared.subagent`),
+        titleHint: own === provider ? undefined : { title: providerLabel(own) },
+        glyph,
+        // What it waits on, in the sandbox's words where the daemon said them; once ended, why.
+        hint: live ? (said ?? t(`agents.childRows.startingTip`)) : (child.error ?? said ?? meta.label),
+        ask: undefined,
+        quiet: true,
+        working: false,
+        since: child.startedAt,
+        doing: glyph.label,
+        at: live ? child.startedAt : (child.endedAt ?? child.activityAt),
+        run: runLook(own, child.model, child.effort, undefined),
+        runner: undefined,
+        fresh: undefined,
+    };
+};
+
 // A spawned child's standing glyph, in the card's own vocabulary; settled rows in the ledger's ink.
 const spawnedGlyph = (child: FleetAgent, lane: ReturnType<typeof laneOf>): ChildLook[`glyph`] => {
     // An armed watch is why an idle child is in flight at all: its glyph says what it is waiting for, not that it idles.
@@ -190,6 +224,9 @@ const spawnedTitle = (child: FleetAgent, provider: AgentProvider): Pick<ChildLoo
 
 // `account` is the parent's: what an in-process subagent spends, having no turn of its own.
 export const childLook = (child: TrayChild, provider: AgentProvider, account?: string): ChildLook => {
+    if (startingChild(child)) {
+        return startingLook(child, provider);
+    }
     if (inProcess(child)) {
         return inProcessLook(child, provider, account);
     }

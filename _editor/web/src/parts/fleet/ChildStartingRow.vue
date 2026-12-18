@@ -3,61 +3,56 @@
      turn begins, and a start can wait minutes before that: on the owner's answer, behind its lane's first child until a
      provider nothing had proven answers (fan-out-governor.ts), for a seat or for memory. Four children the owner had just
      allowed were nowhere on the board for a minute and a half, which read as a start that broke. Dashed, as every place
-     something will go (LaunchCard, FirstAgentSlot), so it never passes for an agent you can open; a status, not a press,
-     having no chat yet. ChildRow's own layout, so the row that replaces it lands where this one stood. -->
+     something will go (LaunchCard, FirstAgentSlot), so it never passes for an agent with a chat of its own. ChildRow's own
+     layout, so the row that replaces it lands where this one stood.
+     Its press opens what there is so far in its parent's column, as an in-process subagent's does (ChatSubagentPane): what
+     its parent asked of it, the model and tier it will run at, and why it has not started. It had no press until
+     2026-12-18, and a tray of six children queued behind a seat left the owner no way to read what any of them was for. -->
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { formatElapsed } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { markSegments } from "../../lib/markSegments";
-import { subagentStatusMeta } from "../../models/agent-status/agentStatus-meta";
-import { subagentTitle } from "../../models/fleet/board/childFold";
-import { runLook } from "../../models/fleet/board/childLook";
+import { childLook } from "../../models/fleet/board/childLook";
 import RunFacts from "./RunFacts.vue";
 
 const props = defineProps<{
     child: SubagentSession;
+    // What it asked has its parent's column on screen (the chat's subagent view), as a row's `selected` means it.
+    selected: boolean;
     // The provider the card above it runs on, for a roster row that names none.
     provider: AgentProvider;
     needle: string;
     matchCase: boolean;
 }>();
+const emit = defineEmits<{ open: [] }>();
 
-const t = useT();
 const now = useNow(() => true);
-const title = computed(() => subagentTitle(props.child) ?? t(`shared.subagent`));
-const titleRuns = computed(() => markSegments(title.value, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
-// Held (`pending`) is the roster's own clock and word; past every hold, the few seconds before its turn begins.
-const held = computed(() => props.child.status === `pending`);
-const glyph = computed(() => (held.value ? subagentStatusMeta(`pending`) : { icon: `spinner` as const, spin: true, label: t(`agents.childRows.starting`), class: `text-muted` }));
-// What it waits on, in the sandbox's words, where the daemon said: the clock's hover, as a working row's says what it does.
-const why = computed(() => {
-    const said = props.child.summary?.trim();
-    return said === undefined || said === `` ? t(`agents.childRows.startingTip`) : said;
-});
-const run = computed(() => runLook(props.child.provider ?? props.provider, props.child.model, props.child.effort, undefined));
+const look = computed(() => childLook(props.child, props.provider));
+const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
 </script>
 
 <template>
-    <div
-        role="status"
-        :aria-label="`${title}: ${glyph.label}`"
-        aria-busy="true"
-        class="@container flex min-h-7 w-full min-w-0 select-none items-center gap-2 rounded-md px-2 outline-1 -outline-offset-1 outline-dashed outline-line-strong max-md:min-h-10"
+    <button
+        type="button"
+        :aria-label="`${look.title}: ${look.glyph.label}`"
+        class="ui-row-select @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left outline-1 -outline-offset-1 outline-dashed outline-line-strong max-md:min-h-10"
+        :class="{ 'ui-row-select-on': selected }"
         data-starting-child
+        @click="emit(`open`)"
     >
-        <span class="min-w-0 flex-1 truncate text-xs text-muted">
+        <span class="min-w-0 flex-1 truncate text-xs text-muted" v-tooltip.top="look.titleHint">
             <span v-for="(part, at) in titleRuns" :key="at" :class="part.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ part.text }}</span>
         </span>
-        <span v-if="run !== undefined" class="flex shrink-0 items-center text-2xs text-subtle">
-            <RunFacts :run="run" columns />
+        <span v-if="look.run !== undefined" class="flex shrink-0 items-center text-2xs text-subtle">
+            <RunFacts :run="look.run" columns />
         </span>
-        <span v-tooltip.top="{ title: glyph.label, note: why }" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
-            <Icon :name="glyph.icon" :spin="glyph.spin" aria-hidden="true" class="shrink-0" :class="glyph.class" />
+        <!-- What it waits on, in the sandbox's words where the daemon said: the clock's hover, as a working row's says what it does. -->
+        <span v-tooltip.top="{ title: look.glyph.label, note: look.hint }" class="flex shrink-0 items-center gap-1.5 text-2xs text-subtle">
+            <Icon :name="look.glyph.icon" :spin="look.glyph.spin" aria-hidden="true" class="shrink-0" :class="look.glyph.class" />
             <span class="min-w-12 text-right tabular-nums">{{ formatElapsed((now - child.startedAt) / 1000) }}</span>
         </span>
-    </div>
+    </button>
 </template>
