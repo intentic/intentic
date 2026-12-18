@@ -3,7 +3,16 @@ import { accountKey, sandboxKeys, storedValue, storeValue } from "@intentic/ui/s
 import { invoke } from "@tauri-apps/api/core";
 import { registerDesktopCatalog } from "../src/i18n";
 import { lookAgainWhileSeen } from "./lookAgain";
-import { installMachinePlatform, type MachineFace, openingSandbox, rowsOf, sandboxKeyOf, seedSessions } from "./machineFace";
+import {
+    installMachinePlatform,
+    type MachineFace,
+    type MachineSandbox,
+    openingSandbox,
+    rowsOf,
+    sandboxKeyOf,
+    seedSessions,
+    type WakeHere,
+} from "./machineFace";
 import { LOCAL_PLATFORM_ORIGIN } from "./origin";
 
 // The sandbox face's entry (machineFace.ts says what it is): what must be true before the editor's own entry runs, the
@@ -153,7 +162,16 @@ const boot = async (): Promise<void> => {
             told.add(`${id}:${sandbox.session.token}`);
         }
     }
-    installMachinePlatform(() => face, LOCAL_PLATFORM_ORIGIN);
+    // The editor's wake of a sandbox asleep here: the app starts it, and its owner's session goes to the editor at once,
+    // which is redialling it every second by then (client/sandbox/wake/wakeWindow.ts), rather than at the next look.
+    const wakeHere: WakeHere = async (sandbox) => {
+        const session = await invoke<NonNullable<MachineSandbox[`session`]>>(`machine_face_wake`, { slug: sandbox.slug });
+        const woken = (candidate: MachineSandbox): MachineSandbox =>
+            candidate.slug === sandbox.slug ? { ...candidate, running: true, asleep: false, session, why: null } : candidate;
+        face = { ...face, sandboxes: face.sandboxes.map(woken) };
+        tellTheEditor(face, told);
+    };
+    installMachinePlatform(() => face, LOCAL_PLATFORM_ORIGIN, wakeHere);
     renewRefused(() => face, told);
     // At once when the network or the reader comes back, on a clock only while the window is seen (lookAgain.ts).
     lookAgainWhileSeen(() => {

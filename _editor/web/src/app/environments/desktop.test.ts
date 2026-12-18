@@ -5,6 +5,7 @@ import { type DesktopRosterEntry, desktopRosterLink, ROSTER_IMAGE_MAX, ROSTER_IM
 interface FakeWindow {
     __INTENTIC_DESKTOP__?: unknown;
     __INTENTIC_OPEN__?: (path: string) => void;
+    __INTENTIC_SANDBOX_FACE__?: true;
     close?: () => void;
     focus?: () => void;
     resizeTo?: (width: number, height: number) => void;
@@ -324,6 +325,17 @@ test("the account rides beside the sandboxes, in the shape the app takes", async
         null,
         null,
     ]);
+});
+
+// The app's face on this computer's sandboxes lists what runs here, not the account's: a roster from it would read every
+// sandbox on another computer as one the account no longer has (2026-12-18).
+test("the app's face on this computer's sandboxes tells the app no roster", async () => {
+    const { announceDesktopRoster } = await load();
+    const { sent } = recordedLocation();
+    fakeWindow().__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null };
+    fakeWindow().__INTENTIC_SANDBOX_FACE__ = true;
+    announceDesktopRoster([{ id: `s1`, name: `Shop`, place: `own`, shared: false }], { email: `ada@example.com` });
+    expect(sent).toEqual([]);
 });
 
 test("the roster is told to the app only inside it, and only when it changed", async () => {

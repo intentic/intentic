@@ -116,9 +116,16 @@ flowchart LR
   Devices' Open on a sandbox of this computer (`local_sandbox_open`) opens the face on it directly while the workspace
   does not answer, and opens one the platform never named in the face at any time; and the hosted page, told
   `machineFace: true` (only the workspace window, on a build with the face and a computer that hosts sandboxes), offers
-  the face itself when it cannot reach the platform, through `intentic://machine-face`. Not yet: an agent's preview
-  site on the loopback port (netd routes preview hosts there, the editor does not dial them yet), a panel floated out
-  of the face, and a sandbox asleep when the workspace cannot be reached, which the face lists but nothing wakes.
+  the face itself when it cannot reach the platform, through `intentic://machine-face`. A local window's press on a
+  sandbox (This computer's rail, Back to the workspace) goes to the face while the face is up, routed in place, and to
+  the face rather than the offline page while the workspace has not loaded and does not answer (`workspace_open`). A
+  sandbox asleep here is listed as asleep on this computer, and the editor's own wake of it, which online goes to the
+  platform and from there to this machine's keeper, is answered in the page by starting it here
+  (`machine_face_wake`, This computer's Start), then handing the editor its owner's session. _(2026-12-18) Nothing woke
+  one: every sleeping sandbox read "Nothing answers at 127.0.0.1:…, the port forwarding may be stuck", and the face
+  wrote its own list, this computer's sandboxes only, into the roster the local windows draw._ Not yet: an agent's
+  preview site on the loopback port (netd routes preview hosts there, the editor does not dial them yet) and a panel
+  floated out of the face.
 - **The main window.** The editor's shell with the sandbox shell's rail, holding what needs no sandbox and no
   account, and behaving as the sandbox shell's rail does (2026-11-10): at the top This computer's logo, a door to
   Devices (`/device`, the view `src/host.ts` marks `logo`), lit there and wearing Devices' badge, as a sandbox's logo

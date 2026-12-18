@@ -741,10 +741,12 @@ pub async fn sandbox_list(app: AppHandle) -> CommandResult<Vec<serde_json::Value
             state.forget_hosts_sandboxes();
         }
     }
+    let roster = state.roster();
     Ok(rows
         .into_iter()
         .map(|mut row| {
-            let name = row["slug"].as_str().and_then(|slug| state.name_of(slug));
+            let known = row["slug"].as_str().and_then(|slug| state.name_of(slug));
+            let (name, _) = crate::machine_face::names_of(&row, known, &roster.sandboxes);
             if let (Some(name), Some(fields)) = (name, row.as_object_mut()) {
                 fields.insert("name".to_string(), serde_json::Value::String(name));
             }
@@ -793,7 +795,7 @@ pub fn sandbox_verb_failure(file: &str, code: Option<i32>, said: Option<String>)
 
 /// [`scripts::run`] for a sandbox verb: a refusal ic made because of a move between engines is said as one
 /// ([`sandbox_verb_failure`]).
-fn run_sandbox_verb(app: &AppHandle, id: &str, run: ScriptRun) -> Result<(), String> {
+pub(crate) fn run_sandbox_verb(app: &AppHandle, id: &str, run: ScriptRun) -> Result<(), String> {
     let file = run.file;
     let ended = scripts::run_heard(app, id, run, None, None)?;
     if ended.success {
@@ -1160,12 +1162,28 @@ pub async fn sandbox_logs(slug: String, tail: u32) -> CommandResult<String> {
 pub async fn workspace_open(app: AppHandle, window: tauri::Webview, path: Option<String>) {
     // A local window's own press that names the workspace: a sandbox on its switcher, Back to the workspace, Devices'
     // All devices, Settings' way to what only the workspace does. Nothing the app runs calls this (windows/present.rs).
-    crate::windows::show_workspace_from(
-        &app,
-        crate::windows::present::Press::by(crate::windows::present::Asked::Page),
-        path.as_deref(),
-        &window,
-    );
+    let press = crate::windows::present::Press::by(crate::windows::present::Asked::Page);
+    // When the workspace window is already showing the offline machine face, stay on it and route in place rather than
+    // sending it back to the unreachable hosted origin (2026-12-18). When it has not loaded a live hosted workspace yet
+    // (absent or sitting on offline.html) and this computer hosts sandboxes, fall back to the face if the platform does
+    // not answer; an already-live hosted workspace skips the probe entirely.
+    if crate::machine_face::FACE_BUILT && crate::windows::workspace_is_machine_face(&app) {
+        crate::windows::show_machine_face_at(&app, press, path.as_deref(), Some(&window));
+        return;
+    }
+    if crate::machine_face::FACE_BUILT
+        && app.state::<AppState>().hosts_sandboxes()
+        && crate::windows::workspace_is_offline_or_absent(&app)
+        && !crate::machine_face::answers(
+            &app.state::<AppState>().app_url(),
+            crate::machine_face::PROBE_LIMIT,
+        )
+        .await
+    {
+        crate::windows::show_machine_face_at(&app, press, path.as_deref(), Some(&window));
+        return;
+    }
+    crate::windows::show_workspace_from(&app, press, path.as_deref(), &window);
 }
 
 /// What the local shell and This device need to know about this install to decide what they offer: whether there is

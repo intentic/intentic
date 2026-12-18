@@ -28,9 +28,10 @@ const COMMANDS: &[&str] = &[
     "new_sandbox_create",
     "new_sandbox_hosted",
     "desktop_info",
-    // The sandbox face's own three, granted to the workspace window's bundled page alone (capabilities/machine-face.json).
+    // The sandbox face's own commands, granted to the workspace window's bundled page alone (capabilities/machine-face.json).
     "machine_face",
     "machine_face_renew",
+    "machine_face_wake",
     "machine_face_online",
     "docker_ready",
     "docker_listening",

@@ -114,6 +114,19 @@ describe(`this side of the connection`, () => {
         expect(diagnose(input({ address: here, evidence: evidence({ platform: `down`, netd: { kind: `unreachable` } }) }))).toEqual(silentHere);
     });
 
+    // Its machine put it to sleep: its loopback refuses for that, and the forward is not to blame (2026-12-18, every
+    // sleeping sandbox in the offline copy read "Nothing answers at 127.0.0.1:…, the port forwarding may be stuck").
+    it(`says a sandbox asleep on this computer is asleep, not that nothing answers on its loopback`, () => {
+        const here = addressOf(`http://127.0.0.1:29957`);
+        const slept = report({ stage: `done`, outcome: undefined, doing: undefined, checks: [], asleep: true, at: new Date(OUTAGE_AT).toISOString() });
+        const refused = evidence({ platform: `down`, netd: { kind: `unreachable` } });
+        expect(diagnose(input({ address: here, evidence: refused, hostReport: slept }))).toEqual({ kind: `asleep`, report: slept, patient: true });
+        expect(diagnose(input({ address: here, evidence: refused, hostReport: { ...slept, asleep: false } }))).toEqual({
+            kind: `loopback-down`,
+            address: `127.0.0.1:29957`,
+        });
+    });
+
     it(`reads which addresses are this computer itself`, () => {
         expect(addressOf(`http://127.0.0.1:30559`)).toEqual({ host: `127.0.0.1:30559`, loopback: true });
         expect(addressOf(`http://localhost:8788/`)).toEqual({ host: `localhost:8788`, loopback: true });

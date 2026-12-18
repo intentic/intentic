@@ -36,13 +36,38 @@ pub const FACE_URL: &str = "tauri://localhost/files/sandbox";
 /// and Linux. Elsewhere there is nothing to open, so nothing offers it (the hosted page's `machineFace`, Devices' Open).
 pub const FACE_BUILT: bool = cfg!(any(windows, target_os = "linux"));
 
-/// The face's address, opened on one sandbox when `sandbox` names it by the key the face knows it by (local/machineFace.ts
-/// `sandboxKeyOf`: the platform's id, or `machine-<id>`). It rides as the editor's own `?sandbox=` in the face's route,
-/// which the face keeps in the hash, so the editor selects it as it does any `/?sandbox=` (router/sandboxArrival.ts);
-/// a key out of shape opens the face as it is. Pure.
-pub fn face_url_for(sandbox: Option<&str>) -> String {
-    match sandbox.filter(|key| is_face_key(key)) {
-        Some(key) => format!("{FACE_URL}#/?sandbox={key}"),
+/// The face's origin, as `location.origin` sees it in the workspace webview (windows/scripts.rs `open_in_place`): its
+/// scheme and host, written out, since the URL standard calls a custom scheme's origin (`tauri://`) opaque. Pure.
+pub fn face_origin() -> String {
+    url::Url::parse(FACE_URL)
+        .map(|url| format!("{}://{}", url.scheme(), url.host_str().unwrap_or_default()))
+        .unwrap_or_default()
+}
+
+/// A path the face may route to in its hash: rooted, never protocol-relative (`//x`, `/\x`), and single-line so it
+/// stays a path inside the app. Mirrors the web's `inAppPath`. Pure.
+pub fn safe_face_path(path: Option<&str>) -> Option<&str> {
+    let path = path?;
+    (path.starts_with('/')
+        && !path.starts_with("//")
+        && !path.starts_with("/\\")
+        && !path.contains(['\r', '\n']))
+    .then_some(path)
+}
+
+/// The face's in-app path for one sandbox (`/?sandbox=<key>`), when `sandbox` names it by a well-formed face key
+/// (local/machineFace.ts `sandboxKeyOf`: the platform's id, or `machine-<id>`). Pure.
+pub fn sandbox_path_for(sandbox: Option<&str>) -> Option<String> {
+    sandbox
+        .filter(|key| is_face_key(key))
+        .map(|key| format!("/?sandbox={key}"))
+}
+
+/// The face's address at an in-app `path` (which rides in the hash, where the face's router keeps its route); a path
+/// out of shape opens the face as it is. Pure.
+pub fn face_url_for_path(path: Option<&str>) -> String {
+    match safe_face_path(path) {
+        Some(path) => format!("{FACE_URL}#{path}"),
         None => FACE_URL.to_string(),
     }
 }
@@ -73,6 +98,10 @@ pub struct MachineFace {
     pub account: Option<Account>,
     pub sandboxes: Vec<MachineSandbox>,
     pub app_url: String,
+    /// This computer's name, for host reports built in the page (waking a sleeping sandbox locally).
+    pub machine: String,
+    /// This computer's OS (`windows`, `linux`, `macos`), matching the contract's `HostReport.os`.
+    pub os: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -194,6 +223,31 @@ const RENEW_AHEAD_MS: u64 = 24 * 60 * 60 * 1000;
 /// A mint is a `docker exec` of a second or so; past this the container is in trouble.
 const MINT_LIMIT: Duration = Duration::from_secs(30);
 
+/// This computer's name as the OS knows it, for the face's own host reports when waking a sleeping sandbox locally.
+fn machine_name() -> String {
+    #[cfg(windows)]
+    let found = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(windows))]
+    let found = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .or_else(|| std::env::var("HOSTNAME").ok());
+    // Windows keeps its NetBIOS name in capitals; the computer's own screens (and ic's reports) say it as written here.
+    found
+        .map(|name| name.trim().to_lowercase())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "this computer".to_string())
+}
+
+fn machine_os() -> &'static str {
+    if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    }
+}
+
 /// The sessions this run of the app minted, by slug: the face asks again every time the page loads, and a mint per
 /// sandbox per load would be seconds of waiting for nothing. In memory only: the token is the owner's credential.
 static SESSIONS: LazyLock<Mutex<HashMap<String, Minted>>> = LazyLock::new(Mutex::default);
@@ -281,6 +335,8 @@ fn facts(app: &AppHandle) -> Result<MachineFace, String> {
         account,
         sandboxes,
         app_url: state.app_url(),
+        machine: machine_name(),
+        os: machine_os(),
     })
 }
 
@@ -306,6 +362,53 @@ pub async fn machine_face_renew(slug: String) -> CommandResult<Session> {
         .map_err(|error| error.to_string())?
 }
 
+/// Wakes a sandbox asleep on THIS computer, for the face's answer to the editor's own wake (local/machineFace.ts): what
+/// the platform does online, by asking this machine's keeper, which an outage leaves nobody to ask (2026-12-18: every
+/// sleeping sandbox read "Nothing answers at 127.0.0.1:…" in the face, with no way to start it). The same start as
+/// This computer's Start (`sandbox_power`, under its power id, so that pane shows it too), then a session for its owner.
+/// Only a sandbox this machine's list says is asleep here: a stopped copy kept for another computer is never started by
+/// a press in the face.
+#[tauri::command]
+pub async fn machine_face_wake(app: AppHandle, slug: String) -> CommandResult<Session> {
+    if !crate::setup_link::is_slug(&slug) {
+        return Err(format!("not a sandbox name: {slug}"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let rows = crate::scripts::ic_listing(
+            &app,
+            crate::commands::list_script(crate::scripts::Host::current(), crate::commands::VERSION),
+        )?;
+        let row = rows
+            .iter()
+            .find(|row| row["slug"].as_str() == Some(slug.as_str()))
+            .ok_or_else(|| format!("{slug} is not on this computer"))?;
+        if row["running"] != true {
+            if !wakes_here(row) {
+                return Err(format!("{slug} is not asleep on this computer"));
+            }
+            let run = crate::commands::power_script(
+                &slug,
+                "start",
+                crate::scripts::Host::current(),
+                crate::commands::VERSION,
+            )?;
+            crate::commands::run_sandbox_verb(&app, &format!("power:{slug}"), run)?;
+        }
+        // One mint, never a wait for one: a daemon not up to it yet fails this wake, and the editor asks again on its next
+        // failed dial (useSandbox.ts `WAKE_RETRY_MS`), when the sandbox runs and this only mints.
+        SESSIONS.lock().unwrap().remove(&slug);
+        session_for(&slug).map(|(session, _)| session)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Whether a press in the face may start this listed sandbox: its keeper put it to sleep here, and no other computer
+/// keeps it. Pure.
+pub fn wakes_here(row: &Value) -> bool {
+    row["asleep"] == true && row["keptElsewhere"].is_null() && row["parked"] != true
+}
+
 /// Whether the online workspace answers again, for the face's offer to go back to it.
 #[tauri::command]
 pub async fn machine_face_online(app: AppHandle) -> bool {
@@ -316,8 +419,10 @@ pub async fn machine_face_online(app: AppHandle) -> bool {
 /// (`/?sandbox=<platform id>`) while the workspace answers usably, as Open always did, and otherwise the face on it
 /// (`sandbox`, its key there), which needs nothing from the internet: loading the hosted page into an outage only to be
 /// sent on to the offline page, and from there to the face, was two screens and a press in the way of a sandbox that
-/// is running on this very computer. A sandbox the platform never named has no workspace row to open, so it opens in
-/// the face whatever the network does. ASYNC for the reason `workspace_open` is (commands.rs).
+/// is running on this very computer. When the workspace window is already showing the face (the reader already chose
+/// this computer's sandboxes), stay on it immediately without waiting on a network probe. A sandbox the platform never
+/// named has no workspace row to open, so it opens in the face whatever the network does. ASYNC for the reason
+/// `workspace_open` is (commands.rs).
 #[tauri::command]
 pub async fn local_sandbox_open(
     app: AppHandle,
@@ -325,13 +430,17 @@ pub async fn local_sandbox_open(
     path: Option<String>,
     sandbox: String,
 ) {
+    // Devices' Open, the reader's press on one sandbox.
+    let press = crate::windows::present::Press::by(crate::windows::present::Asked::Page);
+    if FACE_BUILT && crate::windows::workspace_is_machine_face(&app) {
+        crate::windows::show_machine_face_from(&app, press, Some(&sandbox), Some(&window));
+        return;
+    }
     let online = match &path {
         Some(_) if FACE_BUILT => answers(&app.state::<AppState>().app_url(), PROBE_LIMIT).await,
         Some(_) => true,
         None => false,
     };
-    // Devices' Open, the reader's press on one sandbox.
-    let press = crate::windows::present::Press::by(crate::windows::present::Asked::Page);
     match path.filter(|_| online) {
         Some(path) => {
             crate::windows::show_workspace_from(&app, press, Some(path.as_str()), &window)
@@ -529,6 +638,11 @@ mod tests {
     /// route opens the face as it is.
     #[test]
     fn the_face_opens_on_the_sandbox_named_by_its_key() {
+        // Its `?sandbox=` rides in the face's route, which the face keeps in the hash, so the editor selects it as it does
+        // any `/?sandbox=` (router/sandboxArrival.ts).
+        fn face_url_for(sandbox: Option<&str>) -> String {
+            face_url_for_path(sandbox_path_for(sandbox).as_deref())
+        }
         assert_eq!(
             face_url_for(Some("cmtu1eqyv0001dawma7zi4n3i")),
             format!("{FACE_URL}#/?sandbox=cmtu1eqyv0001dawma7zi4n3i")
@@ -542,6 +656,27 @@ mod tests {
             assert_eq!(face_url_for(Some(bad)), FACE_URL, "{bad}");
         }
         assert!(is_face_page(&face_url_for(Some("cm1")).parse().unwrap()));
+    }
+
+    #[test]
+    fn the_face_routes_rooted_in_app_paths_and_rejects_protocol_relative_ones() {
+        assert_eq!(
+            face_url_for_path(Some("/?sandbox=cm1&rail=unrolled")),
+            format!("{FACE_URL}#/?sandbox=cm1&rail=unrolled")
+        );
+        assert_eq!(
+            face_url_for_path(Some("/home")),
+            format!("{FACE_URL}#/home")
+        );
+        assert_eq!(face_url_for_path(None), FACE_URL);
+        for bad in ["", "home", "//evil.example", "/\\evil.example", "/a\nb"] {
+            assert_eq!(safe_face_path(Some(bad)), None, "{bad}");
+            assert_eq!(face_url_for_path(Some(bad)), FACE_URL, "{bad}");
+        }
+        assert!(!face_origin().is_empty());
+        assert!(FACE_URL.starts_with(&face_origin()));
+        assert!(!machine_name().is_empty());
+        assert!(matches!(machine_os(), "windows" | "linux" | "macos"));
     }
 
     #[test]

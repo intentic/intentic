@@ -232,6 +232,11 @@ const silent = (input: DiagnosisInput): Diagnosis => {
 
 const unreachable = (input: DiagnosisInput): Diagnosis => {
     if (input.address?.loopback === true) {
+        // A sandbox its machine put to sleep refuses on its loopback for that reason, not for a stuck forward: the desktop
+        // app's face on this computer's sandboxes dials only loopbacks, and read every sleeping one as broken (2026-12-18).
+        if (input.lane === `own` && asleepReport(input.hostReport) !== undefined) {
+            return ownDetached(input);
+        }
         return { kind: `loopback-down`, address: input.address.host };
     }
     return input.evidence?.platform === `down` ? { kind: `platform-down` } : { kind: `unreachable`, host: input.address?.host };

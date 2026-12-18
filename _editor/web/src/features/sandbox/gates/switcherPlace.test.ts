@@ -13,9 +13,15 @@ const refreshed: string[] = [];
 // The account's list as the platform answers the window's ask: at once, unless a test holds it.
 let listing: Promise<SandboxSummary[]> | undefined;
 const user = ref<{ email: string } | null>({ email: `ada@example.com` });
+// The rows the account's list holds once it has answered: none until a test lists some.
+let listed: readonly Pick<SandboxSummary, `id`>[] = [];
 jest.mock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
-        sandboxes: { value: [] },
+        sandboxes: {
+            get value() {
+                return listed;
+            },
+        },
         refresh: () => {
             refreshed.push(`list`);
             return listing ?? Promise.resolve([]);
@@ -54,6 +60,7 @@ const host: LocalHost = {
 };
 
 const { openWorkspacePath, recordedUntilListed, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
+const { readLocalRoster } = await import("./localRoster");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { useRemovalDoor } = await import("./removal/useRemovalDoor");
 const { localRailUnrolled } = await import("../../../models/home/masterRail");
@@ -95,6 +102,7 @@ beforeEach(() => {
     refuse = undefined;
     held = [];
     rosterIds = [];
+    listed = [];
     listing = undefined;
     user.value = { email: `ada@example.com` };
     window.__INTENTIC_LOCAL_HOST__ = host;
@@ -164,7 +172,7 @@ describe(`in a local window`, () => {
     });
 
     // The window boots on its folder alone, so the list answers before the account's sandboxes are in it: the rail draws
-    // the app's record until the window's own ask for them comes back, and the list from then, an empty one included.
+    // the app's record until the window's own ask for them comes back, and the list from then.
     it(`draws the app's record of the sandboxes until the account's own list is in`, async () => {
         rosterIds = [`b`, `a`];
         let answer: (() => void) | undefined;
@@ -172,9 +180,25 @@ describe(`in a local window`, () => {
         const rail = mount(() => useFolderPlace());
         await new Promise((resolve) => setTimeout(resolve, 0));
         const before = recordedUntilListed()?.map((entry) => entry.id);
+        listed = [{ id: `local-f1` }, { id: `a` }];
         answer?.();
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect({ before, after: recordedUntilListed() }).toEqual({ before: [`b`, `a`], after: undefined });
+        rail.unmount();
+    });
+
+    // The platform out of reach, the list answers the folder and the last list this window kept, which is nothing where no
+    // window kept one: the record stays drawn rather than every sandbox going from the rail (2026-12-18, rog in the z440
+    // outage). Nothing recorded draws the list, the folder alone.
+    it(`keeps drawing the record while the list holds none of the account's sandboxes`, async () => {
+        rosterIds = [`b`];
+        listed = [{ id: `local-f1` }];
+        const rail = mount(() => useFolderPlace());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(recordedUntilListed()?.map((entry) => entry.id)).toEqual([`b`]);
+        rosterIds = [];
+        await readLocalRoster();
+        expect(recordedUntilListed()).toBeUndefined();
         rail.unmount();
     });
 

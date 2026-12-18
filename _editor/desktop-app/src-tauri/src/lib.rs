@@ -175,6 +175,7 @@ pub fn run() {
             commands::desktop_info,
             machine_face::machine_face,
             machine_face::machine_face_renew,
+            machine_face::machine_face_wake,
             machine_face::machine_face_online,
             commands::docker_ready,
             commands::docker_listening,

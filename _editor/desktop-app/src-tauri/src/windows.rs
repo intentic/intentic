@@ -284,26 +284,76 @@ pub fn show_workspace(app: &AppHandle, press: Press) {
     show_workspace_at(app, press, None);
 }
 
+/// Whether the workspace webview is currently showing the app's offline copy of the editor on this computer's sandboxes
+/// (machine_face.rs).
+pub fn workspace_is_machine_face(app: &AppHandle) -> bool {
+    crate::frame::face(app, WORKSPACE)
+        .and_then(|face| face.url().ok())
+        .is_some_and(|url| crate::machine_face::is_face_page(&url))
+}
+
+/// Whether the workspace webview is absent or currently sitting on the app's offline page: no live hosted workspace to
+/// disturb, so a local window's press on a sandbox can fall back to the machine face when the platform does not answer.
+pub fn workspace_is_offline_or_absent(app: &AppHandle) -> bool {
+    match crate::frame::face(app, WORKSPACE) {
+        None => true,
+        Some(face) => face
+            .url()
+            .ok()
+            .is_some_and(|url| crate::offline::is_offline_page(&url)),
+    }
+}
+
 /// The face (machine_face.rs), the app's own copy of the editor on this computer's sandboxes, in the workspace's place,
 /// on `sandbox` when it names one by its key there: what the offline page's "Use this computer's sandboxes" does, asked
 /// for by the hosted page itself (`intentic://machine-face`) or by Devices' Open while the workspace does not answer
-/// (`local_sandbox_open`). A workspace face already in the frame is sent there; none yet is built there, so the hosted
-/// page is never loaded only to fail. Opened from a folder window, the face takes its place as the workspace would
-/// ([`show_workspace_from`]). It is the workspace face that is in use, so the next launch opens the workspace, which
-/// comes back to the face by itself while the platform is still out of reach (offline.rs).
+/// (`local_sandbox_open`).
 pub fn show_machine_face_from(
     app: &AppHandle,
     press: Press,
     sandbox: Option<&str>,
     asked_in: Option<&Webview>,
 ) {
-    let Ok(url) = crate::machine_face::face_url_for(sandbox).parse::<Url>() else {
+    let path = crate::machine_face::sandbox_path_for(sandbox);
+    show_machine_face_at(app, press, path.as_deref(), asked_in);
+}
+
+/// The face (machine_face.rs) in the workspace's place, routed to an in-app `path` (such as `/?sandbox=<key>` or
+/// `/?sandbox=<key>&rail=unrolled`) when given. A workspace face ALREADY showing the face is told where to go in place
+/// (`open_in_place`, which calls `window.__INTENTIC_OPEN__` -> `openInPage` -> `openNamedSandbox`) rather than through
+/// `face.navigate(url)`: on the same document, `face.navigate("http://tauri.localhost/files/sandbox#/?sandbox=...")` is
+/// a hash-only change inside Vue Router's already-entered `/` shell, so the shell's `beforeEnter` guard never re-ran and
+/// every Open click stayed stuck on the previous sandbox (2026-12-18). A workspace face showing another page (hosted or
+/// offline) is navigated to the face URL, and none yet is built there directly.
+pub fn show_machine_face_at(
+    app: &AppHandle,
+    press: Press,
+    path: Option<&str>,
+    asked_in: Option<&Webview>,
+) {
+    let safe_path = crate::machine_face::safe_face_path(path);
+    let target = crate::machine_face::face_url_for_path(safe_path);
+    let Ok(url) = target.parse::<Url>() else {
         return;
     };
     let replaced = asked_in
         .filter(|window| is_folder_window(window.label()))
         .map(|window| window.window());
+    WARM.lock().unwrap().clear();
     match crate::frame::face(app, WORKSPACE) {
+        Some(face)
+            if face
+                .url()
+                .is_ok_and(|current| crate::machine_face::is_face_page(&current)) =>
+        {
+            if let Some(path) = safe_path {
+                let origin = crate::machine_face::face_origin();
+                if let Err(error) = face.eval(open_in_place(&origin, path, &target)) {
+                    eprintln!("the sandbox face could not be told where to go ({error}); loading {target}");
+                    let _ = face.navigate(url);
+                }
+            }
+        }
         Some(face) => {
             if let Err(error) = face.navigate(url) {
                 eprintln!("the workspace could not be sent to this computer's sandboxes ({error})");
@@ -311,7 +361,6 @@ pub fn show_machine_face_from(
             }
         }
         None => {
-            WARM.lock().unwrap().clear();
             if build_workspace(app, url).is_none() {
                 return;
             }

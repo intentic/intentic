@@ -153,9 +153,10 @@ export const announceDesktopMode = (scheme: `light` | `dark`, look?: `system` | 
 let rosterSent: string | undefined;
 
 /** Tells the app the account, its sandboxes and the one Intentic OS's dock holds, when any changed since it was last told;
- *  nothing after a sign-out. The docked one only to an app that takes it (`osDock`). */
+ *  nothing after a sign-out. The docked one only to an app that takes it (`osDock`). Never from the face on this
+ *  computer's sandboxes (local.ts `sandboxFace`), whose list is this computer's, not the account's (2026-12-18). */
 export const announceDesktopRoster = (entries: readonly DesktopRosterEntry[], account?: DesktopRosterAccount, docked?: string): void => {
-    if (desktopVersion() === undefined) {
+    if (desktopVersion() === undefined || window.__INTENTIC_SANDBOX_FACE__ === true) {
         return;
     }
     const link = desktopRosterLink(entries, account, desktopApp()?.osDock === true ? docked : undefined);

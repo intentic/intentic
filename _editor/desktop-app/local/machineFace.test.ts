@@ -46,6 +46,8 @@ const FACE: MachineFace = {
         sandbox(`dev`, { localPort: null }),
     ],
     appUrl: `https://app.intentic.dev`,
+    machine: `ada-pc`,
+    os: `windows`,
 };
 
 // The contract's own reader of a procedure's answer, the schema the platform's server holds its answers to.
@@ -94,8 +96,21 @@ describe(`the rows the editor lists`, () => {
             providedAddress: false,
             localHostname: null,
             hosted: null,
+            sleep: null,
+            hostReport: null,
         };
-        expect(parsed.sandboxes).toEqual([lab, { ...lab, id: `machine-ceec11462653`, name: `nap`, image: null, daemonUrl: `http://127.0.0.1:29000` }]);
+        // Asleep here: the platform's own words for a sandbox asleep on its machine, that machine being this one, so the
+        // editor waits for it to wake rather than blaming the loopback.
+        const nap: SandboxSummary = {
+            ...lab,
+            id: `machine-ceec11462653`,
+            name: `nap`,
+            image: null,
+            daemonUrl: `http://127.0.0.1:29000`,
+            sleep: { heardAt: NOW.toISOString(), wakeable: true },
+            hostReport: { source: `app`, machine: `ada-pc`, os: `windows`, stage: `done`, checks: [], asleep: true, at: NOW.toISOString() },
+        };
+        expect(parsed.sandboxes).toEqual([lab, nap]);
         expect(rowsOf(FACE, NOW).map((row) => row.id)).toEqual([`cm1lab`, `machine-ceec11462653`]);
     });
 });
@@ -134,6 +149,54 @@ describe(`what needs the platform`, () => {
         expect(outputSchemaOf(apiContract.sandbox.list).parse(await list.json()).sandboxes).toHaveLength(2);
         await fetch(`http://127.0.0.1:30238/agents`);
         expect(seen).toEqual([`http://127.0.0.1:30238/agents`]);
+    });
+});
+
+describe(`the editor's wake`, () => {
+    const wakeAsked = async (sandboxId: string, wake: (asleep: MachineSandbox) => Promise<void>): Promise<{ status: number; body: unknown }> => {
+        stubGlobal(`window`, { location: { href: `tauri://localhost/files/sandbox` } });
+        stubGlobal(`fetch`, (): Promise<Response> => Promise.reject(new Error(`nothing leaves the page`)));
+        installMachinePlatform(() => FACE, LOCAL_PLATFORM_ORIGIN, wake);
+        const response = await fetch(`${LOCAL_PLATFORM_ORIGIN}/rpc/sandbox/wake`, {
+            method: `POST`,
+            headers: { "content-type": `application/json` },
+            body: JSON.stringify({ sandboxId }),
+        });
+        return { status: response.status, body: await response.json() };
+    };
+
+    it(`starts a sandbox asleep on this computer, as the platform would have asked its keeper to`, async () => {
+        const woken: string[] = [];
+        const answered = await wakeAsked(`machine-ceec11462653`, (asleep) => {
+            woken.push(asleep.slug);
+            return Promise.resolve();
+        });
+        expect(answered).toEqual({ status: 200, body: { ok: true } });
+        expect(outputSchemaOf(apiContract.sandbox.wake).parse(answered.body)).toEqual({ ok: true });
+        expect(woken).toEqual([`nap`]);
+    });
+
+    it(`starts nothing that is not asleep here, and says why a start failed in the app's own words`, async () => {
+        const woken: string[] = [];
+        const wake = (asleep: MachineSandbox): Promise<void> => {
+            woken.push(asleep.slug);
+            return Promise.resolve();
+        };
+        expect(await wakeAsked(`cm1lab`, wake)).toEqual({ status: 503, body: { message: NEEDS_INTERNET } });
+        expect(await wakeAsked(`cm1elsewhere`, wake)).toEqual({ status: 503, body: { message: NEEDS_INTERNET } });
+        expect(woken).toEqual([]);
+        expect(await wakeAsked(`machine-ceec11462653`, () => Promise.reject(new Error(`Docker is not running`)))).toEqual({
+            status: 500,
+            body: { message: `Docker is not running` },
+        });
+    });
+
+    it(`is the platform's to answer where the app gave the page no way to start one`, async () => {
+        stubGlobal(`window`, { location: { href: `tauri://localhost/files/sandbox` } });
+        stubGlobal(`fetch`, (): Promise<Response> => Promise.reject(new Error(`nothing leaves the page`)));
+        installMachinePlatform(() => FACE, LOCAL_PLATFORM_ORIGIN);
+        const response = await fetch(`${LOCAL_PLATFORM_ORIGIN}/rpc/sandbox/wake`, { method: `POST`, body: JSON.stringify({ sandboxId: `machine-ceec11462653` }) });
+        expect(response.status).toBe(503);
     });
 });
 

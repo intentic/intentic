@@ -74,6 +74,7 @@ mod tests {
             "show_workspace_from(",
             "show_last_face(",
             "show_machine_face_from(",
+            "show_machine_face_at(",
             "raise_window(",
             "open_home_later(",
             "frame::show(",

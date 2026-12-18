@@ -2,7 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, onMounted, type Ref, ref } from "vue";
 import { type Router, useRouter } from "vue-router";
-import { localFace } from "../../../app/environments/local";
+import { isLocalFolderRow, localFace } from "../../../app/environments/local";
 import { type LocalSandbox, localHost } from "../../../app/environments/localHost";
 import { heldLocalRoster, readLocalRoster, resetLocalRoster } from "./localRoster";
 import { useAccount } from "../../../client/auth/useAccount";
@@ -96,8 +96,16 @@ const busy = ref<string | undefined>(undefined);
  */
 export const recordedUntilListed = (): readonly LocalSandbox[] | undefined => {
     const recorded = heldLocalRoster.value?.sandboxes ?? [];
-    return accountListed.value || recorded.length === 0 ? undefined : recorded;
+    return (accountListed.value && listsTheAccount()) || recorded.length === 0 ? undefined : recorded;
 };
+
+/* A LIST WITH NONE OF THE ACCOUNT'S SANDBOXES IS NO WORD while the app's record holds some (2026-12-18). With the
+ * platform out of reach the list answers the folder and the last list this window kept (the app's local/platform.ts
+ * `accountList`), which is nothing where no window kept one: during the z440 outage every sandbox went from This
+ * computer's rail on rog, roster.json holding all eight, and nothing was left to press. The record is the account's (a
+ * sign-out or an account switch empties it, the app's account.rs `account_switched`) and the workspace rewrites it on
+ * every listing, so a record outliving the account's last sandbox lasts until the workspace next lists. */
+const listsTheAccount = (): boolean => useSandbox().sandboxes.value.some((row) => !isLocalFolderRow(row.id));
 // allow(module-state): when the account's sandboxes were last asked for, so parts mounting together ask once
 let askedAt = Number.NEGATIVE_INFINITY;
 const ASK_AGAIN_MS = 2_000;

@@ -1,4 +1,7 @@
-import type { apiContract, SandboxSummary, User } from "@intentic/api-contract";
+import type { apiContract, HostReport, SandboxSummary, User } from "@intentic/api-contract";
+import { errorMessage } from "@intentic/base/errors";
+import { isRecord } from "@intentic/base/escape";
+import { parseJsonOr } from "@intentic/base/json";
 import type { LocalSession, OutputOf } from "./platform";
 
 // THE SANDBOX FACE (2026-10-16): the whole editor, from the app's own bundle, on THIS MACHINE's sandboxes, for when the
@@ -19,6 +22,10 @@ export interface MachineFace {
     readonly sandboxes: readonly MachineSandbox[];
     // The online editor's address, to go back to when it answers again.
     readonly appUrl: string;
+    // This computer as a host report names it (machine_face.rs `machine_name`, `machine_os`): the machine a sleeping
+    // sandbox's row says it sleeps on.
+    readonly machine: string;
+    readonly os: HostReport[`os`];
 }
 
 export interface MachineSandbox {
@@ -49,11 +56,26 @@ export const sandboxKeyOf = (sandbox: Pick<MachineSandbox, "platformId" | "sandb
 // The sandboxes a page can open: each one with a loopback port to dial. Without one there is nowhere to send a call.
 const reachable = (face: MachineFace): readonly MachineSandbox[] => face.sandboxes.filter((sandbox) => sandbox.localPort !== null);
 
+// What the platform's row says of a sandbox asleep on its own machine, said here from this machine's own list: asleep,
+// and wakeable, since this very computer is up and starts it (`/rpc/sandbox/wake` below). Without it the editor took a
+// sleeping sandbox for a broken one, and its loopback refusing for "Nothing answers at 127.0.0.1:…, the port forwarding
+// may be stuck" (2026-12-18), with no wake to ask for.
+const sleepOf = (face: MachineFace, sandbox: MachineSandbox, now: Date): Pick<SandboxSummary, `sleep` | `hostReport`> => {
+    if (!sandbox.asleep) {
+        return { sleep: null, hostReport: null };
+    }
+    const at = now.toISOString();
+    return {
+        sleep: { heardAt: at, wakeable: true },
+        hostReport: { source: `app`, machine: face.machine, os: face.os, stage: `done`, checks: [], asleep: true, at },
+    };
+};
+
 // A sandbox as the platform's list row would describe it, pointed at its loopback port, under the name and logo its
 // owner gave it, so an outage does not turn their sandboxes into hex. No connect token: the editor dials the row's
 // address as is (endpoint.ts), and the session seeded for it is what opens it. A last-seen time only for one running
 // now, since an epoch one reads as a setup still to finish (router/setupGate.ts).
-const rowOf = (sandbox: MachineSandbox, now: Date): SandboxSummary => ({
+const rowOf = (face: MachineFace, sandbox: MachineSandbox, now: Date): SandboxSummary => ({
     id: sandboxKeyOf(sandbox),
     name: sandbox.name,
     image: sandbox.image,
@@ -70,9 +92,10 @@ const rowOf = (sandbox: MachineSandbox, now: Date): SandboxSummary => ({
     providedAddress: false,
     localHostname: null,
     hosted: null,
+    ...sleepOf(face, sandbox, now),
 });
 
-export const rowsOf = (face: MachineFace, now: Date): readonly SandboxSummary[] => reachable(face).map((sandbox) => rowOf(sandbox, now));
+export const rowsOf = (face: MachineFace, now: Date): readonly SandboxSummary[] => reachable(face).map((sandbox) => rowOf(face, sandbox, now));
 
 // Who the page runs as: the account the workspace last named, else the owner a session was minted for, else a
 // placeholder, since the editor needs somebody and a session is only whole with an address in it.
@@ -112,14 +135,44 @@ export const machinePlatformAnswer = (face: MachineFace, url: URL, now: Date = n
     }
 };
 
-// Routes the page's platform calls (to `platformOrigin`) to the answers above; every other request goes where it was
-// going, the loopback daemons' included.
-export const installMachinePlatform = (face: () => MachineFace, platformOrigin: string): void => {
+// Wakes one sandbox asleep on this computer (machine_face.rs `machine_face_wake`), handing its owner's fresh session to
+// the editor; rejects with the app's own sentence when it could not.
+export type WakeHere = (sandbox: MachineSandbox) => Promise<void>;
+
+const WAKE_PATH = `/rpc/sandbox/wake`;
+
+// The editor's own wake, asked of the platform for the sandbox it has open when a dial fails (client/sandbox/
+// useSandbox.ts `requestWake`): online, the platform tells the keeper on the sandbox's machine; here, this machine is that
+// machine, so the app starts it. Only a sandbox this computer lists as asleep: anything else is not this face's to start.
+const wakeAnswer = async (face: MachineFace, request: Request, wake: WakeHere): Promise<Response> => {
+    const input = parseJsonOr(await request.text(), undefined);
+    const sandboxId = isRecord(input) ? input[`sandboxId`] : undefined;
+    const sandbox = reachable(face).find((candidate) => sandboxKeyOf(candidate) === sandboxId);
+    if (sandbox === undefined || !sandbox.asleep) {
+        return json({ message: NEEDS_INTERNET }, 503);
+    }
+    try {
+        await wake(sandbox);
+        return json<OutputOf<typeof apiContract.sandbox.wake>>({ ok: true });
+    } catch (error) {
+        return json({ message: errorMessage(error) }, 500);
+    }
+};
+
+// Routes the page's platform calls (to `platformOrigin`) to the answers above, a wake to `wake` where the app is there to
+// start one; every other request goes where it was going, the loopback daemons' included.
+export const installMachinePlatform = (face: () => MachineFace, platformOrigin: string, wake?: WakeHere): void => {
     const original = globalThis.fetch;
     const passThrough = original.bind(globalThis);
     const routed = (...[input, init]: Parameters<typeof fetch>): Promise<Response> => {
         const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
-        return url.origin === platformOrigin ? Promise.resolve(machinePlatformAnswer(face(), url)) : passThrough(input, init);
+        if (url.origin !== platformOrigin) {
+            return passThrough(input, init);
+        }
+        if (url.pathname === WAKE_PATH && wake !== undefined) {
+            return wakeAnswer(face(), new Request(input, init), wake);
+        }
+        return Promise.resolve(machinePlatformAnswer(face(), url));
     };
     // Whatever the runtime hangs on its fetch (bun's `preconnect`, where the tests run) stays on the one replacing it.
     globalThis.fetch = Object.assign(routed, original);
