@@ -8,7 +8,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { bindingWindow, legacyUsage, type ModelRef, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
-import { at, drop, type JsonObject, pinDefault, transform } from "../store/evolution/conversions.js";
+import { at, type JsonObject, pinDefault, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { jsonFile } from "../store/json-file.js";
 import { continueReading } from "./drift/continuity.js";
@@ -21,22 +21,29 @@ const StoredUsageSchema = z.record(z.string(), AccountUsageSchema);
 
 // (2026-12-17) A reading was one flat list of pools keyed by each endpoint's own word until allowance groups; one
 // written then is placed in groups the way today's readers place the same answer (legacyUsage), so the first reading
-// after the upgrade matches its windows by id.
+// after the upgrade matches its windows by id. One that already has groups only loses the flat list. A single step
+// rather than this and a `drop("windows")`: the shape checks (write-state-shapes.ts) read a drop after a transform as
+// Omit over its output's index signature, which loses the groups and the stamp the transform declares.
 interface FlatReading extends JsonObject {
     readonly windows: readonly JsonObject[];
 }
 const flatPoolsIntoGroups = transform(
     "places a flat list of pools in allowance groups",
-    (record): record is FlatReading => Array.isArray(record["windows"]) && !Object.hasOwn(record, "groups"),
-    (record): JsonObject => {
+    (record): record is FlatReading => Array.isArray(record["windows"]),
+    (record): JsonObject & Pick<AccountUsage, "measuredAt" | "groups"> => {
         const { windows, ...facts } = record;
+        const measuredAt = z.number().safeParse(facts["measuredAt"]).data ?? 0;
+        // Groups already there are the reading's own; the flat list beside them is only dropped.
+        const kept = AccountUsageSchema.shape.groups.safeParse(facts["groups"]).data;
+        if (kept !== undefined) {
+            return { ...facts, measuredAt, groups: kept };
+        }
         // A pool that does not read as one is left out, never the reading.
         const pools = windows.flatMap((window): LegacyUsageWindow[] => {
             const pool = LegacyUsageWindowSchema.safeParse(window).data;
             return pool === undefined ? [] : [pool];
         });
-        const measuredAt = z.number().safeParse(facts["measuredAt"]).data ?? 0;
-        return { ...facts, groups: legacyUsage({ windows: pools, measuredAt }).groups };
+        return { ...facts, measuredAt, groups: legacyUsage({ windows: pools, measuredAt }).groups };
     },
 );
 
@@ -47,7 +54,7 @@ export const accountUsageDocument = defineDocument({
     schema: AccountUsageSchema,
     granularity: "record",
     // A window measured before gates existed applied to every model.
-    history: [at("windows.*", pinDefault("gates", "all")), flatPoolsIntoGroups, drop("windows")],
+    history: [at("windows.*", pinDefault("gates", "all")), flatPoolsIntoGroups],
 });
 
 // The store keys a routed account by `${provider}:${file}` and a native one by its id; over the wire and on a refusal an
