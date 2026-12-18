@@ -1,6 +1,6 @@
 // The words and the sample sandbox of the home page's access band (`AccessMapFigure.astro`): the public redraw of the
-// app's Sandbox ▸ Map (`_editor/web/src/features/sandbox/map/`). Who gets in on the left, the box with its areas,
-// roles and secrets in the middle, and everything it reaches on the right.
+// app's Sandbox ▸ Map (`_editor/web/src/features/sandbox/map/`). Who gets in, the box with its areas, roles and
+// secrets, and everything it reaches.
 //
 // The sample is invented, but every line of it follows the rules the daemon enforces and the app's map draws
 // (`reachModel.ts`): a writer edits only inside the areas they hold, a person's agents carry only the keys their grant
@@ -91,9 +91,12 @@ export interface AccessMapScene {
     cta: { label: string; href: string };
     /** Under the figure: that the sandbox is a sample, and where the reader's own is drawn. */
     footnote: string;
-    /** The sandbox's name on the drawing. */
+    /** The sandbox's name on the drawing, and what it is. */
     sandbox: string;
+    box: string;
     columns: { in: string; out: string };
+    /** The box's three shelves, as the app's map heads them. */
+    shelves: { workspace: string; roles: string; secrets: string };
     clusters: Readonly<Record<AccessClusterKey, string>>;
     areas: readonly AccessArea[];
     roles: readonly AccessRole[];
@@ -101,14 +104,16 @@ export interface AccessMapScene {
     secrets: { label: string; called: string; names: readonly string[]; note: string };
     groups: readonly AccessGroup[];
     principals: readonly AccessPrincipal[];
-    /** What the caption says before anything is pointed at. */
-    intro: { title: string; body: string };
+    /** The way in lit before the reader points at anything: the drawing reads as an answer, not a blank. */
+    start: string;
+    /** How to work the drawing, beside its legend. */
+    hint: string;
     /** The caption's words for a thing pointed at: who reaches it, sorted by how. */
     reachedBy: { title: string; nobody: string; how: Readonly<Record<AccessHow, string>>; role: string };
-    /** The small word a lit room or chip wears, by how it is reached. */
-    tags: Readonly<Record<AccessHow, string>>;
-    legend: { direct: string; through: string };
-    tour: { pause: string; play: string };
+    /** The lines' two styles and the two marks a lit card wears. */
+    legend: { direct: string; through: string; edits: string; sees: string };
+    /** The control that lets go of a kept focus. */
+    unpin: string;
     /** Spoken equivalent of the whole figure, for a reader who never sees it. */
     label: string;
 }
@@ -141,7 +146,9 @@ export const accessMapScene: AccessMapScene = {
     cta: { label: "How access works", href: "/docs/access/" },
     footnote: "The sandbox above is a sample. The app draws the same map of your own sandbox, under Sandbox ▸ Map.",
     sandbox: "acme-shop",
+    box: "This sandbox",
     columns: { in: "Who gets in", out: "What it reaches" },
+    shelves: { workspace: "Workspace", roles: "Roles", secrets: "Secrets" },
     clusters: { people: "People", programs: "Control tokens", sandboxes: "Linked sandboxes" },
     areas: [
         { id: "area:support", name: "Support desk", folders: ["support/", "docs/help/"] },
@@ -312,10 +319,8 @@ export const accessMapScene: AccessMapScene = {
             },
         },
     ],
-    intro: {
-        title: "Point at anyone to light what they reach.",
-        body: "Point at anything to see who reaches it. Click to keep it lit.",
-    },
+    start: "kai",
+    hint: "Point at anyone or anything to light its reach. Click to keep it lit.",
     reachedBy: {
         title: "Who reaches {name}",
         nobody: "Nothing that gets in reaches it.",
@@ -323,8 +328,7 @@ export const accessMapScene: AccessMapScene = {
         // A role is worn rather than used: its caption names who may work as it.
         role: "Works as {name}",
     },
-    tags: { edit: "edits", see: "reads", use: "uses", through: "as a role" },
-    legend: { direct: "Acts directly", through: "Only through a role" },
-    tour: { pause: "Pause the tour", play: "Play the tour" },
-    label: "A map of one sandbox, acme-shop. On the left, who gets in: you, Ada, Kai, two control tokens and a linked sandbox. In the middle, the sandbox: its areas Support desk, Storefront and the rest of the workspace, the roles Maya and Owen homed in them, and its secrets. On the right, what it reaches: services, accounts, machines, another sandbox, what it publishes and the models it runs on. Each way in reaches only part of it.",
+    legend: { direct: "Acts directly", through: "Only through a role", edits: "Edits by hand", sees: "Only reads" },
+    unpin: "Unpin",
+    label: "A map of one sandbox, acme-shop. Who gets in: you, Ada, Kai, two control tokens and a linked sandbox. What the sandbox holds: the areas Support desk, Storefront and the rest of the workspace, the roles Maya and Owen homed in them, and its secrets. What it reaches: services, accounts, machines, another sandbox, what it publishes and the models it runs on. Each way in reaches only part of it.",
 };

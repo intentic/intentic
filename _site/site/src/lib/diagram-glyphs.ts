@@ -3,8 +3,11 @@ import { ICONS, type IconName } from "@intentic/ui/icons";
 import type { Glyph } from "@intentic/ui/glyph";
 import type { GlyphName } from "./navIcons";
 
+/** The access map's subjects, named as the app's map names them (`mapWords.ts` GROUP_ICONS, MapNodeButton's marks). */
+export type MapGlyphName = "key" | "link" | "folder" | "pencil" | "eye" | "bolt" | "globe" | "desktop" | "wifi" | "sparkles" | "times";
+
 /** Diagram content names a subject; the editor owns its drawing. Provider artwork stays outside this map. */
-export type DiagramGlyphName = GlyphName | AutomateTrigger["icon"] | "skip";
+export type DiagramGlyphName = GlyphName | AutomateTrigger["icon"] | "skip" | MapGlyphName;
 
 const DIAGRAM_ICONS = {
     agents: "robot",
@@ -35,6 +38,17 @@ const DIAGRAM_ICONS = {
     message: "comments",
     schedule: "automations",
     skip: "minus",
+    key: "key",
+    link: "link",
+    folder: "folder",
+    pencil: "pencil",
+    eye: "eye",
+    bolt: "bolt",
+    globe: "globe",
+    desktop: "desktop",
+    wifi: "wifi",
+    sparkles: "sparkles",
+    times: "times",
 } as const satisfies Record<DiagramGlyphName, IconName>;
 
 export const diagramGlyph = (name: DiagramGlyphName): Glyph => ICONS[DIAGRAM_ICONS[name]];

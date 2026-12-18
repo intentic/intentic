@@ -1,5 +1,5 @@
 import { accessMapScene as scene } from "@intentic/site-content/access-map";
-import { accessLightings, listed, nodeIdsOf, reachedBy } from "./access-lighting";
+import { accessLightings, listed, nodeIdsOf, nodeLit, principalLit, reachedBy } from "./access-lighting";
 
 const lights = accessLightings(scene);
 const principal = (id: string) => scene.principals.find((entry) => entry.id === id);
@@ -12,22 +12,26 @@ describe("a way in's lighting", () => {
         expect(ada?.nodes["role:maya"]).toBe("use");
         expect(ada?.nodes["cap:stripe"]).toBeUndefined();
         expect(ada?.nodes.secrets).toBeUndefined();
-        expect(ada?.tags["area:support"]).toBe("edits");
+        expect(nodeLit(ada, "area:support")).toBe("edit");
+        expect(nodeLit(ada, "area:storefront")).toBe("off");
         expect(ada?.counts.services).toBe("2 of 5");
         expect(ada?.wires).toMatchObject({ "p:ada": "on", "c:people": "on", "g:services": "on" });
         expect(ada?.wires["g:machines"]).toBeUndefined();
     });
 
-    it("names the role on a room a guest reaches only through it, and dashes the groups it reaches that way", () => {
+    it("marks the room a guest reaches only through a role, and dashes the groups it reaches that way", () => {
         const kai = lights.get("who:kai");
-        expect(kai?.tags["area:support"]).toBe("as Maya");
+        expect(nodeLit(kai, "area:support")).toBe("through");
+        expect(nodeLit(kai, "role:maya")).toBe("use");
+        expect(principalLit(kai, "kai")).toBe("on");
+        expect(principalLit(kai, "ada")).toBe("off");
         expect(kai?.wires["g:services"]).toBe("through");
     });
 
     it("leaves everything outside dark for a token that only reads", () => {
         const board = lights.get("who:status-board");
         expect(Object.keys(board?.wires ?? {}).filter((key) => key.startsWith("g:"))).toEqual([]);
-        expect(board?.tags.rest).toBe("reads");
+        expect(nodeLit(board, "rest")).toBe("see");
     });
 });
 
@@ -43,6 +47,13 @@ describe("a thing's lighting", () => {
             "g:services": "on",
         });
         expect(stripe?.nodes).toMatchObject({ "cap:stripe": "focus", "role:maya": "tie" });
+        // The rows on the left say the same as the lines: direct, only as a role, or not at all.
+        expect(["you", "kai", "ada"].map((id) => principalLit(stripe, id))).toEqual(["on", "through", "off"]);
+    });
+
+    it("leaves every card unmarked with nothing in focus", () => {
+        expect(principalLit(undefined, "you")).toBe("");
+        expect(nodeLit(undefined, "secrets")).toBe("");
     });
 
     it("ties an area to the roles homed in it", () => {
@@ -80,6 +91,10 @@ describe("the sample keeps the daemon's rules", () => {
     it("reaches nothing outside the box for a way in that runs no turn", () => {
         const reader = principal("status-board");
         expect(nodeIdsOf(scene).filter((id) => reader?.reach[id] !== undefined && reader.reach[id] !== "see")).toEqual([]);
+    });
+
+    it("rests on a way in the drawing stands", () => {
+        expect(lights.has(`who:${scene.start}`)).toBe(true);
     });
 
     it("homes every role in an area on the drawing", () => {

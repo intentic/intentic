@@ -4,30 +4,50 @@ import type {
     AccessHow,
     AccessMapScene,
     AccessNodeId,
-    AccessRoleId,
     AccessPrincipal,
 } from "@intentic/site-content/access-map";
 
 // THE ACCESS MAP'S LIGHTINGS, worked out at build: for each way in, everything it reaches and how; for each thing, who
-// reaches it and what it is tied to. `AccessMapFigure.astro` embeds the result, and its script only switches which one
-// shows, so the figure's lighting can be read and tested here rather than in a browser.
+// reaches it and what it is tied to. `AccessMapFigure.astro` renders the resting one into its HTML and embeds the rest,
+// and its script only switches which one shows, so the figure's lighting can be read and tested here rather than in a
+// browser.
 
 /** What a lit thing wears: how it is reached, the thing pointed at itself, or a tie to it (a role's home, its connections). */
 export type Lit = AccessHow | "focus" | "tie";
 /** A lit wire: solid where the reach is direct, dashed where it is only as a role. */
 export type Wire = "on" | "through";
-/** `p:<principal>` a way in's line to the wall, `c:<cluster>` its gate, `g:<group>` a port and the line out to a group. */
+/** `p:<principal>` a way in's line to the box, `c:<cluster>` its door, `g:<group>` a port and the line out to a group. */
 export type WireKey = `p:${string}` | `c:${AccessClusterKey}` | `g:${AccessGroupKey}`;
 
 export interface Lighting {
     readonly principals: readonly string[];
     readonly nodes: Partial<Record<AccessNodeId, Lit>>;
-    /** The small word a lit room or the vault wears: "edits", "reads", "as Maya". */
-    readonly tags: Partial<Record<AccessNodeId, string>>;
     readonly wires: Partial<Record<WireKey, Wire>>;
     /** "2 of 5" beside a group's name, under a way in. */
     readonly counts: Partial<Record<AccessGroupKey, string>>;
 }
+
+/** A lighting as the figure's script reads it back from JSON: looked up by the ids the markup carries. */
+export interface ShownLighting {
+    readonly principals: readonly string[];
+    readonly nodes: Readonly<Record<string, string | undefined>>;
+    readonly wires: Readonly<Record<string, string | undefined>>;
+    readonly counts: Readonly<Record<string, string | undefined>>;
+}
+
+/** What a card wears under a lighting: nothing with none, `off` where it stays dark, else how it is lit. The same
+ *  words at build and in the browser, so the resting drawing needs no script. */
+export const principalLit = (light: ShownLighting | undefined, id: string): string => {
+    if (light === undefined) {
+        return "";
+    }
+    if (!light.principals.includes(id)) {
+        return "off";
+    }
+    return light.wires[`p:${id}`] === "through" ? "through" : "on";
+};
+
+export const nodeLit = (light: ShownLighting | undefined, id: string): string => (light === undefined ? "" : (light.nodes[id] ?? "off"));
 
 /** A caption's rows for one thing: who reaches it, grouped by how, strongest first. */
 export interface ReachedByRow {
@@ -52,13 +72,6 @@ export const accessLightings = (scene: AccessMapScene): Map<string, Lighting> =>
     const nodeIds = nodeIdsOf(scene);
     const areaIds = new Set<AccessNodeId>(scene.areas.map((area) => area.id));
     const outwardIds = new Set<AccessNodeId>(scene.groups.flatMap((group) => group.items.map((item) => item.id)));
-    const roleName = (id: AccessRoleId | undefined): string | undefined => scene.roles.find((role) => role.id === id)?.name;
-
-    // Tagged where the drawing has room for a word: the rooms and the vault.
-    const tagFor = (how: AccessHow, actsAs: AccessRoleId | undefined): string => {
-        const role = how === "through" ? roleName(actsAs) : undefined;
-        return role === undefined ? scene.tags[how] : `as ${role}`;
-    };
 
     // The lines out of the east wall: one per group something lit stands in, dashed when all of it is reached only as a
     // role (or, `only`, as the caller says).
@@ -88,20 +101,12 @@ export const accessLightings = (scene: AccessMapScene): Map<string, Lighting> =>
     // A way in: everything its grant reaches, how.
     const ofPrincipal = (principal: AccessPrincipal): Lighting => {
         const nodes: Lighting["nodes"] = { ...principal.reach };
-        const tags = new Map<AccessNodeId, string>();
-        for (const id of nodeIds) {
-            const how = principal.reach[id];
-            if (how !== undefined && (areaIds.has(id) || id === "secrets")) {
-                tags.set(id, tagFor(how, principal.actsAs));
-            }
-        }
         const counts = scene.groups.map(
             (group) => [group.key, `${group.items.filter((item) => nodes[item.id] !== undefined).length} of ${group.items.length}`] as const,
         );
         return {
             principals: [principal.id],
             nodes,
-            tags: Object.fromEntries(tags),
             wires: Object.fromEntries([...gateWires([principal], () => "on"), ...groupWires(nodes)]),
             counts: Object.fromEntries(counts),
         };
@@ -131,7 +136,6 @@ export const accessLightings = (scene: AccessMapScene): Map<string, Lighting> =>
         return {
             principals: reachers.map((principal) => principal.id),
             nodes: Object.fromEntries(nodes),
-            tags: {},
             wires: Object.fromEntries([
                 ...gateWires(reachers, (principal) => (principal.reach[id] === "through" ? "through" : "on")),
                 // The thing's own group is reached directly; a group lit only by a tie is reached through that role.

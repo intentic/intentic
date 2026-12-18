@@ -20,7 +20,7 @@ try {
     const examples = html.slice(html.indexOf('id="kit-automations"'), html.indexOf('id="kit-tokens"'));
     const compactFlow = /<figure\b[^>]*data-kit-flow[^>]*data-size="sm"/;
     const fullFlow = /<figure class="am"/;
-    const accessMap = /<figure\b[^>]*\bdata-rm\b/;
+    const accessMap = /<figure\b[^>]*\bdata-map[\s=>]/;
     assert.match(features, compactFlow);
     assert.match(home, fullFlow);
     assert.match(home, accessMap);
@@ -34,6 +34,12 @@ try {
         assert.ok(examples.includes(explanation), `Automations lost the explanation: ${explanation}`);
     }
     assert.ok(!examples.includes("@keyframes am-"), "The full Automation figure must use the complete still view, not a private motion loop");
+    // The map is an answer before anyone touches it: its resting way in is lit in the HTML, caption and card alike.
+    const resting = /<figure\b[^>]*\bdata-rest="(who:[^"]+)"/.exec(home)?.[1];
+    assert.ok(resting !== undefined, "The access map lost its resting focus");
+    assert.match(home, new RegExp(`data-map-cap="${resting}" data-on="true"`), "The access map's resting caption is not shown without the script");
+    assert.match(home, new RegExp(`data-map-focus="${resting}"[^>]*data-shown="true"`), "The access map's resting way in is not lit without the script");
+    assert.match(home, /data-lit="through"/, "The access map no longer marks reach only through a role");
     assert.match(examples, /<img\b[^>]*shot-dark/);
     assert.match(examples, /<img\b[^>]*shot-light/);
     const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));

@@ -1,0 +1,24 @@
+---
+/* A model provider's own mark, in the text colour around it: the one drawing the site keeps for each provider, so a
+   pricing row, a landing account and a map's model row show the same logo. Decorative beside its name. */
+import { PROVIDER_BRAND_PATHS, providerFillRule, type ProviderBrand } from "@intentic/constants";
+
+interface Props {
+    brand: ProviderBrand;
+    size?: number;
+    class?: string;
+}
+
+const { brand, size = 16, class: className } = Astro.props;
+---
+
+<svg class:list={["provider-mark", className]} viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false">
+    <path d={PROVIDER_BRAND_PATHS[brand]} fill-rule={providerFillRule(brand)} />
+</svg>
+
+<style>
+    .provider-mark {
+        display: block;
+        flex: none;
+    }
+</style>

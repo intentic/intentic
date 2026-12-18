@@ -1,0 +1,37 @@
+---
+/* A person, in a circle: the kit's <Avatar> (`_editor/ui/src/components/brand/Avatar.vue`) drawn for static HTML, with
+   the same identity fill and initials, so a face on the site is the face the app shows. Decorative: the name stands
+   beside it. `@intentic/ui/format` holds the app's initials rule but loads Vue, so the rule is restated here. */
+interface Props {
+    name: string;
+    /** The identity hue, as the app gives each address its own. */
+    hue: number;
+    /** Pixels, like the kit's. */
+    size?: number;
+    class?: string;
+}
+
+const { name, hue, size = 26, class: className } = Astro.props;
+const [first = "", second] = name.split(/[\s._@-]+/).filter((word) => word !== "");
+const initials = (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase();
+---
+
+<span class:list={["avatar", className]} style={`--avatar-hue: ${hue}; --avatar-size: ${size / 16}rem`} aria-hidden="true">{initials}</span>
+
+<style>
+    .avatar {
+        display: flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: var(--avatar-size);
+        height: var(--avatar-size);
+        overflow: hidden;
+        border-radius: 999px;
+        background: hsl(var(--avatar-hue) 55% 28%);
+        font-size: max(0.4375rem, calc(var(--avatar-size) * 0.375));
+        font-weight: var(--font-weight-semibold);
+        line-height: 1;
+        color: var(--color-white);
+    }
+</style>

@@ -725,10 +725,12 @@
         position: relative;
     }
 
-/* A section of the page. */
+/* A section of the page. Clipped rather than hidden, so it clips its art without becoming a scroll container that
+   would hold a sticky caption inside it in place (the access map's); flow-root keeps the formatting context hidden gave. */
     .band {
         position: relative;
-        overflow: hidden;
+        display: flow-root;
+        overflow: clip;
     }
 
     /* The hairline between bands: gold, and fading out at both ends rather than running wall to wall. */
