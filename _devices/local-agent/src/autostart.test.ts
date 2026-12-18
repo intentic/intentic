@@ -105,9 +105,13 @@ describe("systemdUserUnit", () => {
         expect(systemdUserUnit(SPEC, BINARY)).toContain("\nKillMode=process\n");
     });
 
-    // Without StartLimitIntervalSec=0, systemd gives up after a few restarts and silently parks the unit in `failed`.
+    // Without StartLimitIntervalSec=0, systemd gives up after a few restarts and silently parks the unit in `failed`. It is
+    // read only under [Unit]: under [Service] systemd ignores it ("Unknown key") and the default limit applies.
     it("never gives up on a unit that keeps restarting", () => {
-        expect(systemdUserUnit(SPEC, BINARY)).toContain("StartLimitIntervalSec=0");
+        const unit = systemdUserUnit(SPEC, BINARY);
+        const unitSection = unit.slice(0, unit.indexOf("[Service]"));
+        expect(unitSection).toContain("\nStartLimitIntervalSec=0\n");
+        expect(unit.slice(unit.indexOf("[Service]"))).not.toContain("StartLimitIntervalSec");
     });
 
     // systemd treats SIGHUP/SIGINT/SIGTERM/SIGPIPE as a clean exit; RestartForceExitStatus overrides that so a

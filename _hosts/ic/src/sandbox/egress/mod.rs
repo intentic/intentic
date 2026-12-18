@@ -1414,20 +1414,34 @@ const BURST_MAX: Duration = Duration::from_millis(500);
 /// How often the follower reads the host's resolvers again.
 const RESOLVERS_EVERY: Duration = Duration::from_secs(600);
 
-/// `ic sandbox egress --follow`: fences every sandbox start ic did not perform itself (Compose's `up`, Docker's own
-/// restart policy, a person's `docker start`), and keeps every fenced sandbox's sibling exclusions current as other
-/// containers come and go, with one `nft -f` through a kept helper per burst of events. Runs until stopped.
-pub fn follow() -> Result<()> {
-    docker::require_daemon()?;
-    // Everything as it stands first (the full round: read, sweep, apply), then every change docker reports.
-    settle(None);
-    let mut follower = match Follower::start() {
-        Ok(follower) => follower,
+/// The kept helper, started; an engine that cannot run one ends `--follow`. Its image is a sandbox's, so on an engine
+/// with no sandbox yet there is none to start and nothing to fence: None, and it is asked again when one starts.
+fn follower_if_any() -> Result<Option<Follower>> {
+    if helper_images(&[]).is_empty() {
+        return Ok(None);
+    }
+    match Follower::start() {
+        Ok(follower) => Ok(Some(follower)),
         Err(Helper::Unsupported(why)) | Err(Helper::Failed(why)) => {
             bail!("--follow could not start its helper: {why}")
         }
         Err(Helper::Ran(_)) => unreachable!("a start that ran is Ok"),
-    };
+    }
+}
+
+/// `ic sandbox egress --follow`: fences every sandbox start ic did not perform itself (Compose's `up`, Docker's own
+/// restart policy, a person's `docker start`), and keeps every fenced sandbox's sibling exclusions current as other
+/// containers come and go, with one `nft -f` through a kept helper per burst of events. Runs until stopped.
+///
+/// (2026-12-18) An engine with no sandbox on it (a server that runs only Compose stacks) has no image to keep the
+/// helper in, and nothing to fence: the follower waits on docker's events and starts the helper with the first
+/// sandbox, rather than exiting for the agent to start it again every minute, which logged the same refusal twice a
+/// minute for weeks on such a machine.
+pub fn follow() -> Result<()> {
+    docker::require_daemon()?;
+    // Everything as it stands first (the full round: read, sweep, apply), then every change docker reports.
+    settle(None);
+    let mut follower = follower_if_any()?;
     let mut command = docker::command(&[
         "events",
         "--filter",
@@ -1449,7 +1463,9 @@ pub fn follow() -> Result<()> {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(err) => {
-            follower.end();
+            if let Some(follower) = follower {
+                follower.end();
+            }
             bail!("could not run docker events: {err}");
         }
     };
@@ -1463,7 +1479,11 @@ pub fn follow() -> Result<()> {
             }
         }
     });
-    ui::note("following docker's events: every sandbox start is fenced as it happens.");
+    if follower.is_some() {
+        ui::note("following docker's events: every sandbox start is fenced as it happens.");
+    } else {
+        ui::note("following docker's events: no sandbox on this engine yet, so nothing to fence until one starts.");
+    }
     let mut resolvers_at = std::time::Instant::now();
     while let Ok(first) = lines.recv() {
         let began = std::time::Instant::now();
@@ -1482,6 +1502,22 @@ pub fn follow() -> Result<()> {
         if events.is_empty() {
             continue;
         }
+        if follower.is_none() && events.iter().any(|event| matches!(event, Event::Sandbox(_))) {
+            follower = match follower_if_any() {
+                Ok(started) => started,
+                Err(err) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(err);
+                }
+            };
+            if follower.is_some() {
+                ui::note("a sandbox started: every sandbox start is fenced as it happens from now on.");
+            }
+        }
+        let Some(follower) = follower.as_mut() else {
+            continue;
+        };
         if resolvers_at.elapsed() > RESOLVERS_EVERY {
             follower.refresh();
             resolvers_at = std::time::Instant::now();
@@ -1497,12 +1533,14 @@ pub fn follow() -> Result<()> {
             }
         }
         if !free.is_empty() {
-            settle_closing(Some(&free), true, Some(&mut follower));
+            settle_closing(Some(&free), true, Some(follower));
         }
         drop(holds);
     }
     let _ = child.wait();
-    follower.end();
+    if let Some(follower) = follower {
+        follower.end();
+    }
     bail!("docker's event stream ended (the engine stopped?): run `ic sandbox egress --follow` again once it is back.")
 }
 

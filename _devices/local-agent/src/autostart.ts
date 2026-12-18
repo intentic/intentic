@@ -559,9 +559,9 @@ export const supervisedPath = (home: string = homedir()): string => `${posix.joi
 // The one log roll every Linux supervisor runs before it opens the log: `$1` the log, `$2` the size that triggers it.
 export const ROTATE_LOG_SH = `[ -f "$1" ] && [ "$(wc -c < "$1")" -ge "$2" ] && mv -f "$1" "$1.1"`;
 
-// Restart=on-failure keeps a deliberate stop stopped, but needs the agent to exit non-zero on a signal;
-// RestartForceExitStatus forces a restart anyway for SIGHUP/INT/TERM/PIPE, which systemd otherwise treats as clean. The
-// agent's hang watchdog ends it with SIGKILL, an unclean signal on-failure always restarts.
+// Restart=on-failure keeps a deliberate stop stopped, but needs the agent to exit non-zero on a signal (StartLimitIntervalSec,
+// read only under [Unit], lets it restart forever); RestartForceExitStatus forces a restart anyway for SIGHUP/INT/TERM/PIPE,
+// which systemd otherwise treats as clean. The agent's hang watchdog ends it with SIGKILL, which on-failure restarts.
 // KillMode=process stops the agent's own process and nothing else: systemd's default ends the unit's whole cgroup, which
 // took down what the agent had started to outlive it (an `ic` mid-swap, whose container was left parked with nothing
 // started in its place, and Mutagen's daemon). What must not outlive it the agent ends itself as it stops.
@@ -569,6 +569,7 @@ export const systemdUserUnit = (spec: AutostartSpec, launcher: CliLauncher): str
     return `[Unit]
 Description=${spec.desktopName}: ${spec.desktopComment}
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -579,7 +580,6 @@ StandardError=append:${spec.logPath}
 Restart=on-failure
 RestartSec=5
 RestartForceExitStatus=SIGHUP SIGINT SIGTERM SIGPIPE
-StartLimitIntervalSec=0
 KillMode=process
 Environment=PATH=${supervisedPath()}
 

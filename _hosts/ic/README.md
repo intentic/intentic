@@ -681,8 +681,11 @@ flowchart LR
     every ten minutes. A helper someone removed is started again, waiting out a removal docker has not finished; one a
     killed follower left behind is taken by the next; the follower removes it when it ends. A follower that cannot have
     its helper puts the change in the one-shot way, so losing the helper never fails a sandbox closed while its rules
-    are in the kernel (2026-10-27: a restart that raced the removal stopped a fenced sandbox). A removed sandbox's
-    rules go with it, and the table goes with the last; `ic engine remove` drops it before the engine goes.
+    are in the kernel (2026-10-27: a restart that raced the removal stopped a fenced sandbox). The helper's image is
+    a sandbox's, so on an engine with no sandbox yet (a server running only Compose stacks) the follower keeps
+    following with no helper and starts one with the first sandbox, instead of exiting for the agent to start it again
+    every minute (2026-12-18). A removed sandbox's rules go with it, and the table goes with the last; `ic engine
+    remove` drops it before the engine goes.
   - **Fail closed.** A running sandbox with a policy other than open whose rules cannot be put in is stopped, the reason
     left in its restart intent, held so nothing restarts it unfenced, and its status is `failed` with the same reason.
     An engine that cannot take rules at all (no nf_tables in its kernel, no image with nft) is `unsupported`: the policy
