@@ -1,0 +1,28 @@
+---
+import { glyphBody } from "@intentic/ui/glyph";
+import { diagramGlyph, type DiagramGlyphName } from "../../lib/diagram-glyphs";
+
+interface Props {
+    name: DiagramGlyphName;
+    /** Only needed when the glyph stands alone; beside a visible name it is decorative. */
+    label?: string;
+    class?: string;
+}
+
+const { name, label, class: className } = Astro.props;
+const named = label === undefined ? { "aria-hidden": "true" as const } : { role: "img" as const, "aria-label": label };
+---
+
+<svg class:list={["diagram-glyph", className]} viewBox="0 0 24 24" width="1em" height="1em" focusable="false" {...named}>
+    <Fragment set:html={glyphBody(diagramGlyph(name))} />
+</svg>
+
+<style>
+    .diagram-glyph {
+        display: block;
+        flex: none;
+        width: var(--node-glyph-size, 1.125rem);
+        height: var(--node-glyph-size, 1.125rem);
+        overflow: visible;
+    }
+</style>

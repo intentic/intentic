@@ -1,0 +1,104 @@
+---
+import DiagramGlyph from "./DiagramGlyph.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+
+interface Props {
+    glyph: DiagramGlyphName;
+    title: string;
+    label?: string;
+    tone?: "default" | "success" | "quiet";
+    /** Marks the whole node as the pointer area for a slotted Tip. */
+    tipArea?: boolean;
+    class?: string;
+}
+
+const { glyph, title, label, tone = "default", tipArea = false, class: className } = Astro.props;
+const hasFooter = Astro.slots.has("footer");
+---
+
+<div class:list={["diagram-node", className]} data-tone={tone} data-has-footer={hasFooter ? "" : undefined} data-tip-area={tipArea ? "" : undefined}>
+    <div class="diagram-node-main">
+        <span class="diagram-node-glyph"><DiagramGlyph name={glyph} /></span>
+        <span class="diagram-node-copy">
+            <span class="diagram-node-title">{title}</span>
+            {label && <span class="diagram-node-label">{label}</span>}
+            <slot />
+        </span>
+    </div>
+    {hasFooter && <slot name="footer" />}
+    <slot name="detail" />
+</div>
+
+<style>
+    .diagram-node {
+        position: relative;
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        border: 1px solid var(--role-node-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+        color: var(--color-content);
+        transition:
+            border-color var(--motion-base) var(--ease-smooth),
+            background-color var(--motion-base) var(--ease-smooth);
+    }
+    .diagram-node[data-tone="success"] {
+        --node-glyph-ink: var(--color-success);
+        border-color: var(--role-node-success-line);
+        background: var(--role-node-success-fill);
+    }
+    .diagram-node[data-tone="quiet"] {
+        --node-glyph-ink: var(--color-subtle);
+        border-style: dashed;
+        background: transparent;
+        color: var(--color-muted);
+    }
+    .diagram-node-main {
+        display: flex;
+        flex: 1;
+        flex-direction: var(--node-direction, row);
+        align-items: var(--node-align, flex-start);
+        justify-content: var(--node-justify, flex-start);
+        gap: var(--node-gap, 0.65rem);
+        min-width: 0;
+        padding: var(--node-pad, 0.875rem);
+        font-size: var(--node-title-size, var(--text-title));
+        line-height: var(--text-title--line-height);
+        text-align: var(--node-text-align, start);
+    }
+    .diagram-node-glyph {
+        display: grid;
+        flex: none;
+        place-items: center;
+        block-size: var(--node-glyph-box, 1lh);
+        color: var(--node-glyph-ink, var(--color-muted));
+        transition: color var(--motion-base) var(--ease-smooth);
+    }
+    .diagram-node-copy {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        flex-direction: column;
+        align-items: var(--node-copy-align, flex-start);
+        gap: 0.25rem;
+    }
+    .diagram-node-title {
+        font-family: var(--font-sans);
+        font-size: inherit;
+        font-weight: var(--font-weight-medium);
+        line-height: inherit;
+        color: var(--node-title-ink, currentColor);
+        text-wrap: balance;
+        transition: color var(--motion-base) var(--ease-smooth);
+    }
+    .diagram-node-label {
+        max-width: 100%;
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+</style>

@@ -49,7 +49,7 @@ const homeDecl = (name) => decl(desk, name);
 
 // ── 1. ramp steps ────────────────────────────────────────────────────────────────────────────────────────────────
 // Desk copies these under its own prefix so the site's `--color-*: initial` reset cannot reach them.
-const RAMP = { neutral: [0, 50, 100, 200, 300, 500, 600, 900], brand: [300, 500, 600, 700, 800, 900, 950], green: [700], amber: [800], red: [700] };
+const RAMP = { neutral: [0, 50, 100, 200, 300, 500, 600, 900], brand: [300, 500, 600, 700, 800, 900, 950], green: [300, 700], amber: [800], red: [700] };
 for (const [family, steps] of Object.entries(RAMP)) {
     for (const step of steps) {
         const expected = decl(primitives, `--color-${family}-${step}`);

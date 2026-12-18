@@ -25,6 +25,7 @@
         "@intentic/sandbox-openapi": "workspace:*",
         "@intentic/sandbox-run": "workspace:*",
         "@intentic/site-content": "workspace:*",
+        "@intentic/ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "astro": "catalog:",
         "sharp": "catalog:",

@@ -96,16 +96,21 @@
     /* The dotted rule under a term that has a Tip: the reader's cue that there is more under it. */
     --role-tip-cue: color-mix(in oklab, var(--color-gold) 70%, transparent);
 
-    /* ── Figures. Every drawn diagram uses these five and nothing else for its structure. ──────────────────────── */
-    --role-node-fill: var(--role-figure-panel);
-    --role-node-line: var(--color-line-strong);
+    /* ── Figures. Nodes and outcomes use the editor's surface and status roles; wires carry the one accent. ─────── */
+    --role-node-fill: var(--color-card);
+    --role-node-line: var(--color-line);
+    --role-node-radius: 0.375rem;
+    --role-node-active-ink: var(--color-gold-bright);
+    --role-node-active-fill: color-mix(in oklab, var(--color-gold) 10%, var(--color-card));
+    --role-node-success-fill: color-mix(in oklab, var(--color-success) 10%, var(--color-card));
+    --role-node-success-line: color-mix(in oklab, var(--color-success) 40%, var(--color-line));
     --role-edge: var(--color-line-strong); /* a wire at rest */
     --role-edge-lit: var(--color-primary-500); /* a wire carrying something now */
     --role-pulse: var(--color-primary-400); /* the thing it carries */
     --role-pulse-glow: 0 0 10px 2px rgb(245 155 63 / 0.55);
-    /* A LIT NODE: gold at its rim (structure, "this one") and ember light thrown from it (DESIGN.md, "Colour"). */
-    --role-node-rim-lit: var(--color-gold);
-    --role-node-glow-lit: var(--role-ember-glow-lit);
+    /* Selection is a readable accent and a stronger rim, not another ornamental surface. */
+    --role-node-rim-lit: var(--role-node-active-ink);
+    --role-node-glow-lit: none;
 
     /* ── Chart series, in the order a chart reaches for them. Gold and ember are the brand; verdigris and lapis
           are the app's Sanctum success and info, so a chart beside a screenshot shares its hues; stone is "the rest". */

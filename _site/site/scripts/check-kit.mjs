@@ -27,6 +27,13 @@ try {
     assert.match(examples, compactFlow);
     assert.match(examples, fullFlow);
     assert.match(examples, accessMap);
+    for (const source of ["GitHub · GitLab", "Sentry", "Stripe", "any IMAP inbox", "Discord · Slack", "cron"]) {
+        assert.ok(examples.includes(source), `Automations lost its ${source} source`);
+    }
+    for (const explanation of ["No check? The event starts a session directly.", "exit 0", "anything else", "Run skipped", "No agent turn, nothing spent."]) {
+        assert.ok(examples.includes(explanation), `Automations lost the explanation: ${explanation}`);
+    }
+    assert.ok(!examples.includes("@keyframes am-"), "The full Automation figure must use the complete still view, not a private motion loop");
     assert.match(examples, /<img\b[^>]*shot-dark/);
     assert.match(examples, /<img\b[^>]*shot-light/);
     const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));

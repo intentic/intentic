@@ -1,6 +1,5 @@
-// Shared source for the Automate stage on the home page and the /features/automate/ hero figure: both draw the same
-// three stations (what wakes a run, the check that can veto it, what a run becomes). Icons and numerals live with
-// `AutomateFigure.astro`; this file holds only the sentences.
+// Shared source for the Automate card, home page and /features/automate/ hero: all three explain the same machine
+// (what wakes a run, the optional check, and both outcomes). Renderers map the subject names to the editor's glyphs.
 
 /** One thing that can wake a run: the event as a noun, and where it comes from. */
 export interface AutomateTrigger {
@@ -8,7 +7,7 @@ export interface AutomateTrigger {
     label: string;
     /** The provider or mechanism behind it — what makes the row checkable rather than a category. */
     source: string;
-    /** Key into the figure's own icon table. A key with no drawing simply renders no icon. */
+    /** Key into the shared site-to-editor glyph map. */
     icon: "push" | "alert" | "payment" | "email" | "message" | "schedule";
 }
 
@@ -20,6 +19,8 @@ export interface AutomateMachine {
         title: string;
         body: string;
         optional: string;
+        /** What happens when the optional command is not configured. */
+        direct: string;
         /** A concrete command, not a placeholder. */
         example: { caption: string; command: string };
         pass: { code: string; note: string };
@@ -27,6 +28,8 @@ export interface AutomateMachine {
     };
     /** What a run turns out to be; points are listed in the order they happen. */
     run: { eyebrow: string; title: string; points: string[] };
+    /** The cheaper outcome stays visible beside a run: it is a recorded result, not a missing path. */
+    skip: { title: string; body: string };
     /** Spoken equivalent of the diagram, for screen readers; must carry the full sequence. */
     label: string;
 }
@@ -52,19 +55,22 @@ export const automateMachine: AutomateMachine = {
         title: "Your own command reads the event first",
         body: "One line, run in your workspace, that decides whether this particular event is worth waking an agent for.",
         optional: "optional",
+        direct: "No check? The event starts a session directly.",
         // Keep short: this sets on one line in a narrow panel; a wrapped command stops reading as an example.
         example: { caption: "a nightly sweep", command: 'test -n "$(git diff)"' },
         pass: { code: "exit 0", note: "wake an agent" },
         skip: { code: "anything else", note: "skipped, nothing spent" },
     },
     run: {
-        eyebrow: "The run",
+        eyebrow: "Outcomes",
         title: "A fresh agent session",
         points: ["Opens on your board, with its own transcript", "Its own branch and checkout", "Nothing lands until you have read the diff"],
     },
+    skip: { title: "Run skipped", body: "Recorded on the automation. No agent turn, nothing spent." },
     label:
         "How an automation runs: a push, an alert, a payment, an email, a message or a schedule wakes it. " +
         "An optional command of yours reads the event first: exit 0 and an agent wakes, anything else is recorded as skipped and costs nothing. " +
+        "Without a check, the event starts a session directly. " +
         "A run is a fresh agent session on your board, with its own transcript, its own branch and checkout, and nothing landing until you have read the diff.",
 };
 

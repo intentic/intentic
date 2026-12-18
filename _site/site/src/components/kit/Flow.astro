@@ -1,6 +1,6 @@
 ---
 /* A FLOW (DESIGN.md, "Figures and diagrams"): two to seven nodes joined by wires, left to right because left to right
-   is time and cause. Each node is stone: a small niche glyph, a title, an optional mono label, an optional Tip.
+   is time and cause. Each node uses the same editor glyph and quiet surface as a full figure.
    ITS MOTION EXPLAINS ONE THING: work moving from each step to the next. Once a third of the figure is in view its
    wires draw themselves over `--motion-draw`; then a pulse (an ember lozenge) leaves the first node and lights each
    in turn, one loop per `--motion-cycle`, pausing whenever the figure is off screen or under the pointer. Pointing at
@@ -11,7 +11,7 @@
    viewport's 48rem, so a flow in a half-width card turns when the card does). It is a <figure>, its nodes an ordered
    list, its wires and pulse hidden from a screen reader. */
 import { held } from "../../lib/design/copy-budgets";
-import Glyph from "./Glyph.astro";
+import FigureNode from "../figures/FigureNode.astro";
 import type { FlowNode } from "./kit";
 import Tip from "./Tip.astro";
 
@@ -46,14 +46,9 @@ if (size === "sm" && nodes.some((node) => node.tip !== undefined)) {
         {
             nodes.map((node, index) => (
                 <li class="kit-flow-node" style={`--i: ${index}`}>
-                    <div class="kit-flow-tile" data-tip-area={node.tip ? "" : undefined}>
-                        <Glyph name={node.glyph} size="sm" />
-                        <span class="kit-flow-text">
-                            <span class="kit-flow-title">{node.title}</span>
-                            {node.label && <span class="kit-flow-label">{node.label}</span>}
-                        </span>
-                        {node.tip && <Tip {...node.tip} area where={where} class="kit-flow-tip" />}
-                    </div>
+                    <FigureNode class="kit-flow-tile" glyph={node.glyph} title={node.title} label={node.label} tipArea={node.tip !== undefined}>
+                        {node.tip && <Tip slot="detail" {...node.tip} area where={where} class="kit-flow-tip" />}
+                    </FigureNode>
                     {index < nodes.length - 1 && (
                         <span class="kit-flow-wire" aria-hidden="true">
                             <span class="kit-flow-pulse">
@@ -112,83 +107,55 @@ if (size === "sm" && nodes.some((node) => node.tip !== undefined)) {
         grid-column: span 1;
     }
 
-    /* ── The node: stone, its glyph above its words ─────────────────────────────────────────────────────────── */
-    .kit-flow-tile {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 0.7rem;
-        min-width: 0;
-        padding: var(--node-pad);
-        border: 1px solid var(--role-node-line);
-        background: var(--role-node-fill);
-        text-align: center;
-        transition: border-color var(--motion-base) var(--ease-smooth);
+    /* The shared node changes only its layout here: quiet product surfaces, not decorative niches. */
+    .kit-flow :global(.kit-flow-tile) {
+        --node-direction: column;
+        --node-align: center;
+        --node-copy-align: center;
+        --node-text-align: center;
+        --node-gap: 0.55rem;
+        --node-glyph-size: 1.35rem;
+        --node-glyph-box: 1.35rem;
+        --node-title-size: var(--text-title);
+        width: 100%;
     }
-    /* The light a lit node throws, on its own layer so it fades rather than repaints a shadow every frame. */
-    .kit-flow-tile::after {
+    .kit-flow :global(.kit-flow-tile)::after {
         content: "";
         position: absolute;
         inset: -1px;
+        border-radius: var(--role-node-radius);
         box-shadow: var(--role-node-glow-lit);
         opacity: 0;
         transition: opacity var(--motion-base) var(--ease-smooth);
         pointer-events: none;
     }
-    .kit-flow-text {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-        min-width: 0;
+    .kit-flow[data-size="sm"] :global(.kit-flow-tile) {
+        --node-title-size: var(--text-note);
     }
-    .kit-flow-title {
-        font-family: var(--font-mark);
-        font-size: var(--text-title);
-        line-height: var(--text-title--line-height);
-        font-weight: var(--font-weight-semibold);
-        color: var(--color-content);
-        text-wrap: balance;
-        transition: color var(--motion-base) var(--ease-smooth);
-    }
-    .kit-flow-label {
-        font-family: var(--font-mono);
-        font-size: var(--text-2xs);
-        line-height: var(--text-2xs--line-height);
-        color: var(--color-subtle);
-        overflow-wrap: anywhere;
-    }
-    .kit-flow[data-size="sm"] .kit-flow-title {
-        font-size: var(--text-note);
-    }
-    .kit-flow-tile :global(.kit-flow-tip) {
+    :global(.kit-flow-tile) :global(.kit-flow-tip) {
         position: absolute;
         top: 0.45rem;
         right: 0.45rem;
         z-index: 2;
         font-size: 0.9375rem;
     }
-    .kit-flow-tile :global(.kit-flow-tip .kit-tip-button) {
+    :global(.kit-flow-tile) :global(.kit-flow-tip .kit-tip-button) {
         color: var(--color-subtle);
     }
-    .kit-flow-tile:hover :global(.kit-flow-tip .kit-tip-button) {
+    :global(.kit-flow-tile):hover :global(.kit-flow-tip .kit-tip-button) {
         color: var(--color-gold-bright);
     }
 
-    /* Lit: gold at the rim, ember light from it, its niche the picked tile. The still frame lights the last node. */
-    .kit-flow-node[data-lit] .kit-flow-tile,
-    .kit-flow:is(:not([data-flow]), [data-flow="still"]) .kit-flow-node:last-child .kit-flow-tile {
-        --niche-lit: 1;
-        --niche-glow: 1;
+    /* The still frame lights the outcome; motion can trace how the work reaches it. */
+    .kit-flow-node[data-lit] :global(.kit-flow-tile),
+    .kit-flow:is(:not([data-flow]), [data-flow="still"]) .kit-flow-node:last-child :global(.kit-flow-tile) {
+        --node-glyph-ink: var(--role-node-active-ink);
+        --node-title-ink: var(--role-node-active-ink);
         border-color: var(--role-node-rim-lit);
     }
-    .kit-flow-node[data-lit] .kit-flow-tile::after,
-    .kit-flow:is(:not([data-flow]), [data-flow="still"]) .kit-flow-node:last-child .kit-flow-tile::after {
+    .kit-flow-node[data-lit] :global(.kit-flow-tile)::after,
+    .kit-flow:is(:not([data-flow]), [data-flow="still"]) .kit-flow-node:last-child :global(.kit-flow-tile)::after {
         opacity: 1;
-    }
-    .kit-flow-node[data-lit] .kit-flow-title,
-    .kit-flow:is(:not([data-flow]), [data-flow="still"]) .kit-flow-node:last-child .kit-flow-title {
-        color: var(--color-gold-bright);
     }
 
     /* ── The wire: from this node's edge to the next's, level with the niches ───────────────────────────────── */
@@ -196,7 +163,7 @@ if (size === "sm" && nodes.some((node) => node.tip !== undefined)) {
         position: relative;
         align-self: start;
         height: 0;
-        margin-top: calc(var(--node-pad) + 1px + var(--niche-sm) / 2);
+        margin-top: calc(var(--node-pad) + 1px + 1.35rem / 2);
     }
     .kit-flow-wire::before,
     .kit-flow-wire::after {
@@ -263,15 +230,15 @@ if (size === "sm" && nodes.some((node) => node.tip !== undefined)) {
             grid-column: auto;
             flex-direction: column;
         }
-        .kit-flow[data-size="md"] .kit-flow-tile {
-            flex-direction: row;
-            gap: 0.9rem;
-            text-align: start;
+        .kit-flow[data-size="md"] :global(.kit-flow-tile) {
+            --node-direction: row;
+            --node-copy-align: flex-start;
+            --node-text-align: start;
         }
         .kit-flow[data-size="md"] .kit-flow-wire {
             width: 0;
             height: var(--wire-drop);
-            margin: 0 0 0 calc(var(--node-pad) + 1px + var(--niche-sm) / 2);
+            margin: 0 0 0 calc(var(--node-pad) + 1px + 1.35rem / 2);
         }
         .kit-flow[data-size="md"] .kit-flow-wire::before {
             inset: 0 -0.5px;
@@ -296,15 +263,15 @@ if (size === "sm" && nodes.some((node) => node.tip !== undefined)) {
             grid-column: auto;
             flex-direction: column;
         }
-        .kit-flow[data-size="sm"] .kit-flow-tile {
-            flex-direction: row;
-            gap: 0.75rem;
-            text-align: start;
+        .kit-flow[data-size="sm"] :global(.kit-flow-tile) {
+            --node-direction: row;
+            --node-copy-align: flex-start;
+            --node-text-align: start;
         }
         .kit-flow[data-size="sm"] .kit-flow-wire {
             width: 0;
             height: var(--wire-drop);
-            margin: 0 0 0 calc(var(--node-pad) + 1px + var(--niche-sm) / 2);
+            margin: 0 0 0 calc(var(--node-pad) + 1px + 1.35rem / 2);
         }
         .kit-flow[data-size="sm"] .kit-flow-wire::before {
             inset: 0 -0.5px;

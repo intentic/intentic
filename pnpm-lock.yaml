@@ -3712,6 +3712,9 @@ importers:
       '@intentic/site-content':
         specifier: workspace:*
         version: link:../site-content
+      '@intentic/ui':
+        specifier: workspace:*
+        version: link:../../_editor/ui
       '@tailwindcss/vite':
         specifier: 'catalog:'
         version: 4.3.3(vite@8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))

@@ -23,6 +23,7 @@ html:root {
     --desk-brand-900: oklch(44% 0.115 46);
     --desk-brand-950: oklch(33% 0.085 45);
 
+    --desk-green-300: oklch(80% 0.14 150);
     --desk-green-700: oklch(48% 0.12 150);
     --desk-amber-800: oklch(49% 0.108 74);
     --desk-red-700: oklch(51% 0.17 27);
@@ -239,6 +240,11 @@ html:root {
        shadow changes, to the app's warm light depth. */
     --role-tip-shadow: var(--desk-shadow-3);
     --role-tip-cue: color-mix(in oklab, var(--color-gold) 55%, transparent);
+    /* Figure labels on paper use the editor's readable accent ink, and pastel area tints rather than darkened inks. */
+    --role-node-active-ink: var(--color-primary-400);
+    --role-node-active-fill: color-mix(in oklab, var(--desk-brand-300) 24%, var(--color-card));
+    --role-node-success-fill: color-mix(in oklab, var(--desk-green-300) 24%, var(--color-card));
+    --role-node-success-line: color-mix(in oklab, var(--color-success) 40%, var(--color-line));
     /* A pulse on paper is the mark step, and a glow would smudge: a ring of the paper keeps it crisp instead. */
     --role-pulse: var(--color-primary-500);
     --role-pulse-glow: 0 0 0 2px var(--color-card);
