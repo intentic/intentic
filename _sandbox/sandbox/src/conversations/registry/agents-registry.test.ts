@@ -455,6 +455,33 @@ describe("agents registry", () => {
         expect(registry.list().find((agent) => agent.id === "c1")?.answeredAt).toBe(1_200);
     });
 
+    // The card's hover reads the window's fill (AgentCard `tileHint`). Held only in memory, it was gone after every
+    // restart and through every turn until its loop reported again (2026-12-18).
+    it("keeps the window's fill from a settled turn for the session it measured", async () => {
+        const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
+        await registry.init();
+        const card = () => registry.list().find((agent) => agent.id === "c1");
+        expect(await beginTurn(conversations, turn(), 1_000)).toBe("begun");
+        conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "sess-1" } }, 1_100);
+        conversations.send("c1", { kind: "frame", frame: { kind: "context_usage", tokens: 40_000, contextWindow: 200_000 } }, 1_200);
+        await conversations.send("c1", { kind: "settle" }, 1_500).settled;
+        expect(registry.entry("c1")?.context).toStrictEqual({ tokens: 40_000, window: 200_000, session: "sess-1" });
+
+        // The next turn starts with no reading of its own, and the card keeps the last one meanwhile.
+        expect(await beginTurn(conversations, turn(), 2_000)).toBe("begun");
+        expect(card()).toMatchObject({ contextTokens: 40_000, contextWindow: 200_000 });
+        await conversations.send("c1", { kind: "settle" }, 2_500).settled;
+        expect(registry.entry("c1")?.context?.tokens).toBe(40_000);
+
+        // A fresh session's turn that reports nothing drops the old session's reading.
+        await conversations.send("c1", { kind: "session-cleared" }).settled;
+        expect(await beginTurn(conversations, turn(), 3_000)).toBe("begun");
+        conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "sess-2" } }, 3_100);
+        expect(card()?.contextTokens).toBeUndefined();
+        await conversations.send("c1", { kind: "settle" }, 3_500).settled;
+        expect(registry.entry("c1")?.context).toBeUndefined();
+    });
+
     it("a conversation that ran here never picks up a runner from a later request", async () => {
         const { agents: registry, conversations } = createFleet(memoryStore(), standings(), presences());
         await registry.init();

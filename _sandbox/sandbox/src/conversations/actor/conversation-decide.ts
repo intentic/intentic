@@ -117,6 +117,7 @@ export interface SettleFlush {
     readonly reach: TurnReach | undefined;
     // The last code review the turn reported; absent when it reported none, which leaves the card's last one standing.
     readonly review: Omit<ReviewTally, "at"> | undefined;
+    readonly context: Pick<TurnRuntime, "contextTokens" | "contextWindow">; // The window's fill as the turn last reported it.
 }
 
 export type ConversationEvent =
@@ -546,6 +547,7 @@ const onSettle = (state: ConversationState, entry: PersistedAgent | undefined, k
         proof: turn.proof,
         reach: turn.reach,
         review: turn.review,
+        context: { contextTokens: turn.contextTokens, contextWindow: turn.contextWindow },
     };
     return {
         state: {

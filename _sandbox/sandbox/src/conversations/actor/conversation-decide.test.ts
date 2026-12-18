@@ -1094,6 +1094,8 @@ describe("the settle", () => {
         reach: REACH,
         review: { source: "claude" as const, findings: 3, open: 2 },
     };
+    // A turn that reported no fill flushes the pair empty, and the entry keeps its last reading (agents-registry.ts).
+    const NO_FILL = { contextTokens: undefined, contextWindow: undefined };
     const flushOf = (decision: ReturnType<typeof decide>): SettleFlush | undefined => {
         const settled = decision.effects.find((effect) => effect.kind === "entry-settled");
         return settled?.kind === "entry-settled" ? settled.flush : undefined;
@@ -1102,7 +1104,7 @@ describe("the settle", () => {
     test("a clean turn goes idle, hands its books to the entry and zeroes them, keeping what the card still shows", () => {
         const decision = decide(running({}, { ...books, answeredAt: 1_500, activity: { tool: "Edit" }, landing: true }), { kind: "settle" }, NOW, ENTRY);
         expect(decision.state).toStrictEqual({ ...idle({ lastAt: 1_000, answeredAt: 1_500, checklist: books.checklist, activity: { tool: "Edit" }, landing: true }) });
-        expect(flushOf(decision)).toStrictEqual({ ranTurn: true, answeredAt: 1_500, stopped: undefined, ending: "clean", failure: undefined, ...books });
+        expect(flushOf(decision)).toStrictEqual({ ranTurn: true, answeredAt: 1_500, stopped: undefined, ending: "clean", failure: undefined, ...books, context: NO_FILL });
         expect(decision.effects.map((effect) => effect.kind)).toEqual(["entry-settled", "persist", "reprobe", "broadcast"]);
     });
 
@@ -1132,6 +1134,7 @@ describe("the settle", () => {
             proof: undefined,
             reach: undefined,
             review: undefined,
+            context: NO_FILL,
         });
         expect(decision.state).toStrictEqual(idle({ resuming: true }));
     });

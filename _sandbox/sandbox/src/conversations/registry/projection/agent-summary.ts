@@ -8,12 +8,29 @@ import type { PersistedAgent, Postures, Social, Totals } from "../agents-store.j
 
 // Live context readings: how full the window is, how large it is, and how long what is already cached stays cheap to
 // re-send. One clause on the summary, since no reader wants one without the others.
-const contextFill = (state: ConversationState | undefined): Pick<AgentSummary, "contextTokens" | "contextWindow" | "promptCache" | "keepWarm"> => ({
-    ...opt("contextTokens", state?.turn.contextTokens),
-    ...opt("contextWindow", state?.turn.contextWindow),
-    ...opt("promptCache", cacheClock(state)),
-    ...opt("keepWarm", state?.keepWarm),
-});
+const contextFill = (entry: PersistedAgent, state: ConversationState | undefined): Pick<AgentSummary, "contextTokens" | "contextWindow" | "promptCache" | "keepWarm"> => {
+    const fill = windowFill(entry, state);
+    return {
+        ...opt("contextTokens", fill?.tokens),
+        ...opt("contextWindow", fill?.window),
+        ...opt("promptCache", cacheClock(state)),
+        ...opt("keepWarm", state?.keepWarm),
+    };
+};
+
+// The live turn's reading, else the one the entry kept from its last settled turn (agents-store.ts `context`) while
+// the session is still the one it measured. Without that fallback the card's hover lost its context row after every
+// daemon restart and through every running Claude turn, whose loop reports the fill only as the turn ends (2026-12-18).
+const windowFill = (entry: PersistedAgent, state: ConversationState | undefined): { readonly tokens: number; readonly window: number } | undefined => {
+    const tokens = state?.turn.contextTokens;
+    const window = state?.turn.contextWindow;
+    if (tokens !== undefined && window !== undefined) {
+        return { tokens, window };
+    }
+    const kept = entry.context;
+    const session = state?.turn.sessionId ?? entry.sessionId;
+    return kept !== undefined && kept.session === session ? kept : undefined;
+};
 
 // The cache's deadline, the date change, and how far a hold could reach where the daemon can keep it: its provider's
 // refresh budget, less what a live hold already spent (the same cap arming applies, cache-keepwarm.ts).
@@ -186,7 +203,7 @@ export const spentBy = (totals: Totals, usage: TurnUsage, running: number) => {
 const readingsOf = (entry: PersistedAgent, state: ConversationState | undefined) => {
     const { loop, workflow, watches, jobs, scriptRuns, needs } = cardReadings(state);
     return {
-        ...contextFill(state),
+        ...contextFill(entry, state),
         ...opt("activity", state?.turn.activity),
         ...opt("checklist", checklistOf(entry, state)),
         ...(state?.phase.kind === "running" ? { startedAt: state.phase.startedAt } : {}),
@@ -202,7 +219,7 @@ const readingsOf = (entry: PersistedAgent, state: ConversationState | undefined)
 };
 
 // An actor's state is replaced whole by every event (conversation-actors.ts `send`), and the readings read nothing
-// else but the entry's own `unfinished` and the process's time zone, so they are projected once per state and entry:
+// else but the entry's own `unfinished` and `context` and the process's time zone, so they are projected once per state and entry:
 // the cache clock's day boundary in particular is a time-zone computation a busy roster otherwise repeats per card.
 const readings = new WeakMap<ConversationState, { readonly entry: PersistedAgent; readonly readings: ReturnType<typeof readingsOf> }>();
 

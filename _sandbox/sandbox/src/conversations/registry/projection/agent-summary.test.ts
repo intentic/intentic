@@ -4,7 +4,7 @@ import type { PersistedAgent } from "../agents-store.js";
 import { conversationEntry } from "../agents-store.testing.js";
 import { describedBy, liveReadings } from "./agent-summary.js";
 
-// SAFETY: liveReadings reads only `unfinished` off the entry, which this one leaves absent.
+// SAFETY: liveReadings reads only `unfinished`, `context` and `sessionId` off the entry, which this one leaves absent.
 const entry = {} as PersistedAgent;
 const job = (id: string): AgentJob => ({ id, label: id, session: `job-${id}`, startedAt: 1 });
 const watch: AgentWatch = { id: "watch-1", note: "CI", intervalSeconds: 60, deadlineAt: 2 };
@@ -31,6 +31,31 @@ describe("a card's land clock", () => {
 
     test("stays absent with no land under way", () => {
         expect(liveReadings(entry, idleConversation()).landingSince).toBeUndefined();
+    });
+});
+
+describe("a card's context fill", () => {
+    const kept = { tokens: 50_000, window: 200_000, session: "s-1" };
+    // SAFETY: as `entry`, plus the fields the fill reads off it.
+    const withKept = { sessionId: "s-1", context: kept } as PersistedAgent;
+
+    test("is the live turn's reading while it has one", () => {
+        const idle = idleConversation();
+        const live = liveReadings(withKept, { ...idle, turn: { ...idle.turn, contextTokens: 90_000, contextWindow: 200_000 } });
+        expect([live.contextTokens, live.contextWindow]).toEqual([90_000, 200_000]);
+    });
+
+    test("falls back to what the last settled turn kept, after a restart or in a turn yet to report", () => {
+        const readings = liveReadings(withKept, idleConversation());
+        expect([readings.contextTokens, readings.contextWindow]).toEqual([50_000, 200_000]);
+        expect(liveReadings(withKept, undefined).contextTokens).toBe(50_000);
+    });
+
+    test("never shows another session's fill", () => {
+        const idle = idleConversation();
+        expect(liveReadings(withKept, { ...idle, turn: { ...idle.turn, sessionId: "s-2" } }).contextTokens).toBeUndefined();
+        // SAFETY: as `withKept`, its session cleared.
+        expect(liveReadings({ context: kept } as PersistedAgent, idle).contextTokens).toBeUndefined();
     });
 });
 

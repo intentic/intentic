@@ -291,6 +291,11 @@ export const PersistedAgentSchema = z.object({
     identity: IdentitySchema,
     profile: ProfileSchema,
     sessionId: z.string().optional(),
+    // How full the session's context window stood when its last turn settled, named by the session it measured so a
+    // fresh or cleared session never shows another's fill. The card falls back to it while the live turn has no reading
+    // of its own: after a daemon restart, and in a running turn before its loop reports one (a Claude turn reports only
+    // as it ends). Added 2026-12-18, optional: before it, the reading lived only in memory and every restart dropped it.
+    context: z.object({ tokens: z.number(), window: z.number(), session: z.string() }).optional(),
     // Turn index the context window was last compacted under; the next turn after it restates its preamble notes.
     compactedTurn: z.number().optional(),
     ending: EndingSchema,

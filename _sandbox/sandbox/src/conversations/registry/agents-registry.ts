@@ -279,13 +279,28 @@ const unpricedTurnsOf = (before: number | undefined, unpriced: boolean): number 
 
 const keptEnding = (before: Ending): Ending => (before.kind === "limited" ? { ...before, held: false } : before);
 
+// The window's fill the entry keeps: this turn's reading under the session it ran in, else the last one while the
+// session is still the one it measured. A session with no id has nothing to name its reading by, and keeps none.
+const settledContext = (entry: PersistedAgent, flush: SettleFlush): PersistedAgent["context"] => {
+    const session = flush.sessionId ?? entry.sessionId;
+    if (session === undefined) {
+        return undefined;
+    }
+    const { contextTokens: tokens, contextWindow: window } = flush.context;
+    if (tokens !== undefined && window !== undefined) {
+        return { tokens, window, session };
+    }
+    return entry.context?.session === session ? entry.context : undefined;
+};
+
 // How the turn ended goes on the entry (settledEnding), unless the settle keeps the ending it had. The open work is
 // dropped and re-added only as this settle says.
 const settledEntry =(entry: PersistedAgent, flush: SettleFlush, now: number): PersistedAgent => {
-    const { unfinished: _open, reach: _reach, ...carried } = entry;
+    const { unfinished: _open, reach: _reach, context: _context, ...carried } = entry;
     return {
         ...carried,
         ...opt("sessionId", flush.sessionId ?? entry.sessionId),
+        ...opt("context", settledContext(entry, flush)),
         // The one field here that can be true even of a turn that ended perfectly cleanly.
         ...opt("unfinished", unfinishedOf(entry, flush, now)),
         // A turn that touched no code brings no proof, and the branch's last record stands.
