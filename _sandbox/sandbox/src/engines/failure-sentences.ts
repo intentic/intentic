@@ -224,6 +224,8 @@ export const isAdminGrantedAllowanceText = (text: string): boolean => ADMIN_GRAN
 // A connected, authenticating account whose organization disabled Claude Code for it — invisible before this, since it
 // matched neither prefix above. The SDK's `oauth_org_not_allowed` category is read first (error-frames.ts); these are
 // the fallback, the first the CLI's own sentence for it, the second the API's prose reaching us through the CLI.
+// Claude Code 2.1.352 no longer prints that sentence (the category still names the refusal), so it is kept for older
+// installs and the transcripts they wrote, and is not among the CLAUDE_CLI_PHRASES the installed CLI must still hold.
 // allow(dependency-text): the Claude CLI and Anthropic's API; an unseen wording falls through to a plain uncoded failure.
 const ORG_DISABLED = "disabled Claude subscription access";
 const NOT_ENTITLED_PHRASES = [ORG_DISABLED, "claude code is not available"].map((phrase) => phrase.toLowerCase());
@@ -231,7 +233,7 @@ const NOT_ENTITLED_PHRASES = [ORG_DISABLED, "claude code is not available"].map(
 export const isEntitlementRefusalText = (text: string): boolean => NOT_ENTITLED_PHRASES.some((phrase) => text.toLowerCase().includes(phrase));
 
 /* Anthropic's API refusing a sign-in its organisation no longer lets through. Answering a Messages request, it is the
-   seat refused: the CLI reads exactly these words on a 401 or 403 and prints ORG_DISABLED for them, so the raw body the
+   seat refused: the CLI reads exactly these words on a 401 or 403 (and before 2.1.352 printed ORG_DISABLED), so the raw body the
    seat probe reads (claude-seat-check.ts) never holds the CLI's sentence. Answering the usage endpoint it is only a hint:
    account d8561075… read it there at 2026-10-27 19:54 and served turns from 21:17. It came back at 10-28 06:58, two
    hours before a turn was refused (08:48), so the headroom poll hands the account to the probe, whose request decides
@@ -342,7 +344,6 @@ export const isModelRefusalText = (text: string, extra?: RegExp): boolean =>
 export const CLAUDE_CLI_PHRASES: readonly string[] = [
     AUTH_FAILURE_PREFIX,
     VERSION_FLOOR_CLAUSE,
-    ORG_DISABLED,
     PROMPT_TOO_LONG,
     AUTOCOMPACT_THRASHING,
     SAFEGUARDS_FLAGGED,
