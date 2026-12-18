@@ -227,8 +227,7 @@ enum OsCommand {
         #[arg(long, value_name = "SECONDS", default_value_t = 600)]
         wait: u64,
     },
-    /// First boot: wait for a setup code typed on the console or pasted on a page on the local network, then connect
-    /// this machine's first sandbox
+    /// Pair with a setup code on the console, or on the LAN page when pairOnLan is enabled
     Pair {
         /// The port the local page is served on (when 80 cannot be had, 8080 is tried)
         #[arg(long, default_value_t = 80)]
@@ -236,7 +235,7 @@ enum OsCommand {
         /// Serve no page on the local network; take the code on the console only
         #[arg(long = "no-lan")]
         no_lan: bool,
-        /// Read no code from the console; take it on the local page only (the desktop edition, whose screen is the app's)
+        /// Use only the LAN page (requires pairOnLan)
         #[arg(long = "no-console")]
         no_console: bool,
     },
@@ -273,7 +272,7 @@ enum OsCommand {
 
 #[derive(Subcommand)]
 enum OsRecoveryCommand {
-    /// Print the disk's recovery key (while it is kept) and the boot menu's password; root's, through sudo otherwise
+    /// Show the saved disk key and boot menu password (requires root on a server)
     Show {
         /// One line of JSON: {"recoveryKeys":[{"volume","uuid","key"}],"createdAt","acknowledged","bootMenu"}
         #[arg(long)]

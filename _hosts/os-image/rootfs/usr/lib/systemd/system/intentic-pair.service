@@ -1,13 +1,10 @@
-# FIRST BOOT: a box with no sandbox yet asks for a setup code on a page on the local network (and, on the server
-# edition, on its screen: intentic-pair.service.d/50-console.conf), then runs `ic sandbox connect`, which starts the
-# first sandbox and connects this machine to it as a device, so that sandbox can manage it. Runs only until the
-# pairing succeeds: `ic os pair` writes the marker this unit is conditioned on.
+# The server uses tty1. Its owner can explicitly enable the HTTP listener. The desktop pairs in the app.
 [Unit]
 Description=Intentic OS first-boot pairing
 Documentation=https://github.com/intentic/intentic/tree/main/_hosts
 ConditionPathExists=!/var/lib/intentic-os/paired
 Wants=network-online.target user@1990.service
-After=network-online.target docker.service user@1990.service systemd-tmpfiles-setup.service
+After=intentic-boot-password.service network-online.target docker.service user@1990.service systemd-tmpfiles-setup.service
 Requires=docker.service
 
 [Service]

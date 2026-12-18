@@ -832,11 +832,10 @@ flowchart LR
   archived (`os/crash.rs`, 2026-12-07): the newest is summarized, with the boots it saw, in
   `/var/lib/intentic-os/kernel-crash.json`, which `status` shows as `kernelCrash`. A crash never changes the verdict:
   a panic before an update's first healthy boot is already a failed boot to greenboot's counter, and one after it is
-  reported for the owner to decide on `ic os rollback` ([_hosts/README.md](../README.md#kernel-crashes) says why). `pair` is first boot:
-  while the machine has no sandbox it takes a setup code typed on the console or pasted on a page it serves on the
-  network (port 80, else 8080; it answers only to the machine's own names and refuses a form posted from another
-  site), reads the code out of a whole setup command, runs `ic sandbox connect <code> -y` as its own process with
-  the output on both, and leaves `/var/lib/intentic-os/paired` once that succeeds. `INTENTIC_OS_ROOT` puts every
+  reported for the owner to decide on `ic os rollback` ([_hosts/README.md](../README.md#kernel-crashes) says why). `pair` takes a setup code on tty1 before the first sandbox exists.
+  The server exposes an HTTP form only with `pairOnLan: true`. The console handles `/recovery` separately
+  before passing setup codes to `ic sandbox connect <code> -y`. Success leaves `/var/lib/intentic-os/paired`.
+  The desktop pairs in the app. `INTENTIC_OS_ROOT` puts every
   one of these paths under another folder, for tests.
   On the desktop edition, `ic os watch --json` (`os/watch.rs`) prints the system bar's state as one line of JSON,
   `{network, sound, power, updateStaged, lock}` (each part what its own `status --json` prints, null when its read
@@ -865,11 +864,10 @@ flowchart LR
 - **Isolation on Intentic OS.** The policy is `/usr/lib/intentic-os/os.json` with `/etc/intentic/os.json` over it,
   key by key: `isolation` (`auto`, `vm`, `container`; a word nobody knows is `auto`, said), `pairOnLan`, `updates`
   (`stage`, `off`). Connect, every recreate and `runner up` pass the sandbox's run line through `os/policy.rs`. Off
-  Intentic OS it is unchanged. On it, `--runtime=kata` goes in right after `run` when the policy asks for a microVM
-  (`auto`: a sandbox started `--privileged`; `vm`: every one) and dockerd has the `kata` runtime. The line stays on
-  runc, with one line saying why, when dockerd has no `kata` or the line asks for what a microVM cannot give: the
-  host's network, PID, IPC or UTS namespace, the Docker socket, a GPU, another runtime. The tunnel sidecar is never
-  changed, and a policy change reaches a sandbox at its next recreate.
+  Intentic OS it is unchanged. On it, `auto` requires Kata for privileged workloads and removes the explicit
+  `SYS_PTRACE` grant from ordinary containers. `vm` requires Kata for all sandbox runs. In either mode, a
+  required VM that cannot run stops the launch. `container` opts into plain runc. See the
+  [host policy](../README.md#host-policy-etcintenticosjson) for compatibility limits.
 - **Taking Intentic off a device** (`ic uninstall`, [src/uninstall/](src/uninstall/)). Every way out runs it: the
   `uninstall` one-liner, the Windows uninstaller's page and the desktop app's **Uninstall Intentic…**. Unlike the other
   shims, `uninstall.sh` and `uninstall.ps1` look for an ic already on the device before they download one

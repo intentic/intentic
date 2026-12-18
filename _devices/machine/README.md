@@ -333,10 +333,8 @@ flowchart LR
   contract's argv and schemas (`icOsUpdateArgs`, `IntenticOsStatusSchema`): `os_status`, read-only and gated like the
   listing, whose `kernelCrash` (2026-12-07) is the newest kernel panic or oops the machine kept a record of, which its
   description asks the agent to tell the owner about; `os_update`, whose `check` is a read too, `stage` downloads for the next boot and `apply` reboots into it;
-  `os_rollback` (queued, or `apply` to reboot), `os_reboot` and `os_channel`, every change behind `sandboxes`; and
-  `os_recovery` (2026-12-07; `IntenticOsRecoverySchema`), whose `show` reads the disk's recovery key and the boot
-  menu's password while the machine keeps them and whose `acknowledge` deletes the kept key once the owner has it, both
-  behind `sandboxes` since the key opens the disk. A reboot takes every sandbox here with it, so the descriptions say the caller's turn ends with the call. Anywhere else
+  `os_rollback` (queued, or `apply` to reboot), `os_reboot` and `os_channel`. Changes require `sandboxes`. Disk recovery and boot passwords have no machine
+  tool. The shell checks direct recovery requests even with `sandboxes` enabled. A reboot takes every sandbox here with it, so the descriptions say the caller's turn ends with the call. Anywhere else
   they are not registered, since `ic os` refuses there. The same switch covers `ic os …` and `bootc
   upgrade|switch|rollback` sent through `run_command` or another program door, and the facts carry `intenticOs`
   (edition, version, channel) read off the same file. No tool reaches the screen's sandbox windows (`ic os screen`),

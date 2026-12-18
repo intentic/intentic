@@ -56,13 +56,31 @@ pub fn status_hello(app: &tauri::AppHandle) {
     status::push(app);
 }
 
-/// Open `url`, every door out of the app (a sign-in, a link) through here. Anywhere but Intentic OS's screen it goes to
-/// the machine's own opener, as it always has. On that screen there is no browser of the system's (the desktop edition
-/// carries none): a web page opens as a new tab in the docked sandbox's own browser, handed to the workspace's page
-/// (shell/browser.rs), or on the app's own link card over the app (windows/link_card.rs) while no sandbox is docked or no
-/// such page is up; anything that is not a web page (a mail draft, a call) is refused with a line in the log: there is
-/// nothing there to hand it to.
+/// Older desktops lack the personal launcher. Preserve their link handling.
+pub(crate) fn personal_browser() -> Option<&'static std::path::Path> {
+    let launcher = std::path::Path::new("/usr/libexec/intentic-os/personal-browser");
+    (cfg!(target_os = "linux") && crate::os::kiosk() && launcher.is_file()).then_some(launcher)
+}
+
+/// The app's own sign-in callback stays on the link card via peek_link.
 pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    if let Some(launcher) = personal_browser() {
+        let page = tauri::Url::parse(url).map_err(|error| error.to_string())?;
+        if !matches!(page.scheme(), "http" | "https") || !page.has_host() {
+            return Err("The personal browser opens only HTTP and HTTPS links".into());
+        }
+        let mut child = std::process::Command::new(launcher)
+            .arg(page.as_str())
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        std::thread::spawn(move || {
+            if !child.wait().is_ok_and(|status| status.success()) {
+                eprintln!("intentic: the isolated browser could not open the link");
+            }
+        });
+        return Ok(());
+    }
     open_by(app, url, browser::at_hand(app))
 }
 

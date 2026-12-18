@@ -13,6 +13,7 @@ import {
     type SandboxPowerCommand,
     sandboxPowerCommands,
     screenTrustCommands,
+    touchesOsRecovery,
 } from "@intentic/sandbox-contract/policy/sandbox-power";
 import { SANDBOX_CONTAINER_PREFIX } from "@intentic/sandbox-run";
 import { type CollectedOutput, runBounded, stopProcessTree } from "@intentic/base/process";
@@ -174,6 +175,9 @@ const subjectOf = (hits: readonly SandboxPowerCommand[]): string =>
  * `how` is how the command reached here, for the sentence.
  */
 export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, how: "command" | "typed" = "command"): void => {
+    if (touchesOsRecovery(commandLine)) {
+        throw new ScopeError("Disk recovery keys and boot passwords are only available at the machine. An agent cannot display or acknowledge them.");
+    }
     const hits = sandboxPowerIn(commandLine);
     if (hits.length === 0 || scopes.sandboxes === "on") {
         return;

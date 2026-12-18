@@ -218,7 +218,7 @@ fn tell(app: &AppHandle) {
 /// Show `page` on the card: in the one up, brought to the Space on screen, or on a new one over the app. On the main
 /// thread (shell.rs `open_link`).
 pub fn show(app: &AppHandle, page: Url) {
-    let browser = crate::shell::browser::at_hand(app);
+    let browser = crate::shell::personal_browser().is_some() || crate::shell::browser::at_hand(app);
     if let (Some(window), Some(view)) = (app.get_window(LINK_CARD), app.get_webview(LINK_PAGE)) {
         set_shown(Some(Shown {
             back: shown().is_some_and(|shown| shown.back),
@@ -269,16 +269,20 @@ fn back(app: &AppHandle) {
     }
 }
 
-/// Open in browser: the page the card shows now, handed to the docked sandbox's browser (shell/browser.rs), and the card
-/// closed once it is. Nothing while no sandbox is docked, where the strip offers no such press.
+/// Use the same personal browser as external links. Only older desktops offer the docked browser here.
 fn to_browser(app: &AppHandle) {
-    let Some(page) = shown().and_then(|shown| Url::parse(&shown.url).ok()) else {
+    let Some(page) = shown()
+        .and_then(|shown| Url::parse(&shown.url).ok())
+        .filter(is_web)
+    else {
         return;
     };
-    if is_web(&page)
-        && crate::shell::browser::at_hand(app)
-        && crate::shell::browser::hand(app, &page, true)
-    {
+    let opened = if crate::shell::personal_browser().is_some() {
+        crate::shell::open_link(app, page.as_str()).is_ok()
+    } else {
+        crate::shell::browser::at_hand(app) && crate::shell::browser::hand(app, &page, true)
+    };
+    if opened {
         close(app);
     }
 }

@@ -1,9 +1,8 @@
 use std::path::PathBuf;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::{bootc, Paths};
+use super::Paths;
 use crate::util::{bail, Fail, Result};
 
 /* THE DISK'S RECOVERY KEY AND THE BOOT MENU'S PASSWORD. An encrypted install's first boot enrolls a recovery key for the
@@ -13,15 +12,7 @@ day the TPM cannot unlock the disk (a new board, changed Secure Boot settings) a
 (intentic-boot-password) for good. `ic os recovery show` reads both, `acknowledge` deletes the key and leaves
 `acknowledged` in its place, so the boot unit does not mint another.
 
-Both files are root's. The intentic user's callers (the desktop session's notice, the machine agent's os_recovery) get
-here without a password through the image's sudo rule, which names exactly the two argv below: a run that is not root
-runs `/usr/bin/ic` itself through `sudo -n`, the way bootc is run (bootc.rs), and sudo drops INTENTIC_OS_ROOT on the
-way, so that root run reads the machine's own files. */
-
-/// The `ic` the sudo rule names; the image puts it here.
-const IC: &str = "/usr/bin/ic";
-/// Reading two small files as root.
-const LIMIT: Duration = Duration::from_secs(30);
+Only root reads or deletes these files. The console helper redirects all output to tty1. */
 
 impl Paths {
     fn recovery_dir(&self) -> PathBuf {
@@ -44,32 +35,27 @@ impl Paths {
     }
 }
 
-/// Whether this run reads the files itself: root, or a test's tree under INTENTIC_OS_ROOT.
-fn reads_itself() -> bool {
-    crate::docker::is_root()
-        || std::env::var_os(super::ROOT_VAR).is_some_and(|root| !root.is_empty())
+fn require_owner() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if super::screen::from_an_agent() {
+        bail!("Disk recovery is available only to the owner at the machine.");
+    }
+    // A test tree gives no additional privileges.
+    if !crate::docker::is_root()
+        && std::env::var_os(super::ROOT_VAR).is_none_or(|root| root.is_empty())
+    {
+        bail!("Disk recovery requires root or the local recovery console.");
+    }
+    Ok(())
 }
 
 /// `ic os recovery show [--json]`.
 pub fn show(json: bool) -> Result<()> {
+    require_owner()?;
     if json {
         crate::ui::send_human_to_stderr();
     }
-    let answer = if reads_itself() {
-        read(&Paths::here())?
-    } else {
-        let said = bootc::capture(IC, &["os", "recovery", "show", "--json"], LIMIT)?;
-        let line = said
-            .lines()
-            .map(str::trim)
-            .rfind(|line| line.starts_with('{'))
-            .unwrap_or_default();
-        serde_json::from_str(line).map_err(|err| {
-            Fail(format!(
-                "ic os recovery show answered what is not JSON: {err}"
-            ))
-        })?
-    };
+    let answer = read(&Paths::here())?;
     if json {
         super::emit_json(&answer);
     } else {
@@ -180,7 +166,7 @@ pub fn human(answer: &Value) -> Reading {
         if answer["acknowledged"] == true {
             "The disk's recovery key was handed over and is no longer kept on this machine."
         } else {
-            "This machine keeps no disk recovery key (its disk is not bound to a TPM)."
+            "This machine has no saved disk recovery key."
         }
     } else {
         for entry in &keys {
@@ -217,14 +203,7 @@ pub fn human(answer: &Value) -> Reading {
 
 /// `ic os recovery acknowledge`: the owner has written the key down, so this machine forgets it.
 pub fn acknowledge() -> Result<()> {
-    if !reads_itself() {
-        let said = bootc::capture(IC, &["os", "recovery", "acknowledge"], LIMIT)?;
-        // The root run settled its own verdict line; say it again here, through the renderer.
-        if let Some(line) = said.lines().map(str::trim).rfind(|line| !line.is_empty()) {
-            crate::ui::done(line.strip_prefix("intentic: ").unwrap_or(line));
-        }
-        return Ok(());
-    }
+    require_owner()?;
     let paths = Paths::here();
     if forget(&paths)? {
         crate::ui::done("The disk's recovery key is no longer kept on this machine; keep the copy you wrote down safe.");
@@ -312,7 +291,7 @@ mod tests {
             plain,
             json!({ "recoveryKeys": [], "createdAt": null, "acknowledged": false, "bootMenu": null })
         );
-        assert!(human(&plain).text().contains("not bound to a TPM"));
+        assert!(human(&plain).text().contains("no saved disk recovery key"));
     }
 
     #[test]

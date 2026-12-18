@@ -40,11 +40,11 @@ agent gets something wrong.
 
 ### Editions and channels
 
-- **server** (`ghcr.io/intentic/os`): headless. Reached from app.intentic.dev and the phone apps, paired from a
-  page on the local network or the console.
+- **server** (`ghcr.io/intentic/os`) pairs on the local console by default. After pairing, manage the server
+  from app.intentic.dev or the phone apps.
 - **desktop** (`ghcr.io/intentic/os-desktop`): the server image plus a sway kiosk session that opens the Intentic
-  desktop app tiled below a system bar, sandbox Spaces, notifications and an optional screen PIN. It has no web
-  browser: a link out of the app opens in a window of the app's own.
+  desktop app tiled below a system bar, sandbox Spaces, notifications and an optional screen PIN.
+  Super+B and external web links open Chromium under a dedicated account.
 - **desktop for NVIDIA** (`ghcr.io/intentic/os-desktop-nvidia`): the desktop image plus NVIDIA's open kernel modules,
   signed with Intentic's machine owner key, which each machine enrolls once at a restart; until then, and on a card the
   modules do not drive, the card runs on nouveau. Built only once the key is committed
@@ -74,12 +74,12 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os rollback [--apply]` | Queues the previous deployment for the next boot; `--apply` reboots into it | sudo |
 | `ic os channel <stable\|beta>` | Stages the same edition from another channel (`bootc switch`) | sudo |
 | `ic os reboot` | Reboots, the orderly way (see Reboots) | sudo |
-| `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | sudo (its own rule) |
-| `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | sudo (its own rule) |
+| `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | root |
+| `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | root |
 | `ic os nvidia [--json]` | The NVIDIA image's driver: `{"image", "version", "cards": [{"address", "driver"}], "key", "secureBoot", "password"}`, the password only while the machine owner key waits for a person at the next restart | no |
 | `ic os record` | Writes which sandboxes run now to `/var/lib/intentic-os/expected-running.json` | docker |
 | `ic os health [--wait <s>]` | The boot's health verdict; exit 0 when healthy (greenboot calls it). Also keeps the newest kernel crash record for `status` (see Kernel crashes) | docker; root to read crash records |
-| `ic os pair` | First boot: waits for a setup code on the console and on a LAN page, then `ic sandbox connect` | docker |
+| `ic os pair` | Takes a setup code on the server console, then runs `ic sandbox connect` | docker |
 | `ic os screen serve` | Desktop sway session: serves restricted, labelled Wayland sockets for the running sandboxes the owner allowed, and holds their windows to the rules | intentic + docker |
 | `ic os screen status --json` | `{"available":bool,"reason":string\|null,"sandboxes":[{"slug","allowed":bool,"trusted":bool,"controllers":bool,"kvm":bool,"socket":bool,"gpuMemory":[{"region","max","used"}]\|null}],"gpuMemory":{"available","reason","regions":[{"region","capacity","reserve","used"}]}}` (bytes; see Sandbox windows); exit 4 on the server edition | no |
 | `ic os screen allow <slug> [--trusted]` / `deny <slug>` | Let a sandbox show windows on the screen, in the amber frame or (`--trusted`) as the owner's own apps, or stop it (closing any it has open); none may until allowed. `--trusted` is refused from a command an agent started | no |
@@ -185,15 +185,13 @@ hardware fault looks the same). It is reported for the owner to decide: `kernelC
 
 #### Pairing
 
-`ic os pair` runs only while this machine has no sandbox (`intentic-pair.service`, as the `intentic` user). It
-prints, on the console, where to get a setup code (app.intentic.dev, New sandbox, On my own machine) and the local
-page's address, `http://intentic.local` or the IP. It takes a code typed on the console, or pasted on that page (the
-whole setup command is accepted; the code is read out of it), and runs `ic sandbox connect <code> -y`, which starts
-the sandbox and connects this machine as its device, so the new sandbox can manage it. The page is served only until
-pairing succeeds, and `pairOnLan: false` turns it off. It answers only to this machine's own names and addresses and
-refuses a form posted from another site, so a page elsewhere cannot pair the box to someone else's account; anyone on
-the same network who reaches it first still can, which is why the console is the place to pair a box on a shared
-network. When port 80 cannot be opened the page moves to 8080 and says so.
+On the server, enter the setup code from app.intentic.dev on tty1. Choose New sandbox, then On my own machine.
+`ic os pair` accepts the code or the whole setup command and runs `ic sandbox connect <code> -y`.
+On the desktop, pair in the app.
+
+The HTTP listener is off by default. Setting `pairOnLan` to true on a server opens port 80 or, if busy, 8080
+until pairing succeeds. Anyone on that network can submit the first valid setup code and take control of the
+machine. Use this option only on an isolated setup network.
 
 The sandbox image (gigabytes) starts downloading as soon as Docker answers, before any code arrives: `ic os pair`
 starts `ic image prefetch` in the background, which pulls the image into Docker, and the connect that a code starts
@@ -202,32 +200,21 @@ the code. If the early pull fails, the connect pulls the image as before.
 
 #### Disk encryption and recovery
 
-An install from the ISO on a machine with a TPM2 encrypts the root (LUKS2) and binds it to the TPM, so the machine
-unlocks it by itself ([image README](os-image/README.md#installing)). On its first boot `intentic-tpm-enroll` adds a
-recovery key, prints it on the console, and keeps it in `/var/lib/intentic-os-recovery/disk-recovery-key.json`
-(root's alone, 0600, in a 0700 folder) until the owner says they have it. `intentic-boot-password` gives the boot
-menu a random password of its own and keeps it beside the key. Until then:
+The [image installer](os-image/README.md#installing) encrypts root with LUKS2. A desktop or a server without
+both TPM2 and Secure Boot asks for a disk passphrase. Keep a copy offline. The machine has no copy to recover.
 
-- the desktop edition shows the key over the top of the screen at every session start
-  (`/usr/libexec/intentic-os/recovery-notice`); "I have written it down" runs `ic os recovery acknowledge`;
-- the steward reads it with the machine agent's `os_recovery` tool, gives it to the owner in chat, and acknowledges it
-  only once the owner says it is written down.
+A server that unlocks through its TPM has a recovery key. **Save it before pairing.** On tty1, type
+`/recovery`, then `show`. Copy the key and GRUB password somewhere safe off the machine. Press Enter to hide
+them or type `saved` to delete the saved copy of the recovery key. The GRUB password remains available to root.
+Anyone at this console before pairing has this access. Keep the machine under your control during setup.
 
-`ic os recovery show --json` answers
+On older TPM desktops with a saved key, tty1 offers the same prompt before login and checks the screen PIN
+when configured. Press Enter to skip. The prompt returns on the next boot until you acknowledge the key.
+An OS update leaves existing disk encryption and keyslots alone.
 
-```json
-{"recoveryKeys":[{"volume":"/dev/nvme0n1p3","uuid":"0b7c5f0e-…","key":"fhcdcbtb-ldtfnkbl-…"}],"createdAt":"2026-12-07T10:00:00Z","acknowledged":false,"bootMenu":{"user":"root","password":"k7wq-3mzd-p9xa-hc2v-nr4t-ye8b"}}
-```
-
-with `recoveryKeys: []` and `acknowledged: true` once acknowledged (or both empty and false on a machine with no
-encrypted disk), and `bootMenu: null` where no password was set. Acknowledging writes the `acknowledged` mark, then
-overwrites the key file and removes it; the boot menu's password stays, since repairing the machine needs it. The
-`intentic` user runs both verbs through one sudo rule naming exactly these two command lines (`/usr/bin/ic os
-recovery show --json`, `/usr/bin/ic os recovery acknowledge`); `ic` re-runs itself through it when not root.
-
-A machine encrypted before this (its key shown once, on the console only) gets a second recovery key at its next
-boot: the TPM unlocks the disk for `systemd-cryptenroll`, the new key is kept as above, and the old one, if the owner
-wrote it down, keeps working.
+After pairing, an administrator can use `ic os recovery show` and `ic os recovery acknowledge` as root. The JSON
+form includes the secrets. Keep it out of logs. The machine agent has no recovery tool. Granting a shell under
+the host's Docker account still gives root-equivalent access.
 
 #### Settings
 
@@ -276,17 +263,15 @@ each in `golden/intentic-os.json`.
 Defaults ship in `/usr/lib/intentic-os/os.json`; the owner's own values in `/etc/intentic/os.json` win, key by key.
 
 ```json
-{ "isolation": "container", "pairOnLan": true, "updates": "stage" }
+{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }
 ```
 
-- `isolation`: how sandbox containers run. `container` is runc. `vm` runs every sandbox container in a Kata microVM
-  (`--runtime=kata`). `auto` uses a microVM for sandboxes started privileged (the Docker capability), where runc would
-  hand the sandbox the host's root, and runc for the rest. Without the `kata` runtime, or for a run command a microVM
-  cannot honour (the host's network, PID or IPC namespace, the Docker socket, GPUs), `ic` warns and uses runc. Only
-  sandbox and runner containers change; the tunnel sidecar stays on runc. The image ships `container` until a sandbox
-  has been seen running under Kata on real hardware (2026-10-13: the only test machine was a nested VM, where Kata's
-  guest does not boot); an owner opts in with `{"isolation": "auto"}` in `/etc/intentic/os.json`. A value `ic` does
-  not understand reads as `auto`, the stricter choice.
+- With `auto`, privileged sandboxes and runners require Kata. Ordinary containers lose the explicit
+  `SYS_PTRACE` grant and keep `SYS_ADMIN` for mount namespaces. A host namespace or Docker API socket request
+  fails. If Kata is required and unavailable or incompatible with the run command, startup fails.
+- `vm` requires Kata for every sandbox. `container` explicitly allows runc, including for privileged work that
+  can control the host. A policy change takes effect on connect or recreate. Tunnel sidecars keep using runc.
+- `pairOnLan` enables the optional server setup page described under [Pairing](#pairing).
 - `updates`: `stage` downloads a new OS image daily and waits for an approval to reboot into it (`ic os update
   --apply`, from the agent's card or the desktop app); `off` checks nothing.
 
@@ -485,10 +470,10 @@ under `ntsync`, whether it has `/dev/ntsync` for the sandboxes granted controlle
 | `/run/intentic/input/<slug>/` | A sandbox's `/dev/input`: the controller device files `ic os devices serve` makes, on the tmpfs `run-intentic-input.mount` mounts |
 | `/usr/lib/modprobe.d/50-intentic-kvm.conf` | `options kvm enable_vmware_backdoor=1`, and what it costs |
 | `/usr/lib/modules-load.d/50-intentic-ntsync.conf` | `ntsync`, loaded at boot so `/dev/ntsync` is there for Wine in a sandbox granted controllers, and why its 0666 is safe |
-| `/etc/sudoers.d/intentic-os` | The `intentic` user may run `bootc`, `systemctl reboot` and the two `ic os recovery` command lines without a password |
+| `/etc/sudoers.d/intentic-os` | The `intentic` user may run listed bootc commands, reboot and invoke the tty1 recovery helper without arguments |
 | `/usr/share/intentic-os/sway/config.d/60-lock.conf` | Desktop only: the session's lock lines (restart the idle lock, lock at login), which do nothing while no PIN is stored. Until 2026-12-07 ic wrote them to `/etc/intentic/sway.d/60-lock.conf`, which a rollback took back |
 | `/var/lib/intentic-os-recovery/` | Root's alone (0700): `disk-recovery-key.json` (`{ "createdAt", "keys": [{ "volume", "uuid", "key" }] }`, 0600) until acknowledged, then `acknowledged`; `boot-menu.json` (`{ "user", "password", "setAt" }`, 0600) |
-| `/boot/grub2/user.cfg` | `GRUB2_PASSWORD=` the boot menu password's PBKDF2 hash (0600), on encrypted machines; on `/boot`, so no update replaces it |
+| `/boot/grub2/user.cfg` | TPM unlock only. GRUB reads the boot menu password's PBKDF2 hash here (0600). Updates preserve it. |
 | `/etc/containers/policy.json`, `/etc/containers/registries.d/intentic-os.yaml` | Once the signing key is committed: images of `ghcr.io/intentic` must carry a cosign signature by `/usr/lib/intentic-os/signing/os.pub` ([image README](os-image/README.md#signed-updates)) |
 | `/etc/ssh/sshd_config.d/40-intentic.conf` | The `intentic` user signs in over SSH with a key only, never a password or keyboard-interactive login |
 | `/var/lib/intentic-os/screen-lock/` | Desktop only, the `intentic` user's alone (0700): the screen PIN's salted hash (`pin`), its misses (`attempts.json`) and the idle delay (`idle-minutes`). The lock is on exactly while `pin` exists |

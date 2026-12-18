@@ -1,0 +1,24 @@
+#!/bin/bash
+# Keep the owner's browser out of sandbox homes, their processes and their debugging ports.
+set -euo pipefail
+umask 077
+[[ $EUID == 1991 && $# == 0 ]] || exit 1
+IFS= read -r -d '' page
+case $page in http://?*|https://?*|"") ;; *) exit 2 ;; esac
+runtime=/run/intentic-browser
+profile=/var/lib/intentic-browser
+[[ -S $runtime/wayland-0 ]] || { echo "Restricted browser display unavailable" >&2; exit 1; }
+# Share the browser's own temporary directory across launches for Chromium's process singleton.
+# Keep the host network for web access. No session bus, /sys, Docker socket or parent environment.
+exec /usr/bin/bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --new-session --cap-drop ALL \
+    --clearenv --setenv HOME /home/browser --setenv USER intentic-browser --setenv LANG C.UTF-8 --setenv PATH /usr/bin \
+    --setenv XDG_RUNTIME_DIR /run/browser --setenv WAYLAND_DISPLAY wayland-0 --setenv XDG_SESSION_TYPE wayland \
+    --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin --symlink usr/sbin /sbin \
+    --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group --ro-bind /etc/fonts /etc/fonts \
+    --ro-bind /etc/resolv.conf /etc/resolv.conf --ro-bind /etc/hosts /etc/hosts --ro-bind /etc/pki /etc/pki \
+    --ro-bind-try /etc/localtime /etc/localtime --ro-bind-try /etc/crypto-policies /etc/crypto-policies \
+    --ro-bind-try /var/cache/fontconfig /var/cache/fontconfig --proc /proc --dev /dev --tmpfs /dev/shm \
+    --bind "$profile" /home/browser --bind /run/intentic-browser-tmp /tmp --perms 0700 --dir /run/browser \
+    --ro-bind "$runtime/wayland-0" /run/browser/wayland-0 --chdir /home/browser \
+    /usr/bin/chromium-browser --ozone-platform=wayland --user-data-dir=/home/browser/profile \
+    --no-first-run --no-default-browser-check "${page:-about:blank}" </dev/null

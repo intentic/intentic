@@ -11,7 +11,7 @@ use super::Paths;
 /* THE HOST POLICY, AND HOW A SANDBOX CONTAINER RUNS ON INTENTIC OS.
 
 `/usr/lib/intentic-os/os.json` ships the defaults and `/etc/intentic/os.json` holds the owner's own values, which win
-key by key: `{ "isolation": "auto", "pairOnLan": true, "updates": "stage" }`. A file that is missing or unreadable
+key by key: `{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }`. A file that is missing or unreadable
 counts as saying nothing, so a machine with neither runs on the defaults.
 
 `isolation` is why this file exists. A sandbox started privileged (the Docker capability) holds the host's root under
@@ -20,7 +20,7 @@ of its own, and the privilege stops at the VM's edge. `container` keeps runc, `v
 microVM, and `auto` puts the privileged ones there. The image owns its run line (contract.rs); all ic does is add
 `--runtime=kata` right after `run`, at each place it executes a sandbox's run line (connect, every recreate, the
 runner), and never on the tunnel sidecar. A run line a microVM cannot honour (the host's network, PID or IPC namespace,
-the Docker socket, a GPU), or a dockerd without the `kata` runtime, stays on runc with one line saying why. The
+the Docker socket, a GPU), or a dockerd without the `kata` runtime, is refused before Docker can start it. The
 decision is a pure function of the line, the policy and whether dockerd has the runtime, so every branch is a test. */
 
 /// How sandbox containers run.
@@ -85,7 +85,7 @@ impl Default for Policy {
     fn default() -> Policy {
         Policy {
             isolation: Isolation::Auto,
-            pair_on_lan: true,
+            pair_on_lan: false,
             updates: Updates::Stage,
         }
     }
@@ -237,8 +237,8 @@ pub enum Decision {
     Runc,
     /// A Kata microVM: `--runtime=kata` goes in after `run`.
     Kata,
-    /// The policy asks for a microVM and this line cannot have one; runc, and the reason is said.
-    RuncBecause(String),
+    /// The requested microVM cannot be provided.
+    Refuse(String),
 }
 
 /// The runtime for one run line under `policy`. Pure.
@@ -247,16 +247,16 @@ pub fn vm_runtime(argv: &[String], policy: &Policy, kata_available: bool) -> Dec
     let wanted = match policy.isolation {
         Isolation::Container => false,
         Isolation::Vm => true,
-        Isolation::Auto => line.privileged,
+        Isolation::Auto => line.privileged || line.requires_vm,
     };
     if !wanted {
         return Decision::Runc;
     }
     if !kata_available {
-        return Decision::RuncBecause("dockerd has no kata runtime".to_string());
+        return Decision::Refuse("dockerd has no kata runtime".to_string());
     }
     match line.blockers.into_iter().next() {
-        Some(why) => Decision::RuncBecause(why),
+        Some(why) => Decision::Refuse(why),
         None => Decision::Kata,
     }
 }
@@ -269,9 +269,9 @@ pub fn with_kata(argv: &[String]) -> Vec<String> {
 /// A sandbox's run line under the host's runtime and desktop policies. Off Intentic OS nothing changes. What runtime
 /// was decided is said once a run; the desktop socket, and with it the GPU and a browser-sized /dev/shm, is given only
 /// where it can cross the container boundary.
-pub fn sandbox_run(argv: Vec<String>) -> Vec<String> {
+pub fn sandbox_run(argv: Vec<String>) -> crate::util::Result<Vec<String>> {
     if !super::on_intentic_os() {
-        return argv;
+        return Ok(argv);
     }
     let policy = current();
     // Container isolation needs no Docker runtime probe, but still gets the desktop policy below.
@@ -279,6 +279,8 @@ pub fn sandbox_run(argv: Vec<String>) -> Vec<String> {
     static SAID: AtomicBool = AtomicBool::new(false);
     let first = !SAID.swap(true, Ordering::SeqCst);
     let argv = match vm_runtime(&argv, &policy, kata) {
+        // The daemon needs mount namespaces, but routine sandboxes do not need to trace other processes.
+        Decision::Runc if policy.isolation == Isolation::Auto => without_ptrace(argv),
         Decision::Runc => argv,
         Decision::Kata => {
             if first {
@@ -289,21 +291,18 @@ pub fn sandbox_run(argv: Vec<String>) -> Vec<String> {
             }
             with_kata(&argv)
         }
-        Decision::RuncBecause(why) => {
-            if first {
-                crate::ui::warn(&format!(
-                    "this sandbox runs as a plain container, not in a microVM (isolation: {}): {why}.",
-                    policy.isolation.word()
-                ));
-            }
-            argv
+        Decision::Refuse(why) => {
+            crate::util::bail!(
+                "This sandbox requires a Kata microVM (isolation: {}), but {why}. Refusing to start it as a host container.",
+                policy.isolation.word()
+            );
         }
     };
     #[cfg(target_os = "linux")]
     let argv = screen_mount(argv, &Paths::here());
     #[cfg(target_os = "linux")]
     let argv = device_mount(argv, &Paths::here());
-    argv
+    Ok(argv)
 }
 
 /// The sandbox's host-stamped label supplies its identity, including runners. Values inside environment flags and
@@ -658,6 +657,7 @@ fn device_mount(argv: Vec<String>, paths: &Paths) -> Vec<String> {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Line {
     privileged: bool,
+    requires_vm: bool,
     /// Why a microVM cannot honour this line, one sentence per flag, in the order they appear.
     blockers: Vec<String>,
 }
@@ -763,18 +763,29 @@ const VALUE_SHORTS: &[char] = &['a', 'c', 'e', 'h', 'l', 'm', 'p', 'u', 'v', 'w'
 
 /// Each option of a run line as (long name, value), short ones under their long names, up to the image. Pure.
 fn options(argv: &[String]) -> Vec<(String, Option<String>)> {
+    indexed_options(argv)
+        .into_iter()
+        .map(|(_, name, value)| (name, value))
+        .collect()
+}
+
+fn indexed_options(argv: &[String]) -> Vec<(usize, String, Option<String>)> {
     let mut words = argv.iter().skip(usize::from(
         argv.first().is_some_and(|first| first == "run"),
     ));
     let mut found = Vec::new();
     while let Some(word) = words.next() {
+        let index = argv.len() - words.len() - 1;
+        if word == "--" {
+            break;
+        }
         if let Some(long) = word.strip_prefix("--") {
             let (name, value) = match long.split_once('=') {
                 Some((name, value)) => (name.to_string(), Some(value.to_string())),
                 None if VALUE_OPTIONS.contains(&long) => (long.to_string(), words.next().cloned()),
                 None => (long.to_string(), None),
             };
-            found.push((name, value));
+            found.push((index, name, value));
         } else if let Some(short) = word.strip_prefix('-').filter(|short| !short.is_empty()) {
             // `-v x`, `-vx`, `-v=x`; a cluster of switches (`-it`) carries no value.
             let mut letters = short.chars();
@@ -786,13 +797,28 @@ fn options(argv: &[String]) -> Vec<(String, Option<String>)> {
                 } else {
                     Some(rest.trim_start_matches('=').to_string())
                 };
-                found.push((long_of(letter).to_string(), value));
+                found.push((index, long_of(letter).to_string(), value));
             }
         } else {
             break;
         }
     }
     found
+}
+
+/// Remove only the Docker capability option itself, preserving option values and the image command.
+fn without_ptrace(mut argv: Vec<String>) -> Vec<String> {
+    for (index, name, value) in indexed_options(&argv).into_iter().rev() {
+        if name == "cap-add"
+            && value.as_deref().is_some_and(|cap| {
+                cap.eq_ignore_ascii_case("SYS_PTRACE") || cap.eq_ignore_ascii_case("CAP_SYS_PTRACE")
+            })
+        {
+            let count = if argv[index] == "--cap-add" { 2 } else { 1 };
+            argv.drain(index..index + count);
+        }
+    }
+    argv
 }
 
 /// The long name of a one-letter option the decision reads.
@@ -817,28 +843,38 @@ fn read_line(argv: &[String]) -> Line {
     for (name, value) in options(argv) {
         let value = value.unwrap_or_default();
         match name.as_str() {
-            "privileged" => line.privileged = value.is_empty() || value == "true",
+            "privileged" => {
+                line.privileged |= !matches!(
+                    value.as_str(),
+                    "0" | "false" | "False" | "FALSE" | "f" | "F"
+                )
+            }
+            "cap-add" if value.eq_ignore_ascii_case("ALL") => line.requires_vm = true,
             "network" | "net" | "pid" | "ipc" | "uts" => {
                 if value == "host" || value.starts_with("container:") {
+                    line.requires_vm = true;
                     line.blockers.push(format!(
                         "it shares a namespace a microVM cannot (--{name} {value})"
                     ));
                 }
             }
-            "volume" if bind_source(&value).ends_with("docker.sock") => line.blockers.push(
-                format!("it binds the Docker socket ({})", bind_source(&value)),
-            ),
-            "mount"
-                if mount_source(&value).is_some_and(|source| source.ends_with("docker.sock")) =>
-            {
-                line.blockers.push(format!(
-                    "it binds the Docker socket ({})",
+            "volume" | "mount" => {
+                let source = if name == "volume" {
+                    bind_source(&value)
+                } else {
                     mount_source(&value).unwrap_or_default()
-                ))
+                };
+                if source.ends_with("docker.sock") {
+                    line.requires_vm = true;
+                    line.blockers
+                        .push(format!("it binds the Docker socket ({source})"));
+                }
             }
-            "use-api-socket" => line
-                .blockers
-                .push("it is given the Docker API socket (--use-api-socket)".to_string()),
+            "use-api-socket" => {
+                line.requires_vm = true;
+                line.blockers
+                    .push("it is given the Docker API socket (--use-api-socket)".to_string());
+            }
             "gpus" => line
                 .blockers
                 .push(format!("it passes a GPU through (--gpus={value})")),
@@ -1386,6 +1422,34 @@ mod tests {
     }
 
     #[test]
+    fn auto_denies_requires_vm_and_omits_the_debug_capability() {
+        for extra in [
+            "--pid=host",
+            "--net host",
+            "--use-api-socket",
+            "-v /run/docker.sock:/api",
+        ] {
+            assert!(matches!(
+                vm_runtime(&contract_line(extra), &Policy::default(), true),
+                Decision::Refuse(_)
+            ));
+        }
+        assert_eq!(
+            vm_runtime(&contract_line("--cap-add=ALL"), &Policy::default(), true),
+            Decision::Kata
+        );
+        let normal = contract_line("");
+        assert_eq!(
+            without_ptrace(contract_line(
+                "--cap-add=SYS_PTRACE --cap-add cap_sys_ptrace"
+            )),
+            normal
+        );
+        let literal = argv("run -e --cap-add=SYS_PTRACE --name demo img --cap-add SYS_PTRACE");
+        assert_eq!(without_ptrace(literal.clone()), literal);
+    }
+
+    #[test]
     fn vm_means_every_sandbox_and_container_means_none() {
         assert_eq!(
             vm_runtime(&contract_line(""), &policy(Isolation::Vm), true),
@@ -1411,18 +1475,18 @@ mod tests {
     }
 
     #[test]
-    fn a_microvm_wanted_without_the_runtime_is_runc_and_says_so() {
+    fn a_required_microvm_without_the_runtime_is_refused() {
         assert_eq!(
             vm_runtime(
                 &contract_line("--privileged"),
                 &policy(Isolation::Auto),
                 false
             ),
-            Decision::RuncBecause("dockerd has no kata runtime".to_string())
+            Decision::Refuse("dockerd has no kata runtime".to_string())
         );
         assert_eq!(
             vm_runtime(&contract_line(""), &policy(Isolation::Vm), false),
-            Decision::RuncBecause("dockerd has no kata runtime".to_string())
+            Decision::Refuse("dockerd has no kata runtime".to_string())
         );
         // Not wanted, nothing to say even without the runtime.
         assert_eq!(
@@ -1432,10 +1496,10 @@ mod tests {
     }
 
     #[test]
-    fn what_a_microvm_cannot_honour_keeps_the_line_on_runc_and_names_the_flag() {
+    fn a_microvm_refusal_names_the_incompatible_flag() {
         let vm = policy(Isolation::Vm);
         let because = |extra: &str| match vm_runtime(&contract_line(extra), &vm, true) {
-            Decision::RuncBecause(why) => why,
+            Decision::Refuse(why) => why,
             other => panic!("{extra}: {other:?}"),
         };
         assert!(because("--network host").contains("--network host"));
@@ -1500,6 +1564,27 @@ mod tests {
         // Not a run line: left exactly as it is.
         assert_eq!(with_kata(&argv("create -d img")), argv("create -d img"));
         assert_eq!(with_kata(&[]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn default_policy_never_exposes_pairing_or_downgrades_privileged_jobs() {
+        let policy = Policy::default();
+        assert!(!policy.pair_on_lan);
+        for flag in [
+            "--privileged=1",
+            "--privileged=True",
+            "--privileged --privileged=false",
+        ] {
+            assert!(matches!(
+                vm_runtime(&contract_line(flag), &policy, false),
+                Decision::Refuse(_)
+            ));
+        }
+        let shipped: Value = serde_json::from_str(include_str!(
+            "../../../os-image/rootfs/usr/lib/intentic-os/os.json"
+        ))
+        .unwrap();
+        assert_eq!(merged(&[layer("image", shipped)]), (policy, Vec::new()));
     }
 
     #[test]

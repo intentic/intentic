@@ -1167,7 +1167,7 @@ fn recreate(
         ));
     }
     // On Intentic OS the host policy may run the sandbox in a microVM (os/policy.rs); elsewhere the line stays as is.
-    let argv = crate::os::policy::sandbox_run(argv);
+    let argv = crate::os::policy::sandbox_run(argv)?;
     // The run line comes from the image being moved onto; it must put the sandbox back on the storage it has (storage.rs).
     storage::check(&container, &argv)?;
 
@@ -1383,7 +1383,7 @@ fn recreate(
         let all_optional: Vec<String> = probes.iter().map(|probe| probe.token.clone()).collect();
         let retry_argv =
             match contract::run_command(&request, &env_nul, true, &all_optional, &seeds, &log)
-                .map(|retry_argv| {
+                .and_then(|retry_argv| {
                     let extra = [
                         stamped_run.clone(),
                         shape::swap_stamp(&retry_argv, carried_swap.as_deref()),

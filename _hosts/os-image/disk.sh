@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build qcow2, raw, iso or anaconda-iso boot media with bootc-image-builder; default image is ghcr.io/intentic/os:stable.
-# Either ISO erases the first disk and installs encrypted, TPM2-bound storage. iso writes a disk built here (installer/image);
+# Both ISOs encrypt root. Only eligible UEFI servers unlock unattended. iso writes a disk built here (installer/image);
 # anaconda-iso runs Anaconda with installer/bib-config.toml. Output defaults to out/<type>, an ISO at bootiso/install.iso.
 # With Docker, the image is copied into a volume-backed podman store; OS_ENGINE=podman uses the host store.
 # --name NAME names its containers (NAME, NAME-load) and removes them on INT/TERM/HUP, so a caller's stop really stops.

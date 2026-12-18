@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Boot an Intentic OS image in a VM and check that it came up as Intentic OS: the boot finished, Docker runs, `ic os`
-# answers, the first-boot pairing page is served on port 80, the health check runs, and the update units are in
+# answers, LAN pairing is off, the health check runs, and the update units are in
 # place. Nothing is paired: that needs a setup code from a real account.
 #
 #   bash _hosts/os-image/smoke.sh [--image REF] [--out DIR] [--keep]
 #
 # Needs /dev/kvm. QEMU, ssh and curl run in a Fedora container, so the host needs only docker or podman. The VM's
 # disk is made by disk.sh with a throwaway root SSH key (never part of a released image), and booted with
-# snapshot=on so a run leaves the disk as it was. --keep leaves the VM running afterwards (ports 18080 and 12222 on
+# snapshot=on so a run leaves the disk as it was. --keep leaves the VM running afterwards (port 12222 on
 # this machine's loopback) until the container is stopped.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -54,7 +54,7 @@ set -uo pipefail
 cd /smoke
 qemu-system-x86_64 -enable-kvm -cpu host -m 4096 -smp 2 -nographic \
     -drive file=qcow2/disk.qcow2,if=virtio,format=qcow2,snapshot=on \
-    -nic user,model=virtio-net-pci,hostfwd=tcp::18080-:80,hostfwd=tcp::12222-:22 \
+    -nic user,model=virtio-net-pci,hostfwd=tcp::12222-:22 \
     -serial file:serial.log -monitor none -display none &
 QEMU=$!
 ssh_vm() { ssh -q -i id_ed25519 -p 12222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 root@127.0.0.1 "$@"; }
@@ -63,12 +63,12 @@ for _ in $(seq 1 120); do ssh_vm true 2>/dev/null && break; sleep 5; done
 # The checks are checks.sh's, shared with metal.sh's runs on a physical machine.
 idle=()
 [ -f /smoke/idle/exec-log.so ] && idle=(--idle /smoke/idle)
-/smoke/checks.sh --host 127.0.0.1 --port 12222 --key /smoke/id_ed25519 --pair-url http://127.0.0.1:18080/ --out /smoke \
+/smoke/checks.sh --host 127.0.0.1 --port 12222 --key /smoke/id_ed25519 --out /smoke \
     "${idle[@]}"
 fail=$?
 
 if [ "${KEEP:-0}" = 1 ]; then
-    echo "smoke: the VM keeps running (http://127.0.0.1:18080, ssh -p 12222 root@127.0.0.1 -i id_ed25519)"
+    echo "smoke: the VM keeps running (ssh -p 12222 root@127.0.0.1 -i id_ed25519)"
     wait "$QEMU"
 else
     ssh_vm 'systemctl poweroff' 2>/dev/null || true
@@ -89,7 +89,7 @@ if command -v cc >/dev/null 2>&1; then
 fi
 
 publish=()
-if [ "$KEEP" = 1 ]; then publish=(-p 127.0.0.1:18080:18080 -p 127.0.0.1:12222:12222); fi
+if [ "$KEEP" = 1 ]; then publish=(-p 127.0.0.1:12222:12222); fi
 set +e
 "${ENGINE_CMD[@]}" run --rm --device /dev/kvm -e KEEP="$KEEP" "${publish[@]}" -v "$OUT:/smoke" "$RUNNER" /smoke/inside.sh
 status=$?

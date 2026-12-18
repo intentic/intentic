@@ -281,6 +281,14 @@ export const sandboxPowerCommands = (command: string): SandboxPowerCommand[] => 
     return found.toSorted((left, right) => left.span.start - right.span.start);
 };
 
+// No machine tool may retrieve or acknowledge the recovery material. Check the same program, command and
+// keyboard entry points as screen trust, including direct sudo calls, where the agent environment mark is lost.
+const RECOVERY = /(?<![\w.$-])ic(?:\.exe)?["']?\s+os\s+recovery(?![\w-])|intentic-os-recovery|intentic-os\/recovery-(?:notice|console)|(?:^|\n)\s*\/recovery\s*(?=$|\n)/gi;
+export const touchesOsRecovery = (command: string): boolean => {
+    const regions = inertRegions(command);
+    return [...command.matchAll(RECOVERY)].some((hit) => isLive({ start: hit.index, end: hit.index + hit[0].length }, regions));
+};
+
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
    /var/lib/intentic-os/screen-allowed.json, says the same to the screen service. No switch on a device's card covers

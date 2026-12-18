@@ -70,11 +70,11 @@ RUN --mount=type=bind,source=rootfs,target=/tmp/rootfs \
 # the image it boots from had no policy. Everything else stays as Fedora ships it (any other image, unchecked), so a
 # test registry (view.sh, metal.sh) needs no signature.
 #
-# Only once the key is committed: a policy naming a key file that is not there refuses every pull of ghcr.io/intentic,
-# which would leave every machine unable to update. os.yml signs only when the key is here, and then refuses to move a
-# channel tag to an image whose signature the key does not verify (_hosts/os-image/README.md, "Signed updates").
+# Local development builds can omit the key. os.yml refuses to publish without it and compares the embedded
+# key and policy with the checkout before pushing each candidate.
 RUN --mount=type=bind,source=signing,target=/tmp/signing \
-    if [ -f /tmp/signing/os.pub ]; then \
+    if [ -e /tmp/signing/os.pub ]; then \
+        test -s /tmp/signing/os.pub && \
         install -D -m 0644 /tmp/signing/os.pub /usr/lib/intentic-os/signing/os.pub \
         && install -D -m 0644 /tmp/signing/policy.json /etc/containers/policy.json \
         && install -D -m 0644 /tmp/signing/intentic-os.yaml /etc/containers/registries.d/intentic-os.yaml \

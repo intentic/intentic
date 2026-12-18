@@ -595,7 +595,7 @@ fn connect(
     let argv = crate::os::policy::sandbox_run(crate::sandbox::labels::into_run(
         &contract_argv,
         &with_swap(&contract_argv),
-    ));
+    ))?;
     // The old container is set aside only now, with the new run line in hand: it comes back if the new one fails.
     if let Some(replacing) = &replacing {
         replacing.park()?;
@@ -621,11 +621,14 @@ fn connect(
         // runtime directive whose probe passed but whose run may still not.
         let all_optional: Vec<String> = probes.iter().map(|probe| probe.token.clone()).collect();
         let retry =
-            match contract::run_command(&request, &env_pairs, true, &all_optional, &[], &log) {
-                Ok(retry) => crate::os::policy::sandbox_run(crate::sandbox::labels::into_run(
-                    &retry,
-                    &with_swap(&retry),
-                )),
+            match contract::run_command(&request, &env_pairs, true, &all_optional, &[], &log)
+                .and_then(|retry| {
+                    crate::os::policy::sandbox_run(crate::sandbox::labels::into_run(
+                        &retry,
+                        &with_swap(&retry),
+                    ))
+                }) {
+                Ok(retry) => retry,
                 Err(err) => match &replacing {
                     Some(replacing) => bail!("{}{}", err.0, replacing.put_back(&err.0, &log)),
                     None => return Err(err),

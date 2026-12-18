@@ -23,6 +23,13 @@
         "Containerfile.dev",
         "dev",
         "install-test.sh",
+        "install-security-test.py",
+        "recovery-console-test.py",
+        "tpm-enroll-test.sh",
+        "verified",
+        "sign-download.sh",
+        "sign-download-test.sh",
+        "verify-download.sh",
         "publish-download.sh"
     ]
 }

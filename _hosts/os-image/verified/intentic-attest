@@ -1,0 +1,51 @@
+#!/bin/bash
+# Local serial console only. Use the TPM resource manager, no persistent handles or owner secrets.
+trap 'echo "Policy check failed at line $LINENO"' ERR
+# On failure systemd resets the tty and powers off. Let the serial UART drain the diagnostic first.
+trap 'if (( $? != 0 )); then sleep 1; fi' EXIT
+set -euo pipefail
+export TPM2TOOLS_TCTI=device:/dev/tpmrm0
+selection=sha256:0,2,4,7,10,11,12
+cd "$(mktemp -d /run/attest.XXXXXX)"
+test "$(od -An -j4 -N1 -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c | tr -d ' ')" = 1
+grep -Eq '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown
+test "$(cat /sys/module/module/parameters/sig_enforce)" = Y
+test "$(cat /sys/fs/selinux/enforce)" = 1
+grep -q ' / erofs ro,' /proc/mounts
+grep -q '^V ' < <(dmsetup status root --target verity | awk '{print $4 " state"}')
+udevadm settle --timeout=30
+# Both the data and hash partitions must sit behind a translated PCI DMA domain.
+root=$(readlink -e /dev/mapper/root)
+partitions=(/sys/block/"${root##*/}"/slaves/*)
+test "${#partitions[@]}" = 2
+for partition in "${partitions[@]}"; do
+    path=$(readlink -e "$partition")
+    while [ ! -L "$path/iommu_group" ]; do
+        [[ "$path" == /sys/devices/* ]] || { echo "Policy check failed: no storage IOMMU"; exit 1; }
+        path=${path%/*}
+    done
+    grep -qxE 'DMA|DMA-FQ' "$path/iommu_group/type" || { echo "Policy check failed: no storage IOMMU translation"; exit 1; }
+done
+# Do not issue quotes alongside a management session or before the initial module probes finish.
+for service in docker.service sshd.service intentic-pair.service getty@tty1.service serial-getty@ttyS0.service; do
+    test "$(systemctl show "$service" -p ActiveState --value)" = inactive
+done
+timeout 15 bash -c 'until test -c /dev/tpmrm0; do sleep .2; done'
+grep -q "measure func=MODULE_CHECK" /sys/kernel/security/ima/policy
+test -r /sys/kernel/security/tpm0/binary_bios_measurements
+test -r /sys/kernel/security/ima/binary_runtime_measurements
+# This primary is deterministic for this endorsement seed and restricted to attestation.
+tpm2_createprimary -Q -C e -G ecc256:ecdsa-sha256:null \
+    -a 'fixedtpm|fixedparent|sensitivedataorigin|userwithauth|restricted|sign' -c ak -f pem -o public
+echo "Intentic verified boot ready"
+while IFS= read -r nonce; do
+    [[ "$nonce" =~ ^[0-9a-f]{64}$ ]] || continue
+    tpm2_quote -Q -c ak -l "$selection" -q "$nonce" -m message -s signature -o values -F values -g sha256
+    # Transmit only the measurement logs of this closed test profile. The verifier checks replay against the quote.
+    printf 'EVIDENCE'
+    for field in public values message signature /sys/kernel/security/tpm0/binary_bios_measurements /sys/kernel/security/ima/binary_runtime_measurements; do
+        printf ' '
+        base64 -w0 "$field"
+    done
+    printf '\n'
+done

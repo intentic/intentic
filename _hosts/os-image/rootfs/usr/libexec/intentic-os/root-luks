@@ -1,0 +1,6 @@
+#!/bin/bash
+# /sysroot is the bootc deployment's backing mount. Strip any bind-mount subpath.
+set -euo pipefail
+device=$(findmnt -nro SOURCE -T /sysroot)
+lsblk --inverse --noheadings --raw --paths --output NAME,FSTYPE "${device%%\[*}" |
+    awk '$2 == "crypto_LUKS" && !seen[$1]++ { print $1 }'

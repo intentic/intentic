@@ -7,14 +7,14 @@
 #
 # Each edition is built and booted in a VM (smoke.sh) in a job of its own, the two side by side, and only an image that
 # booted goes up, under `:candidate-<channel>`, a tag no machine follows. Once both have booted, `publish` signs each
-# candidate by digest with the OS signing key (cosign, once its public half is committed: _hosts/os-image/README.md,
+# candidate by digest with the OS signing key (cosign, see _hosts/os-image/README.md,
 # "Signed updates"), checks that signature against the public key the images carry, and only then points `:<channel>`
 # (and `:<x>` for stable) at those digests. A stable release then makes the installer ISO and a VM disk, installs from
 # the ISO, and publishes both to R2, where intentic.dev/os/iso serves them.
 #
 # A machine on a channel follows it by itself: intentic-os-update.timer stages what the tag points at, and the
 # owner (or the agent, with the owner's yes) reboots into it. So moving a channel tag here is releasing the OS: no
-# edition gets one that did not boot first, and none, once the key is in the repository, that is not signed.
+# edition gets one that did not boot first, and every channel image must be signed.
 #
 # The NVIDIA image (ghcr.io/intentic/os-desktop-nvidia, the desktop edition with NVIDIA's modules signed by the machine
 # owner key) is a third leg, built only once the key's certificate is committed as _hosts/os-image/signing/mok.pem and
@@ -72,15 +72,27 @@ jobs:
           PUSH_INPUT: ${{ inputs.push }}
         run: |
           if [[ "$REF" == refs/tags/v* ]]; then
+            channel=stable
             version="${TAG#v}"
-            echo "channel=stable" >> "$GITHUB_OUTPUT"
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-            echo "push=true" >> "$GITHUB_OUTPUT"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid OS release version"; exit 1; }
+            push=true
           else
-            echo "channel=beta" >> "$GITHUB_OUTPUT"
-            echo "version=0.0.0-beta.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT" = push ] || [ "$PUSH_INPUT" = true ]; then echo "push=true" >> "$GITHUB_OUTPUT"; else echo "push=false" >> "$GITHUB_OUTPUT"; fi
+            channel=beta
+            version="0.0.0-beta.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+            push=false
+            if [ "$EVENT" = push ] || [ "$PUSH_INPUT" = true ]; then push=true; fi
           fi
+          printf 'channel=%s\nversion=%s\npush=%s\n' "$channel" "$version" "$push" >> "$GITHUB_OUTPUT"
+
+      - name: Require keys before pushing even a candidate
+        if: steps.plan.outputs.push == 'true'
+        env:
+          HAS_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY != '' }}
+        run: |
+          test -s _hosts/os-image/signing/os.pub && test "$HAS_KEY" = true || {
+            echo "::error::Public OS builds require signing/os.pub and OS_COSIGN_PRIVATE_KEY."
+            exit 1
+          }
 
       # The NVIDIA image is the certificate's: committed, it turns the image on, and the secret signs its modules.
       # Without the secret there is nothing to sign with, so the leg is left out and the run says so.
@@ -204,6 +216,24 @@ jobs:
           sudo podman image prune -f
           df -h /
 
+      - name: Verify the update policy inside the candidate
+        if: needs.plan.outputs.push == 'true'
+        run: |
+          image="ghcr.io/intentic/$NAME:$CHANNEL"
+          compare() {
+            sudo podman run --pull=never --rm --network none --entrypoint cat "$image" "$1" | cmp - "_hosts/os-image/signing/$2"
+          }
+          compare /usr/lib/intentic-os/signing/os.pub os.pub
+          compare /etc/containers/policy.json policy.json
+          compare /etc/containers/registries.d/intentic-os.yaml intentic-os.yaml
+
+      - name: Test local recovery access and interrupted enrollment
+        if: matrix.edition == 'server'
+        run: |
+          python3 _hosts/os-image/recovery-console-test.py
+          sudo podman run --pull=never --rm --network none -v "$PWD/_hosts/os-image:/test:ro" \
+            --entrypoint bash "ghcr.io/intentic/$NAME:$CHANNEL" /test/tpm-enroll-test.sh
+
       - name: Boot it
         run: bash _hosts/os-image/smoke.sh --image "ghcr.io/intentic/$NAME:$CHANNEL"
 
@@ -315,10 +345,7 @@ jobs:
           OS_DESKTOP_NVIDIA: ${{ steps.digests.outputs.os-desktop-nvidia }}
         run: |
           key=_hosts/os-image/signing/os.pub
-          if [ ! -f "$key" ]; then
-            echo "::warning title=OS images unsigned::$key is not committed, so these images go out unsigned and machines check no signature (_hosts/os-image/README.md, Signed updates)."
-            exit 0
-          fi
+          test -s "$key"
           [ -n "$COSIGN_PRIVATE_KEY" ] || { echo "::error::$key is committed but the OS_COSIGN_PRIVATE_KEY secret is not set: an unsigned image would be refused by every machine."; exit 1; }
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
           echo "5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  $RUNNER_TEMP/cosign" | sha256sum --check --status
@@ -400,6 +427,14 @@ jobs:
         if: needs.plan.outputs.channel == 'stable'
         run: bash _hosts/os-image/install-test.sh --iso "$RUNNER_TEMP/iso/bootiso/install.iso" --out "$RUNNER_TEMP/install-test"
 
+      - name: Sign and verify installer checksums
+        if: needs.plan.outputs.channel == 'stable'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.OS_COSIGN_PASSWORD }}
+          COSIGN: ${{ runner.temp }}/cosign
+        run: bash _hosts/os-image/sign-download.sh "$VERSION" "$RUNNER_TEMP/iso/bootiso/install.iso" "$RUNNER_TEMP/qcow2/qcow2/disk.qcow2" "$RUNNER_TEMP/SHA256SUMS.sig"
+
       # THE DOWNLOAD. The VM disk is about 2 GB, at a release asset's 2 GiB cap, so both files go to the R2 bucket the
       # site worker binds (_site/site/wrangler.jsonc), under os/<version>/, with os/stable.json written last: the worker
       # reads that manifest for /os/iso, /os/qcow2 and /os/latest.json, so it never names a file that is not up yet.
@@ -407,6 +442,8 @@ jobs:
       - name: Publish the installer to intentic.dev/os
         if: needs.plan.outputs.channel == 'stable'
         env:
+          COSIGN: ${{ runner.temp }}/cosign
+          SIGNATURE: ${{ runner.temp }}/SHA256SUMS.sig
           R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_OS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_OS_SECRET_ACCESS_KEY }}

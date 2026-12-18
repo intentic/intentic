@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Publish a release's installer ISO and VM disk to the R2 bucket intentic.dev/os serves (the site worker's OS_DOWNLOADS
-# binding). Writes os/<version>/intentic-os-<version>-x86_64.iso, ...-x86_64.qcow2 and SHA256SUMS, then os/stable.json
+# binding). Writes os/<version>/intentic-os-<version>-x86_64.iso, ...-x86_64.qcow2 and signed SHA256SUMS, then os/stable.json
 # last, so the manifest the worker reads never names a file that is not up yet; then deletes all but the newest three
 # versions. Needs the AWS CLI, R2_ACCOUNT_ID, and an R2 access key with write on the bucket in AWS_ACCESS_KEY_ID and
 # AWS_SECRET_ACCESS_KEY (AWS_DEFAULT_REGION=auto). os.yml runs it once the ISO installed and booted.
 #
-#   publish-download.sh --version 1.422.0 --iso install.iso --qcow2 disk.qcow2 [--bucket intentic-os] [--keep 3]
+#   SIGNATURE=SHA256SUMS.sig publish-download.sh --version 1.422.0 --iso install.iso --qcow2 disk.qcow2 [--bucket intentic-os] [--keep 3]
 set -euo pipefail
 
 VERSION=""
@@ -62,10 +62,15 @@ iso_sha="$(sha256sum "$ISO" | cut -d' ' -f1)"
 qcow2_sha="$(sha256sum "$QCOW2" | cut -d' ' -f1)"
 printf '%s  %s\n%s  %s\n' "$iso_sha" "$iso_name" "$qcow2_sha" "$qcow2_name" > "$work/SHA256SUMS"
 
+# Independently re-hash both inputs and verify before the first write to the bucket.
+"${COSIGN:-cosign}" verify-blob --key "$(dirname "$0")/signing/os.pub" --insecure-ignore-tlog=true \
+    --signature "${SIGNATURE:?installer signature missing}" "$work/SHA256SUMS"
+
 # Immutable: a version's files never change once written, so browsers and Cloudflare may keep them for good.
 immutable="public, max-age=31536000, immutable"
 put "$ISO" "s3://${BUCKET}/${prefix}/${iso_name}" --content-type application/x-iso9660-image --cache-control "$immutable"
 put "$QCOW2" "s3://${BUCKET}/${prefix}/${qcow2_name}" --content-type application/octet-stream --cache-control "$immutable"
+put "$SIGNATURE" "s3://${BUCKET}/${prefix}/SHA256SUMS.sig" --content-type text/plain --cache-control "$immutable"
 put "$work/SHA256SUMS" "s3://${BUCKET}/${prefix}/SHA256SUMS" --content-type "text/plain; charset=utf-8" --cache-control "$immutable"
 
 jq -n \

@@ -221,6 +221,22 @@ test("an OS update, rollback, channel switch or reboot through the shell is the 
     }
 });
 
+test("disk recovery stays out of agent commands even with sandbox management enabled", async () => {
+    const everything = grantWith(["shell", "write", "screen", "control", "sandboxes", "destructive", "programs", "admin"], { roots: "/tmp" });
+    for (const command of [
+        "ic os recovery show",
+        "sudo -n /usr/bin/ic os recovery show --json",
+        "ic os recovery acknowledge",
+        "cat /var/lib/intentic-os-recovery/boot-menu.json",
+        "/usr/libexec/intentic-os/recovery-console",
+        "/recovery",
+    ]) {
+        expect(() => assertNoSandboxPower(command, everything, "typed"), command).toThrow(/Disk recovery/);
+        await expect(runCommand({ command }, everything)).rejects.toThrow(/Disk recovery/);
+    }
+    expect(() => assertNoSandboxPower("echo 'ic os recovery show'", everything)).not.toThrow();
+});
+
 // Trusting a sandbox with the owner's screen (Intentic OS, 2026-12-07) is the owner's on This computer's card, and no
 // switch on this device's card hands it to an agent: refused with every switch on, by run_command before it spawns.
 test("granting a sandbox's windows the owner's own trust is refused at every door with every switch on", async () => {

@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
+# SSH commands below must expand on the guest.
+# shellcheck disable=SC2016
 # The checks a booted Intentic OS must pass, run over SSH as root: smoke.sh runs them against its VM, metal.sh against
 # a test machine on the local network. One line per check (PASS, FAIL or SKIP); exits 1 when any failed.
 #
-#   checks.sh --host HOST [--port 22] --key FILE --pair-url URL [--out DIR] [--image REF] [--digest SHA] [--kata]
+#   checks.sh --host HOST [--port 22] --key FILE [--out DIR] [--image REF] [--digest SHA] [--kata]
 #             [--idle DIR]
 #
-# --out keeps what the checks read: the system state, the pairing page, `ic os status`, a journal excerpt.
+# --out keeps what the checks read: the system state, `ic os status`, a journal excerpt.
 # --image and --digest also check that the machine booted that image. --kata runs a container in a Kata microVM and
 # checks it got a kernel of its own; it needs /dev/kvm on the machine, so it is for bare metal, not a nested VM.
 # A machine that is paired already skips the pairing checks: its pairing unit stops for good once it has paired.
 # --idle DIR, holding exec-log.so (_hosts/ic/tests/idle/exec-log.c, built) and idle-spawn.sh, runs the machine's own
 # `ic os watch` as the intentic user with every exec it makes logged, and fails if it starts anything in 30 s of the
 # machine sitting idle (docs/architecture/os.md, "Nothing polls"): the real NetworkManager and gdbus, not fakes.
-# Needs ssh and curl here; jq runs on the machine.
+# Needs ssh here and jq on the machine.
 set -uo pipefail
 HOST=""
 PORT=22
 KEY=""
-PAIR_URL=""
 OUT=""
 IMAGE=""
 DIGEST=""
@@ -28,7 +29,6 @@ while [ $# -gt 0 ]; do
         --host) HOST="$2"; shift 2 ;;
         --port) PORT="$2"; shift 2 ;;
         --key) KEY="$2"; shift 2 ;;
-        --pair-url) PAIR_URL="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
         --image) IMAGE="$2"; shift 2 ;;
         --digest) DIGEST="$2"; shift 2 ;;
@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
         *) echo "checks.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
-[ -n "$HOST" ] && [ -n "$KEY" ] && [ -n "$PAIR_URL" ] || { echo "checks.sh: --host, --key and --pair-url are required" >&2; exit 2; }
+[ -n "$HOST" ] && [ -n "$KEY" ] || { echo "checks.sh: --host and --key are required" >&2; exit 2; }
 OUT="${OUT:-$(mktemp -d)}"
 mkdir -p "$OUT"
 
@@ -64,17 +64,29 @@ check "release.json names Intentic OS" on_box 'jq -e ".name == \"Intentic OS\"" 
 check "the intentic user exists, in docker, lingering" on_box 'id intentic | grep -q docker && test -e /var/lib/systemd/linger/intentic'
 check "bootc's auto-reboot timer is masked" on_box '[ "$(systemctl is-enabled bootc-fetch-apply-updates.timer 2>&1)" = masked ]'
 check "the staging timer is armed" on_box 'systemctl is-active --quiet intentic-os-update.timer'
+check "LAN pairing is off by default" on_box 'jq -e ".pairOnLan == false" /usr/lib/intentic-os/os.json >/dev/null'
 if on_box 'test -e /var/lib/intentic-os/paired'; then
-    skip "the pairing unit runs" "paired already"
-    skip "the pairing page is served on port 80" "paired already"
+    skip "local pairing" "paired already"
+elif on_box 'test -e /usr/lib/systemd/system/intentic-pair.service.d/50-console.conf'; then
+    check "the pairing console runs" on_box 'systemctl is-active --quiet intentic-pair.service'
 else
-    check "the pairing unit runs" on_box 'systemctl is-active --quiet intentic-pair.service'
-    rm -f "$OUT/pair.html"
-    for _ in $(seq 1 24); do curl -fsS -o "$OUT/pair.html" "$PAIR_URL" 2>/dev/null && break; sleep 5; done
-    check "the pairing page is served on port 80" grep -qi "setup code" "$OUT/pair.html"
+    check "the desktop pairs in the app" on_box '! systemctl is-enabled --quiet intentic-pair.service'
 fi
+check "the pairing service does not listen on the network" on_box 'listeners=$(ss -Hltpn "sport = :80 or sport = :8080") && ! grep -Fq "\"ic\"" <<< "$listeners"'
+check "kernel logs and addresses are restricted" on_box '[ "$(sysctl -n kernel.dmesg_restrict)" = 1 ] && [ "$(sysctl -n kernel.kptr_restrict)" = 2 ]'
 check "ic os status answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os status --json" | jq -e ".os == \"intentic-os\" and .booted != null" >/dev/null'
-check "ic os recovery answers as the intentic user" on_box 'su -s /bin/sh intentic -c "ic os recovery show --json" | jq -e "has(\"recoveryKeys\") and has(\"bootMenu\")" >/dev/null'
+check "recovery metadata can be read by root" on_box 'ic os recovery show --json | jq -e "has(\"recoveryKeys\") and has(\"bootMenu\")" >/dev/null'
+check "the desktop and pairing user cannot pipe or acknowledge recovery data" on_box \
+    '! su -s /bin/sh intentic -c "sudo -n -l /usr/bin/ic os recovery show --json" >/dev/null 2>&1 &&
+     ! su -s /bin/sh intentic -c "sudo -n -l /usr/bin/ic os recovery acknowledge" >/dev/null 2>&1 &&
+     ! su -s /bin/sh intentic -c "sudo -n /usr/libexec/intentic-os/recovery-console </dev/null" >/dev/null 2>&1'
+if on_box 'test ! -e /usr/lib/systemd/system/intentic-pair.service.d/50-console.conf'; then
+    check "legacy desktop recovery runs on tty1 before login" on_box 'systemctl is-enabled --quiet intentic-recovery-notice.service'
+    check "the personal browser has a private profile and no Docker group" on_box \
+        'test "$(id -u intentic-browser)" = 1991 && test "$(id -G intentic-browser)" = 1991 &&
+         test "$(stat -c %u:%a /var/lib/intentic-browser)" = 1991:700 &&
+         test -x /usr/libexec/intentic-os/personal-browser && test -x /usr/bin/bwrap && test -x /usr/bin/chromium-browser'
+fi
 check "the initramfs offers no root shell" on_box 'grep -qw rd.shell=0 /proc/cmdline && grep -qw rd.emergency=reboot /proc/cmdline'
 # Memory, panics, hangs and disks (2026-12-07): the image's zram, sysctls, kernel arguments and units say why each.
 check "swap is zram, compressed with zstd" on_box \
@@ -114,7 +126,7 @@ else
     check "the server's kernel keeps its default preemption" on_box '! grep -q "preempt=" /proc/cmdline'
 fi
 # An encrypted root the TPM unlocks (an install from the ISO): the key and the boot menu's password are this boot's.
-if on_box 'for d in $(blkid -t TYPE=crypto_LUKS -o device); do cryptsetup luksDump "$d" 2>/dev/null | grep -q systemd-tpm2 && exit 0; done; exit 1'; then
+if on_box 'for d in $(/usr/libexec/intentic-os/root-luks); do cryptsetup luksDump "$d" 2>/dev/null | grep -q systemd-tpm2 && exit 0; done; exit 1'; then
     check "the boot menu wants a password to change an entry" on_box \
         'grep -q "^GRUB2_PASSWORD=grub\.pbkdf2\.sha512\." /boot/grub2/user.cfg && [ "$(stat -c %a /boot/grub2/user.cfg)" = 600 ] &&
          jq -e ".password | length > 0" /var/lib/intentic-os-recovery/boot-menu.json >/dev/null'
@@ -184,6 +196,7 @@ if [ "$KATA" = 1 ]; then
     fi
 fi
 if [ -n "$IDLE" ]; then
+    # shellcheck disable=SC2329 # Passed to check below.
     idle_check() {
         on_box 'rm -rf /tmp/intentic-idle && mkdir -m 0755 /tmp/intentic-idle' &&
             on_box 'cat > /tmp/intentic-idle/exec-log.so' < "$IDLE/exec-log.so" &&

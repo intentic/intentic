@@ -264,7 +264,7 @@ pub fn up(args: Up) -> Result<()> {
     let argv = crate::os::policy::sandbox_run(sandbox::labels::into_run(
         &contract::run_command(&request, &env_pairs, true, &unsupported, &[], &log)?,
         &stamped,
-    ));
+    ))?;
     // Nothing else creates it on this machine: a runner's slug never goes through the connect flow.
     sandbox::ensure_network(&slug)?;
     // Its volumes too, labelled like a sandbox's; a launch that never starts leaves none of the ones it made.

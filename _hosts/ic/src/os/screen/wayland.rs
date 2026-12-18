@@ -62,6 +62,25 @@ impl Compositor {
     }
 
     pub fn listen(&mut self, directory: &Path, sandbox: &Sandbox) -> Result<Listener> {
+        self.register(
+            directory,
+            super::engine_for(sandbox.trusted),
+            &sandbox.slug,
+            &sandbox.id,
+        )
+    }
+
+    pub fn browser(&mut self, directory: &Path) -> Result<Listener> {
+        self.register(directory, "dev.intentic.browser", "chromium", "personal")
+    }
+
+    fn register(
+        &mut self,
+        directory: &Path,
+        engine: &str,
+        app: &str,
+        instance: &str,
+    ) -> Result<Listener> {
         let path = directory.join("wayland-0");
         match fs::remove_file(&path) {
             Ok(()) => (),
@@ -90,9 +109,9 @@ impl Compositor {
             self.manager
                 .create_listener(listener.as_fd(), close.as_fd(), &self.queue.handle(), ());
         // The tier rides on the engine, which sway attests on every window from this socket and its rules match.
-        context.set_sandbox_engine(super::engine_for(sandbox.trusted).into());
-        context.set_app_id(sandbox.slug.clone());
-        context.set_instance_id(sandbox.id.clone());
+        context.set_sandbox_engine(engine.into());
+        context.set_app_id(app.into());
+        context.set_instance_id(instance.into());
         context.commit();
         context.destroy();
         self.sync()?;

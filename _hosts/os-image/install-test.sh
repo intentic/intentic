@@ -4,11 +4,11 @@
 #   bash _hosts/os-image/install-test.sh [--image REF] [--out DIR] [--iso PATH]
 #
 # Checks that the unattended install finishes, that the installed system boots to a login prompt by itself (the TPM
-# unlocked its root: nobody typed a passphrase), that it serves its pairing page, and, reading the disk from outside,
+# unlocked its root: nobody typed a passphrase), that it exposes no pairing page, and, reading the disk from outside,
 # that the root is LUKS2 holding only the TPM's slot and a recovery key (intentic-tpm-enroll's work on that first
 # boot). The screen is saved as PNGs in DIR for a person to look at, and how long the install and the first boot took
-# is said. The serial log holds the installer's own steps with their times; an Anaconda ISO's (disk.sh --type
-# anaconda-iso) log is kept as anaconda.log.
+# is said. The same ISO must reject damaged media and install with a passphrase when the TPM is absent.
+# Use the server image installer. The legacy Anaconda path requires an interactive install.
 # --iso reuses an ISO already built; otherwise disk.sh builds one (--type iso) from --image (default
 # ghcr.io/intentic/os:stable).
 set -euo pipefail
@@ -68,11 +68,11 @@ vm() {
         -global driver=cfi.pflash01,property=secure,value=on \
         -drive if=pflash,format=raw,unit=0,file=/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd,readonly=on \
         -drive if=pflash,format=raw,unit=1,file=vars.fd \
-        -chardev socket,id=tpm,path=tpm/sock -tpmdev emulator,id=tpm0,chardev=tpm -device tpm-tis,tpmdev=tpm0 \
+        -chardev socket,id=tpm,path=tpm/sock -tpmdev emulator,id=tpm0,chardev=tpm -device tpm-crb,tpmdev=tpm0 \
         -drive file=disk.qcow2,if=virtio,format=qcow2 \
         -device virtio-serial -chardev "file,id=anaconda,path=$log.anaconda" \
         -device virtserialport,chardev=anaconda,name=org.fedoraproject.anaconda.log.0 \
-        -nic user,model=virtio-net-pci,hostfwd=tcp::18080-:80 \
+        -nic user,restrict=on,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:18080-:80,hostfwd=tcp:127.0.0.1:18081-:8080 \
         -vga std -display none -serial "file:$log" -monitor pipe:mon -no-reboot "$@" &
     QEMU=$!
     cat mon.out > /dev/null &
@@ -86,8 +86,20 @@ vm serial-install.log -cdrom install.iso -boot d
 # Anaconda sends its whole log to a virtio port of that name when there is one (the boot's own file stays empty); the
 # image installer writes its steps to the serial console.
 started=$SECONDS
-for i in $(seq 1 2700); do kill -0 "$QEMU" 2>/dev/null || break; sleep 1; [ $((i % 300)) -eq 0 ] && shot "install-$i"; done
+for i in $(seq 1 2700); do
+    kill -0 "$QEMU" 2>/dev/null || break
+    if grep -aqsE 'Intentic OS was not installed|Disk passphrase \(hidden\)' serial-install.log; then
+        tail -n 12 serial-install.log
+        kill "$QEMU"
+        exit 1
+    fi
+    sleep 1
+    [ $((i % 300)) -eq 0 ] && shot "install-$i"
+done
 name="the unattended install finishes"; check test "$i" -lt 2700
+if [ ! -s serial-install.log.anaconda ]; then
+    name="the installer completed all writes and checks"; check grep -aq "Intentic OS is installed" serial-install.log
+fi
 echo "      install: $((SECONDS - started))s from power-on to its reboot"
 if [ -s serial-install.log.anaconda ]; then mv serial-install.log.anaconda anaconda.log; else rm -f serial-install.log.anaconda; fi
 kill "$QEMU" 2>/dev/null; wait "$QEMU" 2>/dev/null
@@ -98,17 +110,24 @@ started=$SECONDS
 for i in $(seq 1 300); do grep -aqs "login:" serial-boot.log && break; sleep 1; done
 name="the installed system boots to a login prompt without a passphrase"; check grep -aq "login:" serial-boot.log
 login=$((SECONDS - started))
-# The screen 20 seconds after the login prompt, for the recovery key, while the page is waited for.
-for i in $(seq 1 120); do
-    [ "$i" -eq 20 ] && shot boot-recovery-key
-    curl -fsS --max-time 2 -o pair.html http://127.0.0.1:18080/ 2>/dev/null && break
-    sleep 1
-done
-name="the pairing page is served"; check grep -qi "setup code" pair.html
-echo "      first boot: login prompt after ${login}s, pairing page after $((SECONDS - started))s"
-[ "$i" -ge 20 ] || { sleep $((20 - i)); shot boot-recovery-key; }
+sleep 20
+name="no first-come LAN pairing"
+if ! kill -0 "$QEMU" 2>/dev/null || ! command -v curl >/dev/null ||
+    curl -sS --max-time 3 -o /dev/null http://127.0.0.1:18080/ 2>/dev/null ||
+    curl -sS --max-time 3 -o /dev/null http://127.0.0.1:18081/ 2>/dev/null; then
+    echo "FAIL  $name"; fail=1
+else
+    echo "PASS  $name"
+fi
+echo "      first boot: login prompt after ${login}s"
 kill "$QEMU" 2>/dev/null; wait "$QEMU" 2>/dev/null
 rm -f serial-boot.log.anaconda
+name="no recovery credentials in serial logs"
+if grep -aqE '([a-z]{8}-){7}[a-z]{8}|([a-z2-9]{4}-){5}[a-z2-9]{4}' serial-{install,boot}.log; then
+    echo "FAIL  $name"; fail=1
+else
+    echo "PASS  $name"
+fi
 
 # 3. The disk, read from outside: its largest GPT partition holds LUKS2 with two keyslots, the TPM's and the recovery
 # key, and the installer's one-time passphrase gone.
@@ -154,11 +173,14 @@ for path in sorted(glob.glob("screen-*.ppm")):
         + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
     open(path[:-4] + ".png", "wb").write(png)
 PY
+if [ "$fail" = 0 ] && [ ! -s anaconda.log ]; then
+    python3 /install-security-test.py install.iso || fail=1
+fi
 exit "$fail"
 EOF
 chmod 0755 "$OUT/inside.sh"
 set +e
-"${ENGINE_CMD[@]}" run --rm --device /dev/kvm -v "$OUT:/t" "$RUNNER" /t/inside.sh
+"${ENGINE_CMD[@]}" run --rm --network none --device /dev/kvm -v "$OUT:/t" -v "$HERE/install-security-test.py:/install-security-test.py:ro" "$RUNNER" /t/inside.sh
 status=$?
 set -e
 echo "install-test.sh: serial logs, screens (screen-*.png) and the ISO are in $OUT"

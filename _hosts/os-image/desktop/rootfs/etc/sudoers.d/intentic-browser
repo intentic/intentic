@@ -1,0 +1,2 @@
+# Only the fixed launcher, with no arguments, as an unprivileged user. No URL in sudo's logs.
+intentic ALL=(intentic-browser) NOPASSWD: NOSETENV: /usr/libexec/intentic-os/run-personal-browser ""

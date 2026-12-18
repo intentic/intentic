@@ -1,5 +1,5 @@
 {
-    "isolation": "container",
-    "pairOnLan": true,
+    "isolation": "auto",
+    "pairOnLan": false,
     "updates": "stage"
 }

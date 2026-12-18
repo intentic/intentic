@@ -86,6 +86,16 @@ describe("the /os/ routes", () => {
         expect(await createOsDownloads().route(...at("/os/1.422.0/../x"), fakeBucket(objects), open)).toBeUndefined();
     });
 
+    test.each(["SHA256SUMS", "SHA256SUMS.sig"])("serve the versioned %s without consulting the latest release", async (file) => {
+        const key = `os/1.422.0/${file}`;
+        const bucket = fakeBucket({ [key]: "signed release data" });
+        const response = await createOsDownloads().route(...at(`/${key}`), bucket, open);
+        expect(response?.status).toBe(200);
+        expect(await response?.text()).toBe("signed release data");
+        expect(bucket.gets.map((get) => get.key)).toEqual([key]);
+        expect((await createOsDownloads().route(...at(`/os/1.422.1/${file}`), bucket, open))?.status).toBe(404);
+    });
+
     test("send /os/iso to the current version's file", async () => {
         const response = await createOsDownloads().route(...at("/os/iso/"), fakeBucket(objects), open);
         expect(response?.status).toBe(302);

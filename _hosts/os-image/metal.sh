@@ -28,7 +28,7 @@
 #   METAL_REGISTRY          host:port of the hub's registry as the box reaches it (plain HTTP; pushed as localhost)
 #   METAL_CONTROLLER_ENTRY  the label of the controller's EFI boot entry
 #   METAL_TARGET_DISK       /dev/disk/by-id/… of the whole disk Intentic OS is installed on
-#   METAL_SSH_PORT, METAL_PAIR_URL   optional: 22 and http://$METAL_HOST/ unless a VM stands in for the machine
+#   METAL_SSH_PORT   optional, defaults to 22
 # A command that changes the box holds a lock, so two runs never reinstall or reboot it at once.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -46,7 +46,6 @@ case "${1:-}" in -h | --help | "") sed -n '2,32p' "$0"; exit 0 ;; esac
 : "${METAL_REGISTRY:?is not set in $METAL_ENV}" "${METAL_CONTROLLER_ENTRY:?is not set in $METAL_ENV}"
 METAL_TARGET_DISK="${METAL_TARGET_DISK:-}"
 METAL_SSH_PORT="${METAL_SSH_PORT:-22}"
-METAL_PAIR_URL="${METAL_PAIR_URL:-http://$METAL_HOST/}"
 STATE="$(dirname "$METAL_ENV")"
 PUSH_REGISTRY="localhost:${METAL_REGISTRY##*:}"
 
@@ -114,7 +113,7 @@ check() { # check [checks.sh args…]
         cp "$HERE/../ic/tests/idle/idle-spawn.sh" "$STATE/idle/idle-spawn.sh"
         idle=(--idle "$STATE/idle")
     fi
-    bash "$HERE/checks.sh" --host "$METAL_HOST" --port "$METAL_SSH_PORT" --key "$METAL_SSH_KEY" --pair-url "$METAL_PAIR_URL" \
+    bash "$HERE/checks.sh" --host "$METAL_HOST" --port "$METAL_SSH_PORT" --key "$METAL_SSH_KEY" \
         --out "$STATE/last-check" --kata "${idle[@]}" "$@"
 }
 
@@ -122,6 +121,7 @@ cmd_status() {
     local r
     r="$(role)"
     say "$METAL_HOST answers as: $r"
+    # shellcheck disable=SC2016 # Expanded by the remote shell.
     case "$r" in
         target) on_box 'ic os status --json' | jq -c '{edition, version, channel, image, booted: .booted.digest,
             staged: .staged.digest, rebootRequired, health: .health.verdict, isolation, vmRuntime}' ;;

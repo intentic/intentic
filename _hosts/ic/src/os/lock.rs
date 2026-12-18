@@ -517,9 +517,11 @@ mod tests {
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&folder(&paths)), 0o700);
         assert_eq!(mode(&pin_file(&paths)), 0o600);
-        assert!(!std::fs::read_to_string(pin_file(&paths))
-            .unwrap()
-            .contains("4821"));
+        // A random salt or hash may contain the four PIN digits by chance.
+        let record = std::fs::read_to_string(pin_file(&paths)).unwrap();
+        let salt = unhex(record.split('$').nth(2).unwrap()).unwrap();
+        assert_eq!(salt.len(), 16);
+        assert_eq!(record, format!("{}\n", hashed(b"4821", &salt)));
 
         assert!(verify(&paths, b"4821", 100).is_ok());
         for _ in 0..FREE_MISSES {

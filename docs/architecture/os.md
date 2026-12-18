@@ -33,7 +33,7 @@ tool from its minimal manifest and only the packages Intentic OS uses (2026-12-0
 nothing it does not run. Docker is a plain systemd unit, `ic` is in `/usr/bin`, and the machine agent runs as the `intentic` user's
 systemd user service, started at boot rather than at a login.
 
-The first boot asks for a setup code (on the screen and on a page on port 80) and runs `ic sandbox connect`, which
+First boot takes a setup code on tty1 or in the desktop app. The LAN page is opt-in. `ic sandbox connect`
 starts the first sandbox and connects the machine to it as a device. That sandbox is the **steward**: its agent manages
 the machine through the device tools, which are the machine agent's thin callers of `ic`, as every other door is.
 
@@ -67,9 +67,9 @@ converging when the agent gets something wrong, the agent is down, or the machin
   steward's `os_status` and This computer's System card show. A crash never changes the health verdict: a panic after
   an update's first healthy boot is reported only, since one panic on an image that has worked here is no proof
   against it (a hardware fault looks the same), and going back is the owner's `ic os rollback`.
-- An image reaches a channel only after it booted in a VM (both editions, `os.yml`). Once the OS signing key is
-  committed (not yet: the owner generates it), CI also signs it, and the image's containers policy makes bootc refuse
-  any image of `ghcr.io/intentic` that key did not sign ([os-image README](../../_hosts/os-image/README.md#signed-updates)).
+- Both editions must boot in a VM and pass signature verification before CI moves their channel tags.
+  CI blocks publication without the signing key. See [signed updates](../../_hosts/os-image/README.md#signed-updates)
+  for the transition from an unsigned installation and the limits on rollback protection.
 - The steward never receives the Docker socket. What it may do is what the device's scopes allow, enforced on the
   machine ([`policy.ts`](../../_devices/machine/src/device/policy.ts)) and logged there.
 
@@ -77,11 +77,13 @@ The `intentic` user is in the `docker` group, which is root on the machine in al
 and reboot. Its own password stays locked: the screen PIN is the lock screen's, never a way to log in as it. So the boundary that matters is the device scopes, not Unix permissions: an owner who switches
 "Run commands" on for the steward has given it the machine.
 
-An install from the ISO encrypts the disk and binds it to the TPM. Its recovery key stays on the machine, root's alone,
-until the owner says they have it: the desktop shows it at each session start, and the steward reads it to the owner
-with `os_recovery`, behind the same "Manage sandboxes" switch as an update ([_hosts README](../../_hosts/README.md#disk-encryption-and-recovery)).
-The boot menu takes a per-machine password to edit an entry, so nobody at the keyboard can boot the unlocked disk into a
-shell.
+The ISO installer encrypts root. Desktops require a passphrase. Servers can unlock unattended with TPM2 and
+Secure Boot. Save the recovery key at the [local console](../../_hosts/README.md#disk-encryption-and-recovery)
+before pairing. The machine agent has no command to display or acknowledge it.
+
+The [verified boot pilot](../../_hosts/os-image/verified/README.md) boots separately. Its signed kernel image
+pins the root hash. A verifier checks a fresh TPM quote and replays the firmware and module measurements.
+The ordinary bootc deployment makes no such claim.
 
 ## What a rollback puts back
 
@@ -113,17 +115,15 @@ behaves as it always did. Each move happens once, at the first boot of a newer i
 
 ## Isolation between sandboxes
 
-A sandbox with the Docker capability runs privileged, which under runc is the host's root. On Intentic OS, `ic`
-applies the machine's isolation policy (`/etc/intentic/os.json`) to the run command the image hands it: `auto` adds
-`--runtime=kata` to a privileged sandbox, so its nested Docker runs inside a microVM with its own kernel. The image's
-run contract is untouched: this is a host decision `ic` makes, and only on Intentic OS. A sandbox whose run command asks
-for something a microVM cannot honour (the host's network or PID namespace) runs on runc with a warning rather than not
-at all.
+The default `auto` policy requires Kata for a privileged sandbox or runner. The host chooses the runtime in
+[`ic`](../../_hosts/ic/src/os/policy.rs) before connect, recreate or retry. A missing runtime or an incompatible
+device request stops a required VM. Existing containers keep their runtime until recreated. A host with an
+explicit `container` policy allows privileged runc containers to control the host.
 
-The image ships `isolation: container` for now. Kata is installed and wired into Docker, but on the only machine it was
-tried on (a nested VM under WSL2) its guest dies at boot (`kvm run failed Bad address`), so turning it on by default
-would trade a known risk for an unverified one. Flipping the shipped default to `auto` waits for a sandbox seen running
-under Kata on bare metal.
+Ordinary containers keep the shared kernel and the mount capabilities used by the daemon. The host removes
+the explicit ptrace capability in `auto` mode. Kernel settings restrict address disclosure, kernel logs,
+unprivileged BPF, profiling and tracing of unrelated processes. An owner who needs broader debugging can
+choose a development policy.
 
 ## Memory, disks and the processor
 
@@ -310,58 +310,16 @@ avatar, moves nothing when raised that way. While any of these panels is up, no 
 except on the panel itself: the panel is what the reader asked for, and a sign's panel is a window over the page, so a
 label the page drew where it hangs would land under it (the owner had seen exactly that).
 
-There is no system browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of
-the 1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a
-browser. Signing in to Intentic on this screen is by emailed code (or a passkey): Google refuses to sign in inside an
-embedded webview, and the sign-in has to come back to the app, which a browser in a sandbox cannot do.
+Super+B and external HTTP(S) links on the desktop start Fedora Chromium as `intentic-browser` (uid 1991).
+The [launcher](../../_hosts/os-image/desktop/rootfs/usr/libexec/intentic-os/run-personal-browser) gives it a
+private profile, a separate process tree and a restricted Wayland socket. Its bubblewrap environment has no
+workspace mount, Docker socket or session bus. Chromium keeps its own sandbox. The host network and normal
+Wayland clipboard remain shared. Host administration and screen-control grants still matter.
 
-The pinned sandbox's browser is the screen's browser (2026-12-08, the owner: Intentic OS should feel like the reader
-"does not need a browser at all"). A web link out of the app, from a chat, a page or a card, opens as a new tab in the
-browser of the sandbox pinned to the bar, a real Chromium with the owner's own sign-ins, extensions and downloads,
-rather than in a second engine of the app's. The app hands the address to the workspace's page
-([shell/browser.rs](../../_editor/desktop-app/src-tauri/src/shell/browser.rs)), which asks that sandbox which app a link
-opens in (`system.screenApps` `browser`) and starts it on the address (`system.launchScreenApp` with `url`;
-[osLinks.ts](../../_editor/web/src/shell/os/osLinks.ts), the daemon's
-[screen-apps.ts](../../_sandbox/sandbox/src/desktop/screen-apps.ts)); a running Chromium takes it as a new tab. Opening is
-one verb: a file, a preview and a page all open in the owner's own sandbox. Three decisions keep it so:
-
-- **There is no tab strip of the shell's own.** The browser keeps Chromium's tabs, history, bookmarks and settings.
-  Drawing them in the shell would mean rebuilding a browser's interface, the long tail that sends people back to a
-  browser of their own.
-- **Its files are the workspace's.** A download lands in the workspace's `Downloads/` folder without asking where, and
-  an upload's file chooser opens on the workspace with Downloads beside it (`bin/on-screen`, the
-  [sandbox README](../../_sandbox/sandbox/README.md)). The folder ignores itself (a `.gitignore` of `*`), so a
-  repository at the workspace root never picks a download up, and the explorer lists it all the same
-  (`features/workspace/explorer/explorerFilter.ts` `isDownload`).
-- **The link card is a quick look, not the browser.** It stays for what cannot go to a sandbox: the app's own sign-in,
-  which comes back as an `intentic://` link (shell.rs `peek_link`), and any link while no sandbox is pinned, the pinned
-  one is shared with the reader or may not draw here, it has no browser (the notice from the card's Open in browser
-  offers Add a browser), or its start fails. A pinned sandbox on another computer opens the link in its browser all the
-  same, as a new tab of the person's own window (`system.openBrowser`) shown live on its Browsers page in its Space; an
-  app from before that cannot open that page sends it to the card. The card's Open in browser
-  hands its page over ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)). The card
-  downloads nothing and opens a popup in its own place.
-
-What that browser is, measured on 2026-12-08 in the sandbox's own Chromium (Playwright 1.64.1's build, Google Chrome for
-Testing 156.0.8078.4, on the sandbox's desktop):
-
-- **What works.** Widevine answers (`requestMediaKeySystemAccess("com.widevine.alpha")`, software-secure only, so
-  streaming sites that require hardware DRM play at lower resolution or not at all; no service was tried). The Chrome Web
-  Store offers to install extensions (uBlock Origin Lite's install prompt came up; the store also shows a "switch to
-  Chrome" nudge). Chrome for Testing opens every window under a bar saying it is for automated testing only, and one
-  warning against `--no-sandbox`; `on-screen` passes `--disable-infobars` and `--test-type`, which take both away.
-- **What does not.** Passkeys: there is no platform authenticator (`isUserVerifyingPlatformAuthenticatorAvailable()` is
-  false), and a security key or a phone over Bluetooth has no way into the container. Printing: the image has no CUPS,
-  so Save as PDF is all there is. Saved passwords sit in the profile without a keyring (libsecret is installed, no
-  keyring daemon runs), so anything in the sandbox can read them. Notifications from a page have no way to the
-  screen's notification daemon (not tried). Signing in to Chromium itself, for sync, is not offered by this build.
-- **What it costs in safety.** Chrome for Testing does not update itself: it moves only when the sandbox image moves
-  Playwright's pin, so the owner's everyday browser is as current as their last image. It runs as root with
-  `--no-sandbox`, so Chromium's own sandbox is off and the container (and Kata, once it is the default) is the only wall
-  between a page that breaks the renderer and the sandbox's workspace, credentials and agents.
-
-So "you do not need a browser" is not yet a claim to make in public: passkeys and the update lag are the two that would
-make someone install one. Neither the site nor the marketing makes it (checked 2026-12-08).
+The [desktop shell](../../_editor/desktop-app/src-tauri/src/shell.rs) keeps its own sign-in callback on the
+link card. If the launcher exists but fails, the shell reports the failure without forwarding the link to a
+workspace. Older desktops without the launcher retain the pinned sandbox route. Sandbox apps keep their own
+profiles and workspace downloads. No profile, sign-in or download moves into the personal browser automatically.
 
 A sandbox's own browser is another matter (2026-12-07). A Chromium-family browser that a sandbox shows on the screen
 (its own Chromium is among its apps pinned to the bar) keeps a profile in the sandbox's workspace and opens a DevTools port on the
@@ -370,8 +328,7 @@ sandbox's loopback. So the sandbox's agent can drive the very window the owner s
 started. Nothing else on the screen can be read or driven from a sandbox. The port reaches that browser inside the
 sandbox, never the compositor, and its window wears the amber frame like any other.
 
-Since that browser became the owner's everyday one (2026-12-08), holding their bank and their mail, agents are off in it
-until the owner allows a site. `browser_connect` tells it apart by its `_on-screen-` profile and attaches only through a
+The sandbox browser requires a site grant for agent access. `browser_connect` tells it apart by its `_on-screen-` profile and attaches only through a
 site filter the daemon runs in front of its DevTools port
 ([screen-browser-gate.ts](../../_sandbox/sandbox/src/browser/tools/apps/screen-browser-gate.ts),
 [site-filter-proxy.ts](../../_sandbox/sandbox/src/browser/tools/apps/site-filter-proxy.ts)): the agent sees only the
@@ -457,7 +414,7 @@ flags and the service.
 
 ## Not done yet
 
-- Kata on bare metal: the shipped isolation default moves to `auto` once a privileged sandbox has run under it.
+- Validate the full privileged sandbox lifecycle under Kata on bare metal, including device compatibility.
 - App-state snapshots on an Intentic OS machine. That the XFS there has reflinks on, and that a clone succeeds between
   two Docker volumes bind-mounted into one container, is argued from the image, not measured. If the clone is refused,
   the copy falls back to a plain one, so only the cost is in question.
@@ -480,20 +437,12 @@ flags and the service.
   rollback.
 - The screen's graphics-memory reserve is held by unit tests and the kernel's source, never a GPU; Wine using
   `/dev/ntsync` inside a sandbox under SELinux is unchecked.
-- A TPM policy that follows updates. The disk is bound to PCR 7 only, so any boot Secure Boot accepts unseals it, a
-  Fedora live USB included; the boot menu's password and `rd.shell=0` close the keyboard's way in through the
-  machine's own boot entries, not that one. Binding the kernel and initramfs as well needs a policy that moves with
-  each signed release (a UKI with a signed PCR 11 policy, or systemd-pcrlock); until then the firmware's password and
-  boot order are the owner's to lock.
-- Signed updates are built but off until the owner generates the OS key and commits its public half. Once on, the
-  policy matches by repository, so it does not stop a beta image on a stable machine or a switch back to an older
-  signed image. On a booted VM (2026-12-07, a throwaway key), bootc refused an unsigned image of `ghcr.io/intentic`
-  and let one signed by the key past the policy; the real key and CI's signing have not run yet.
-- The disk's first-boot steps were run against a LUKS2 loop device in a container with the TPM simulated
-  (2026-12-07). In a VM, with the password set by hand (it had no TPM), editing the entry asked for the superuser and
-  refused a wrong password; the entry booting by itself with the password set is GRUB's code (an entry without
-  `grub_users` is unrestricted), not yet seen. Unchecked: an ISO install's first boot end to end, the desktop's
-  recovery notice on a screen, and checks.sh's encrypted-disk checks there.
+- On ordinary TPM installations, another boot path satisfying PCR 7 may unseal the disk. Binding unlock to an
+  approved kernel and initramfs across updates requires a signed PCR policy and tested recovery. The separate
+  verified boot pilot has no access to this disk.
+- Provision the release signing key and test upgrades from old installations. A valid repository signature also
+  covers older signed versions. Enforcing a minimum security version needs a separate rollback policy.
+- Validate the legacy desktop recovery prompt with a physical keyboard and a configured PIN.
 - The hosted plan on bare metal: the same image with `isolation: vm` could replace the per-sandbox Fly machine.
 - The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings cards were checked
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never

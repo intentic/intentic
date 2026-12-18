@@ -23,7 +23,7 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - list_sandboxes, diagnose_sandbox, remove_sandbox: ic's own JSON and words about Intentic's own containers.
    - host_stats: disk, memory and load numbers.
    - ci_runner_action: the fleet service's sentence.
-   - os_status, os_update, os_rollback, os_reboot, os_channel, os_recovery: ic's words about the OS it installed.
+   - os_status, os_update, os_rollback, os_reboot, os_channel: ic's words about the OS it installed.
    - os_wifi_connect, os_wifi_forget, os_wifi_radio, os_sound_output, os_display_list, os_display_set,
      os_keyboard_status, os_keyboard_layouts, os_keyboard_set, os_drive_eject: ic's words, the agent's own ssid, output
      id, layout or device said back, and the screens' connector names, modes and makers.
@@ -138,7 +138,6 @@ export const DEVICE_TOOL_PROVENANCE: ReadonlyMap<string, ToolProvenance> = new M
     ["os_rollback", "control"],
     ["os_reboot", "control"],
     ["os_channel", "control"],
-    ["os_recovery", "control"],
     ["os_network_status", "outside"],
     ["os_wifi_list", "outside"],
     ["os_wifi_connect", "control"],

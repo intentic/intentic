@@ -7,9 +7,8 @@
 # The disk gets that disk's partitions at the same places, the root grown to fill it. Of each XFS filesystem only the
 # blocks it uses are written (make-iso.sh's map of them), by parallel writers; each then gets a new UUID, so every
 # machine's disk is its own, and the boot entries, fstab, mount units and GRUB's bootuuid.cfg are pointed at them.
-# Where the machine has a TPM2 the root goes into LUKS2 first, bound to the TPM's PCR 7 with a random one-time
-# passphrase that the first boot replaces with a recovery key (intentic-tpm-enroll), as the Anaconda installer did.
-# The payload's checksum is taken while it is written; a damaged stick leaves a disk that does not boot, and says so.
+# Verify the entire payload before using it, then keep checking blocks on read. Always encrypt root with LUKS2.
+# The server can unlock unattended with TPM2 and Secure Boot. Desktop and other machines require a passphrase.
 #
 # Which disk: intentic.disk=/dev/... on the kernel command line, else the first internal one (not removable, not on
 # USB, not the medium this runs from, not a zram or loop device). It is erased whole.
@@ -29,13 +28,15 @@ started=$(cut -d' ' -f1 /proc/uptime)
 say() {
     printf '%s\n' "$*" > /dev/console 2>/dev/null || true
     # The serial console as well, where one answers: a test's log, a headless box's console.
+    # shellcheck disable=SC2016 # The inner shell receives the line as its first argument.
     timeout 1 sh -c 'printf "%s\r\n" "$1" > /dev/ttyS0' _ "$*" 2>/dev/null || true
 }
 fail() {
     trap - ERR
     say ""
     say "Intentic OS was not installed: $*"
-    say "Nothing on this disk will start. Restart from the USB stick to try again."
+    rm -f "$KEY"
+    say "Restart from the USB stick to try again."
     # Never a reboot: a stick first in the boot order would start the install over and over.
     exec sleep infinity
 }
@@ -73,11 +74,14 @@ for _ in $(seq 1 150); do
 done
 [ -n "$media" ] || fail "the installer's own files (a disk labelled $LABEL) were not found."
 mount -t iso9660 -o ro "$media" "$MEDIA"
-[ -f "$MEDIA/payload.squashfs" ] && [ -f "$MEDIA/payload.sha256" ] || fail "$media holds no Intentic OS payload."
-# Read alongside the write below (the same pages: the stick is read once), checked before the disk is made bootable.
-(cd "$MEDIA" && sha256sum --quiet -c payload.sha256 > /dev/null 2>&1 && echo ok > "$RUN/verified" || echo bad > "$RUN/verified") &
-verify=$!
-mount -t squashfs -o ro,loop "$MEDIA/payload.squashfs" "$PAYLOAD"
+# The expected root comes from the initramfs inside the signed download. Check all blocks before
+# erasure and mount only through dm-verity, even after verification (the stick can change).
+mark "checking installer"
+veritysetup verify --root-hash-file=/usr/lib/intentic-payload.root "$MEDIA/payload.squashfs" "$MEDIA/payload.verity" \
+    || fail "installer verification failed. The target disk is untouched."
+veritysetup open --root-hash-file=/usr/lib/intentic-payload.root "$MEDIA/payload.squashfs" intentic-payload "$MEDIA/payload.verity" \
+    || fail "could not protect the installer payload."
+mount -t squashfs -o ro,nosuid,nodev,noexec /dev/mapper/intentic-payload "$PAYLOAD"
 # shellcheck source=/dev/null
 . "$PAYLOAD/layout.env"
 
@@ -96,13 +100,33 @@ fi
 [ -n "$disk" ] && [ -b "$disk" ] || fail "no internal disk to install Intentic OS on."
 [ "$disk" != "$media_disk" ] || fail "$disk is the installer's own medium."
 bytes=$(blockdev --getsize64 "$disk")
-need=$(( ROOT_START_BYTES + ROOT_BYTES + 1024 * 1024 ))
+# Reserve the 16 MiB LUKS2 header and space for the backup GPT before touching the disk.
+need=$(( ROOT_START_BYTES + ROOT_BYTES + 17 * 1024 * 1024 ))
 [ "$bytes" -ge "$need" ] || fail "$disk holds $((bytes / 1000000000)) GB; Intentic OS needs at least $((need / 1000000000 + 1)) GB."
 tpm=0
-# The TPM's driver loads as udev finds it, alongside the disks.
 udevadm settle --timeout=5 2>/dev/null || true
-[ "$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null)" = 2 ] && tpm=1
-say "  onto $disk ($((bytes / 1000000000)) GB$( [ "$tpm" = 1 ] && echo ", encrypted and bound to this machine's TPM" ))"
+# The first four EFI variable bytes are attributes. Missing firmware state must require a passphrase.
+secure_boot=$(od -An -j4 -N1 -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null || true)
+if grep -Eq '"edition"[[:space:]]*:[[:space:]]*"server"' /usr/lib/intentic-os/release.json &&
+    [[ ${secure_boot// /} == 1 && $(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null) == 2 && $(arg intentic.unlock) != passphrase ]]; then
+    tpm=1
+fi
+say "  onto $disk ($((bytes / 1000000000)) GB, encrypted)"
+if [ "$tpm" = 0 ]; then
+    # /run is tmpfs. Never put the secret into argv, the serial log or the installed root.
+    say "Choose a disk passphrase of at least 12 characters. Keep it safe. You need it at every boot."
+    while true; do
+        say "Disk passphrase (hidden)"
+        IFS= read -rs pass </dev/console || fail "cannot read the disk passphrase."
+        if [ "${#pass}" -lt 12 ]; then say "Use at least 12 characters."; continue; fi
+        say "Repeat the passphrase"
+        IFS= read -rs repeat </dev/console || fail "cannot confirm the disk passphrase."
+        [ "$pass" = "$repeat" ] && break
+        say "The passphrases did not match."
+    done
+    (umask 077 && printf '%s' "$pass" > "$KEY")
+    unset pass repeat
+fi
 
 # 3. Partitions: the payload disk's, at the same sectors, the root to the end of the disk.
 for old in $(lsblk -nrpo NAME "$disk" | tail -n +2); do wipefs -aq "$old" 2> /dev/null || true; done
@@ -123,18 +147,19 @@ done
 mark "partitioned"
 
 # 4. The filesystems, the root's copy alongside the rest.
-rootdev=$p_root
-luks=""
 if [ "$tpm" = 1 ]; then
     # 256 random bits, so PBKDF2 at its minimum: stretching makes a guessable passphrase costly to guess, and this one
     # is not guessable. systemd-cryptenroll gives the TPM's and the recovery key's slots the same.
     (umask 077 && od -An -N32 -tx1 /dev/urandom | tr -dc '0-9a-f' > "$KEY")
     [ "$(wc -c < "$KEY")" -eq 64 ] || fail "could not make a disk passphrase."
-    cryptsetup luksFormat --type luks2 --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$KEY" "$p_root"
-    luks=$(cryptsetup luksUUID "$p_root")
-    cryptsetup open --key-file "$KEY" "$p_root" "luks-$luks"
-    rootdev=/dev/mapper/luks-$luks
+    cryptsetup luksFormat --type luks2 --offset 32768 --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$KEY" "$p_root"
+else
+    cryptsetup luksFormat --type luks2 --offset 32768 --batch-mode --pbkdf argon2id --key-file "$KEY" "$p_root"
 fi
+luks=$(cryptsetup luksUUID "$p_root")
+cryptsetup open --key-file "$KEY" "$p_root" "luks-$luks"
+rootdev=/dev/mapper/luks-$luks
+if [ "$tpm" = 0 ]; then rm -f "$KEY"; fi
 # The blocks /boot and the root use (make-iso.sh's maps), shared out among parallel writers: one stream reading and
 # writing in turn (xfs_copy) leaves the disk idle while the stick is read and the payload unpacked, and the other way
 # about. Each run is read, unpacked and written by its own dd, past the page cache both ways (what it read dropped,
@@ -190,7 +215,7 @@ entries=("$BOOT"/loader/entries/*.conf)
 for entry in "${entries[@]}"; do
     edit "$entry" -e "/^options / s/root=UUID=$SRC_ROOT_UUID/root=UUID=$root_uuid/" \
         -e "/^options / s/boot=UUID=$SRC_BOOT_UUID/boot=UUID=$boot_uuid/" \
-        ${luks:+-e "/^options / s/\$/ rd.luks.uuid=luks-$luks/"}
+        -e "/^options / s/\$/ rd.luks.uuid=luks-$luks/"
     grep -q "root=UUID=$root_uuid" "$entry" || fail "$(basename "$entry") does not name the new root."
 done
 for cfg in "$BOOT/grub2/bootuuid.cfg" "$ESP/EFI/fedora/bootuuid.cfg"; do
@@ -205,12 +230,13 @@ for file in "$etc/fstab" "$etc"/systemd/system/*.mount; do
     grep -q -e "$SRC_ROOT_UUID" -e "$SRC_BOOT_UUID" -e "$SRC_ESP_UUID" "$file" || continue
     edit "$file" -e "s/$SRC_ROOT_UUID/$root_uuid/g" -e "s/$SRC_BOOT_UUID/$boot_uuid/g" -e "s/$SRC_ESP_UUID/$esp_uuid/g"
 done
-if [ -n "$luks" ]; then
-    printf 'luks-%s UUID=%s none x-initrd.attach\n' "$luks" "$luks" > "$etc/crypttab"
+printf 'luks-%s UUID=%s none x-initrd.attach\n' "$luks" "$luks" > "$etc/crypttab"
+label_like "$etc/fstab" "$etc/crypttab"
+if [ "$tpm" = 1 ]; then
     mkdir -p "$etc/intentic"
     cp "$KEY" "$etc/intentic/luks-initial-key"
     chmod 0400 "$etc/intentic/luks-initial-key"
-    label_like "$etc/fstab" "$etc/crypttab" "$etc/intentic" "$etc/intentic/luks-initial-key"
+    label_like "$etc/fstab" "$etc/intentic" "$etc/intentic/luks-initial-key"
     # Bound now (PCR 7: the Secure Boot state, which this boot and the installed system's share), so the first boot
     # unlocks by itself.
     systemd-cryptenroll --unlock-key-file="$KEY" --tpm2-device=auto --tpm2-pcrs=7 "$p_root" > "$RUN/cryptenroll.log" 2>&1 \
@@ -222,14 +248,8 @@ stale=$(grep -rlI -e "$SRC_ROOT_UUID" -e "$SRC_BOOT_UUID" -e "$SRC_ESP_UUID" "$e
 sync
 mark "pointed at this disk"
 
-# 6. The payload as it was read must be the payload as it was built; then the disk is made the next boot.
-wait "$verify" || true
-mark "checksum read"
-if [ "$(cat "$RUN/verified" 2>/dev/null)" != ok ]; then
-    umount "$TARGET" "$BOOT" "$ESP"
-    wipefs -aq "$p_esp" "$p_boot" || true
-    fail "the USB stick's copy of Intentic OS is damaged (its checksum does not match). Write the ISO to the stick again."
-fi
+# 6. Make the installed disk the next boot.
+rm -f "$KEY"
 for old in $(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\{0,1\} Intentic OS.*/\1/p'); do
     efibootmgr -q -b "$old" -B || true
 done
@@ -241,8 +261,10 @@ else
 fi
 
 umount "$ESP" "$BOOT" "$TARGET"
-if [ -n "$luks" ]; then cryptsetup close "luks-$luks"; fi
-umount "$PAYLOAD" "$MEDIA" 2> /dev/null || true
+cryptsetup close "luks-$luks"
+umount "$PAYLOAD"
+veritysetup close intentic-payload
+umount "$MEDIA"
 sync
 now=$(cut -d' ' -f1 /proc/uptime)
 say "Intentic OS is installed: $(awk -v a="$started" -v b="$now" 'BEGIN { printf "%.1f", b - a }') s here, $(awk -v b="$now" 'BEGIN { printf "%.0f", b }') s since the kernel started. Restarting into it."

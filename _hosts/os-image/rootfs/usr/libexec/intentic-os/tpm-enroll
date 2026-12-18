@@ -1,103 +1,58 @@
 #!/bin/bash
-# See intentic-tpm-enroll.service. The installer already bound the encrypted root to this machine's TPM (so this boot
-# unlocked by itself); what is left is a recovery key for the day the TPM cannot answer, and the installer's one-time
-# passphrase removed. The order keeps the disk openable at every step, and the unit runs again on the next boot if one
-# fails: the recovery key is enrolled (replacing any an earlier, interrupted run left), then written to disk, and only
-# then is the one-time passphrase's slot wiped.
-#
-# The key is kept, readable by root alone, in /var/lib/intentic-os-recovery/disk-recovery-key.json until the owner says
-# it is written down (`ic os recovery acknowledge`, which deletes it and leaves `acknowledged` in its place). Until then
-# `ic os recovery show` prints it, the agent in this machine's sandbox can read it to the owner (os_recovery), and the
-# desktop edition shows it when its session starts. The console shows it once as well, but on a server nobody sits at,
-# the console is seen by nobody.
-#
-# A machine installed before the key was kept showed it on its console alone. Such a machine gets a second recovery
-# key, enrolled by unlocking through the TPM, kept the same way; the first stays valid for whoever wrote it down.
+# Finish only an install whose encrypted root still has its one-time key. The installer binds
+# the TPM before reboot. An update must not enroll fresh keys on an owner's existing volume.
 set -euo pipefail
+umask 077
 KEY=/etc/intentic/luks-initial-key
 RECOVERY_DIR=/var/lib/intentic-os-recovery
 RECOVERY_FILE=$RECOVERY_DIR/disk-recovery-key.json
-ACKNOWLEDGED=$RECOVERY_DIR/acknowledged
-say() { printf '%s\n' "$*"; }
+stop() { echo "intentic-tpm-enroll: $*. Keeping the installer key." >&2; exit 1; }
 
-mapfile -t volumes < <(lsblk -nrpo NAME,FSTYPE | awk '$2 == "crypto_LUKS" { print $1 }')
-if [ "${#volumes[@]}" -eq 0 ]; then
-    if [ -e "$KEY" ]; then
-        say "intentic-tpm-enroll: no encrypted volume on this machine; removing the one-time passphrase file."
-        shred -u "$KEY"
-    fi
-    exit 0
-fi
+[ -f "$KEY" ] || exit 0
+[ ! -e "$RECOVERY_DIR/acknowledged" ] || stop "Recovery was already acknowledged"
+roots=$(/usr/libexec/intentic-os/root-luks) || stop "Could not read the root device"
+[[ $roots == /dev/* && $roots != *$'\n'* ]] || stop "Expected one encrypted root"
+volume=$roots
+uuid=$(cryptsetup luksUUID "$volume")
+metadata=$(cryptsetup luksDump --dump-json-metadata "$volume")
+jq -e 'any(.tokens[]; .type == "systemd-tpm2" and (.keyslots | length > 0))' <<< "$metadata" >/dev/null ||
+    stop "The encrypted root has no TPM slot"
 
-if [ -e "$KEY" ]; then
-    installing=1
-    unlock=(--unlock-key-file="$KEY")
-    # Drops a recovery key an interrupted run enrolled and never wrote down; the newly enrolled one is never wiped.
-    replace=(--wipe-slot=recovery)
-elif [ -e "$RECOVERY_FILE" ] || [ -e "$ACKNOWLEDGED" ]; then
-    exit 0
-else
-    installing=0
-    unlock=(--unlock-tpm2-device=auto)
-    replace=()
-fi
+verify_recovery() {
+    [[ $1 =~ ^[a-z]{8}(-[a-z]{8}){7}$ ]] || stop "Unexpected recovery key format"
+    printf '%s' "$1" | cryptsetup open --test-passphrase --key-file=- "$volume" ||
+        stop "The recovery key does not unlock this volume"
+}
 
-enrolled=()
-entries=()
-for volume in "${volumes[@]}"; do
-    if ! grep -q 'systemd-tpm2' <<< "$(cryptsetup luksDump "$volume")"; then
-        if [ "$installing" = 0 ]; then
-            continue
-        fi
-        if ! grep -q '^/dev/' <<< "$(systemd-cryptenroll --tpm2-device=list 2>/dev/null)"; then
-            say "intentic-tpm-enroll: $volume has no TPM slot and this machine has no TPM2; keeping its passphrase."
-            continue
-        fi
-        systemd-cryptenroll "${unlock[@]}" --tpm2-device=auto --tpm2-pcrs=7 "$volume"
-    fi
-    if ! recovery=$(systemd-cryptenroll "${unlock[@]}" --recovery-key "${replace[@]}" "$volume" | tail -n 1); then
-        # Only an older machine's TPM can refuse here (one cleared since this boot unlocked with a recovery key): it
-        # keeps the key its owner was shown, and nothing else changes.
-        [ "$installing" = 1 ] || { say "intentic-tpm-enroll: the TPM would not unlock $volume; no new recovery key." >&2; continue; }
-        exit 1
-    fi
-    # A recovery key is eight groups of eight modhex letters: nothing in it, the device name or the UUID needs JSON
-    # escaping, and a key of any other shape is a systemd that changed, not one to keep.
-    [[ "$recovery" =~ ^[a-z]{8}(-[a-z]{8}){7}$ ]] || { say "intentic-tpm-enroll: unexpected recovery key from systemd-cryptenroll for $volume" >&2; exit 1; }
-    uuid=$(cryptsetup luksUUID "$volume")
-    enrolled+=("$volume")
-    entries+=("$(printf '{"volume":"%s","uuid":"%s","key":"%s"}' "$volume" "$uuid" "$recovery")")
-done
-
-if [ "${#enrolled[@]}" -gt 0 ]; then
-    # Written whole (a file beside it, flushed, then renamed over it) before any passphrase slot goes, so a power cut
-    # leaves either the passphrase still there or the key on disk.
+if [ ! -e "$RECOVERY_FILE" ]; then
+    cryptsetup open --test-passphrase --key-slot 0 --key-file "$KEY" "$volume" ||
+        stop "Slot zero does not match the installer key"
+    # A power cut before the file is durable can leave an extra slot. Its owner is unknown,
+    # so preserve it. Do not pipe a recovery key or QR code to the console or the journal.
+    recovery=$(systemd-cryptenroll --unlock-key-file="$KEY" --recovery-key "$volume" 2>/dev/null | tail -n 1) ||
+        stop "Recovery enrollment failed"
+    verify_recovery "$recovery"
     install -d -m 0700 -o root -g root "$RECOVERY_DIR"
     tmp=$(mktemp "$RECOVERY_DIR/.disk-recovery-key.XXXXXX")
-    chmod 0600 "$tmp"
-    (IFS=,; printf '{"createdAt":"%s","keys":[%s]}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${entries[*]}") > "$tmp"
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s' "$recovery" | jq -Rs --arg volume "$volume" --arg uuid "$uuid" \
+        '{createdAt: (now | todate), keys: [{volume: $volume, uuid: $uuid, key: .}]}' > "$tmp"
     sync "$tmp"
-    mv -f "$tmp" "$RECOVERY_FILE"
+    ln "$tmp" "$RECOVERY_FILE"
+    rm -f "$tmp"
+    trap - EXIT
     sync "$RECOVERY_DIR"
-    if [ "$installing" = 1 ]; then
-        for volume in "${enrolled[@]}"; do
-            systemd-cryptenroll "${unlock[@]}" --wipe-slot=password "$volume"
-        done
-    fi
 fi
-if [ "$installing" = 1 ] && [ "${#enrolled[@]}" -eq "${#volumes[@]}" ]; then
-    shred -u "$KEY"
-fi
-[ "${#enrolled[@]}" -gt 0 ] || exit 0
 
-say ""
-say "  The disk is bound to this machine's TPM and unlocks by itself here, and nowhere else."
-say "  Its RECOVERY KEY:"
-say ""
-for entry in "${entries[@]}"; do
-    say "      $(sed -E 's/.*"volume":"([^"]*)".*"key":"([^"]*)".*/\1  \2/' <<< "$entry")"
-done
-say ""
-say "  Write it down and keep it away from the machine: it opens the disk if the board is replaced"
-say "  or the Secure Boot settings change. This machine keeps it, readable only by its owner, until"
-say "  you say it is written down; the agent in this machine's sandbox can show it to you again."
+# Resume after an interrupted enrollment. Device names can change across boots.
+saved=$(jq -er --arg uuid "$uuid" '[.keys[] | select(.uuid == $uuid)] |
+    if length == 1 then .[0].key else error("wrong volume") end' "$RECOVERY_FILE") ||
+    stop "No unique recovery key for the encrypted root"
+verify_recovery "$saved"
+if jq -e '.keyslots | has("0")' <<< "$metadata" >/dev/null; then
+    cryptsetup open --test-passphrase --key-slot 0 --key-file "$KEY" "$volume" ||
+        stop "Slot zero does not match the installer key"
+    systemd-cryptenroll --unlock-key-file="$KEY" --wipe-slot=0 "$volume"
+fi
+shred -u "$KEY"
+echo "The TPM unlocks the disk. Save its recovery key from the local pairing console or ic os recovery show."

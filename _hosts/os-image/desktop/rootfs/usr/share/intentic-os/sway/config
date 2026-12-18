@@ -4,7 +4,7 @@
 # Super+D shows the desktop, Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+Space a new chat.
 # Ctrl+Alt+Delete, the attention key, takes every sandbox window out of fullscreen and brings back the bar, whatever holds
 # the keyboard (config.d/50-sandbox-windows.conf).
-# Nothing starts a terminal or a browser: the image has neither.
+# Super+B opens the personal browser.
 
 output * bg #0b0b0f solid_color
 font pango:Noto Sans 10
@@ -43,10 +43,9 @@ bar {
 workspace "0:This computer"
 exec /usr/libexec/intentic-os/kiosk-app
 exec mako --config /usr/share/intentic-os/mako/mako.conf
-# The disk's recovery key over the top of the screen until the owner says it is written down (an encrypted install).
-exec /usr/libexec/intentic-os/recovery-notice
 
 bindsym --to-code Mod4+Tab workspace back_and_forth
+bindsym --to-code Mod4+b exec /usr/libexec/intentic-os/personal-browser
 bindsym --to-code Mod4+d nop intentic-desktop
 bindsym --to-code Mod4+0 nop intentic-space 0
 bindsym --to-code Mod4+1 nop intentic-space 1

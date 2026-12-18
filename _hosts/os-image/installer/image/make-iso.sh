@@ -15,7 +15,7 @@
 #    the tools it calls (intentic-install.target instead of a root to switch to).
 # 3. The ISO: an EFI system partition image (Fedora's signed shim and GRUB from the image, and the menu) appended as
 #    the ISO's second partition and its El Torito EFI boot image, so the same file boots as a CD and written to a USB
-#    stick, under Secure Boot. UEFI only. The menu again, the kernel, the initramfs, the payload and its SHA-256 in the
+#    stick, under Secure Boot. UEFI only. The menu again, the kernel, the initramfs, the payload and its verity tree in the
 #    ISO's tree.
 set -euo pipefail
 # So a failure inside $(...) (remake's) stops the build too.
@@ -40,7 +40,7 @@ trap cleanup EXIT
 say() { echo "make-iso.sh: $*"; }
 
 say "tools"
-dnf -y install squashfs-tools xorriso mtools xfsdump > "$work/dnf.log" 2>&1 || { cat "$work/dnf.log" >&2; exit 1; }
+dnf -y install veritysetup squashfs-tools xorriso mtools xfsdump > "$work/dnf.log" 2>&1 || { cat "$work/dnf.log" >&2; exit 1; }
 
 # --- 1. The payload --------------------------------------------------------------------------------------------------
 payload=$work/payload
@@ -168,7 +168,9 @@ EOF
 say "payload: squashfs"
 mksquashfs "$payload" "$work/iso/payload.squashfs" -comp zstd -Xcompression-level 15 -b 1M -noappend -no-xattrs \
     -all-root -quiet -no-progress
-(cd "$work/iso" && sha256sum payload.squashfs > payload.sha256)
+# Bind the hash tree to the installer, independently of the files on the removable medium.
+veritysetup format --root-hash-file="$work/payload.root" "$work/iso/payload.squashfs" "$work/iso/payload.verity"
+veritysetup verify --root-hash-file="$work/payload.root" "$work/iso/payload.squashfs" "$work/iso/payload.verity"
 
 # --- 2. The boot environment -----------------------------------------------------------------------------------------
 kver=$(ls /usr/lib/modules)
@@ -182,8 +184,10 @@ echo 'sysloglvl=0' > /etc/dracut.conf.d/99-intentic-build.conf
 dracut --quiet --force --no-hostonly --reproducible --kver "$kver" \
     --omit "ostree bootc plymouth drm simpledrm network network-manager nfs iscsi multipath lvm mdraid dmraid fcoe nvmf virtiofs biosdevname" \
     --add "systemd systemd-initrd crypt dm tpm2-tss" \
-    --add-drivers "isofs squashfs loop sr_mod cdrom usb_storage uas nvme ahci virtio_blk virtio_scsi sd_mod mmc_block sdhci_pci xfs vfat nls_cp437 nls_iso8859-1 dm_crypt" \
-    --install "xfs_db xfs_growfs nproc sfdisk wipefs blockdev cryptsetup systemd-cryptenroll efibootmgr mkfs.vfat blkid lsblk partx udevadm getfattr setfattr sha256sum od tr awk sed grep seq timeout cut tail head wc basename dd cp mkdir chmod sync" \
+    --add-drivers "isofs squashfs loop sr_mod cdrom usb_storage uas nvme ahci virtio_blk virtio_scsi sd_mod mmc_block sdhci_pci xfs vfat nls_cp437 nls_iso8859-1 dm_crypt dm-verity" \
+    --install "xfs_db xfs_growfs nproc sfdisk wipefs blockdev veritysetup cryptsetup systemd-cryptenroll efibootmgr mkfs.vfat blkid lsblk partx udevadm getfattr setfattr rm od tr awk sed grep seq timeout cut tail head wc basename dd cp mkdir chmod sync" \
+    --include "$work/payload.root" /usr/lib/intentic-payload.root \
+    --include /usr/lib/intentic-os/release.json /usr/lib/intentic-os/release.json \
     --include "$HERE/install" /usr/libexec/intentic-install \
     --include "$HERE/intentic-install.service" /usr/lib/systemd/system/intentic-install.service \
     --include "$HERE/intentic-install.target" /usr/lib/systemd/system/intentic-install.target \

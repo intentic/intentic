@@ -18,11 +18,11 @@ use crate::util::{bail, Result};
 use page::{Phase, State};
 
 /* FIRST BOOT: TURNING A MACHINE WITH NOTHING ON IT INTO A SANDBOX'S DEVICE. `intentic-pair.service` runs `ic os pair` as
-the `intentic` user while the machine has no sandbox, with the console (tty1) as its terminal on the server edition and
-`--no-console` on the desktop one, whose screen belongs to the app. It starts the sandbox image's download at once
+the `intentic` user while the machine has no sandbox, with tty1 as its terminal on the server edition.
+The desktop pairs within the app. It starts the sandbox image's download at once
 (`pull_ahead`), so the gigabytes come in while the owner fetches a code. It says where to get a setup code (app.intentic.dev,
 New sandbox, On my own machine) and takes one from two places at once: a line typed on the console, and a small page
-on the local network (http.rs), unless the owner's policy says `pairOnLan: false`. Either may carry the whole setup
+on the local network (http.rs), only if the owner chose `pairOnLan: true`. Either may carry the whole setup
 command; the code is read out of it (code.rs). The first code to arrive is tried and the others wait: `ic sandbox
 connect <code> -y` runs as its own process, so its progress streams to the console and the page line by line, and a
 connect that fails leaves this one waiting for another code rather than gone. Success leaves
@@ -243,6 +243,9 @@ fn instructions(urls: Option<Vec<String>>, console: bool) {
     say("");
     say("  1. On any device, open app.intentic.dev, choose New sandbox, then On my own machine.");
     say("     Copy the setup code it shows (or the whole setup command).");
+    if console {
+        say("  On a TPM-encrypted server, type /recovery here to view the disk recovery key before pairing.");
+    }
     match (&urls, console) {
         (Some(urls), true) => {
             say("  2. Type the code here and press Enter, or paste it on this machine's page:");
@@ -274,6 +277,21 @@ fn console(input: impl BufRead, shared: &Shared, codes: &Sender<String>) {
             return;
         };
         if line.trim().is_empty() {
+            continue;
+        }
+        // This path is exclusive to a local, interactive console. Nothing enters the HTTP state or connect log.
+        if line.trim() == "/recovery" {
+            use std::io::IsTerminal;
+            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                let shown =
+                    super::bootc::privileged("/usr/libexec/intentic-os/recovery-console", &[])
+                        .status();
+                if shown.is_ok_and(|status| status.success()) {
+                    say("Enter your setup code to pair this computer.");
+                } else {
+                    say("Recovery requires the local first-boot console.");
+                }
+            }
             continue;
         }
         match code::setup_code(&line) {
@@ -483,7 +501,7 @@ mod tests {
         let shared: Shared = Arc::new(Mutex::new(State::waiting()));
         let (codes, arrived) = mpsc::channel();
         let typed =
-            "\nhello\ncurl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh\nOtherCode123\n";
+            "\nhello\n/recovery\ncurl -fsSL https://intentic.dev/setup/vphf3wkQ7xK | sh\nOtherCode123\n";
         console(typed.as_bytes(), &shared, &codes);
         // The second code found the first still being tried.
         assert_eq!(

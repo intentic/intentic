@@ -19,8 +19,8 @@ flowchart LR
 - **The image is the OS.** bootc boots the image's `/usr` read-only and keeps `/etc` and `/var`. An update is a newer
   image pulled into a second deployment that boots next, with the old one kept for rollback. So the OS is built like
   any container image (`Containerfile`), versioned by tag, and released by moving a tag: a machine on `:stable`
-  stages what `:stable` points at. `os.yml` moves a channel's tags only once both editions have booted in a VM and,
-  once the OS key is committed, been signed (Signed updates, below). Each deployment has its own copy of `/etc`,
+  stages what `:stable` points at. `os.yml` moves a channel's tags only once both editions have booted in a VM and
+  passed signature verification (Signed updates, below). Each deployment has its own copy of `/etc`,
   taken from the one before it when it is staged, while `/var` is one for all of them: a rollback puts back the older deployment's `/etc` as it was then. So
   what the owner or the machine sets and a rollback must keep lives in `/var`: the screen PIN and lock settings, the
   network profiles (`rootfs/usr/lib/NetworkManager/conf.d/50-intentic-keyfile.conf`, with
@@ -37,8 +37,7 @@ flowchart LR
   `intentic` user to them. Everything installed still comes from Fedora's signed repositories, resolved and scripted
   by rpm-ostree as Fedora builds its own images. `moby-engine` is Fedora's own Docker build, which Fedora's updates
   keep current (it need not match the version the sandbox image pins for its nested engine), `kata-containers` can run
-  a privileged sandbox as a microVM (the `auto` isolation policy in [../README.md](../README.md), off by default until
-  verified on bare metal), and `greenboot` runs `ic os health` on every boot and rolls back a deployment that fails it
+  a privileged sandbox as a microVM (required by the default [host policy](../README.md#host-policy-etcintenticosjson)), and `greenboot` runs `ic os health` on every boot and rolls back a deployment that fails it
   three boots running. `greenboot-default-health-checks` is left out because its DNS and repository checks would roll
   back a box that is merely offline. Firmware is a selection, not all of linux-firmware: the shared set, CPU microcode
   and the Wi-Fi chips of Intel (which Fedora's image did not carry), Qualcomm Atheros, MediaTek, Broadcom and Realtek;
@@ -94,7 +93,10 @@ flowchart LR
   ([kargs.d/20-intentic-desktop-preempt.toml](desktop/rootfs/usr/lib/bootc/kargs.d/20-intentic-desktop-preempt.toml)),
   so the screen's processes get the CPU at once under a build; the server edition keeps Fedora's lazy preemption.
   `checks.sh` checks each.
-- **The `intentic` user (uid 1990) is who Intentic runs as.** It is in the `docker` group, has sudo for `bootc`, reboot and the narrow screen-PIN helper, and its user manager starts at boot (linger), so the machine agent that `ic sandbox connect` installs
+- **The `intentic` user (uid 1990) is who Intentic runs as.** Membership in the
+  [Docker group](https://docs.docker.com/engine/install/linux-postinstall/) grants root-equivalent access.
+  Sudo permits specific `bootc` commands, reboot and the tty1 recovery helper. The desktop also permits the
+  browser launcher as `intentic-browser`. The user manager starts at boot (linger), so the machine agent that `ic sandbox connect` installs
   as a systemd user unit runs without anyone logging in. The uid is fixed because a system unit has no way to name
   the runtime directory of its own `User=`.
 - **The machine's settings need no administrator.** `NetworkManager-wifi`, `wpa_supplicant` and `udisks2` are in the
@@ -105,9 +107,8 @@ flowchart LR
   `audio` group, so PipeWire, which its user manager socket-activates, opens the sound card with nobody at the screen.
   On the desktop edition `/etc/intentic/sway.d` belongs to the `intentic` group, where `ic os keyboard|display set`
   keep what a person chose.
-- **First boot pairs.** `intentic-pair.service` runs `ic os pair` until a sandbox exists: on tty1 (server edition) and
-  on a page on port 80 (both), it takes the setup code from app.intentic.dev and runs `ic sandbox connect`, which
-  also connects this machine as that sandbox's device.
+- The server's first boot takes the setup code on tty1. Only `pairOnLan: true` starts the optional HTTP page.
+  The desktop pairs in the app.
 - **Kata's initrd is built on the machine.** The package's own `%post` would build it from the build host's kernel,
   so it is installed without scripts and `kata-osbuilder-generate.service` runs before Docker on each boot, building
   only when the booted kernel has none yet.
@@ -119,10 +120,9 @@ flowchart LR
   compositor’s security context; an ordinary sandbox's fullscreen is undone so the system bar and Space label remain
   visible, while a sandbox the owner trusts may go fullscreen, and Ctrl+Alt+Delete always brings the bar back. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
-  Pairing happens in the app or on the LAN page, so the console drop-in is removed. There is no web browser and no
-  Xwayland: a web link out of the app opens as a new tab in the browser of the sandbox kept in the dock, else on a card
-  of the app's own, and signing in on this screen is by emailed code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added. A
-  sandbox may still show a browser of its own, from its own image.
+  Super+B and external links open a [personal browser](desktop/rootfs/usr/libexec/intentic-os/run-personal-browser).
+  Chromium runs as uid 1991 with its own profile, bubblewrap namespaces and a Wayland security context.
+  A sandbox can still launch a browser inside its own workspace.
 - **The screen fetches its H.264 decoder.** A sandbox's browser reaches the app as H.264, which WebKitGTK decodes
   through GStreamer's openh264 plugin, and that needs Cisco's OpenH264 library. Cisco's licence covers a copy each
   machine downloads from Cisco, not one passed on in an image, so the image carries Fedora's stub (`noopenh264`, which
@@ -254,16 +254,20 @@ inhibitor and the lock screen.
 
 ## Installing
 
-`disk.sh --type iso` makes an unattended installer ([installer/image](installer/image)). It erases the first internal
+`disk.sh --type iso` makes a UEFI installer ([installer/image](installer/image)). It erases the first internal
 disk only, never the stick it booted from nor another disk on USB. "First" is the order `lsblk` lists disks in, so on a
 machine with more than one internal disk it need not be the one meant: a data disk on the first SATA port is erased
 before the SSD on the second. `intentic.disk=/dev/...` on the kernel command line (`e` at the boot menu) names the disk
-instead. Where the machine has a TPM2, the root is LUKS2 with a random one-time passphrase, bound to the TPM's PCR 7
-(the Secure Boot state) during the install, so the first boot unlocks by itself. On that boot `intentic-tpm-enroll` adds
-a recovery key, removes the one-time passphrase, prints the key on the console and keeps it, root's alone, until the
-owner says they have it: the desktop shows it at every session start, and the steward reads it to the owner through
-`ic os recovery` ([hosts README](../README.md#disk-encryption-and-recovery)). Without a TPM nothing could unlock an
-unattended disk, so the root is left unencrypted.
+instead. Verify the signed download before writing the USB stick.
+
+Root is LUKS2. The desktop and servers without both TPM2 and Secure Boot ask for a passphrase of at least
+12 characters, confirmed before erasing the disk. Its keyslot uses Argon2id. Keep this passphrase off the machine.
+The second menu entry (`intentic.unlock=passphrase`) also selects this path on an eligible server.
+
+A server with TPM2 and Secure Boot defaults to unattended unlock. The installer binds a random keyslot to
+PCR 7. First boot checks the saved recovery key against the volume before removing the temporary installer
+slot. An interrupted enrollment resumes with the saved key, leaving other slots alone.
+[Save the key on tty1](../README.md#disk-encryption-and-recovery) with `/recovery` before entering a setup code.
 
 The ISO does not install the image; it carries the installed system and writes it, the way omarchy's ISO writes its
 prebuilt btrfs image. [installer/image/make-iso.sh](installer/image/make-iso.sh), in a container of the image itself,
@@ -274,20 +278,21 @@ Beside it go the image's own kernel, an initramfs dracut makes from the image wi
 it, and Fedora's signed shim and GRUB, so Secure Boot boots it and the TPM measures the same PCR 7 here as on the
 installed system. The same file boots as a CD and written to a USB stick, on UEFI only.
 
-[install](installer/image/install) partitions the disk as bootc-image-builder's, the root to the end of it; formats the
-root as LUKS2 where there is a TPM2; writes the mapped blocks of /boot and the root (2.1 GB) with parallel writers,
-skipping the free space; gives each filesystem a new UUID and points the boot entry, fstab, the mount units and GRUB's
-`bootuuid.cfg` at them (and stops if anything still names the old ones); grows the root; binds the LUKS volume to the
-TPM; checks the payload's SHA-256, read while it was written; adds an "Intentic OS" firmware boot entry and makes it the
-next boot; and restarts. It prints each step with its time on the screen and the serial console. A failure says what
-failed and stays on the screen rather than restart into the installer again.
+[install](installer/image/install) verifies the entire SquashFS payload against the root hash embedded in the
+initramfs before the first disk write. It reads through dm-verity while copying. This detects a damaged or
+changed payload. The ISO signature authenticates the initramfs when you verify the download. Protect the
+verified USB stick afterwards, since replacing both the initramfs and the payload defeats the local check.
+
+The installer writes the mapped blocks of /boot and root, assigns fresh UUIDs, rewrites references in the boot
+entries and mount configuration, grows the root and makes the installed system the next boot. It reports
+progress to the screen and serial port. A failure leaves the diagnostic on screen.
 
 The boot menu counts down 5 seconds (`OS_ISO_MENU_WAIT`), and its first entry says what it does: "Install Intentic OS
 (erases the first internal disk)". Any key stops the countdown. The one-time passphrase's LUKS slot uses PBKDF2 at
 cryptsetup's minimum instead of the default argon2id, as systemd does for the TPM's and recovery key's slots: the
 passphrase is 256 random bits, so slowing down guesses adds nothing.
 
-In install-test.sh's VM (2 vCPU, 4 GiB, the ISO as a CD, a software TPM, 2026-12-07 and 08, on a shared host whose
+Historical timings before payload verification and the pairing change (2 vCPU, 4 GiB, the ISO as a CD, a software TPM, 2026-12-07 and 08, on a shared host whose
 load moves these by several seconds):
 
 | | 1.443.0 ISO (Anaconda) | Anaconda, tuned | Image installer |
@@ -302,11 +307,9 @@ with the host's load at 15 on 16 threads. Of the 48 seconds, firmware and the me
 from the CD, and no faster with 4 vCPUs or onto a raw disk file: what is left is this host's disk, which took 10–13
 seconds just to store 2 GB of zeros for the VM. install-test.sh says how long the install and the first boot took.
 
-`disk.sh --type anaconda-iso` still makes the earlier installer, the one for a machine that boots by BIOS: Anaconda
-with a kickstart ([installer/bib-config.toml](installer/bib-config.toml)), the same TPM binding, the first internal
-disk by the same order (a USB disk that calls itself not removable included), its bootc-image-builder menu rewritten
-by [installer/boot-menu.sh](installer/boot-menu.sh) to the same 5 seconds. Its installs take about twice as long, and
-install-test.sh keeps Anaconda's own log as `anaconda.log`.
+The legacy BIOS installer (`disk.sh --type anaconda-iso`) uses [Kickstart](installer/bib-config.toml).
+It requests an encrypted root with a local passphrase. It has no unattended TPM path. The automated
+installation test targets the server image installer.
 
 PCR 7 measures whether Secure Boot is on and which keys it trusts, not the kernel command line (PCR 8) or the kernel
 and initramfs (PCR 9), so the TPM unseals the disk for any boot Secure Boot lets through. Two things keep a person at
@@ -329,18 +332,37 @@ Secure Boot works with the stock keys: Fedora's shim and kernel are signed by Mi
 built outside Fedora needs a machine owner key: the NVIDIA image's are signed with Intentic's (NVIDIA and the machine
 owner key, below).
 
-`disk.sh --type raw` is a disk image to write straight onto a drive; `qcow2` is a VM disk.
+Raw and qcow2 disks bypass the installer. Both are unencrypted. Protect their storage separately.
 
 Each release's ISO and qcow2 disk (server edition) are published by [publish-download.sh](publish-download.sh) to the
 `intentic-os` R2 bucket, and downloaded from [intentic.dev/download](https://intentic.dev/download/#os) through
 `intentic.dev/os/iso` and `/os/qcow2`. `os.yml` runs it only after `install-test.sh` passed, with an R2 access key in
 the `R2_OS_ACCESS_KEY_ID` and `R2_OS_SECRET_ACCESS_KEY` secrets.
 
+## Verify a download
+
+Obtain the release version, the OS public key and [verification script](verify-download.sh) from a trusted
+source independent of the download. With Cosign 2.6.6 installed, set `version` to that expected version and
+`key` to the trusted key path. Run from this directory. Substitute `qcow2` for `iso` to verify the VM disk.
+
+```bash
+base="https://intentic.dev/os/${version:?}"
+image="intentic-os-$version-x86_64.iso"
+for file in "$image" SHA256SUMS SHA256SUMS.sig; do
+    curl -fSLO "$base/$file" || exit 1
+done
+bash verify-download.sh "${key:?}" "$version" "$image"
+```
+
+Continue only after a successful exit. The script verifies the signature on the checksums, requires the
+expected versioned filename and compares its digest. Older unsigned downloads cannot pass this check.
+The latest manifest alone provides no proof of freshness.
+
 ## Signed updates
 
-Once the OS key's public half is committed as `signing/os.pub`, a machine takes an image of `ghcr.io/intentic` only if
-it carries a cosign signature by that key. Until then nothing is signed and nothing checked, and every `os.yml` run
-says so in a warning.
+Public builds require `signing/os.pub` and the matching CI private key. Without either, the workflow stops
+before publishing a candidate. It compares the key and both policy files in each candidate with this checkout.
+Local builds without the key are for development and do not enforce an Intentic signature.
 
 bootc pulls every image (`bootc upgrade`, `switch`, `upgrade --check`) through skopeo's image proxy, which holds each
 pull to `/etc/containers/policy.json` whatever the deployment's origin says (`ostree-unverified-registry:` only means
@@ -355,7 +377,7 @@ ghcr.io/intentic/os:beta` failed with "A signature was required, but no signatur
 back, started downloading; an image signed by the key, served from a local registry in ghcr.io/intentic's place, got
 past the policy (2026-12-07).
 
-The key is in `/usr` and the policy in `/etc`. A machine has never edited Fedora's policy file, so ostree's merge of
+The key is in `/usr` and the policy in `/etc`. On machines with an unmodified Fedora policy, ostree's merge of
 `/etc` takes the image's at the first boot of an image carrying it, and every update after that is checked. A machine
 installed before the key landed is covered from its second update on: the first comes from an image with no policy.
 An owner who edited `/etc/containers/policy.json` keeps their file and no check; checks.sh reports it.
@@ -381,6 +403,11 @@ cp cosign.pub _hosts/os-image/signing/os.pub     # commit this; keep cosign.key 
 
 Replacing the key takes two releases: one signed by the old key whose policy accepts both (`keyPaths`), then the
 switch. A lost private key leaves machines unable to update from `ghcr.io/intentic` until someone edits their policy.
+
+## Verified boot and attestation
+
+The [separate pilot](verified/README.md) seals a trusted server image for a restricted boot and checks TPM
+evidence on a second boot. It does not replace the installer or change a machine's existing boot entries.
 
 ## NVIDIA and the machine owner key
 
@@ -580,6 +607,12 @@ machine, sent over SSH at each step.
 
 ## Hardware
 
+The current server installer passed the QEMU q35 tests with and without a software TPM. The first boot
+unlocked through the TPM or the chosen passphrase. The TPM installation kept only the TPM and recovery
+keyslots. Neither boot log contained recovery credentials. A damaged payload left the blank disk untouched.
+
+The earlier results below predate local pairing by default and the separate personal browser.
+
 | Machine | Edition | Result |
 | --- | --- | --- |
 | QEMU/KVM, 2 vCPU, 4 GiB, virtio, nested under WSL2 (smoke.sh) | server | boots to `running`; Docker, the Kata runtime and its initrd, the pairing page, `ic os status` and a green `ic os health` under greenboot (2026-10-13). Not paired: that needs a real setup code. Kata's guest does not boot under nested virtualization |
@@ -601,8 +634,8 @@ console.
 - [Containerfile.desktop](Containerfile.desktop) — the desktop edition on top of it.
 - [rootfs/usr/lib/systemd/system/intentic-pair.service](rootfs/usr/lib/systemd/system/intentic-pair.service) — first-boot pairing.
 - [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key kept until acknowledged.
-- [rootfs/usr/libexec/intentic-os/boot-password](rootfs/usr/libexec/intentic-os/boot-password) — the boot menu's password on an encrypted machine.
-- [desktop/rootfs/usr/libexec/intentic-os/recovery-notice](desktop/rootfs/usr/libexec/intentic-os/recovery-notice) — the recovery key over the desktop until the owner has it.
+- [rootfs/usr/libexec/intentic-os/boot-password](rootfs/usr/libexec/intentic-os/boot-password) — the boot menu's password on a TPM-unlocked machine.
+- [recovery-console](rootfs/usr/libexec/intentic-os/recovery-console) shows recovery information only on tty1.
 - [signing/](signing) — the containers policy and registry config that make machines check update signatures, once `os.pub` is there; `mok.pem`, once committed, turns the NVIDIA image on.
 - [Containerfile.nvidia](Containerfile.nvidia), [nvidia/stage.sh](nvidia/stage.sh) — the NVIDIA image: its modules built against the image's kernel and signed with the machine owner key, and the driver files it carries.
 - [nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf](nvidia/rootfs/usr/lib/modprobe.d/60-intentic-nvidia.conf) — nvidia first, nouveau when it cannot load, and why nothing blacklists nouveau.
@@ -619,7 +652,7 @@ console.
 - [view-run.sh](view-run.sh) — that VM as the Run view's `os` target: up on Run, its serial console as the log, down on Stop.
 - [installer/image/make-iso.sh](installer/image/make-iso.sh), [install](installer/image/install) — the installer ISO:
   the installed system built ahead of time from a raw disk, with block maps and its own boot environment, and the
-  initramfs program that writes it, encrypted and TPM-bound, and points it at the new disk.
+  initramfs program that verifies it and writes an encrypted root.
 - [installer/bib-config.toml](installer/bib-config.toml), [installer/boot-menu.sh](installer/boot-menu.sh) — the Anaconda
   installer's kickstart (`--type anaconda-iso`, for BIOS), and its boot menu rewritten after bootc-image-builder.
 - [install-test.sh](install-test.sh) — the installer end to end, with a software TPM and Secure Boot, and how long it took.
