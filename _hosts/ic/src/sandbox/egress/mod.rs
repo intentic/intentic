@@ -1502,7 +1502,11 @@ pub fn follow() -> Result<()> {
         if events.is_empty() {
             continue;
         }
-        if follower.is_none() && events.iter().any(|event| matches!(event, Event::Sandbox(_))) {
+        if follower.is_none()
+            && events
+                .iter()
+                .any(|event| matches!(event, Event::Sandbox(_)))
+        {
             follower = match follower_if_any() {
                 Ok(started) => started,
                 Err(err) => {
@@ -1512,7 +1516,9 @@ pub fn follow() -> Result<()> {
                 }
             };
             if follower.is_some() {
-                ui::note("a sandbox started: every sandbox start is fenced as it happens from now on.");
+                ui::note(
+                    "a sandbox started: every sandbox start is fenced as it happens from now on.",
+                );
             }
         }
         let Some(follower) = follower.as_mut() else {

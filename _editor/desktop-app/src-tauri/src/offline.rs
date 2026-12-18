@@ -50,9 +50,8 @@ pub fn fallback_for_window(
     target: &str,
     status: &str,
 ) -> (String, bool) {
-    let use_face = label == crate::windows::WORKSPACE
-        && crate::machine_face::FACE_BUILT
-        && hosts_sandboxes;
+    let use_face =
+        label == crate::windows::WORKSPACE && crate::machine_face::FACE_BUILT && hosts_sandboxes;
     let url = crate::machine_face::fallback_for(use_face, target, status);
     (url, !use_face)
 }
@@ -428,8 +427,12 @@ mod tests {
 
     #[test]
     fn only_the_workspace_window_falls_back_to_this_computers_sandboxes() {
-        let (workspace_url, workspace_bar) =
-            fallback_for_window(crate::windows::WORKSPACE, true, "https://app.intentic.dev/", "http-530");
+        let (workspace_url, workspace_bar) = fallback_for_window(
+            crate::windows::WORKSPACE,
+            true,
+            "https://app.intentic.dev/",
+            "http-530",
+        );
         if crate::machine_face::FACE_BUILT {
             assert_eq!(workspace_url, crate::machine_face::FACE_URL);
             assert!(!workspace_bar, "the bundled face draws its own bar");
@@ -437,13 +440,21 @@ mod tests {
             assert!(is_offline_page(&workspace_url.parse().unwrap()));
             assert!(workspace_bar);
         }
-        let (no_sandboxes, no_sandboxes_bar) =
-            fallback_for_window(crate::windows::WORKSPACE, false, "https://app.intentic.dev/", "http-530");
+        let (no_sandboxes, no_sandboxes_bar) = fallback_for_window(
+            crate::windows::WORKSPACE,
+            false,
+            "https://app.intentic.dev/",
+            "http-530",
+        );
         assert!(is_offline_page(&no_sandboxes.parse().unwrap()));
         assert!(no_sandboxes_bar);
         // Floating panels lack the machine-face capability and always show the offline page.
-        let (floating, floating_bar) =
-            fallback_for_window("floating-chat", true, "https://app.intentic.dev/floating/chat", "http-530");
+        let (floating, floating_bar) = fallback_for_window(
+            "floating-chat",
+            true,
+            "https://app.intentic.dev/floating/chat",
+            "http-530",
+        );
         assert!(is_offline_page(&floating.parse().unwrap()));
         assert!(floating_bar);
     }
