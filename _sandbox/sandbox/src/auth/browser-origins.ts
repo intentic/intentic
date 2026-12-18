@@ -50,17 +50,26 @@ export const desktopBundleOnLoopback = (origin: string, listener: Listener): boo
 /* THE EDITOR'S OWN COPY, ON THE ADDRESS THAT SERVED IT (2026-12-18).
 
 The daemon serves a copy of the editor at /editor/ (system/editor-copy/editor-copy.ts) for when the platform cannot serve the
-app, so that page's origin is the sandbox's own: its public address, or the loopback port `ic sandbox open` opened it on.
-Neither is in `webOrigin`, and a same-origin call needs no CORS, but a socket's Origin is checked by hand
-(http/stream-mux), so it is admitted there by this: the public address as configured, or a loopback literal on the
-loopback listener whose host is the very host the request came to. A name that merely resolves to loopback is not a
-literal, so a rebound page elsewhere does not pass. A bearer is still what every call is answered on. */
+app, so that page's origin is the sandbox's own: its public address, the loopback port `ic sandbox open` opened it on, or
+the LAN door `ic sandbox code --lan` opened (proofs/listener.ts). None is in `webOrigin`, and a same-origin call needs no
+CORS, but a socket's Origin is checked by hand (http/stream-mux), so it is admitted there by this: the public address as
+configured; a loopback literal on the loopback listener whose host is the very host the request came to; or, through
+the LAN door, the very host the request came to. A name that merely resolves to loopback is not a literal, so a rebound
+page elsewhere does not pass on the loopback port. A bearer is still what every call is answered on. */
 
 const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 const urlOf = (text: string): URL | undefined => (URL.canParse(text) ? new URL(text) : undefined);
 
-export const servedFromHere = (origin: string, request: { readonly host: string | undefined; readonly listener: Listener; readonly publicUrl: string }): boolean => {
+export interface PageRequest {
+    readonly host: string | undefined;
+    readonly listener: Listener;
+    readonly publicUrl: string;
+    // Whether it came through the LAN door (proofs/listener.ts `throughLanDoor`).
+    readonly lanDoor?: boolean;
+}
+
+export const servedFromHere = (origin: string, request: PageRequest): boolean => {
     const page = urlOf(origin);
     if (page === undefined) {
         return false;
@@ -68,5 +77,6 @@ export const servedFromHere = (origin: string, request: { readonly host: string 
     if (request.publicUrl !== "" && urlOf(request.publicUrl)?.origin === page.origin) {
         return true;
     }
-    return request.listener === LOOPBACK_LISTENER && LOOPBACK_HOSTNAMES.has(page.hostname) && page.host === request.host?.toLowerCase();
+    const sameHost = page.host === request.host?.toLowerCase();
+    return sameHost && (request.lanDoor === true || (request.listener === LOOPBACK_LISTENER && LOOPBACK_HOSTNAMES.has(page.hostname)));
 };

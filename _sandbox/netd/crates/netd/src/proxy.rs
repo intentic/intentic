@@ -437,8 +437,9 @@ impl Netd {
             }
         };
         let (mut parts, incoming) = request.into_parts();
+        let lan_door = through_lan_door(&parts.headers);
         for_next_hop(&mut parts.headers, true);
-        stamp_listener(&mut parts.headers, listener);
+        stamp_listener(&mut parts.headers, listener, lan_door);
         parts.version = Version::HTTP_11;
         let outbound = in_origin_form(Request::from_parts(parts, body::incoming(incoming)));
         relay::exchange(io, outbound)
@@ -485,8 +486,9 @@ impl Netd {
             Ok(uri) => uri,
             Err(_) => return plain(StatusCode::BAD_REQUEST, DEVICE_NAMES),
         };
+        let lan_door = through_lan_door(&parts.headers);
         for_next_hop(&mut parts.headers, true);
-        stamp_listener(&mut parts.headers, listener);
+        stamp_listener(&mut parts.headers, listener, lan_door);
         parts.version = Version::HTTP_11;
         let outbound = Request::from_parts(parts, body::incoming(incoming));
         relay::exchange(TokioIo::new(stream), outbound)
@@ -993,11 +995,28 @@ fn runner_port_of(listener: Listener, headers: &HeaderMap) -> Option<u16> {
         .filter(|port| *port != 0)
 }
 
+// The mark `ic sandbox code --lan` (2026-12-18) puts on every request its door forwards from the machine's LAN address
+// to the loopback port: such a request arrived on the loopback port from another device, so it is stamped as coming in
+// no particular way (the daemon's auth/proofs/listener.ts reads the mark the same way). Carrying it only loses trust.
+const LAN_DOOR_HEADER: &str = "x-intentic-lan-door";
+
+// Whether a request carries the LAN door's mark, read BEFORE `for_next_hop`: a client may name the mark in its
+// `Connection` header, which makes it hop-by-hop, and the strip would take it off before `stamp_listener` could see it,
+// so that the request reached Node stamped as the machine's own.
+fn through_lan_door(headers: &HeaderMap) -> bool {
+    headers.contains_key(LAN_DOOR_HEADER)
+}
+
 // Says which way a request came in, to Node and castd: `loopback` from the machine-published loopback port, `parent`
 // down a runner's uplink, nothing otherwise. Said only by netd, which stripped any copy the request arrived with
-// (`strip_netd_headers`).
-fn stamp_listener(headers: &mut HeaderMap, listener: Listener) {
+// (`strip_netd_headers`). `lan_door` is `through_lan_door` as the request arrived; the mark is put back for Node, which
+// reads it too, in case the hop-by-hop strip took it.
+fn stamp_listener(headers: &mut HeaderMap, listener: Listener, lan_door: bool) {
+    if lan_door {
+        headers.insert(LAN_DOOR_HEADER, HeaderValue::from_static("1"));
+    }
     let value = match listener {
+        Listener::Loopback { .. } if lan_door => return,
         Listener::Loopback { .. } => LOOPBACK_LISTENER,
         Listener::Parent => PARENT_LISTENER,
         Listener::Daemon | Listener::Preview | Listener::Tunnel => return,
@@ -1029,6 +1048,7 @@ fn outbound(destination: &Destination, parts: &mut Parts, upgrade: bool, listene
     {
         parts.headers.insert(header::HOST, authority);
     }
+    let lan_door = through_lan_door(&parts.headers);
     for_next_hop(&mut parts.headers, upgrade);
     let path = parts
         .uri
@@ -1042,7 +1062,7 @@ fn outbound(destination: &Destination, parts: &mut Parts, upgrade: bool, listene
                     .headers
                     .insert(NetdHeader::Preview.name(), HeaderValue::from_static(handed));
             }
-            stamp_listener(&mut parts.headers, listener);
+            stamp_listener(&mut parts.headers, listener, lan_door);
             "http://node".to_owned()
         }
         Destination::Upstream {
@@ -1292,6 +1312,46 @@ mod tests {
             Some(PARENT_LISTENER)
         );
         assert_eq!(forwarded(Listener::Tunnel, Some(PARENT_LISTENER)), None);
+    }
+
+    /// A request the LAN door forwarded arrives on the loopback port from another device: it is not marked as local.
+    #[test]
+    fn a_request_through_the_lan_door_is_not_marked_as_loopback() {
+        let mut request = Request::get("/editor/").body(()).unwrap();
+        request
+            .headers_mut()
+            .insert(LAN_DOOR_HEADER, HeaderValue::from_static("1"));
+        let (mut parts, ()) = request.into_parts();
+        outbound(
+            &Destination::Node { handed: None },
+            &mut parts,
+            false,
+            Listener::Loopback { tls: false },
+        );
+        assert!(parts.headers.get(NetdHeader::Listener.name()).is_none());
+        assert!(parts.headers.contains_key(LAN_DOOR_HEADER));
+    }
+
+    /// Naming the mark in `Connection` makes it hop-by-hop; the strip must not turn the request back into a local one.
+    #[test]
+    fn a_lan_door_mark_named_in_connection_still_counts() {
+        let mut request = Request::get("/system/mux").body(()).unwrap();
+        let headers = request.headers_mut();
+        headers.insert(LAN_DOOR_HEADER, HeaderValue::from_static("1"));
+        headers.insert(
+            header::CONNECTION,
+            HeaderValue::from_static("upgrade, x-intentic-lan-door"),
+        );
+        headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
+        let (mut parts, ()) = request.into_parts();
+        outbound(
+            &Destination::Node { handed: None },
+            &mut parts,
+            true,
+            Listener::Loopback { tls: false },
+        );
+        assert!(parts.headers.get(NetdHeader::Listener.name()).is_none());
+        assert!(parts.headers.contains_key(LAN_DOOR_HEADER));
     }
 
     /// A runner port is read only off a stream from the parent, and is gone from every request once read.

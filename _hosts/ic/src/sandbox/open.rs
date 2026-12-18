@@ -83,7 +83,7 @@ fn url(port: u16, payload: &str) -> String {
     format!("http://127.0.0.1:{port}/editor/#handoff={payload}")
 }
 
-fn inspected(container: &str) -> Option<Value> {
+pub(super) fn inspected(container: &str) -> Option<Value> {
     docker::container_read(container, "{{json .}}")
         .ok()
         .flatten()
@@ -143,7 +143,7 @@ fn open_url(_url: &str) -> Result<()> {
     bail!("this platform has no browser opener ic knows")
 }
 
-fn no_port(slug: &str) -> Result<()> {
+pub(super) fn no_port(slug: &str) -> Result<()> {
     bail!(
         "{}",
         ui::explain(

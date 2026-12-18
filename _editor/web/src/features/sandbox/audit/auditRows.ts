@@ -105,6 +105,7 @@ const ACTIONS = new Set([
     `workspace.restore`,
     `auth.sign_in`,
     `auth.sign_in_recovery`,
+    `auth.sign_in_code`,
     `auth.sessions.revoke`,
     `auth.access.disable`,
     `passkey.add`,

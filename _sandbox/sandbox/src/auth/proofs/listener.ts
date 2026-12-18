@@ -19,7 +19,19 @@ export const PARENT_LISTENER = "parent";
 // The listener a request named, or undefined: any way in that is not netd's loopback port.
 export type Listener = string | undefined;
 
-export const listenerOf = (header: (name: string) => string | undefined): Listener => header(LISTENER_HEADER);
+/* A DOOR FROM THE LOCAL NETWORK (2026-12-18). `ic sandbox code --lan` opens a temporary door on the machine's LAN address
+that forwards to the loopback port, so another device on that network reaches the sandbox with the platform and the edge
+down. Those requests arrive on the loopback port but come from elsewhere, so the door marks every one with this header
+and they are taken as any other way in: netd stamps no listener on them (proxy.rs `stamp_listener`), and this reads none
+even if one were stamped. A request can only lose trust by carrying it, so nobody gains anything by forging it. */
+export const LAN_DOOR_HEADER = "x-intentic-lan-door";
+
+const listenerFrom = (header: (name: string) => string | undefined): Listener => (header(LAN_DOOR_HEADER) === undefined ? header(LISTENER_HEADER) : undefined);
+
+export const listenerOf = (header: (name: string) => string | undefined): Listener => listenerFrom(header);
 
 // The same, off a Fetch `Headers` (the oRPC handlers' context).
-export const listenerIn = (headers: Headers): Listener => headers.get(LISTENER_HEADER) ?? undefined;
+export const listenerIn = (headers: Headers): Listener => listenerFrom((name) => headers.get(name) ?? undefined);
+
+// Whether a request came through that door: the editor's own copy it serves names the door's address as its origin.
+export const throughLanDoor = (header: (name: string) => string | undefined): boolean => header(LAN_DOOR_HEADER) !== undefined;

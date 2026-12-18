@@ -7,8 +7,8 @@ stand on one way in only. ../auth.ts asks both of every proof it takes. */
 // The proofs the require-passkey policy lets through: a passkey; a recovery code, which exists to get an owner with no
 // passkey left back to registering one; and the machine that runs the sandbox (../host/host-session.ts), since the
 // policy keeps out somebody holding the owner's Google account, and whoever holds the machine is root over this
-// container already.
-const MEETS_PASSKEY_POLICY: ReadonlySet<ProofMethod> = new Set(["passkey", "recovery", "host"]);
+// container already. A code that machine had minted (../host/sign-in-code.ts) is its word too, carried by hand.
+const MEETS_PASSKEY_POLICY: ReadonlySet<ProofMethod> = new Set(["passkey", "recovery", "host", "host-code"]);
 
 export const meetsPasskeyPolicy = (methods: readonly ProofMethod[]): boolean => methods.some((method) => MEETS_PASSKEY_POLICY.has(method));
 

@@ -12647,6 +12647,7 @@
                 "workspace-restore": "Workspace restored",
                 "auth-sign_in": "Signed in",
                 "auth-sign_in_recovery": "Signed in with a recovery code",
+                "auth-sign_in_code": "Made a one-time sign-in code on the sandbox's computer",
                 "auth-sessions-revoke": "Sessions signed out",
                 "auth-access-disable": "Access switched off",
                 "passkey-add": "Passkey added",

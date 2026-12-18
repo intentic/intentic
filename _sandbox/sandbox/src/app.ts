@@ -15,7 +15,7 @@ import { watchResponseLength } from "./http/response-length.js";
 import { bearerFrom, ForbiddenError, OwnerUnreadableError, PasskeyRequiredError } from "./auth/auth.js";
 import { PlatformKeyUnknownError } from "./auth/platform/platform-proofs.js";
 import { allowedOriginsOf, desktopBundleOnLoopback, originAllowedBy } from "./auth/browser-origins.js";
-import { LISTENER_HEADER, listenerOf } from "./auth/proofs/listener.js";
+import { listenerOf } from "./auth/proofs/listener.js";
 import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { orgLocks } from "./org/org-locks.middleware.js";
 import { admitByGrant, grantsOf } from "./auth/grants.js";
@@ -171,7 +171,7 @@ export const createApp = (services: Services): Hono<AppEnv> => {
                 }
                 // Reflect only a match; the first entry for a foreign origin would hide a misconfig. null means no
                 // header. The desktop app's own bundled page is a match on the loopback port alone (browser-origins.ts).
-                return originAllowed(origin) || desktopBundleOnLoopback(origin, c.req.header(LISTENER_HEADER)) ? origin : null;
+                return originAllowed(origin) || desktopBundleOnLoopback(origin, listenerOf((name) => c.req.header(name))) ? origin : null;
             },
             allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             // REQUEST_ID_HEADER must be allow-listed too, or the preflight drops it and the correlation stays empty.

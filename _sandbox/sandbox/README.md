@@ -266,6 +266,18 @@ flowchart LR
   the traffic). The page holds no session until one is handed to it in its fragment: `ic sandbox open` mints the owner's
   on this computer's loopback port, and the app's outage screen carries over the session a browser already had. An
   image without the copy, or a local daemon, keeps the old redirect.
+- (2026-12-18) **A sandbox on another computer, with no session and no passkey on this device.** `ic sandbox code` on the
+  computer that runs it has the daemon make a one-time sign-in code over that machine's own session
+  (`POST /system/session/codes`, which takes a `host` session alone, `auth/host/sign-in-code.ts`), and the owner types it
+  into the copy's page on any other device (`POST /system/session/code`), which becomes the owner's session there,
+  proven `host-code` (passes the require-passkey policy, as the machine's word does). Ten characters (50 bits), ten
+  minutes, once; held only in memory, as a digest; tries are throttled for everyone at once (ten, then one every six
+  seconds). Audited as `auth.sign_in_code` and `auth.sign_in`. The device reaches the sandbox through its public address,
+  or, with the edge down too, through `ic sandbox code --lan`: a door on that computer's LAN address, open while the
+  command runs, that forwards to the loopback port and marks every request `x-intentic-lan-door`. Such a request is no
+  loopback request: netd stamps no listener on it, and `auth/proofs/listener.ts` believes none, so a `host` session,
+  the desktop bundle's origin and the loopback proof stay the machine's own; the copy it serves opens its socket from
+  the door's address (`auth/browser-origins.ts`).
 - (2026-11-26) The first turn a person started here that finished without failing is recorded once, in
   `/history/first-turn.json` (`system/activation/first-turn.ts`), and every announce carries it as `firstTurnAt`: the
   platform's funnel counts it as the sandbox's activation, since a daemon announcing says only that a container came

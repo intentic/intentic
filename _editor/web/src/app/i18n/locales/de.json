@@ -12647,6 +12647,7 @@
                 "workspace-restore": "Arbeitsbereich wiederhergestellt",
                 "auth-sign_in": "Angemeldet",
                 "auth-sign_in_recovery": "Mit einem Wiederherstellungscode angemeldet",
+                "auth-sign_in_code": "Einmaligen Anmeldecode auf dem Computer der Sandbox erstellt",
                 "auth-sessions-revoke": "Sitzungen abgemeldet",
                 "auth-access-disable": "Zugriff abgeschaltet",
                 "passkey-add": "Passkey hinzugefügt",

@@ -71,6 +71,8 @@ import {
     PasskeyPolicyAnswerSchema,
     PasskeyPolicySchema,
     PasskeyRecoverRequestSchema,
+    SignInCodeRequestSchema,
+    SignInCodeSchema,
     PasskeyRegisteredSchema,
     PasskeyRegisterRequestSchema,
     PasskeysListSchema,
@@ -390,6 +392,8 @@ export const RAW_JSON_ROUTES = {
     "POST /system/passkeys/assert/options": { output: AuthenticationOptionsSchema },
     "POST /system/passkeys/assert": { input: PasskeyAssertRequestSchema, output: DaemonSessionSchema },
     "POST /system/session/recover": { input: PasskeyRecoverRequestSchema, output: SessionRecoveredSchema },
+    "POST /system/session/codes": { output: SignInCodeSchema },
+    "POST /system/session/code": { input: SignInCodeRequestSchema, output: DaemonSessionSchema },
     // Dictation over HTTP, for a daemon without the phrase stream (`?lang=`): the model's readiness, arming it, and one
     // phrase as WAV.
     "GET /speech/status": { output: SpeechStatusSchema },

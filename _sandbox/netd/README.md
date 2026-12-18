@@ -140,7 +140,9 @@ flowchart LR
 - A request it hands Node from the machine-published loopback port carries `x-intentic-listener: loopback`
   (`NetdHeader::Listener`), which netd strips from every request arriving from outside, like its other headers. It is
   how the daemon admits the desktop app's own bundled page there and nowhere else (2026-10-16: the offline sandbox face,
-  the daemon's `auth/browser-origins.ts`): only netd knows which port a request came in on.
+  the daemon's `auth/browser-origins.ts`): only netd knows which port a request came in on. (2026-12-18) A request on
+  that port marked `x-intentic-lan-door` came from another device through `ic sandbox code --lan`'s door, so it is
+  stamped with no listener at all (`stamp_listener`).
 - The owner may keep previews to the sandbox's members (2026-10-27, `guard.rs`). The listen config's `previewGuard` names
   which hosts need a pass (panel previews, and forwarded ports when the owner chose them too; never the outbox), the
   cookie a pass rides in and its HMAC key. On the preview port and the tunnel, never the loopback port, netd checks a

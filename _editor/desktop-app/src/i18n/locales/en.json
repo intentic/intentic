@@ -284,7 +284,14 @@
         "copyCommandHere": "On the computer running this sandbox, run:",
         "copyFromOutage": "Or open this sandbox from app.intentic.dev's outage screen in a browser that has used Intentic before.",
         "copy": "Copy",
-        "copied": "Copied"
+        "copied": "Copied",
+        "copyEnterCode": "Then type the code it shows here:",
+        "copyCodeLabel": "Sign-in code",
+        "copySignIn": "Sign in",
+        "copyCodeRefused": "That code didn't work. A code works once, for ten minutes: make a new one and try again.",
+        "copyCodeThrottled": "Too many codes were tried just now. Wait a minute and try again.",
+        "copyCodeFailed": "The sandbox didn't answer. Try again.",
+        "copyOnThatComputer": "On that computer itself, ic sandbox open opens it already signed in."
     },
     "engine": {
         "runsOn": {

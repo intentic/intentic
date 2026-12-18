@@ -11924,6 +11924,7 @@
                 "workspace-restore": "Przywrócono przestrzeń roboczą",
                 "auth-sign_in": "Zalogowano",
                 "auth-sign_in_recovery": "Zalogowano kodem odzyskiwania",
+                "auth-sign_in_code": "Utworzono jednorazowy kod logowania na komputerze sandboxa",
                 "auth-sessions-revoke": "Wylogowano sesje",
                 "auth-access-disable": "Wyłączono dostęp",
                 "passkey-add": "Dodano klucz dostępu",

@@ -505,6 +505,11 @@ export const RAW_ROUTES = {
     "DELETE /system/passkeys/{id}": { floor: "viewer", guest: true, panel: false, control: "never" },
     // Checks its own bearer, since the require-passkey policy would otherwise hold out the owner it exists for.
     "POST /system/session/recover": { auth: "door", beforeBoot: true, control: "never" },
+    // A one-time sign-in code for the owner, minted for the machine that runs the sandbox alone: the handler takes only a
+    // session that machine proved (`host`, on its loopback port), which `ic sandbox code` holds (2026-12-18).
+    "POST /system/session/codes": { floor: "owner", panel: false, control: "never" },
+    // That code typed on another device becomes the owner's session there: no bearer yet, since it is how one is minted.
+    "POST /system/session/code": { auth: "door", beforeBoot: true, control: "never" },
     "POST /system/sessions/revoke": { panel: false, control: "never" },
     // Stays repeatable after a partial attempt; the handler does its own owner check.
     "POST /system/access/disable": { auth: "door", control: "never" },

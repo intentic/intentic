@@ -12647,6 +12647,7 @@
                 "workspace-restore": "Espacio de trabajo restaurado",
                 "auth-sign_in": "Inicio de sesión",
                 "auth-sign_in_recovery": "Inicio de sesión con un código de recuperación",
+                "auth-sign_in_code": "Se creó un código de inicio de sesión de un solo uso en el ordenador del sandbox",
                 "auth-sessions-revoke": "Sesiones cerradas",
                 "auth-access-disable": "Acceso desactivado",
                 "passkey-add": "Llave de acceso añadida",

@@ -258,8 +258,10 @@ export type PresentationRefresh = z.infer<typeof PresentationRefreshSchema>;
 // that person in, and on hosted machines. `host` is the machine that runs the sandbox: a session `ic sandbox session`
 // minted through `docker exec` for the bound owner, so the desktop app and Intentic OS reach their own sandboxes with no
 // network (the daemon's auth/host/host-session.ts). It is never a sign-in a browser can offer, so no daemon lists it in
-// `signIn.proofs`.
-export const ProofMethodSchema = z.enum(["google", "ticket", "passkey", "recovery", "email", "host"]);
+// `signIn.proofs`. `host-code` (2026-12-18) is that machine's word carried to another device: a one-time code `ic sandbox
+// code` had the daemon mint over a `host` session, typed into the sandbox's own editor elsewhere (auth/host/sign-in-code.ts),
+// so the owner reaches a sandbox on another computer while the platform that signs them in is down.
+export const ProofMethodSchema = z.enum(["google", "ticket", "passkey", "recovery", "email", "host", "host-code"]);
 export type ProofMethod = z.infer<typeof ProofMethodSchema>;
 
 // The `reason` a daemon's refusal of an identity assertion carries beside its `error`, so the editor can say what to do:
@@ -300,6 +302,18 @@ export const RecoveryCodesSchema = z.object({ codes: z.array(z.string()) });
 export type RecoveryCodes = z.infer<typeof RecoveryCodesSchema>;
 
 export const PasskeyRecoverRequestSchema = z.object({ code: z.string().min(1) });
+
+// A one-time sign-in code the machine running the sandbox had minted (`ic sandbox code`), as the owner typed it on
+// another device: its separators and case are the daemon's to ignore.
+export const SignInCodeRequestSchema = z.object({ code: z.string().min(1).max(64) });
+
+// The code as minted, shown once on that machine: it opens one session, within ten minutes, for the owner it names.
+export const SignInCodeSchema = z.object({
+    code: z.string().describe("Ten characters in two groups of five; separators and case do not matter when it is typed."),
+    expiresAt: z.number().describe("When it stops working, in milliseconds."),
+    email: z.string().describe("The owner it signs in."),
+});
+export type SignInCode = z.infer<typeof SignInCodeSchema>;
 
 // The 428 body: the caller is who they say, but this sandbox requires a passkey and the proof presented has none.
 // `enrolled` says whether they hold one to answer with, or must add their first before anything else is served.

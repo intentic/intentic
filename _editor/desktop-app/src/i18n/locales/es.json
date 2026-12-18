@@ -284,7 +284,14 @@
         "copyCommandHere": "Ejecuta este comando en el ordenador que ejecuta este sandbox:",
         "copyFromOutage": "También puedes abrir este sandbox desde la pantalla de error de app.intentic.dev en un navegador que ya haya usado Intentic.",
         "copy": "Copiar",
-        "copied": "Copiado"
+        "copied": "Copiado",
+        "copyEnterCode": "Luego escribe aquí el código que muestra:",
+        "copyCodeLabel": "Código de inicio de sesión",
+        "copySignIn": "Iniciar sesión",
+        "copyCodeRefused": "Ese código no funcionó. Un código sirve una vez, durante diez minutos: crea uno nuevo e inténtalo de nuevo.",
+        "copyCodeThrottled": "Se probaron demasiados códigos hace un momento. Espera un minuto e inténtalo de nuevo.",
+        "copyCodeFailed": "El sandbox no respondió. Inténtalo de nuevo.",
+        "copyOnThatComputer": "En ese mismo ordenador, ic sandbox open lo abre con la sesión ya iniciada."
     },
     "engine": {
         "runsOn": {

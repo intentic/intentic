@@ -12647,6 +12647,7 @@
                 "workspace-restore": "Espace de travail restauré",
                 "auth-sign_in": "Connexion",
                 "auth-sign_in_recovery": "Connexion avec un code de récupération",
+                "auth-sign_in_code": "Code de connexion à usage unique créé sur l'ordinateur de la sandbox",
                 "auth-sessions-revoke": "Sessions déconnectées",
                 "auth-access-disable": "Accès désactivé",
                 "passkey-add": "Passkey ajoutée",

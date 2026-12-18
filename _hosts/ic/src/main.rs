@@ -1059,6 +1059,27 @@ enum SandboxCommand {
         #[arg(long)]
         print: bool,
     },
+    /// A one-time sign-in code for the sandbox's own editor page, made by this machine: how its owner signs in from
+    /// another device while the platform is down. With --lan this machine also opens a temporary door on its network
+    Code {
+        /// The sandbox (omit when this device runs exactly one)
+        slug: Option<String>,
+        /// Open a door on this network, and keep it open until Ctrl+C or --for minutes pass
+        #[arg(long)]
+        lan: bool,
+        /// How long the door stays open
+        #[arg(
+            long = "for",
+            value_name = "MINUTES",
+            default_value_t = 60,
+            value_parser = clap::value_parser!(u64).range(1..=1440),
+            requires = "lan"
+        )]
+        minutes: u64,
+        /// One line of JSON: code, expiresAt, email, publicUrl and lan when there are any
+        #[arg(long)]
+        json: bool,
+    },
     /// How many conversations need you and how many are working, on every sandbox on this device, asked over each
     /// one's loopback port (no network)
     Attention {
@@ -1735,6 +1756,12 @@ fn execute(mut cli: Cli) -> i32 {
             SandboxCommand::ResetOwner { slug, yes } => sandbox::owner::run(slug, yes),
             SandboxCommand::Session { slug, .. } => sandbox::session::run_json(&slug),
             SandboxCommand::Open { slug, print } => sandbox::open::run(slug, print),
+            SandboxCommand::Code {
+                slug,
+                lan,
+                minutes,
+                json,
+            } => sandbox::code::run(slug, lan, minutes, json),
             SandboxCommand::Attention { .. } => sandbox::attention::run_json(),
             SandboxCommand::MeasureUsage => sandbox::usage::measure(),
             SandboxCommand::Dev {
@@ -2089,6 +2116,7 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
             SandboxCommand::Update { slug, .. }
             | SandboxCommand::Prepare { slug, .. }
             | SandboxCommand::Open { slug, .. }
+            | SandboxCommand::Code { slug, .. }
             | SandboxCommand::Rollback { slug, .. }
             | SandboxCommand::Watch { slug, .. }
             | SandboxCommand::Versions { slug, .. }
@@ -4231,6 +4259,53 @@ mod tests {
         assert!(print);
         let Ok(mut cli) = parse(&["sandbox", "open", "Work"]) else {
             panic!("open did not parse with a slug")
+        };
+        assert_eq!(
+            named_sandboxes(&mut cli.command)
+                .into_iter()
+                .map(|given| given.clone())
+                .collect::<Vec<_>>(),
+            vec!["Work".to_string()]
+        );
+    }
+
+    /// `code` names a sandbox when the device runs several; `--for` only means something with `--lan`, and is minutes.
+    #[test]
+    fn code_takes_an_optional_sandbox_a_door_and_how_long_the_door_stays() {
+        let Ok(Cli {
+            command:
+                Command::Sandbox(SandboxCommand::Code {
+                    slug,
+                    lan,
+                    minutes,
+                    json,
+                }),
+        }) = parse(&["sandbox", "code"])
+        else {
+            panic!("code did not parse without a slug")
+        };
+        assert_eq!((slug, lan, minutes, json), (None, false, 60, false));
+        let Ok(Cli {
+            command:
+                Command::Sandbox(SandboxCommand::Code {
+                    slug,
+                    lan,
+                    minutes,
+                    json,
+                }),
+        }) = parse(&["sandbox", "code", "Work", "--lan", "--for", "5", "--json"])
+        else {
+            panic!("code did not parse with every flag")
+        };
+        assert_eq!(
+            (slug.as_deref(), lan, minutes, json),
+            (Some("Work"), true, 5, true)
+        );
+        assert!(parse(&["sandbox", "code", "--for", "5"]).is_err());
+        assert!(parse(&["sandbox", "code", "--lan", "--for", "0"]).is_err());
+        assert!(parse(&["sandbox", "code", "--lan", "--for", "soon"]).is_err());
+        let Ok(mut cli) = parse(&["sandbox", "code", "Work"]) else {
+            panic!("code did not parse with a slug")
         };
         assert_eq!(
             named_sandboxes(&mut cli.command)

@@ -17,6 +17,7 @@ import { pageMediaRawRoutes } from "./agent/pages/page-media.routes.js";
 import { translatorGatewayRawRoutes } from "./agent/providers/translator-gateway.routes.js";
 import { childrenRawRoutes } from "./agent/subagents/children.routes.js";
 import { accessRawRoutes } from "./auth/access.routes.js";
+import { signInCodeRawRoutes } from "./auth/host/sign-in-code.routes.js";
 import { membersRawRoutes } from "./auth/members/members.routes.js";
 import { passkeyRawRoutes } from "./auth/passkeys/passkeys.routes.js";
 import { controlTokenRawRoutes } from "./auth/tokens/control-tokens.routes.js";
@@ -102,6 +103,7 @@ export const appRawRoutes = (services: Services) =>
         translatorGatewayRawRoutes(services),
         childrenRawRoutes(services),
         accessRawRoutes(services),
+        signInCodeRawRoutes(services),
         membersRawRoutes(services),
         passkeyRawRoutes(services),
         controlTokenRawRoutes(services),

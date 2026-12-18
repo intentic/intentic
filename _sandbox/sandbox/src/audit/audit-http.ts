@@ -75,6 +75,9 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["system.session", "auth.sign_in"],
     ["POST /system/passkeys/assert", "auth.sign_in"],
     ["POST /system/session/recover", "auth.sign_in_recovery"],
+    // A one-time code the machine had made (auth/host/sign-in-code.ts), and its use on another device.
+    ["POST /system/session/codes", "auth.sign_in_code"],
+    ["POST /system/session/code", "auth.sign_in"],
     ["POST /system/passkeys/register", "passkey.add"],
     ["DELETE /system/passkeys/{id}", "passkey.remove"],
     ["POST /system/passkeys/policy", "passkey.policy.set"],

@@ -59,8 +59,9 @@ What the editor does when the platform is down or has forgotten an account's san
   For a remembered sandbox whose daemon session this browser still holds, the outage screen offers "Open its own copy".
   A new tab carries that session as unpadded base64url JSON in `#handoff=`; the copy validates it, keeps it on the
   device, and removes the fragment before the editor loads. A daemon refusal clears it and returns to the copy's plain
-  sign-in page. Without a held session, that page names the other way in: run `ic sandbox open` on the computer running
-  the sandbox, which opens the copy signed in as its owner.
+  sign-in page. Without a held session, that page names the other ways in: on the computer running the sandbox, `ic
+  sandbox code` prints a one-time code the page takes from any device (with `--lan`, also an address on the local
+  network, for when the edge is down too), and `ic sandbox open` opens the copy there already signed in as its owner.
 - (2026-10-02) Before this, the editor trusted whatever the platform answered: an empty list from a database that had
   forgotten an account read as a new account, sent its owner to onboarding, and nothing on the device knew where their
   sandboxes were. Rejected: keeping the sandbox list in the persisted query cache, whose rows carry connect tokens.

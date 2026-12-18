@@ -30,41 +30,106 @@ const sessionKey = sandboxKeys(`intentic.session.`);
 const SESSION_CHANNEL = `intentic.sandbox-auth`;
 const STORAGE: Pick<Storage, `setItem`> = { setItem: (key, value) => storeValue(key, value) };
 
-const sayHowToOpen = async (): Promise<void> => {
-    await startI18n();
-    const main = document.createElement(`main`);
-    main.setAttribute(`style`, `max-width:30rem;margin:16vh auto;padding:2rem;font:15px/1.5 system-ui,sans-serif;display:grid;gap:1rem`);
-    const title = document.createElement(`h1`);
-    title.setAttribute(`style`, `font-size:1.125rem;font-weight:600;margin:0`);
-    title.textContent = t(`desktop.machineFace.copyOffline`);
-    const commandIntro = document.createElement(`p`);
-    commandIntro.setAttribute(`style`, `margin:0;opacity:.75`);
-    commandIntro.textContent = t(`desktop.machineFace.copyCommandHere`);
-    const block = document.createElement(`div`);
-    block.setAttribute(`style`, `display:flex;align-items:center;gap:.75rem;border:1px solid currentColor;border-radius:.375rem;padding:.65rem .8rem`);
-    const code = document.createElement(`code`);
-    code.setAttribute(`style`, `font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;flex:1`);
-    code.textContent = `ic sandbox open`;
-    const copy = document.createElement(`button`);
+// One element of the sign-in page, styled inline: the page draws before, and without, the editor's own styles.
+const element = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string, text?: string): HTMLElementTagNameMap[K] => {
+    const made = document.createElement(tag);
+    made.setAttribute(`style`, style);
+    if (text !== undefined) {
+        made.textContent = text;
+    }
+    return made;
+};
+
+const QUIET = `margin:0;opacity:.75`;
+const FIELD = `font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.375rem;padding:.5rem .7rem`;
+
+// A command to run on the computer running this sandbox, with a button that copies it.
+const commandBlock = (command: string): HTMLElement => {
+    const block = element(`div`, `display:flex;align-items:center;gap:.75rem;border:1px solid currentColor;border-radius:.375rem;padding:.65rem .8rem`);
+    const code = element(`code`, `font:13px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;flex:1`, command);
+    const copy = element(`button`, `border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0`, t(`desktop.machineFace.copy`));
     copy.type = `button`;
-    copy.setAttribute(`style`, `border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0`);
-    copy.textContent = t(`desktop.machineFace.copy`);
     copy.addEventListener(`click`, () => {
-        void writeClipboard(code.textContent ?? ``, copy).then((landed) => {
+        void writeClipboard(command, copy).then((landed) => {
             if (landed) {
                 copy.textContent = t(`desktop.machineFace.copied`);
             }
         });
     });
     block.append(code, copy);
-    const browser = document.createElement(`p`);
-    browser.setAttribute(`style`, `margin:0;opacity:.75`);
-    const fromApp = document.createElement(`a`);
+    return block;
+};
+
+// What the daemon's refusal of a code means to the person who typed it.
+const refusalOf = (status: number): string =>
+    status === 403 ? t(`desktop.machineFace.copyCodeRefused`) : status === 429 ? t(`desktop.machineFace.copyCodeThrottled`) : t(`desktop.machineFace.copyCodeFailed`);
+
+// The code `ic sandbox code` printed on the computer running this sandbox, traded for the owner's session here
+// (the daemon's auth/host/sign-in-code.ts); kept as a handoff would be, and the page loaded again on it.
+const signInWithCode = async (typed: string): Promise<string | undefined> => {
+    let answer: Response;
+    try {
+        answer = await fetch(new URL(`/system/session/code`, window.location.origin), {
+            method: `POST`,
+            headers: { "content-type": `application/json` },
+            body: JSON.stringify({ code: typed }),
+        });
+    } catch {
+        // allow(silent-catch): a sandbox that does not answer is said in the page's own words below
+        return t(`desktop.machineFace.copyCodeFailed`);
+    }
+    // allow(silent-catch): an answer that is not the session reads as no session, refused in the page's words below
+    const session: unknown = answer.ok ? await answer.json().catch(() => undefined) : undefined;
+    const handoff = readCopyHandoff(JSON.stringify({ v: 1, session, sandbox: { tier: `owner` } }));
+    if (handoff === undefined) {
+        return refusalOf(answer.status);
+    }
+    storeValue(COPY_HELD_KEY, JSON.stringify(handoff));
+    window.location.reload();
+    return undefined;
+};
+
+const codeForm = (): HTMLFormElement => {
+    const form = element(`form`, `display:flex;flex-wrap:wrap;gap:.5rem;margin:0`);
+    const input = element(`input`, `${FIELD};flex:1;min-width:10rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.08em`);
+    input.placeholder = `XXXXX-XXXXX`;
+    input.autocomplete = `one-time-code`;
+    input.spellcheck = false;
+    input.setAttribute(`autocapitalize`, `characters`);
+    input.setAttribute(`aria-label`, t(`desktop.machineFace.copyCodeLabel`));
+    const submit = element(`button`, `${FIELD};cursor:pointer;font-weight:600`, t(`desktop.machineFace.copySignIn`));
+    submit.type = `submit`;
+    const said = element(`p`, `margin:0;flex-basis:100%;color:var(--danger, #b42318)`);
+    said.setAttribute(`role`, `alert`);
+    form.addEventListener(`submit`, (event) => {
+        event.preventDefault();
+        if (input.value.trim() === ``) {
+            input.focus();
+            return;
+        }
+        submit.disabled = true;
+        said.textContent = ``;
+        void signInWithCode(input.value).then((refusal) => {
+            submit.disabled = false;
+            said.textContent = refusal ?? ``;
+        });
+    });
+    form.append(input, submit, said);
+    return form;
+};
+
+const sayHowToOpen = async (): Promise<void> => {
+    await startI18n();
+    const main = element(`main`, `max-width:30rem;margin:16vh auto;padding:2rem;font:15px/1.5 system-ui,sans-serif;display:grid;gap:1rem`);
+    const title = element(`h1`, `font-size:1.125rem;font-weight:600;margin:0`, t(`desktop.machineFace.copyOffline`));
+    const there = element(`p`, QUIET, t(`desktop.machineFace.copyCommandHere`));
+    const enter = element(`p`, QUIET, t(`desktop.machineFace.copyEnterCode`));
+    const onThatComputer = element(`p`, QUIET, t(`desktop.machineFace.copyOnThatComputer`));
+    const browser = element(`p`, QUIET);
+    const fromApp = element(`a`, `color:inherit`, t(`desktop.machineFace.copyFromOutage`));
     fromApp.href = appOpenUrlFor(window.location.origin);
-    fromApp.setAttribute(`style`, `color:inherit`);
-    fromApp.textContent = t(`desktop.machineFace.copyFromOutage`);
     browser.append(fromApp);
-    main.append(title, commandIntro, block, browser);
+    main.append(title, there, commandBlock(`ic sandbox code`), enter, codeForm(), onThatComputer, browser);
     document.body.replaceChildren(main);
 };
 

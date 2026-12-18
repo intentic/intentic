@@ -80,8 +80,12 @@ const muxRefusal = (method: string, path: string): string | undefined => {
 
 // What a call may not say for itself: how the browser reached the daemon is netd's word and the browser's, read off the
 // upgrade (below); its cookies stay off every call, as they are off a cross-origin fetch; an answer comes back unencoded.
+// The LAN door's mark (`ic sandbox code --lan`, read by auth/proofs/listener.ts as LAN_DOOR_HEADER, which this layer may not
+// import; stream-mux.test.ts holds the two equal) rides with the listener's: a call carried by a socket that came through
+// the door is no more local than the socket.
 const FROM_UPGRADE: readonly string[] = [
     "x-intentic-listener" satisfies NetdHeader,
+    "x-intentic-lan-door",
     "origin",
     "user-agent",
     "cf-connecting-ip",

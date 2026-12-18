@@ -284,7 +284,14 @@
         "copyCommandHere": "Führen Sie auf dem Computer, auf dem diese Sandbox läuft, Folgendes aus:",
         "copyFromOutage": "Alternativ öffnen Sie diese Sandbox über den Ausfallbildschirm von app.intentic.dev in einem Browser, in dem Sie Intentic bereits verwendet haben.",
         "copy": "Kopieren",
-        "copied": "Kopiert"
+        "copied": "Kopiert",
+        "copyEnterCode": "Gib dann hier den angezeigten Code ein:",
+        "copyCodeLabel": "Anmeldecode",
+        "copySignIn": "Anmelden",
+        "copyCodeRefused": "Dieser Code hat nicht funktioniert. Ein Code gilt einmal, zehn Minuten lang: Erstelle einen neuen und versuche es erneut.",
+        "copyCodeThrottled": "Gerade wurden zu viele Codes ausprobiert. Warte eine Minute und versuche es erneut.",
+        "copyCodeFailed": "Die Sandbox hat nicht geantwortet. Versuche es erneut.",
+        "copyOnThatComputer": "Auf diesem Computer selbst öffnet ic sandbox open sie bereits angemeldet."
     },
     "engine": {
         "runsOn": {

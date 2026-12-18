@@ -1,6 +1,6 @@
 import { MUX_FRAME_BYTES, MUX_MAX_CHANNELS, MUX_REFUSED_HEADER } from "@intentic/sandbox-contract/protocol/stream-mux";
 import { servedFromHere } from "../../auth/browser-origins.js";
-import { LOOPBACK_LISTENER } from "../../auth/proofs/listener.js";
+import { LAN_DOOR_HEADER, listenerIn, LOOPBACK_LISTENER } from "../../auth/proofs/listener.js";
 import { muxHarness } from "./stream-mux.testing.js";
 
 const utf8 = new TextEncoder();
@@ -72,6 +72,21 @@ test("a call says nothing of how it reached the daemon: netd's word and the brow
     expect(headers?.get("accept-encoding")).toBeNull();
     expect(headers?.get("cookie")).toBeNull();
     expect(headers?.get("x-request-id")).toBe("r1");
+});
+
+test("a call over a socket that came through the LAN door is no more local than the socket, whatever it says", async () => {
+    const asked: Request[] = [];
+    const mux = muxHarness(
+        async (request) => {
+            asked.push(request);
+            return new Response(null, { status: 204 });
+        },
+        { upgradeHeaders: { "x-intentic-listener": LOOPBACK_LISTENER, [LAN_DOOR_HEADER]: "1" } },
+    );
+    await mux.fetch(new Request("http://sandbox-test.local/system/metrics", { headers: { [LAN_DOOR_HEADER]: "" } }));
+    const headers = asked[0]?.headers;
+    expect(headers?.get(LAN_DOOR_HEADER)).toBe("1");
+    expect(headers && listenerIn(headers)).toBeUndefined();
 });
 
 test("a door, a bulk transfer, another stream or an unknown route is refused, for the caller to send over HTTP", async () => {

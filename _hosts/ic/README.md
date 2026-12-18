@@ -572,6 +572,26 @@ flowchart LR
   the editor reads; `--print` writes only the URL, for a person to open where ic cannot reach a browser. The URL is the
   owner's session: it is printed only with `--print`, or with that warning when no browser could be opened, and never
   logged. (2026-12-18) This is how the owner opens a sandbox on their own computer while the platform is down.
+  `ic sandbox code [slug] [--lan] [--for MINUTES] [--json]` ([`code.rs`](src/sandbox/code.rs)) is the same way in for a
+  sandbox that runs on a computer other than the one in front of the person (a home server, say): it prints a one-time
+  sign-in code the person types into the sandbox's own `/editor/` page, from any device, once and within 10 minutes. This
+  computer mints a host session as above and asks the sandbox's loopback port for the code with it (`POST
+  /system/session/codes`), so only the machine that runs the sandbox can make one. It says where to type it: the
+  sandbox's public address (`SANDBOX_PUBLIC_URL`, read off its container) with `/editor/`, this computer's own
+  `http://127.0.0.1:<localPort>/editor/`, and with `--lan` every address this computer has on its network. A sandbox too
+  old to have the route is told to `ic sandbox update`. `--json` prints one line instead,
+  `{"code","expiresAt","email","publicUrl"?,"lan"?}` (the two addresses are roots ending in `/`, to add `editor/` to), and the
+  words go to stderr. The code is shown once, to the terminal, and never logged. With `--lan` the command also opens a
+  door ([`lan_door.rs`](src/sandbox/lan_door.rs)) for when the internet's way in is down as well: it listens on every
+  address of this computer, on the sandbox's loopback port plus 10000 (any free port when that is not one), and forwards
+  to the loopback port until Ctrl+C or `--for` minutes (60 by default). Each request it forwards carries
+  `x-intentic-lan-door: 1`, which the daemon reads as "not local", so the device on the network gets a stranger's
+  rights, not this machine's; any such header the device sends itself is dropped first, and so is `x-intentic-listener`.
+  A request that is not a WebSocket handshake is closed after its one answer, its body is forwarded only as far as its own
+  head says, and anything that is not plainly HTTP/1 is answered 400, so nothing travels behind the header. It serves 256
+  connections at once. On Windows the first run may ask to allow `ic` through the firewall: allow it on private networks.
+  (2026-12-18) The addresses are read from the operating system (`getifaddrs` on Linux and macOS, PowerShell's
+  `Get-NetIPAddress` on Windows), without loopback, link-local and the virtual bridges of Docker, WSL and VMs.
   `ic sandbox attention --json` ([`attention.rs`](src/sandbox/attention.rs)) asks every running sandbox's
   `GET /agents/attention` on `http://127.0.0.1:<localPort>` at once (1 s to connect, 3 s in all), with the cached
   session, minted again when missing, near its end or refused, and prints
