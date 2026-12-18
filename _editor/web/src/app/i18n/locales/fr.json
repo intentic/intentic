@@ -4102,7 +4102,12 @@
             "carryOnAll": "Continuer",
             "setAside": "Pas utile",
             "setAsideAll": "Rien de tout ça",
-            "carryOnWith": "Continue avec ce que tu as laissé en suspens :\n{items}"
+            "carryOnWith": "Continue avec ce que tu as laissé en suspens :\n{items}",
+            "forYou": "{count} pour toi",
+            "toDo": "{count} à faire",
+            "toRollOut": "{count} à déployer",
+            "show": "Tout voir",
+            "hide": "Masquer"
         },
         "chatLeftRunning": {
             "atPrompt": "En attente d’une saisie depuis {elapsed} · {program}",

@@ -4102,7 +4102,12 @@
             "carryOnAll": "Carry on",
             "setAside": "Not needed",
             "setAsideAll": "None needed",
-            "carryOnWith": "Carry on with what you left open:\n{items}"
+            "carryOnWith": "Carry on with what you left open:\n{items}",
+            "forYou": "{count} for you",
+            "toDo": "{count} to do",
+            "toRollOut": "{count} to roll out",
+            "show": "Show items",
+            "hide": "Hide items"
         },
         "chatLeftRunning": {
             "atPrompt": "Waiting for input for {elapsed} · {program}",

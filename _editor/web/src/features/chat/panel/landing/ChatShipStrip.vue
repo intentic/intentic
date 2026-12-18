@@ -21,6 +21,9 @@ import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { type PushVerb, sessionCommitsSettled, shipStripOf } from "./shipStrip";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { useDockLit } from "../dock/dockLit";
+import ChatRolloutCount from "../leftOpen/ChatRolloutCount.vue";
+import { leftOpenLine } from "../leftOpen/leftOpenLine";
+import { holdRollouts } from "../leftOpen/rolloutHome";
 
 const props = defineProps<{ agent: FleetAgent }>();
 
@@ -55,6 +58,11 @@ const strip = computed(() =>
         push: pushMoments.value,
     }),
 );
+
+// What its last turn left to roll out: said on this line, beside the change it waits to deploy, while the line is up,
+// and on the Left open line once it is gone (rolloutHome.ts).
+holdRollouts(() => strip.value !== undefined);
+const rollouts = computed(() => leftOpenLine(props.agent.leftOpen, true).rollouts);
 
 // Forgets what this chat committed once none of it is owed a remote any more (pushed from here, the panel, a terminal),
 // or there is no remote to owe; never mid-push, nor while the strip still says the push went.
@@ -157,7 +165,7 @@ const pushHint = computed((): Tip | undefined => {
     <template v-if="strip !== undefined">
         <!-- Landed: the message it goes in under, read before the press that commits it. -->
         <ChatDockRow v-if="strip.kind === `commit`" icon="check" tone="done" :title="words.landed" role="status" data-ship-strip>
-            <template #meta>{{ t(`chat.chatLandStrip.files`, { count: strip.files }, strip.files) }}</template>
+            <template #meta>{{ t(`chat.chatLandStrip.files`, { count: strip.files }, strip.files) }}<ChatRolloutCount :items="rollouts" /></template>
             <template #detail>
                 <!-- The message the commit goes under: the one drafted at land time, the wait for it, or the reader's own. -->
                 <p
@@ -210,12 +218,14 @@ const pushHint = computed((): Tip | undefined => {
             </template>
         </ChatDockRow>
         <ChatDockRow v-else-if="strip.kind === `blocked`" icon="exclamation-triangle" tone="warning" :title="t(`chat.chatShipStrip.inChanges`)" role="status" data-ship-strip>
+            <template v-if="rollouts.length > 0" #meta><ChatRolloutCount :items="rollouts" /></template>
             <template #detail>{{ blockReason }}</template>
             <template #actions>
                 <Button size="small" thumb :tier="lit ? `accent` : `boring`" class="whitespace-nowrap" @click="openChanges">{{ t(`chat.chatShipStrip.changes`) }}</Button>
             </template>
         </ChatDockRow>
         <ChatDockRow v-else-if="strip.kind === `committing`" icon="spinner" spin tone="busy" :title="t(`chat.chatShipStrip.committing`)" role="status" data-ship-strip>
+            <template v-if="rollouts.length > 0" #meta><ChatRolloutCount :items="rollouts" /></template>
             <template v-if="awaitingAnswer" #detail>{{ t(`chat.chatShipStrip.answerInChanges`) }}</template>
             <template v-if="awaitingAnswer" #actions>
                 <Button size="small" thumb :tier="lit ? `accent` : `boring`" class="whitespace-nowrap" @click="openChanges">{{ t(`chat.chatShipStrip.changes`) }}</Button>
@@ -232,6 +242,7 @@ const pushHint = computed((): Tip | undefined => {
         >
             <template #meta>
                 {{ strip.commits > 0 ? t(`chat.chatShipStrip.toPush`, { count: strip.commits }, strip.commits) : t(`chat.chatShipStrip.unpublished`) }}
+                <ChatRolloutCount :items="rollouts" />
             </template>
             <template v-if="strip.others > 0" #detail>{{ t(`chat.chatShipStrip.others`, { count: strip.others }, strip.others) }}</template>
             <template #actions>
@@ -253,7 +264,9 @@ const pushHint = computed((): Tip | undefined => {
                 </Button>
             </template>
         </ChatDockRow>
-        <ChatDockRow v-else-if="strip.kind === `pushing`" icon="spinner" spin tone="busy" :title="words.pushing" role="status" data-ship-strip />
+        <ChatDockRow v-else-if="strip.kind === `pushing`" icon="spinner" spin tone="busy" :title="words.pushing" role="status" data-ship-strip>
+            <template v-if="rollouts.length > 0" #meta><ChatRolloutCount :items="rollouts" /></template>
+        </ChatDockRow>
         <ChatDockRow
             v-else
             icon="check-circle"
@@ -261,6 +274,8 @@ const pushHint = computed((): Tip | undefined => {
             :title="t(`workspace.reviewPanel.pushedWhat`, { what: pushFlow.pushed.value?.what ?? `` })"
             role="status"
             data-ship-strip
-        />
+        >
+            <template v-if="rollouts.length > 0" #meta><ChatRolloutCount :items="rollouts" /></template>
+        </ChatDockRow>
     </template>
 </template>

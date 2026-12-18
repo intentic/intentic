@@ -4102,7 +4102,12 @@
             "carryOnAll": "Weitermachen",
             "setAside": "Nicht nötig",
             "setAsideAll": "Nichts davon",
-            "carryOnWith": "Mach weiter mit dem, was offen geblieben ist:\n{items}"
+            "carryOnWith": "Mach weiter mit dem, was offen geblieben ist:\n{items}",
+            "forYou": "{count} für dich",
+            "toDo": "{count} zu erledigen",
+            "toRollOut": "{count} auszurollen",
+            "show": "Einträge zeigen",
+            "hide": "Einträge ausblenden"
         },
         "chatLeftRunning": {
             "atPrompt": "Wartet seit {elapsed} auf Eingabe · {program}",

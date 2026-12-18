@@ -4102,7 +4102,12 @@
             "carryOnAll": "Kontynuuj",
             "setAside": "Niepotrzebne",
             "setAsideAll": "Nic z tego",
-            "carryOnWith": "Dokończ to, co zostało otwarte:\n{items}"
+            "carryOnWith": "Dokończ to, co zostało otwarte:\n{items}",
+            "forYou": "{count} dla ciebie",
+            "toDo": "{count} do zrobienia",
+            "toRollOut": "{count} do wdrożenia",
+            "show": "Pokaż listę",
+            "hide": "Ukryj listę"
         },
         "chatLeftRunning": {
             "atPrompt": "Czeka na odpowiedź od {elapsed} · {program}",
