@@ -1,9 +1,9 @@
 {
     "codex": {
-        "version": "0.178.0",
+        "version": "0.179.0",
         "hash": {
-            "x86_64-linux": "sha512-B/+rnXGqC65TJO29PE38R2W/q+fdUe3l/+EMtStML5l2+0RHWO++8U2nOYMz26CYIeXO4b/m6eQluGbi9Upb+g==",
-            "aarch64-linux": "sha512-gWK0bE5DGVbjihSwp/gC60ihEdEx+Sdyth1mR8xojzFkLIjG24qP+5wKHPCm18/yYvudQKiey0z9KxC+ZsY5kQ=="
+            "x86_64-linux": "sha512-4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA==",
+            "aarch64-linux": "sha512-lC8ru79BqsM45MgS5GD7oRYKucRp7KrKrSPkk9WMecOZPJ2M9HQc/RAHn7kujvevS5UDQG1d+eBAExAvL9jTzg=="
         }
     },
     "devin": {
@@ -25,24 +25,24 @@
         "hash": "sha512-8E6z6esfQnTYaiKuXOMrcjdz9Yh32H7MALFDU4cRXtHRFn8VI3/8WsGHxd5epO15SSp9w+fq3RxJVsppSQuYug=="
     },
     "muse": {
-        "version": "1.4.28-R10562.1",
+        "version": "1.5.0-R11039.1",
         "hash": {
-            "x86_64-linux": "987080744b3928c3dd9b6ad1165632991b089c044609af7daec1efcd303d4202",
-            "aarch64-linux": "393b3b966506ea0d6576ac3e7dc0327873d1c1fb2845561033061a631b708246"
+            "x86_64-linux": "7dba01d1065a465f30db9a2042cc257cfd754975f34313e26f4ae8ab5240428d",
+            "aarch64-linux": "f93d50f77f28344fe3ca10d15cd31114088e41d269e5b03a89d5362af1698666"
         }
     },
     "opencode": {
-        "version": "2.5.1",
+        "version": "2.6.3",
         "hash": {
-            "x86_64-linux": "sha512-U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg==",
-            "aarch64-linux": "sha512-2CZ0V0Fd5be4B1K+eh9B8UISg+LxifXlwsiOMGCCgZswYeqVrPLu7XbXA0+WYk/sAAC6sydUer8YJxoEJJwMpA=="
+            "x86_64-linux": "sha512-pho2iWSpTXJkGqN8Ink1x5U3s2nQ7e1sMNoLEvB7N/KgmFYuoBPkRsu/oj6w5QvzwlRjuBmAymRef/fxQzJWhA==",
+            "aarch64-linux": "sha512-ObRYCdjD93fJYO51qOqPdOs621i1m9nHqDdJT6fONqtzhGz77JQmIEjkHB6dypQj2YL9Fcnnf5pRBtFZKIusPQ=="
         }
     },
     "translator": {
-        "version": "8.1.28",
+        "version": "8.1.31",
         "hash": {
-            "x86_64-linux": "529cb737cb470f11e038ce58492cd8ec3ab6888b6e9724622e4e5c4797a6f060",
-            "aarch64-linux": "cf528fe9d92a28deb75d30151b0770d774251c33562bf690e53cf47d09992639"
+            "x86_64-linux": "bda7e6a0c1f706afeef2034e4493972c2422a53748c3d843543ec4ea4aca3bb6",
+            "aarch64-linux": "a7c829d109a723defd29961f2a5f372c625cacadb30eb68658f4656770993b23"
         }
     }
 }
