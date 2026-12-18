@@ -27,7 +27,7 @@ const daemon = (methods: Proof["methods"]): Hono<AppEnv> => {
     return createApp(services({ ownerEmail: async () => OWNER, auth: { authorize: admit, authorizeOwner: async () => {}, authorizeProven: roster, mintSession } }));
 };
 
-const post = (app: Hono<AppEnv>, path: string, body?: unknown): Promise<Response> =>
+const post = async (app: Hono<AppEnv>, path: string, body?: unknown): Promise<Response> =>
     app.request(path, {
         method: "POST",
         headers: { authorization: "Bearer x", ...(body === undefined ? {} : { "content-type": "application/json" }) },
