@@ -174,21 +174,21 @@ minimumReleaseAgeStrict: false
 minimumReleaseAgeExcludePrune: true
 
 minimumReleaseAgeExclude:
-  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.348'
-  - '@anthropic-ai/claude-agent-sdk@0.3.348'
+  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.352'
+  - '@anthropic-ai/claude-agent-sdk@0.3.352'
   - image-size@2.0.4
-  - "@opencode/client@2.5.1"
-  - "@opencode/protocol@2.5.1"
-  - "@opencode/schema@2.5.1"
+  - "@opencode/client@2.6.3"
+  - "@opencode/protocol@2.6.3"
+  - "@opencode/schema@2.6.3"
   - monaco-editor-core@0.57.0
-  - "@muse-code/sdk@1.4.28"
+  - "@muse-code/sdk@1.5.0"
   - marked@18.1.0
   - "@oven/bun-darwin-aarch64@1.4.5"
   - "@oven/bun-darwin-x64@1.4.5"
@@ -204,14 +204,14 @@ minimumReleaseAgeExclude:
   - "@oven/bun-windows-x64@1.4.5"
   - bun@1.4.5
   - music-metadata@12.3.2
-  - "@cursor/sdk-darwin-arm64@1.6.0"
-  - "@cursor/sdk-darwin-x64@1.6.0"
-  - "@cursor/sdk-linux-arm64@1.6.0"
-  - "@cursor/sdk-linux-x64@1.6.0"
-  - "@cursor/sdk-win32-x64@1.6.0"
-  - "@cursor/sdk@1.6.0"
-  - "@openai/codex-sdk@0.178.0"
-  - "@openai/codex@0.178.0-darwin-arm64 || 0.178.0-darwin-x64 || 0.178.0-linux-arm64 || 0.178.0-linux-x64 || 0.178.0-win32-arm64 || 0.178.0-win32-x64 || 0.178.0"
+  - "@cursor/sdk-darwin-arm64@1.6.1"
+  - "@cursor/sdk-darwin-x64@1.6.1"
+  - "@cursor/sdk-linux-arm64@1.6.1"
+  - "@cursor/sdk-linux-x64@1.6.1"
+  - "@cursor/sdk-win32-x64@1.6.1"
+  - "@cursor/sdk@1.6.1"
+  - "@openai/codex-sdk@0.179.0"
+  - "@openai/codex@0.179.0-darwin-arm64 || 0.179.0-darwin-x64 || 0.179.0-linux-arm64 || 0.179.0-linux-x64 || 0.179.0-win32-arm64 || 0.179.0-win32-x64 || 0.179.0"
   - "@turbo/darwin-64@2.11.15-canary.4"
   - "@turbo/darwin-arm64@2.11.15-canary.4"
   - "@turbo/linux-64@2.11.15-canary.4"
@@ -261,7 +261,7 @@ catalog:
   # what lets the overrides above dedupe rather than add.
   entries:
     "@agentclientprotocol/sdk": 2.0.2
-    "@anthropic-ai/claude-agent-sdk": 0.3.348
+    "@anthropic-ai/claude-agent-sdk": 0.3.352
     "@astrojs/check": 0.9.12
     "@astrojs/sitemap": 3.7.4
     # Cursor's own agent runtime (cursor/ in the daemon), and the ONE entry in this catalog that is not
@@ -271,7 +271,7 @@ catalog:
     # image-packs/cursor.Dockerfile installs the same pin back on the owner's OWN machine when they connect a Cursor
     # account. packs.integration.test.ts holds the two in step, the @openai/codex precedent.
     # ponytail: bump together with image-packs/cursor.Dockerfile.
-    "@cursor/sdk": 1.6.0
+    "@cursor/sdk": 1.6.1
     "@dagrejs/dagre": 3.1.1
     "@discordjs/voice": 0.19.2
     "@hono/node-server": 2.1.11
@@ -282,7 +282,7 @@ catalog:
     # Meta's MSP client for Muse Code (runtimes/muse in the daemon). MIT, zero runtime deps, and versioned in lockstep
     # with the Muse Code release it speaks to: engines.json blesses the matching CLI build (1.4.6-R…), and
     # _tools/scripts/engines/engine-pins.mjs reads this line as the version it tracks.
-    "@muse-code/sdk": 1.4.28
+    "@muse-code/sdk": 1.5.0
     # The sandbox-to-sandbox protocol's hybrid primitives (sandbox-contract protocol/s2s/): pure JS, the same under
     # Node, Bun and a browser, where node:crypto under Bun has no ML-KEM encapsulate. post-quantum is the one
     # @puristic/env already pulled in.
@@ -290,8 +290,8 @@ catalog:
     "@noble/curves": 2.2.0
     "@noble/hashes": 2.4.0
     "@noble/post-quantum": 0.6.1
-    "@openai/codex-sdk": 0.178.0
-    "@opencode/client": 2.5.1
+    "@openai/codex-sdk": 0.179.0
+    "@opencode/client": 2.6.3
     "@opentelemetry/api": 1.10.0
     "@opentelemetry/context-async-hooks": 3.0.0
     "@opentelemetry/core": 3.0.0
