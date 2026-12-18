@@ -180,7 +180,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
                                     </div>
                                     {/* The pinned SHA identifies the approved and runnable extension. */}
                                     {entry.install?.ref && (
-                                        <code class="overflow-x-auto border border-line bg-canvas px-2.5 py-1.5 font-mono text-2xs whitespace-nowrap text-subtle">
+                                        <code class="rounded-md overflow-x-auto border border-line bg-canvas px-2.5 py-1.5 font-mono text-2xs whitespace-nowrap text-subtle">
                                             {entry.install.ref}
                                         </code>
                                     )}
@@ -192,7 +192,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
             }
 
             <section aria-label="How an extension fits the core the sandbox already has">
-                <div class="relative overflow-hidden border border-line bg-canvas/60">
+                <div class="rounded-lg relative overflow-hidden border border-line bg-canvas/60">
                     <div class="wall"></div>
                     <div
                         class="pointer-events-none absolute top-1/2 left-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full"

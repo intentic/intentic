@@ -114,13 +114,6 @@ const external = action !== undefined && isExternal(action.href);
         align-items: center;
         text-align: center;
     }
-    /* Centred, the eyebrow's hairline is drawn on both sides, or the name would sit off its own axis. */
-    .kit-head[data-align="center"] .kit-head-eyebrow::before {
-        content: "";
-        width: 3.5rem;
-        height: 1px;
-        background: linear-gradient(270deg, var(--color-line-bright), transparent);
-    }
     .kit-head-eyebrow {
         margin: 0;
     }
@@ -135,7 +128,7 @@ const external = action !== undefined && isExternal(action.href);
     }
     .kit-head-heading {
         max-width: 24ch;
-        margin: 0.9rem 0 0;
+        margin: 0.6rem 0 0;
         font-size: var(--text-display-2);
         line-height: var(--text-display-2--line-height);
     }

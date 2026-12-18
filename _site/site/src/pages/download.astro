@@ -151,7 +151,7 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
                             <li class="flex items-start gap-5 p-6 sm:block sm:p-8">
                                 <span class="niche" set:html={glyphSvg(item.glyph, "h-6 w-6")} />
                                 <div>
-                                    <h3 class="font-mark text-title font-semibold text-content sm:mt-5">{item.title}</h3>
+                                    <h3 class="font-sans text-title font-semibold text-content sm:mt-5">{item.title}</h3>
                                     <p class="mt-1.5 max-w-[32ch] text-sm leading-relaxed text-muted">{item.body}</p>
                                 </div>
                             </li>
@@ -169,7 +169,7 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
                             <li class="flex gap-4">
                                 <span class="niche niche-sm" set:html={glyphSvg(item.glyph, "h-5 w-5")} />
                                 <div>
-                                    <p class="font-mark text-base text-content">{item.title}</p>
+                                    <p class="font-sans text-base text-content">{item.title}</p>
                                     <p class="mt-0.5 text-sm text-muted">
                                         {item.body}
                                         {item.link && (
@@ -196,7 +196,7 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
                             <a href={exit.href} class="exit card group flex items-center gap-4 p-5 no-underline">
                                 <span class="niche niche-sm" set:html={glyphSvg(exit.glyph, "h-5 w-5")} />
                                 <span class="min-w-0 flex-1">
-                                    <span class="block font-mark text-base text-content">{exit.title}</span>
+                                    <span class="block font-sans text-base text-content">{exit.title}</span>
                                     <span class="block text-sm text-muted">{exit.body}</span>
                                 </span>
                                 <span class="exit-arrow" set:html={glyphSvg("arrow", "h-4 w-4")} />
@@ -247,8 +247,9 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
         height: 3.25rem;
         flex: none;
         color: var(--color-gold);
-        border: 1px solid var(--color-line-strong);
-        background: var(--role-frame-fill);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     .niche :global(svg) {
         display: block;
@@ -256,12 +257,12 @@ const exits: { glyph: DiagramGlyphName; title: string; body: string; href: strin
     .niche-sm {
         width: 2.75rem;
         height: 2.75rem;
-        border-color: var(--color-line);
     }
 
     .strip {
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
     }
     .strip > li + li {
         border-top: 1px solid var(--color-line);

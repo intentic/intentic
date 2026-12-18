@@ -6,7 +6,6 @@
    The figure is set, not counted: a poster is read as a still, and a screenshot taken mid-count would lie. */
 import type { ShareableResult } from "@intentic/site-content/benchmarks";
 import { held } from "../../lib/design/copy-budgets";
-import Corners from "../Corners.astro";
 import Lotus from "../Lotus.astro";
 import FieldChart from "./FieldChart.astro";
 import Signature from "./Signature.astro";
@@ -26,7 +25,6 @@ const headingId = `${result.id}-claim`;
 ---
 
 <article class="frame poster" aria-labelledby={headingId}>
-    <Corners />
     <header class="poster-top">
         <span class="lockup poster-lockup"><Lotus size="md" /><span class="wordmark">intentic</span></span>
         <p class="eyebrow eyebrow-bare poster-eyebrow">{result.eyebrow}</p>
@@ -80,7 +78,8 @@ const headingId = `${result.id}-claim`;
     .poster-heading {
         margin: 0;
         font-family: var(--font-display);
-        font-weight: 400;
+        font-weight: var(--font-weight-semibold);
+        letter-spacing: -0.02em;
         color: var(--role-display-ink);
     }
     /* The figure is the poster's headline: the largest type on the site, at a size that still reads in a feed's thumbnail. */

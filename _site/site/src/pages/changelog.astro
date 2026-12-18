@@ -37,7 +37,7 @@ const dateline = (iso: string): string =>
         {
             unavailable && (
                 <section class="mx-auto max-w-3xl px-6 pb-16">
-                    <p class="border border-line p-4 text-sm leading-relaxed text-muted">
+                    <p class="rounded-lg border border-line p-4 text-sm leading-relaxed text-muted">
                         This list couldn't be loaded when the site was last built. The releases themselves are
                         always on{" "}
                         <a href={githubReleasesUrl} class="underline hover:text-content" rel="noopener" target="_blank">
@@ -53,7 +53,7 @@ const dateline = (iso: string): string =>
         {
             !unavailable && entries.length === 0 && (
                 <section class="mx-auto max-w-3xl px-6 pb-16">
-                    <p class="border border-line p-4 text-sm leading-relaxed text-muted">
+                    <p class="rounded-lg border border-line p-4 text-sm leading-relaxed text-muted">
                         Nothing here yet: the next release with a user-facing change will be the first entry.
                     </p>
                 </section>

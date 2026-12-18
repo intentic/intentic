@@ -224,12 +224,13 @@ const { payload } = Astro.props;
     /* Global styles are required because the playground creates its fields. */
 
     .api-op {
-        border: 1px solid var(--color-line);
+        border-radius: var(--ui-radius);
         background: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
         margin-block: 0.75rem;
     }
     .api-op[open] {
-        border-color: var(--color-line-strong);
+        box-shadow: var(--ui-card-shadow-lit);
     }
     .api-op-summary {
         display: flex;
@@ -247,6 +248,7 @@ const { payload } = Astro.props;
         color: var(--color-content);
     }
     .api-method {
+        border-radius: var(--radius-sm);
         flex: none;
         min-width: 4.2rem;
         padding: 0.15rem 0.45rem;
@@ -271,12 +273,12 @@ const { payload } = Astro.props;
     }
     .api-badge {
         flex: none;
-        padding: 0.05rem 0.4rem;
-        border: 1px solid var(--color-line-strong);
-        font-size: 0.65rem;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--color-gold);
+        padding: 0.15rem 0.55rem;
+        border-radius: 999px;
+        background: var(--role-chip-fill);
+        font-size: 0.75rem;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-gold-bright);
     }
     .api-op-body {
         padding: 0 1rem 1.25rem;
@@ -291,7 +293,7 @@ const { payload } = Astro.props;
     }
     .api-h3 {
         margin: 1.5rem 0 0.5rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.8125rem;
         font-weight: var(--font-weight-semibold);
         letter-spacing: 0.02em;
@@ -317,11 +319,9 @@ const { payload } = Astro.props;
     .api-table th {
         padding: 0.5rem 0.9rem;
         border-bottom: 1px solid var(--color-line);
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.7rem;
         font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
         text-align: left;
         color: var(--color-subtle);
     }
@@ -366,9 +366,7 @@ const { payload } = Astro.props;
     }
     .api-req {
         margin-left: 0.4rem;
-        font-size: 0.65rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-size: 0.75rem;
         color: var(--color-primary-500);
     }
     .api-note {
@@ -397,6 +395,7 @@ const { payload } = Astro.props;
 
     /* Playground controls use the reference surface styles. */
     .api-play {
+        border-radius: var(--radius-lg);
         margin-top: 1.5rem;
         border: 1px solid var(--color-line-strong);
         background: var(--role-playground-fill);
@@ -410,9 +409,7 @@ const { payload } = Astro.props;
         border-bottom: 1px solid var(--color-line);
     }
     .api-play-note {
-        font-size: 0.7rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-size: 0.75rem;
         color: var(--color-subtle);
     }
     .api-play-fields {
@@ -433,21 +430,18 @@ const { payload } = Astro.props;
         color: var(--color-content);
     }
     .api-field-req {
-        font-family: var(--font-mark);
-        font-size: 0.65rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-family: var(--font-sans);
+        font-size: 0.75rem;
         color: var(--color-primary-500);
     }
     .api-field-where {
         margin-left: auto;
-        font-family: var(--font-mark);
-        font-size: 0.65rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-family: var(--font-sans);
+        font-size: 0.75rem;
         color: var(--color-subtle);
     }
     .api-input {
+        border-radius: var(--radius-md);
         width: 100%;
         padding: 0.4rem 0.55rem;
         border: 1px solid var(--color-line);
@@ -474,10 +468,11 @@ const { payload } = Astro.props;
     /* Send uses a full border so it aligns with Reset. It is the page's one action, so it wears the accent
        (_editor/ui/README.md, "One signal colour"), the gold the site's own primary buttons are cast in. */
     .api-send {
+        border-radius: var(--radius-md);
         padding: 0.4rem 1.1rem;
         border: 1px solid var(--color-accent);
         background: var(--role-playground-tab);
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.8125rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-gold-bright);
@@ -491,10 +486,11 @@ const { payload } = Astro.props;
         color: var(--color-content);
     }
     .api-reset {
+        border-radius: var(--radius-md);
         padding: 0.4rem 0.8rem;
         border: 1px solid var(--color-line);
         background: none;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.8125rem;
         color: var(--color-muted);
         cursor: pointer;
@@ -567,6 +563,7 @@ const { payload } = Astro.props;
 
     /* The index lists every route for direct navigation. */
     .api-index {
+        border-radius: var(--radius-lg);
         display: grid;
         gap: 0;
         margin: 1.5rem 0 2.5rem;

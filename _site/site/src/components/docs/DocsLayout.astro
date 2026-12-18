@@ -61,7 +61,7 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                 {/* Keep compact search beside the menu toggle when the rail is collapsed. */}
                 <div class="mb-4 flex items-center gap-2 lg:hidden">
                     <button
-                        class="flex items-center gap-2 border border-line bg-card px-3.5 py-2 text-sm text-muted"
+                        class="rounded-lg flex items-center gap-2 border border-line bg-card px-3.5 py-2 text-sm text-muted"
                         id="docs-sidebar-toggle"
                         aria-label={book.id === "api" ? "Toggle API menu" : "Toggle docs menu"}
                         aria-expanded="false"

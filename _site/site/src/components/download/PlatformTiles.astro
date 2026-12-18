@@ -119,14 +119,15 @@ const packages = [
         display: flex;
         flex-direction: column;
         padding: 1.6rem;
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
         transition:
             border-color 0.25s ease,
             box-shadow 0.25s ease;
     }
     .tile:hover {
-        border-color: var(--color-line-strong);
+        box-shadow: var(--ui-card-shadow-lit);
     }
     /* The words grow; the button stays on the tile's floor, so the three buttons share one line. */
     .tile-body {
@@ -140,14 +141,15 @@ const packages = [
         height: 3.5rem;
         flex: none;
         color: var(--color-content);
-        border: 1px solid var(--color-line);
-        background: var(--role-frame-fill);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     .tile-logo :global(svg) {
         display: block;
     }
 
-    /* THE READER'S OWN SYSTEM: the frame's bright rule, the ember halo the site's live figures wear, and its name. */
+    /* THE READER'S OWN SYSTEM: the app's picked ring round the tile, and a pill naming it. */
     .tile-here {
         position: absolute;
         top: -0.7rem;
@@ -156,31 +158,21 @@ const packages = [
         align-items: center;
         gap: 0.45rem;
         padding: 0.15rem 0.6rem;
-        font-size: var(--text-2xs);
-        line-height: var(--text-2xs--line-height);
+        border-radius: 999px;
+        font-size: 0.75rem;
+        line-height: 1.25rem;
         font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.04em;
-        color: var(--color-primary-300);
-        border: 1px solid var(--role-ember-line-strong);
-        background: var(--color-canvas);
-    }
-    .tile-here::before {
-        content: "";
-        width: 0.4rem;
-        height: 0.4rem;
-        transform: rotate(45deg);
-        background: var(--color-primary-500);
+        color: var(--role-on-accent);
+        background: var(--color-accent);
+        box-shadow: var(--ui-drop-sm);
     }
     .tile[data-here] {
-        border-color: var(--role-ember-line-strong);
-        background: var(--wash-ember);
-        box-shadow: var(--role-ember-glow);
+        box-shadow: 0 0 0 1.5px var(--role-picked-ring), var(--ui-card-shadow);
     }
     .tile[data-here] .tile-here {
         display: inline-flex;
     }
     .tile[data-here] .tile-logo {
-        border-color: var(--role-ember-line);
     }
 
     /* A cell per distribution: its mark, its name, and the oldest release the build runs on. */
@@ -189,8 +181,9 @@ const packages = [
         align-items: center;
         gap: 0.55rem;
         padding: 0.5rem 0.6rem;
-        border: 1px solid var(--color-line);
-        background: var(--role-frame-fill);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     .distro :global(svg) {
         display: block;
@@ -208,7 +201,8 @@ const packages = [
         color: var(--color-content);
         white-space: nowrap;
         text-overflow: ellipsis;
-        border: 1px solid var(--color-line);
+        border: 1px solid var(--ui-edge-line);
+        border-radius: var(--radius-md);
         background: var(--role-code-fill);
     }
 </style>

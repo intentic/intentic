@@ -35,7 +35,7 @@ const feedPath = "/blog/rss.xml";
                         {posts.map((post) => (
                             <li class="border-b border-[var(--color-line)]">
                                 <a class="group block py-7 no-underline" href={blogHref(post.slug)}>
-                                    <time class="text-xs tracking-wide text-[var(--color-subtle)] uppercase" datetime={post.frontmatter.date}>
+                                    <time class="text-xs text-subtle" datetime={post.frontmatter.date}>
                                         {formatPostDate(post.frontmatter.date)}
                                     </time>
                                     <h2 class="mt-2 text-2xl text-[var(--color-content)] group-hover:text-[var(--color-link)]">{post.frontmatter.title}</h2>

@@ -37,7 +37,7 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                 {
                     compareIndex.axes.items.map((item) => (
                         <div class="card p-7">
-                            <h3 class="font-mark text-title font-semibold text-content">{item.title}</h3>
+                            <h3 class="font-sans text-title font-semibold text-content">{item.title}</h3>
                             <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">{item.body}</p>
                         </div>
                     ))
@@ -66,11 +66,11 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                                     {family.examples.map((name) => {
                                         const page = pageByName.get(name);
                                         return page === undefined ? (
-                                            <span class="border border-line px-2 py-1 text-2xs text-subtle">{name}</span>
+                                            <span class="rounded-md border border-line px-2 py-1 text-2xs text-subtle">{name}</span>
                                         ) : (
                                             <a
                                                 href={compareHref(page.slug)}
-                                                class="border border-line px-2 py-1 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                                                class="rounded-md border border-line px-2 py-1 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
                                             >
                                                 {name} →
                                             </a>

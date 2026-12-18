@@ -1,8 +1,8 @@
 ---
-/* ONE TILE (DESIGN.md, "Materials and depth"): stone, its subject's glyph in a niche, a title, one line, and the
+/* ONE TILE (DESIGN.md, "Materials and depth"): the app's card, its subject's glyph on a plate, a title, one line, and the
    detail the line left out behind a Tip that opens from anywhere on the tile. No corners (they mark a band's exhibit,
-   and a tile is one of several) and no box inside it. A pressable tile answers the pointer as a nav row does: its edge
-   goes from line to line-strong and its niche lights; it does not lift.
+   and a tile is one of several) and no box inside it. A pressable tile answers the pointer as the app's press card
+   does: its lip and drop step up and its glyph lights; it does not lift.
    The default slot holds a measured figure (a Stat) under the line, for a claim a number proves.
    It is a list item: TileGrid lays tiles out as a list. */
 import { held } from "../../lib/design/copy-budgets";
@@ -68,16 +68,19 @@ const Heading = level === 3 ? "h3" : "h4";
         display: flex;
         flex-direction: column;
         padding: 1.4rem 1.4rem 1.3rem;
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
-        transition: border-color var(--motion-quick) var(--ease-smooth);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        background-image: var(--ui-room-light);
+        background-attachment: fixed;
+        box-shadow: var(--ui-card-shadow);
+        transition: box-shadow var(--motion-quick) var(--ease-smooth);
     }
-    /* A tile that answers the pointer: it goes somewhere, or it has more to say. */
+    /* A tile that answers the pointer: it goes somewhere, or it has more to say. Its plate catches more light and its
+       glyph lights; it does not lift. */
     .kit-tile:is([data-pressable], [data-tip-area]):hover,
     .kit-tile:has(.kit-tile-link:focus-visible) {
         --niche-lit: 1;
-        --niche-sweep: 1;
-        border-color: var(--color-line-strong);
+        box-shadow: var(--ui-card-shadow-lit);
     }
 
     /* Above the tile's stretched link, so a press on it opens the card rather than leaving the page. */
@@ -101,7 +104,7 @@ const Heading = level === 3 ? "h3" : "h4";
 
     .kit-tile-title {
         margin: 1.1rem 0 0;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: var(--text-title);
         line-height: var(--text-title--line-height);
         font-weight: var(--font-weight-semibold);

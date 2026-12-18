@@ -283,9 +283,10 @@ const pickerId = menu ? nextPickerId() : undefined;
 </script>
 
 <style>
-    /* THE SPLIT: one cartouche cut in two. Each half keeps the cut corners on its outer side only and drops its frame on
-       the inner side, so the frame's top and bottom rules run straight across; a short engraved line is the seam. Each
-       half lights on its own, which is how a reader sees which of the two they are about to press. */
+    /* THE SPLIT: one button cut in two, as the app's composer splits its send. Each half keeps the outer corners only;
+       in Sanctum's cut cartouche that is the cut corners on its outer side, and the frame's top and bottom rules run
+       straight across. A short line is the seam. Each half lights on its own, which is how a reader sees which of the two
+       they are about to press. */
     .split {
         position: relative;
         display: inline-flex;
@@ -295,11 +296,10 @@ const pickerId = menu ? nextPickerId() : undefined;
     .split-main {
         flex: 1 1 auto;
         min-width: 0;
+        border-start-end-radius: 0;
+        border-end-end-radius: 0;
         clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut));
-        border-image-width: 13px 0 13px 13px;
-    }
-    .split-main::before {
-        border-image-width: 13px 0 13px 13px;
+        border-image-width: 10px 0 10px 10px;
     }
     /* The two halves meet at whatever fractional x the label's width lands on, and each clip-path antialiases its own
        edge there: the shared pixel ends up part-covered twice and the backdrop bleeds through as a pale full-height
@@ -309,11 +309,10 @@ const pickerId = menu ? nextPickerId() : undefined;
         margin-inline-start: -1px;
         padding-inline: 1.05rem;
         cursor: pointer;
+        border-start-start-radius: 0;
+        border-end-start-radius: 0;
         clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
-        border-image-width: 13px 13px 13px 0;
-    }
-    .split-toggle::before {
-        border-image-width: 13px 13px 13px 0;
+        border-image-width: 10px 10px 10px 0;
     }
     /* The gold bevel's side rules belong to the outer edges only: on the inner side of each half they met as a second,
        full-height divider beside the seam. Same values as --house-bronze-bevel(-lit), less the inner side. */
@@ -355,16 +354,16 @@ const pickerId = menu ? nextPickerId() : undefined;
     .split-toggle.btn-primary:active {
         box-shadow: var(--house-bronze-bevel-pressed);
     }
-    .split-main.btn-sm,
-    .split-main.btn-sm::before {
-        border-image-width: 11px 0 11px 11px;
+    .split-main.btn-sm {
+        border-image-width: 8px 0 8px 8px;
     }
     .split-toggle.btn-sm {
         padding-inline: 0.7rem;
+        border-image-width: 8px 8px 8px 0;
     }
-    .split-toggle.btn-sm,
-    .split-toggle.btn-sm::before {
-        border-image-width: 11px 11px 11px 0;
+    /* The boring half's border meets the other's: one rule between them, not two. */
+    .split-toggle:not(.btn-primary) {
+        border-inline-start: 0;
     }
     .split-seam {
         position: absolute;
@@ -384,9 +383,8 @@ const pickerId = menu ? nextPickerId() : undefined;
         transform: rotate(180deg);
     }
 
-    /* THE SHEET, in the bar menus' material: black lacquer inside a gold-leaf edge, the edge being the element and the
-       lacquer its ::before a pixel inside, because a clipped shape has no border of its own. The shadow sits on the
-       unclipped outer box, since a clip would cut it off. Without the script it opens where the browser puts a popover. */
+    /* THE SHEET, in the bar menus' material: the app's overlay, its edge the element and the fill its ::before a pixel
+       inside, the shadow on the unclipped outer box. Without the script it opens where the browser puts a popover. */
     /* It lives in the top layer but inherits from where it is written: a centred hero must not centre its rows. */
     .picker {
         width: max(var(--picker-min, 0px), min(26rem, calc(100vw - 1.5rem)));
@@ -432,16 +430,7 @@ const pickerId = menu ? nextPickerId() : undefined;
         isolation: isolate;
         padding: 1px;
         background: var(--role-nav-gilt-edge);
-        clip-path: polygon(
-            var(--cut) 0,
-            calc(100% - var(--cut)) 0,
-            100% var(--cut),
-            100% calc(100% - var(--cut)),
-            calc(100% - var(--cut)) 100%,
-            var(--cut) 100%,
-            0 calc(100% - var(--cut)),
-            0 var(--cut)
-        );
+        clip-path: inset(0 round var(--cut));
     }
     .picker-sheet::before {
         --inner: calc(var(--cut) - 0.41px);
@@ -450,16 +439,7 @@ const pickerId = menu ? nextPickerId() : undefined;
         inset: 1px;
         z-index: -1;
         background: var(--role-nav-sheen), var(--role-nav-lacquer);
-        clip-path: polygon(
-            var(--inner) 0,
-            calc(100% - var(--inner)) 0,
-            100% var(--inner),
-            100% calc(100% - var(--inner)),
-            calc(100% - var(--inner)) 100%,
-            var(--inner) 100%,
-            0 calc(100% - var(--inner)),
-            0 var(--inner)
-        );
+        clip-path: inset(0 round var(--inner));
     }
     /* The body scrolls, not the sheet, so the lacquer stays put behind a list taller than the room it was given. */
     .picker-body {
@@ -505,16 +485,7 @@ const pickerId = menu ? nextPickerId() : undefined;
         inset: 0;
         z-index: -1;
         background: var(--role-nav-row);
-        clip-path: polygon(
-            var(--cut) 0,
-            calc(100% - var(--cut)) 0,
-            100% var(--cut),
-            100% calc(100% - var(--cut)),
-            calc(100% - var(--cut)) 100%,
-            var(--cut) 100%,
-            0 calc(100% - var(--cut)),
-            0 var(--cut)
-        );
+        clip-path: inset(0 round var(--cut));
         opacity: 0;
         transition: opacity 0.15s ease;
     }

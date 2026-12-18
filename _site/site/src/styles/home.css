@@ -53,10 +53,10 @@
     /* The greeting is gone; keep its line and margin so the axis does not jump. */
     margin: 2.4rem 0 0;
     font-family: var(--font-display);
-    font-size: clamp(2.55rem, 5.6vw, 4.6rem);
-    line-height: 1.24;
-    font-weight: 400;
-    font-synthesis: none;
+    font-size: clamp(2.5rem, 5.4vw, 4.5rem);
+    line-height: 1.08;
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.028em;
 }
 .home .headline-line {
     display: block;
@@ -120,7 +120,7 @@
 /* The demo press covers the complete centre frame. */
 .home .play {
     position: absolute;
-    inset: var(--corner-size) 0 0;
+    inset: 1.75rem 0 0;
     z-index: 1;
     display: flex;
     align-items: flex-end;
@@ -190,12 +190,15 @@
 }
 /* The verb, and it stays in the body sans. */
 .home .stage-verb {
+    --niche-size: 2.5rem;
+    --glyph-size: 1.4rem;
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.85rem;
     margin: 0;
     font-size: clamp(1.5rem, 2.3vw, 1.9rem);
     line-height: 1.2;
+    letter-spacing: -0.015em;
     color: var(--color-content);
 }
 .home .stage-line {
@@ -344,7 +347,7 @@
     margin-bottom: 1.5rem;
     padding-bottom: 0.7rem;
     border-bottom: 1px solid var(--color-line-strong);
-    font-family: var(--font-mark);
+    font-family: var(--font-sans);
     font-size: 0.9375rem;
     font-weight: var(--font-weight-semibold);
     color: var(--color-gold-bright);
@@ -369,22 +372,39 @@
     left: 50%;
     width: 0.5rem;
     height: 0.5rem;
-    transform: translate(-50%, -50%) rotate(45deg);
+    transform: translate(-50%, -50%);
+    border-radius: 999px;
     background: var(--color-canvas);
-    border: 1px solid var(--color-line-bright);
+    border: 1px solid var(--color-line-strong);
 }
-/* A station on the plan: a lotus in the margin where the numeral used to be, and the beat hung off it. */
+/* A station on the plan: its number on the app's small plate in the margin, and the beat hung off it. */
+.home .station-n {
+    display: grid;
+    place-items: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: var(--font-weight-semibold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    color: var(--color-gold-bright);
+    background: var(--role-chip-fill);
+}
 .home .station {
-    padding-left: 1.7rem;
+    padding-left: 2.125rem;
 }
 .home .station + .station {
     margin-top: 1.7rem;
+}
+.home .station h3 > .mark {
+    width: 1.375rem;
 }
 .home .station h3 {
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
-    margin: 0 0 0 -1.7rem;
+    margin: 0 0 0 -2.125rem;
     font-size: 1.0625rem;
     color: var(--color-content);
 }
@@ -404,7 +424,7 @@
 }
 /* The command surface identifies the user's machine. */
 .home .command-where {
-    font-family: var(--font-mark);
+    font-family: var(--font-sans);
     font-size: 0.8125rem;
     font-weight: var(--font-weight-semibold);
     color: var(--color-gold-bright);
@@ -460,7 +480,7 @@
     font-size: 0.8125rem;
     color: var(--color-subtle);
 }
-/* The closing cartouche returns the plate at the artwork's foot. */
+/* The closing band returns the plate at the artwork's foot. */
 .home .final {
     border-top: 1px solid var(--color-line);
 }
@@ -508,8 +528,8 @@
 .home .final-sub {
     max-width: 46ch;
 }
-.home .final-divider {
-    margin: 2rem 0;
+.home .final .hero-actions {
+    margin-top: 2rem;
 }
 
 /* ── Below the columns break ─────────────────────────── */

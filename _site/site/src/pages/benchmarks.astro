@@ -6,7 +6,6 @@
    nothing. */
 import { BENCHMARKS_PATH, benchmarksPage, overviewCard, type ResultId } from "@intentic/site-content/benchmarks";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import Corners from "../components/Corners.astro";
 import Footer from "../components/Footer.astro";
 import Nav from "../components/Nav.astro";
 import FieldChart from "../components/benchmarks/FieldChart.astro";
@@ -66,7 +65,6 @@ const buildRows = (pick: "minutes" | "usd") => [
         <Band ground="lamp" id="hello" labelledby="hello-heading">
             <SectionHead slot="head" id="hello-heading" eyebrow={copy.hello.eyebrow} heading={copy.hello.heading} lede={copy.hello.lede} tip={copy.hello.tip} />
             <div class="frame bench-exhibit">
-                <Corners />
                 <FieldChart
                     standing={f.hello.field}
                     unit="tokens"
@@ -82,7 +80,6 @@ const buildRows = (pick: "minutes" | "usd") => [
         <Band ground="wall" id="real" labelledby="real-heading">
             <SectionHead slot="head" id="real-heading" eyebrow={copy.real.eyebrow} heading={copy.real.heading} lede={copy.real.lede} />
             <div class="frame bench-exhibit bench-pair">
-                <Corners />
                 <FieldChart standing={f.real.field} unit="tokens" title={copy.real.tokensTitle} note={copy.real.tokensNote} share={shareOf("real-prompt")} />
                 <FieldChart standing={f.real.usdField} unit="usd" title={copy.real.usdTitle} note={copy.real.usdNote} share={shareOf("cost")} />
                 <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
@@ -92,7 +89,6 @@ const buildRows = (pick: "minutes" | "usd") => [
         <Band ground="lamp" id="anatomy" labelledby="anatomy-heading">
             <SectionHead slot="head" id="anatomy-heading" eyebrow={copy.anatomy.eyebrow} heading={copy.anatomy.heading} lede={copy.anatomy.lede} tip={copy.anatomy.tip} />
             <div class="frame bench-exhibit bench-narrow">
-                <Corners />
                 <PairedBars title={copy.anatomy.chartTitle} names={copy.anatomy.rows} groups={anatomyGroups} />
                 <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
             </div>
@@ -101,7 +97,6 @@ const buildRows = (pick: "minutes" | "usd") => [
         <Band ground="wall" id="build" labelledby="build-heading">
             <SectionHead slot="head" id="build-heading" eyebrow={copy.build.eyebrow} heading={copy.build.heading} lede={copy.build.lede} tip={copy.build.tip} />
             <div class="frame bench-exhibit bench-pair">
-                <Corners />
                 <RunsPlot title={copy.build.minutesTitle} unit="minutes" rows={buildRows("minutes")} />
                 <RunsPlot title={copy.build.usdTitle} unit="usd" rows={buildRows("usd")} />
                 <Signature path={BENCHMARKS_PATH} measured={lastRun} class="bench-signature" />
@@ -192,9 +187,7 @@ const buildRows = (pick: "minutes" | "usd") => [
         border-top: 1px solid var(--color-line);
     }
     .bench-facts dt {
-        font-size: var(--text-2xs);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
+        font-size: 0.75rem;
         color: var(--color-subtle);
     }
     .bench-facts dd {
@@ -274,14 +267,15 @@ const buildRows = (pick: "minutes" | "usd") => [
         gap: 0.375rem;
         height: 100%;
         padding: 1.125rem 1.25rem;
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
         text-decoration: none;
-        transition: border-color var(--motion-quick) var(--ease-smooth);
+        transition: box-shadow var(--motion-quick) var(--ease-smooth);
     }
     .bench-receipts a:hover,
     .bench-receipts a:focus-visible {
-        border-color: var(--color-line-strong);
+        box-shadow: var(--ui-card-shadow-lit);
     }
     .bench-receipt-title {
         font-size: 0.9375rem;

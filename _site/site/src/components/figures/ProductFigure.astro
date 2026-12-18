@@ -81,7 +81,7 @@ const chevronDownGlyph = glyphSvg("arrow-down", "", 18);
             <div class="eyebrow">One base commit, one branch each</div>
             <div class="mt-5 grid gap-3 sm:grid-cols-3">
                 {["agent/checkout-stripe", "agent/soft-deletes", "agent/latency-p99"].map((branch) => (
-                    <div class="border border-line bg-overlay/40 p-4">
+                    <div class="rounded-lg border border-line bg-overlay/40 p-4">
                         <span class="flex items-center gap-2 text-link">
                             <Fragment set:html={branchGlyph} />
                             <span class="font-mono text-2xs text-muted">{branch}</span>
@@ -106,14 +106,14 @@ const chevronDownGlyph = glyphSvg("arrow-down", "", 18);
     figure === "shared-surfaces" && (
         <div class="card overflow-hidden">
             <div class="grid grid-cols-[1fr_1fr_1fr] gap-px bg-line text-xs">
-                <div class="bg-card px-4 py-3 text-2xs font-semibold tracking-wider text-subtle uppercase">Surface</div>
-                <div class="flex items-center gap-2 bg-card px-4 py-3 text-2xs font-semibold tracking-wider text-subtle uppercase">
+                <div class="bg-card px-4 py-3 text-xs font-semibold text-subtle">Surface</div>
+                <div class="flex items-center gap-2 bg-card px-4 py-3 text-xs font-semibold text-subtle">
                     <span class="text-link [&>svg]:h-3.5 [&>svg]:w-3.5">
                         <Fragment set:html={userGlyph} />
                     </span>
                     You
                 </div>
-                <div class="flex items-center gap-2 bg-card px-4 py-3 text-2xs font-semibold tracking-wider text-subtle uppercase">
+                <div class="flex items-center gap-2 bg-card px-4 py-3 text-xs font-semibold text-subtle">
                     <span class="text-link [&>svg]:h-3.5 [&>svg]:w-3.5">
                         <Fragment set:html={botGlyph} />
                     </span>
@@ -319,7 +319,7 @@ const chevronDownGlyph = glyphSvg("arrow-down", "", 18);
                 </div>
                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {["GitHub", "GitLab", "PostgreSQL", "MySQL", "Sentry", "SigNoz", "Komodo", "Stripe", "Discord", "Outline", "Redmine", "SSH", "Any MCP server"].map((name) => (
-                        <span class="border border-line bg-overlay/40 px-3 py-2 text-xs text-muted">{name}</span>
+                        <span class="rounded-lg border border-line bg-overlay/40 px-3 py-2 text-xs text-muted">{name}</span>
                     ))}
                 </div>
             </div>

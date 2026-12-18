@@ -29,7 +29,7 @@ const mark: Record<AboutLink["logo"], string> = {
                     href={link.href}
                     target="_blank"
                     rel="me noopener"
-                    class="flex items-center gap-2 border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-primary-400"
+                    class="flex items-center gap-2 rounded-full border border-line bg-card px-3.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-content"
                 >
                     <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" aria-hidden="true" focusable="false">
                         <Fragment set:html={mark[link.logo]} />

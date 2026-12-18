@@ -26,11 +26,9 @@ const { variant = "options", class: className } = Astro.props;
     .responsive-table :global(thead th) {
         padding: 0 18px 10px 0;
         text-align: left;
-        font-size: 0.75rem;
+        font-size: 0.8125rem;
         font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-        color: var(--color-subtle);
+        color: var(--color-content);
         border-bottom: 1px solid var(--color-line-strong);
     }
 
@@ -89,10 +87,8 @@ const { variant = "options", class: className } = Astro.props;
             content: attr(data-side);
             display: block;
             margin-bottom: 2px;
-            font-size: var(--text-2xs);
+            font-size: 0.75rem;
             font-weight: var(--font-weight-semibold);
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
             color: var(--color-subtle);
         }
     }

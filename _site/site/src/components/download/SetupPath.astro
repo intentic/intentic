@@ -1,5 +1,4 @@
 ---
-import Corners from "../Corners.astro";
 import { desktopPlatforms } from "../../lib/desktop-downloads";
 import { mark } from "./glyphs";
 import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
@@ -24,14 +23,13 @@ const steps: Step[] = [
 ---
 
 <div class="frame relative p-6 sm:p-8">
-    <Corners set="diag" />
     <ol class="setup" aria-label="What happens after you download">
         {
             steps.map((step, at) => (
                 <li class="setup-step">
                     <span class="setup-node" set:html={glyphSvg(step.glyph, "h-[1.15rem] w-[1.15rem]")} />
                     <div class="min-w-0 pb-7">
-                        <p class="flex items-baseline gap-2.5 font-mark text-[1.0625rem] leading-snug text-content">
+                        <p class="flex items-baseline gap-2.5 font-sans text-[1.0625rem] leading-snug text-content">
                             <span class="text-xs text-gold tabular-nums">{at + 1}</span>
                             {step.title}
                         </p>
@@ -77,7 +75,7 @@ const steps: Step[] = [
         <li class="setup-step setup-done">
             <span class="setup-node" set:html={glyphSvg("check", "h-[1.15rem] w-[1.15rem]")} />
             <div class="min-w-0">
-                <p class="font-mark text-[1.0625rem] leading-snug text-content">Your workspace opens</p>
+                <p class="font-sans text-[1.0625rem] leading-snug text-content">Your workspace opens</p>
                 <p class="mt-0.5 text-sm text-muted">The sandbox runs on this computer</p>
             </div>
         </li>
@@ -108,7 +106,7 @@ const steps: Step[] = [
         border-left: 1px dashed var(--role-ember-line-strong);
     }
 
-    /* THE NODE IS THE HOUSE LOZENGE, a square stood on its point, with the glyph upright inside it. */
+    /* THE NODE IS THE APP'S TILE: the glyph on a small rounded plate. */
     .setup-node {
         position: relative;
         display: grid;
@@ -120,10 +118,10 @@ const steps: Step[] = [
     .setup-node::before {
         content: "";
         position: absolute;
-        inset: 0.42rem;
-        transform: rotate(45deg);
-        border: 1px solid var(--color-line-strong);
-        background: var(--role-frame-fill);
+        inset: 0.2rem;
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     .setup-node :global(svg) {
         position: relative;
@@ -132,9 +130,7 @@ const steps: Step[] = [
         color: var(--color-primary-400);
     }
     .setup-done .setup-node::before {
-        border-color: var(--role-ember-line-strong);
-        background: var(--wash-ember);
-        box-shadow: var(--role-ember-glow);
+        box-shadow: 0 0 0 1.5px var(--role-picked-ring), var(--ui-card-shadow);
     }
 
     /* The two costs, as figures a reader can take in without reading the sentence around them. */
@@ -145,8 +141,8 @@ const steps: Step[] = [
         padding: 0.3rem 0.65rem;
         font-size: 0.8125rem;
         color: var(--color-muted);
-        border: 1px solid var(--role-ember-line);
-        background: var(--role-decision-fill);
+        border-radius: 999px;
+        background: var(--role-chip-fill);
     }
     .setup-cost :global(svg) {
         display: block;

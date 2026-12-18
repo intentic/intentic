@@ -70,7 +70,7 @@ const installs = total > 0 ? `${n(Math.round(total / 1000))},000` : undefined;
                     aria-hidden="true"
                 >
                 </div>
-                <div class="relative overflow-hidden border border-line-strong shadow-2xl shadow-black/60">
+                <div class="rounded-lg relative overflow-hidden border border-line-strong shadow-2xl shadow-black/60">
                     <Image
                         src={portrait}
                         alt={aboutHero.portraitAlt}
@@ -133,7 +133,7 @@ const installs = total > 0 ? `${n(Math.round(total / 1000))},000` : undefined;
                                       * rather than the spacing scale — which is in 4px steps and correctly has no
                                       * half-pixel. */}
                                     <span class="absolute top-1.5 -left-[4.5px] h-2 w-2 rounded-full bg-primary-500 ring-4 ring-canvas" />
-                                    <p class="font-mono text-2xs tracking-wide text-link uppercase">{item.marker}</p>
+                                    <p class="text-xs font-semibold text-link">{item.marker}</p>
                                     <p class="mt-1.5 text-base font-medium tracking-tight text-content">{item.lead}</p>
                                     <p class="mt-1 max-w-copy text-sm leading-relaxed text-muted">{item.body}</p>
                                 </li>
@@ -143,7 +143,7 @@ const installs = total > 0 ? `${n(Math.round(total / 1000))},000` : undefined;
                 </div>
 
                 {/* Pin the origin panel beside the full career spine. */}
-                <div class="relative overflow-hidden border border-line bg-card/60 p-7 lg:sticky lg:top-28 lg:self-start sm:p-8">
+                <div class="rounded-lg relative overflow-hidden border border-line bg-card/60 p-7 lg:sticky lg:top-28 lg:self-start sm:p-8">
                     <div
                         class="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full"
                         style="background: radial-gradient(circle, color-mix(in srgb, var(--color-primary-500) 14%, transparent), transparent 70%)"

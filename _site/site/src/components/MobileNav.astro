@@ -15,8 +15,8 @@ const currentPath = Astro.url.pathname;
 const stars = await githubStars();
 ---
 
-{/* THE PHONE'S SHEET is the bar's panel at full height: the same lacquer, the same niches, and room for each row's
-    line of description, which the bar's panel has too. The gilt gradient the glyphs are laid in is Nav.astro's. */}
+{/* THE PHONE'S SHEET is the bar's panel at full height: the same overlay, the same glyph tiles, and room for each
+    row's line of description, which the bar's panel has too. */}
 <div class="mobile-nav-overlay" id="mobile-nav-overlay">
     <div class="mobile-nav-inner">
         <ul class="mobile-nav-list">
@@ -152,14 +152,14 @@ const stars = await githubStars();
         overflow-y: auto;
         -webkit-overflow-scrolling: touch;
     }
-    /* The bar's gilt foot, carried onto the sheet's top edge so the two read as one object. */
+    /* The bar's quiet foot, carried onto the sheet's top edge so the two read as one object. */
     .mobile-nav-overlay::before {
         content: "";
         position: sticky;
         top: 0;
         display: block;
         height: 1px;
-        background: linear-gradient(90deg, transparent, var(--color-line-bright) 50%, transparent);
+        background: var(--ui-edge-line);
     }
 
     .mobile-nav-overlay.open {
@@ -198,7 +198,7 @@ const stars = await githubStars();
         gap: 0.5rem;
         width: 100%;
         padding: 1rem 0.5rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 1.25rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-content);
@@ -209,23 +209,12 @@ const stars = await githubStars();
         transition: color 0.15s;
     }
     .mobile-nav-heading:hover {
-        color: var(--color-primary-400);
+        color: var(--color-gold-bright);
     }
-    /* The group you are in is state: the accent's bright metal, and the bar's ember lozenge set before its name. */
+    /* The group you are in is state: the accent's ink, as the app marks the picked row. */
     .mobile-nav-heading.active,
     .mobile-nav-heading.active:hover {
         color: var(--color-gold-bright);
-    }
-    .mobile-nav-heading.active::before {
-        content: "";
-        position: absolute;
-        top: 50%;
-        left: -0.55rem;
-        width: 5px;
-        height: 5px;
-        background: var(--color-primary-500);
-        filter: var(--house-ember-mark-glow);
-        transform: translateY(-50%) rotate(45deg);
     }
     .mobile-nav-heading:focus-visible {
         outline-offset: -2px;
@@ -266,11 +255,9 @@ const stars = await githubStars();
 
     .mobile-subnav-label {
         padding: 0.75rem 0.5rem 0.25rem;
-        font-size: var(--text-2xs);
+        font-size: 0.8125rem;
         font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        color: var(--color-gold);
+        color: var(--color-subtle);
     }
 
     /* ── Rows: the bar panel's row, a step smaller ─────── */
@@ -292,16 +279,7 @@ const stars = await githubStars();
         inset: 0;
         z-index: -1;
         background: var(--role-nav-row);
-        clip-path: polygon(
-            var(--cut) 0,
-            calc(100% - var(--cut)) 0,
-            100% var(--cut),
-            100% calc(100% - var(--cut)),
-            calc(100% - var(--cut)) 100%,
-            var(--cut) 100%,
-            0 calc(100% - var(--cut)),
-            0 var(--cut)
-        );
+        clip-path: inset(0 round var(--cut));
         opacity: 0;
         transition: opacity 0.18s ease;
     }
@@ -330,7 +308,7 @@ const stars = await githubStars();
         display: inline-flex;
         align-items: center;
         gap: 0.4rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 1.0625rem;
         font-weight: var(--font-weight-semibold);
         line-height: 1.3;
@@ -351,7 +329,7 @@ const stars = await githubStars();
         align-items: center;
         gap: 0.5rem;
         padding: 0.7rem 0.5rem 0.4rem calc(0.5rem + 2.625rem + 0.9rem);
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.975rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-gold-bright);
@@ -359,7 +337,7 @@ const stars = await githubStars();
         transition: color 0.15s;
     }
     .mobile-nav-action:hover {
-        color: var(--color-primary-400);
+        color: var(--color-gold-bright);
     }
     .mobile-nav-arrow {
         width: 0.95rem;
@@ -374,52 +352,24 @@ const stars = await githubStars();
         margin-top: 1rem;
     }
     .mobile-nav-door {
-        --cut: 9px;
         position: relative;
-        isolation: isolate;
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 0.55rem;
         padding: 0.8rem 0.75rem;
-        background: var(--role-nav-niche-edge);
-        clip-path: polygon(
-            var(--cut) 0,
-            calc(100% - var(--cut)) 0,
-            100% var(--cut),
-            100% calc(100% - var(--cut)),
-            calc(100% - var(--cut)) 100%,
-            var(--cut) 100%,
-            0 calc(100% - var(--cut)),
-            0 var(--cut)
-        );
-        font-family: var(--font-mark);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+        font-family: var(--font-sans);
         font-size: 0.9375rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-muted);
         text-decoration: none;
         transition: color 0.15s;
     }
-    .mobile-nav-door::before {
-        --inner: calc(var(--cut) - 0.41px);
-        content: "";
-        position: absolute;
-        inset: 1px;
-        z-index: -1;
-        background: var(--role-nav-niche-well);
-        clip-path: polygon(
-            var(--inner) 0,
-            calc(100% - var(--inner)) 0,
-            100% var(--inner),
-            100% calc(100% - var(--inner)),
-            calc(100% - var(--inner)) 100%,
-            var(--inner) 100%,
-            0 calc(100% - var(--inner)),
-            0 var(--inner)
-        );
-    }
     .mobile-nav-door:hover {
-        color: var(--color-primary-400);
+        color: var(--color-content);
     }
     .mobile-nav-door:focus-visible {
         outline-offset: -3px;
@@ -431,7 +381,7 @@ const stars = await githubStars();
         gap: 0.22rem;
         margin-left: 0.15rem;
         padding-left: 0.6rem;
-        border-left: 1px solid color-mix(in oklab, var(--role-glyph-gilt-2) 45%, transparent);
+        border-left: 1px solid var(--color-line-strong);
         font-variant-numeric: tabular-nums;
         font-size: 0.875rem;
     }
@@ -440,7 +390,7 @@ const stars = await githubStars();
     }
     /* The editor's star in the bar's gilt: its path carries its own fill, so the gilt is set on the path. */
     .mobile-nav-door-stars :global(svg path) {
-        fill: url(#nav-gilt) var(--role-glyph-gilt-2);
+        fill: var(--color-gold);
     }
 
     /* CTA button */

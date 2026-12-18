@@ -125,7 +125,7 @@ const legalLinks = [
                     href={githubUrl}
                     target="_blank"
                     rel="noopener"
-                    class="inline-flex items-center gap-1.5 text-muted transition-colors hover:text-primary-400"
+                    class="inline-flex items-center gap-1.5 text-muted transition-colors hover:text-content"
                     aria-label={stars === null ? "GitHub repository" : `GitHub repository, ${starsPhrase(stars)}`}
                 >
                     <AppIcon name="github" size={17} />
@@ -138,7 +138,7 @@ const legalLinks = [
                         )
                     }
                 </a>
-                <a href={discordUrl} target="_blank" rel="noopener" class="text-muted transition-colors hover:text-primary-400" aria-label="Discord community">
+                <a href={discordUrl} target="_blank" rel="noopener" class="text-muted transition-colors hover:text-content" aria-label="Discord community">
                     <DiscordIcon size={17} />
                 </a>
             </div>
@@ -155,7 +155,7 @@ const legalLinks = [
                                     href={link.href}
                                     target={link.external ? "_blank" : undefined}
                                     rel={link.external ? "noopener" : undefined}
-                                    class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-primary-400"
+                                    class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-content"
                                 >
                                     {link.label}
                                     {link.external && <ExternalIcon />}
@@ -182,14 +182,14 @@ const legalLinks = [
                     compareFamilyLinks.map((family) => (
                         <div>
                             <div class="flex flex-wrap items-baseline gap-x-2">
-                                <span class="font-mark text-sm font-semibold text-content">{family.label}</span>
+                                <span class="font-sans text-sm font-semibold text-content">{family.label}</span>
                                 {/* Keep each family's verdict beside its label. */}
                                 <span class="text-2xs text-gold">{family.verdict}</span>
                             </div>
                             <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
                                 {family.links.map((link) => (
                                     <li>
-                                        <a href={link.href} class="text-sm text-muted transition-colors hover:text-primary-400">
+                                        <a href={link.href} class="text-sm text-muted transition-colors hover:text-content">
                                             {link.label}
                                         </a>
                                     </li>

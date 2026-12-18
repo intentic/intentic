@@ -19,7 +19,7 @@ const { items, groupId } = Astro.props;
         items.map((item) => (
             <details id={item.id} name={groupId} class="faq-item scroll-mt-28">
                 <summary>
-                    <Bullet mark="lozenge" markClass="faq-mark" />
+                    <Bullet><span class="faq-chevron" aria-hidden="true" /></Bullet>
                     <span>{item.question}</span>
                 </summary>
                 <div class="faq-answer">
@@ -57,7 +57,7 @@ const { items, groupId } = Astro.props;
         transition: color 0.2s ease;
     }
     summary:hover {
-        color: var(--color-primary-400);
+        color: var(--color-gold-bright);
     }
     /* Indented by the mark's width plus its gap. */
     .faq-answer {

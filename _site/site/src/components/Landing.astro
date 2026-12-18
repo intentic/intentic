@@ -9,7 +9,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import { DESKTOP_DOWNLOADS_PAGE, desktopPlatforms } from "../lib/desktop-downloads";
 import Bullet from "./Bullet.astro";
 import ProductShot from "./ProductShot.astro";
-import Corners from "./Corners.astro";
 import DownloadCta from "./DownloadCta.astro";
 import Footer from "./Footer.astro";
 import Nav from "./Nav.astro";
@@ -155,7 +154,7 @@ const { steps: appSteps, alternatives } = content.connect;
                         <div class="hero-stack">
                             {/* THE LAMPLIGHT: the light the lotus over the frame throws up the wall and along the frame's top edge. */}
                             <span class="hero-lamp" aria-hidden="true"></span>
-                            <Window class="window-app" finial>
+                            <Window class="window-app">
                                 {/* Once the app has drawn: a gold thread runs from the lotus round both sides of the frame and
                                     meets under it (focused-hero.css, THE GOLD THREAD). The ledge stays bare: words on it read as a
                                     label stuck on the frame (the owner's, 2026-12-08). */}
@@ -216,7 +215,6 @@ const { steps: appSteps, alternatives } = content.connect;
                 {/* Build stage width matches the screenshots below it. */}
                 <div class="stage build-stage fade-in">
                     <div class="card build-plate">
-                        <Corners />
                         <TempleFigure />
                     </div>
                 </div>
@@ -247,8 +245,8 @@ const { steps: appSteps, alternatives } = content.connect;
                     <div class="flow-zone">
                         <div class="flow-where">With the app</div>
                         {
-                            appSteps.map((step) => (
-                                <Station step={step} />
+                            appSteps.map((step, index) => (
+                                <Station step={step} n={index + 1} />
                             ))
                         }
                         <p class="mt-6">
@@ -263,7 +261,6 @@ const { steps: appSteps, alternatives } = content.connect;
                         <Station step={alternatives.command} />
 
                         <div class="frame command">
-                            <Corners />
                             <div class="command-head"><span class="command-where">your terminal</span></div>
                             <pre><code><span class="prompt">$ </span>curl -fsSL https://intentic.dev/connect | sh</code></pre>
                         </div>

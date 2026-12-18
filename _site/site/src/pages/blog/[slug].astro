@@ -53,7 +53,7 @@ const next = posts.length > 1 ? posts[(index + 1) % posts.length] : undefined;
                 {
                     next && (
                         <nav class="mt-16 border-t border-[var(--color-line)] pt-6" aria-label="More posts">
-                            <p class="text-xs tracking-wide text-[var(--color-subtle)] uppercase">Read next</p>
+                            <p class="text-xs font-semibold text-subtle">Read next</p>
                             <a class="mt-2 block text-lg text-[var(--color-link)] hover:underline" href={blogHref(next.slug)}>
                                 {next.frontmatter.title}
                             </a>

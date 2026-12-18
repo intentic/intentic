@@ -8,9 +8,9 @@ const cubeGlyph = glyphSvg("sandbox", "", 15);
 
 // Cards render through set:html, so escape the trusted-but-ampersand-bearing data (e.g. "Payroll & approvals").
 const esc = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-const chip = (t: string) => `<span class="border border-line bg-overlay/50 px-2 py-0.5 text-2xs text-muted">${esc(t)}</span>`;
+const chip = (t: string) => `<span class="rounded-md border border-line bg-overlay/50 px-2 py-0.5 text-2xs text-muted">${esc(t)}</span>`;
 const sandboxCard = (c: { title: string; fns: string[] }) => `
-    <div class="border border-line bg-card p-4">
+    <div class="rounded-lg border border-line bg-card p-4">
         <div class="flex items-center gap-2">
             <span class="text-link">${cubeGlyph}</span>
             <span class="text-sm font-medium text-content">${esc(c.title)} <span class="font-normal text-subtle">Sandbox</span></span>
@@ -46,7 +46,7 @@ const outputs = ["Email management", "Documents · Outline", "Data visualization
         services</strong>: code, chat, docs, secrets. Nothing here is a new feature; it's the primitives you already have, wired together.
     </p>
 
-    <figure class="docs-embed my-8 space-y-5 border border-line bg-canvas/40 p-5 sm:p-7">
+    <figure class="rounded-lg docs-embed my-8 space-y-5 border border-line bg-canvas/40 p-5 sm:p-7">
         <div class="flex justify-center">
             <div class="border border-success/40 bg-success/10 px-4 py-2 text-center">
                 <div class="text-sm font-medium text-content">intentic app</div>
@@ -106,7 +106,7 @@ const outputs = ["Email management", "Documents · Outline", "Data visualization
         </li>
     </ul>
 
-    <aside class="docs-embed my-6 border border-line bg-card p-5">
+    <aside class="rounded-lg docs-embed my-6 border border-line bg-card p-5">
         <div class="eyebrow text-link">Honest about the seams</div>
         <ul class="mt-2 space-y-1.5 text-sm leading-relaxed text-muted">
             <li>

@@ -15,15 +15,15 @@
     /* A small overshoot: a glyph lifting in its niche, a node settling into place. Never on text or layout. */
     --ease-settle: cubic-bezier(0.34, 1.5, 0.64, 1);
 
-    /* ── Display steps. Lora 400 in `--role-display-ink`; the class `.display` sets the face. ──────────────────── */
+    /* ── Display steps. The app's face, set tight, in `--role-display-ink`; the class `.display` sets it. ─────── */
     /* The hero's headline. One per page, and only the home pages have one this big. */
-    --text-display-1: clamp(2.6rem, 6.3vw, 5.5rem);
-    --text-display-1--line-height: 1.08;
+    --text-display-1: clamp(2.5rem, 5.4vw, 4.5rem);
+    --text-display-1--line-height: 1.06;
     /* A band's heading and an inner page's h1. */
-    --text-display-2: clamp(1.9rem, 3.2vw, 2.75rem);
-    --text-display-2--line-height: 1.24;
+    --text-display-2: clamp(1.75rem, 2.9vw, 2.5rem);
+    --text-display-2--line-height: 1.16;
     /* An exhibit's title, a stat's value, a price. */
-    --text-display-3: clamp(1.5rem, 2.2vw, 1.875rem);
+    --text-display-3: clamp(1.375rem, 2vw, 1.75rem);
     --text-display-3--line-height: 1.2;
 
     /* ── Reading steps. ───────────────────────────────────────────────────────────────────────────────────────── */
@@ -71,7 +71,12 @@
 
     /* ── Glyphs: the app's grammar (24-unit grid, square caps, mitred joins, cut corners, lozenge joints). ─────── */
     --glyph-stroke: 2; /* the line rendering, at text size: the app's Icon.vue */
-    --glyph-gilt-stroke: 1.6; /* the gilt rendering, in a niche: NavNiche.astro */
+    --glyph-gilt-stroke: 1.6; /* kept for a drawing that still sets gold leaf */
+    --glyph-niche-stroke: 1.75; /* a glyph on a tile's plate, a size up from text */
+    /* A tile's plate: its glyph in the accent's ink, brighter and over the accent's tint when its row is lit. */
+    --role-niche-ink: var(--color-gold);
+    --role-niche-ink-lit: var(--color-gold-bright);
+    --role-niche-glow: color-mix(in oklab, var(--color-gold) 12%, transparent);
     /* A niche and the glyph set in it, three sizes. A row of niches is always one size. */
     --niche-sm: 2.25rem;
     --niche-sm-glyph: 1.3rem;
@@ -91,7 +96,7 @@
     --role-tip-fill: var(--role-nav-lacquer);
     --role-tip-edge: var(--role-nav-gilt-edge);
     --role-tip-line: var(--color-line-strong);
-    --role-tip-shadow: 0 2px 6px rgb(0 0 0 / 0.45), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+    --role-tip-shadow: var(--ui-overlay-shadow);
     --role-tip-ink: var(--color-content);
     /* The dotted rule under a term that has a Tip: the reader's cue that there is more under it. */
     --role-tip-cue: color-mix(in oklab, var(--color-gold) 70%, transparent);
@@ -99,7 +104,7 @@
     /* ── Figures. Nodes and outcomes use the editor's surface and status roles; wires carry the one accent. ─────── */
     --role-node-fill: var(--color-card);
     --role-node-line: var(--color-line);
-    --role-node-radius: 0.375rem;
+    --role-node-radius: var(--radius-md);
     --role-node-active-ink: var(--color-gold-bright);
     --role-node-active-fill: color-mix(in oklab, var(--color-gold) 10%, var(--color-card));
     --role-node-success-fill: color-mix(in oklab, var(--color-success) 10%, var(--color-card));

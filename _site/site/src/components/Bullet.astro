@@ -1,23 +1,27 @@
 ---
-/* A MARK ON A LINE OF TEXT. */
-import Lotus from "./Lotus.astro";
-import Lozenge from "./Lozenge.astro";
+/* A MARK ON A LINE OF TEXT, as the app marks a row: the editor's check for a thing that holds (a benefit, a step done),
+   its quiet dot for a plain list item. The lotus is the brand's and is drawn only beside the wordmark.
+   The mark sits in a box one line tall (`.mark`, global.css), so wrapped words never pull it off its first line. Pass
+   children to draw a mark of your own in the same box. `lotus` and `lozenge` are the names older call sites still use:
+   they draw the check and the dot. */
+import AppIcon from "./AppIcon.astro";
 
 interface Props {
-    /** Which house ornament to draw when no mark is passed as children. */
-    mark?: "lotus" | "lozenge";
-    /** The lotus's size, for the handful of places that mark a heading rather than a list row. */
+    /** Which mark leads the row: `check` (also `lotus`) or `dot` (also `lozenge`). */
+    mark?: "check" | "dot" | "lotus" | "lozenge";
+    /** Kept for heading marks; every size draws the one mark at the text's own size. */
     size?: "sm" | "md" | "lg";
-    /** Classes for the DRAWING: colour, opacity, a transition. Never position — see above. */
+    /** Classes for the DRAWING: colour, opacity, a transition. Never position (the box places it). */
     markClass?: string;
 }
 
-const { mark = "lotus", size = "sm", markClass = "" } = Astro.props;
+const { mark = "check", markClass = "" } = Astro.props;
 const own = !Astro.slots.has("default");
+const shown = mark === "lotus" ? "check" : mark === "lozenge" ? "dot" : mark;
 ---
 
 <span class="mark">
-    {own && mark === "lotus" && <Lotus size={size} class={markClass} />}
-    {own && mark === "lozenge" && <Lozenge class={markClass} />}
+    {own && shown === "check" && <AppIcon name="check" size={14} class={`mark-check ${markClass}`} />}
+    {own && shown === "dot" && <span class={`mark-dot ${markClass}`} aria-hidden="true" />}
     <slot />
 </span>

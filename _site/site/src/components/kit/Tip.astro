@@ -135,7 +135,7 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
         text-decoration-color: var(--color-gold);
     }
 
-    /* ── The card: the nav panel's lacquer, a gilt top edge, a line-strong rule, square corners ─────────────── */
+    /* ── The card: the app's overlay slab, rounded, its edge a hairline of light, dropped deep ──────────────────── */
     .kit-tip-card {
         /* What the user agent gives a popover, undone. Inset and margin stay its own until a script places the card,
            so a reader with no script gets it centred, or hung from its trigger where anchors are supported. */
@@ -144,11 +144,10 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
         width: max-content;
         max-width: min(var(--tip-width), calc(100vw - 16px));
         padding: 0.8rem 0.95rem 0.85rem;
-        border: 0;
-        background: var(--role-nav-sheen), var(--role-tip-fill);
-        box-shadow:
-            inset 0 0 0 1px var(--role-tip-line),
-            var(--role-tip-shadow);
+        border: 1px solid var(--ui-overlay-line);
+        border-radius: var(--radius-lg);
+        background: var(--role-tip-fill);
+        box-shadow: var(--role-tip-shadow);
         color: var(--role-tip-ink);
 
         /* It sits inside whatever text its trigger is in (a heading, an eyebrow, a centred lede): none of that is its. */
@@ -184,16 +183,6 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
             translate: 0 var(--tip-from, -4px);
         }
     }
-    /* The gilt edge along the top, where the light falls: the nav sheet's leaf, one pixel of it. */
-    .kit-tip-card::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        right: 0;
-        left: 0;
-        height: 1px;
-        background: var(--role-tip-edge);
-    }
 
     /* Placed by script: fixed coordinates, worked out against the viewport. */
     :global(:root[data-kit-tips]) .kit-tip-card {
@@ -211,7 +200,7 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
         }
     }
 
-    /* The lozenge set into the edge, pointing at the trigger: the nav sheet's finial, a size down. */
+    /* The arrow pointing at the trigger: the overlay's own fill, its edge the same hairline. */
     .kit-tip-pointer {
         position: absolute;
         top: -6px;
@@ -219,15 +208,16 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
         width: 11px;
         height: 11px;
         margin-left: -5.5px;
-        background:
-            linear-gradient(var(--role-glyph-jewel), var(--role-glyph-jewel)) center / 3px 3px no-repeat,
-            var(--role-tip-fill);
-        border: 1px solid var(--role-glyph-gilt-2);
+        background: var(--role-tip-fill);
+        border-top: 1px solid var(--ui-overlay-line);
+        border-left: 1px solid var(--ui-overlay-line);
+        border-radius: 2px 0 0 0;
         transform: rotate(45deg);
     }
     .kit-tip-card[data-side="top"] .kit-tip-pointer {
         top: auto;
         bottom: -6px;
+        transform: rotate(225deg);
     }
     :global(:root:not([data-kit-tips])) .kit-tip-pointer {
         display: none;
@@ -236,7 +226,7 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
     .kit-tip-title {
         display: block;
         margin-bottom: 0.2rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 0.9375rem;
         font-weight: var(--font-weight-semibold);
         line-height: 1.3;
@@ -280,6 +270,6 @@ const external = tip.link !== undefined && isExternal(tip.link.href);
     }
     .kit-tip-link:hover,
     .kit-tip-link:focus-visible {
-        color: var(--color-primary-400);
+        color: var(--color-content);
     }
 </style>

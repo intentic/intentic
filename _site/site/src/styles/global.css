@@ -30,39 +30,43 @@
     --color-primary-600: #c26619;
     --color-primary-700: #9c5013;
 
-    /* Ground uses the temple plate's warm near-black. */
-    --color-canvas: #0c0907;
-    --color-card: #15100b;
-    --color-overlay: #1f1710;
-/* Ground sits below the canvas and contains the footer. */
-    --color-ground: #090706;
+    /* THE GROUND IS THE APP'S SANCTUM STONE (_editor/web/src/skins/sanctum.css): the warm-grey ramp the editor's dark look
+       is built on (_editor/ui/src/styles/primitive-colors.css, neutral 950/900/800), so a band of the site and a column of
+       the app are the same material. The site's ground, under the footer, is Sanctum's own shadow step. */
+    --color-canvas: #0f0d0a; /* neutral-950 */
+    --color-card: #201c19; /* neutral-900 */
+    --color-overlay: #2b2723; /* 800 at 93% over 900: Sanctum's overlay */
+    --color-ground: #0b0a08; /* Sanctum's shadow: 950 at 90% with black */
 
-/* Panel surfaces use shallow diagonal washes. */
-    --wash-panel: linear-gradient(160deg, rgba(34, 25, 17, 0.6), rgba(18, 13, 9, 0.55));
-    --wash-ember: linear-gradient(160deg, rgba(60, 36, 16, 0.5), rgba(20, 14, 9, 0.55));
+/* Panels are plates, not washes: the card's own fill, lit by the elevation tokens below. Kept as names so a component
+   that asks for a panel gets the app's surface in both schemes. */
+    --wash-panel: linear-gradient(var(--color-card), var(--color-card));
+    --wash-ember: linear-gradient(180deg, color-mix(in oklab, var(--color-primary-500) 7%, var(--color-card)), var(--color-card));
 
-/* Structural rules use three gold alpha weights. */
-    --color-line: rgba(201, 160, 92, 0.16);
-    --color-line-strong: rgba(201, 160, 92, 0.3);
-    --color-line-bright: rgba(201, 160, 92, 0.5);
+/* Rules are rare and soft where they remain: Sanctum's gold at a low alpha. Elevation is light, not lines. */
+    --color-line: rgba(201, 160, 92, 0.1);
+    --color-line-strong: rgba(201, 160, 92, 0.2);
+    --color-line-bright: rgba(201, 160, 92, 0.34);
 
-    /* Ink is cream; small print uses the lower-contrast muted tone. */
+    /* Ink is Sanctum's: cream, with small print in the lower-contrast muted tone. */
     --color-content: #efe3cd;
     --color-muted: #b7a68d;
     --color-subtle: #9c8b73;
     --color-link: var(--color-gold-bright);
 
-    /* Status. Warmed a step toward the page so a green tick does not arrive from another design. */
-    --color-success: oklch(68% 0.12 148);
-    --color-warning: oklch(78% 0.14 82);
-    --color-danger: oklch(66% 0.17 30);
+    /* Status, as Sanctum inks it. */
+    --color-success: oklch(68% 0.062 148);
+    --color-warning: oklch(78% 0.075 82);
+    --color-danger: oklch(66% 0.095 30);
 
     --color-white: #fff;
     --color-black: #000;
 
     --font-sans: "Public Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    /* The wordmark's face, and only the wordmark's: the app sets "Baloo 2" in AppBrand alone. */
     --font-mark: "Baloo 2", "Trebuchet MS", ui-rounded, sans-serif;
-    --font-display: "Lora", Georgia, "Times New Roman", serif;
+    /* Display type is the app's one face at a larger size, not a second voice. */
+    --font-display: var(--font-sans);
     --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
 
     --text-2xs: 0.6875rem;
@@ -72,16 +76,15 @@
     --container-copy: 52ch; /* ~67 characters : body copy, leads, captions, small print */
     --container-longform: 58ch; /* ~75 characters : docs and legal, denser and read at length */
 
-/* Carved edges stay square. */
-    --radius-xs: 0;
-    --radius-sm: 0;
-    --radius-md: 0;
-    --radius-lg: 0;
-    --radius-xl: 0;
-    --radius-2xl: 0;
+/* THE APP'S RADIUS SCALE (_editor/ui/src/styles/tokens.css): generous and nested, a card rounder than a control in it. */
+    --radius-2xs: 0.125rem;
+    --radius-xs: 0.25rem;
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    --radius-2xl: 1.25rem;
 
-    /* Corner size must match the frame's top ledge. */
-    --corner-size: 1.7rem;
 
     /* Bar height tracks the plate's bottom filigree (72/1600), not the full 90-unit mat. */
     --bar-height: clamp(2.72rem, 4.5vw, 5.68rem);
@@ -115,11 +118,38 @@
    utility can already reach — canvas, content, line, the ember ramp — stays in `@theme` and is overridden there.
    Values are exactly what the rules below used to spell out. */
 :root {
-/* THE HEADLINE'S INK. It was the temple stone's mid stop, #ab8c6c, until the home page's first screen was relit
-       (2026-11-26, focused-hero.css): at 5.6:1 it lost on reading beside other products' first screens, and the home
-       page moved its display headings to ivory. One ink for every page since (DESIGN.md, "Type"): an inner page's h1
-       in a dimmer bronze than the home page's band headings read as a different site. */
-    --role-display-ink: #e9dbc1;
+    /* ELEVATION IS LIGHT, NOT LINES — the app's rule (_editor/ui/src/styles/semantic-colors.css), in Sanctum's warmth
+       (_editor/web/src/skins/sanctum.css). A raised surface catches one lit lip along its top, a hairline of light stands
+       in for a drawn border, and it casts a soft, wide drop in the room's own black. desk.css answers each in daylight. */
+    --ui-radius: 0.875rem; /* a card: Sanctum's */
+    --ui-lip: inset 0 1px 0 rgb(255 246 228 / 0.06);
+    --ui-lip-bright: inset 0 1px 0 rgb(255 246 228 / 0.1);
+    --ui-edge: 0 0 0 1px rgb(255 240 210 / 0.045);
+    --ui-edge-line: rgb(255 240 210 / 0.07);
+    --ui-drop-sm: 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
+    --ui-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+    --ui-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
+    --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+    /* What a card a reader can press shows under the pointer: its lip a step brighter and its drop a step deeper. */
+    --ui-card-shadow-lit: inset 0 1px 0 rgb(255 240 210 / 0.09), 0 0 0 1px rgb(255 240 210 / 0.06), 0 2px 4px rgb(6 4 2 / 0.4),
+        0 18px 36px -16px rgb(6 4 2 / 0.8);
+    /* A field or a command: a soft well cut into the stone. */
+    --ui-well: color-mix(in oklab, var(--color-canvas) 78%, black);
+    --ui-well-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
+    /* The plate a picked thing stands on: the stone a breath lighter, lit along its top, never gold. */
+    --ui-plate: linear-gradient(180deg, rgb(255 246 228 / 0.06), rgb(255 246 228 / 0.038));
+    --ui-plate-shadow: inset 0 1px 0 rgb(255 240 210 / 0.045), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
+    /* Hover is a breath of light, not a colour: gold is for what is picked. */
+    --ui-hover-wash: rgb(255 246 228 / 0.035);
+    /* The room's light: the body's own gold from the top left, as Sanctum's window ground has it. */
+    --ui-room-light: radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%);
+    /* An overlay (a menu, a Tip) is a slab held up to the light, a step above the cards it covers. */
+    --ui-overlay-fill: color-mix(in oklab, var(--color-card) 50%, var(--color-overlay));
+    --ui-overlay-line: rgb(255 240 210 / 0.08);
+    --ui-overlay-shadow: inset 0 1px 0 rgb(255 246 228 / 0.06), 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
+
+/* THE HEADLINE'S INK: the stone's paler ink, crisp, which is what Sanctum prints its chrome headings in. */
+    --role-display-ink: #f8f6f3;
 
     /* Selection, and the search palette's hit highlight: the accent's wash at the same weight, as the app's Sanctum draws both. */
     --role-selection: rgba(201, 160, 92, 0.32);
@@ -128,74 +158,61 @@
     --role-ember-line: rgba(224, 123, 39, 0.3);
     --role-ember-line-strong: rgba(224, 123, 39, 0.5);
     /* What a live panel in a figure throws: a halo, not a shadow. */
-    --role-ember-glow: 0 0 40px -18px rgba(224, 123, 39, 0.55);
-    --role-ember-glow-lit: 0 0 46px -14px rgba(224, 123, 39, 0.7);
+    --role-ember-glow: var(--ui-card-shadow);
+    --role-ember-glow-lit: var(--ui-card-shadow-lit);
 
     /* The cartouche button: its face, the wash that fades in under the pointer, and the label that brightens. */
-    --role-btn-face: rgba(20, 14, 10, 0.5);
-    --role-btn-wash: rgba(70, 50, 30, 0.4);
-    --role-btn-hover-content: #fff6e6;
 
     /* Frames, cards, windows and their furniture. */
-    --role-frame-fill: rgba(30, 22, 15, 0.55);
-    --role-window-fill: #0f0b08;
-    --role-window-shadow: 0 2px 0 rgba(201, 160, 92, 0.06), 0 24px 60px -12px rgba(0, 0, 0, 0.85);
-    --role-rail-fill: linear-gradient(180deg, rgba(46, 33, 21, 0.6), rgba(20, 14, 10, 0.6));
-    --role-plinth-fill: rgba(31, 23, 16, 0.5);
-    /* One hairline of the wall's 84px grid. */
-    --role-wall-grid: rgba(201, 160, 92, 0.032);
-    --role-code-fill: rgba(8, 6, 4, 0.72);
+    --role-frame-fill: var(--color-card);
+    --role-window-fill: var(--color-canvas);
+    --role-window-shadow: var(--ui-edge), var(--ui-drop-lg);
+    --role-rail-fill: var(--color-card);
+    --role-plinth-fill: color-mix(in oklab, var(--color-card) 55%, transparent);
+    /* What a picked plate is ringed in (the app's selection edge), and the ink on a solid accent. */
+    --role-picked-ring: color-mix(in oklab, var(--color-gold) 60%, transparent);
+    --role-on-accent: var(--color-canvas);
+    /* The wall's light, and a chip's tint. */
+    --role-wall-light: rgb(229 196 137 / 0.06);
+    --role-chip-fill: color-mix(in oklab, var(--color-gold) 12%, transparent);
+    --role-code-fill: #100f0d;
 
     /* The chat figure's surfaces, reused by the product shots. */
     --role-decision-fill: rgba(224, 123, 39, 0.1);
 
     /* The drawn figures — the temple, the automation diagram — and the API playground under /api. */
-    --role-figure-panel: rgba(31, 23, 16, 0.5);
+    --role-figure-panel: var(--color-card);
     --role-figure-row-on: rgba(60, 36, 16, 0.6);
     --role-figure-terminal: rgba(10, 8, 6, 0.5);
     /* The one hole in the temple's face. */
     --role-figure-doorway: rgba(9, 7, 5, 0.82);
     --role-figure-halo: rgba(224, 123, 39, 0.18);
-    --role-playground-fill: rgba(8, 6, 4, 0.5);
-    --role-playground-tab: linear-gradient(180deg, rgba(201, 160, 92, 0.2), rgba(201, 160, 92, 0.07));
-    --role-playground-tab-on: linear-gradient(180deg, rgba(201, 160, 92, 0.32), rgba(201, 160, 92, 0.12));
+    --role-playground-fill: var(--ui-well);
+    --role-playground-tab: color-mix(in oklab, var(--color-gold) 12%, transparent);
+    --role-playground-tab-on: color-mix(in oklab, var(--color-gold) 22%, transparent);
     /* The strip the worker un-hides when something is down. */
-    --role-notice-ground: rgba(31, 23, 16, 0.96);
+    --role-notice-ground: color-mix(in oklab, var(--color-card) 96%, transparent);
 
-    /* The ember sweep a nav row takes under the pointer or focus (`.nav-wash`). */
-    --role-nav-wash: linear-gradient(90deg, rgba(224, 123, 39, 0.13) 0%, rgba(224, 123, 39, 0.05) 34%, transparent 72%);
-    /* THE MENU IS LACQUER AND GILT, the craft that sits beside the temple's stone: a black lacquer sheet, polished
-       rather than grained, its cut edge laid in gold leaf that catches the light along the top. The sheet's sheen is
-       one soft highlight where the light falls, never a texture. */
-    --role-nav-lacquer: linear-gradient(180deg, #1a130c 0%, #120d08 46%, #0d0906 100%);
-    --role-nav-sheen: radial-gradient(85% 55% at 20% -6%, rgba(255, 226, 172, 0.075), transparent 64%);
-    --role-nav-gilt-edge: linear-gradient(180deg, rgba(238, 208, 152, 0.8) 0%, rgba(201, 160, 92, 0.42) 18%, rgba(201, 160, 92, 0.2) 100%);
-    --role-nav-shadow: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45)) drop-shadow(0 22px 32px rgba(0, 0, 0, 0.55));
-    /* The lintel at the panel's foot, a step lighter than the sheet above it, and the plane a row lifts onto. */
-    --role-nav-foot: rgba(201, 160, 92, 0.045);
-    --role-nav-row: rgba(201, 160, 92, 0.06);
-    /* THE NICHE each glyph is set in: the rail's tile, carved. Its well is darkest where the lip shades it, and its
-       gilt edge catches light on the lower lip the way a recess does. Lit, it is the app's picked tile. */
-    --role-nav-niche-well: linear-gradient(180deg, #070504 0%, #15100a 100%);
-    --role-nav-niche-edge: linear-gradient(180deg, rgba(201, 160, 92, 0.16), rgba(201, 160, 92, 0.4));
-    --role-nav-niche-edge-lit: linear-gradient(180deg, rgba(229, 196, 137, 0.5), rgba(238, 208, 152, 0.95));
-    --role-nav-niche-glow: radial-gradient(90% 80% at 50% 100%, rgba(201, 160, 92, 0.28), rgba(201, 160, 92, 0.06) 72%);
-    --role-nav-niche-sheen: rgba(255, 238, 200, 0.16);
-    /* The glyph's gold leaf, top to foot, the plane under it, the ember jewel, and the cut that seats it in the well. */
-    --role-glyph-gilt-1: #f3dfb3;
-    --role-glyph-gilt-2: #d6ad68;
-    --role-glyph-gilt-3: #a97c3d;
-    --role-glyph-plane: rgba(201, 160, 92, 0.16);
-    --role-glyph-jewel: #e8842e;
-    --role-glyph-bevel: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.75));
-    --role-bar-fill: rgba(10, 7, 5, 0.86);
-    --role-bar-glow: 0 0 22px rgba(224, 123, 39, 0.35);
+    /* The hover wash a nav row takes under the pointer or focus (`.nav-wash`). */
+    --role-nav-wash: linear-gradient(var(--ui-hover-wash), var(--ui-hover-wash));
+    /* THE MENU IS THE APP'S OVERLAY: a slab a step above the page, its edge a hairline of light, dropped deep. The
+       names are older than the look: "lacquer" is the fill, "gilt edge" the hairline, "sheen" nothing any more. */
+    --role-nav-lacquer: linear-gradient(var(--ui-overlay-fill), var(--ui-overlay-fill));
+    --role-nav-sheen: linear-gradient(transparent, transparent);
+    --role-nav-gilt-edge: linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line));
+    --role-nav-shadow: drop-shadow(0 2px 6px rgb(6 4 2 / 0.35)) drop-shadow(0 22px 32px rgb(6 4 2 / 0.55));
+    /* The panel's foot, a step lighter than the sheet above it, and the wash a row takes. */
+    --role-nav-foot: color-mix(in srgb, var(--color-content) 3%, transparent);
+    --role-nav-row: var(--ui-hover-wash);
+    /* The bar once lifted: the canvas, translucent, blurred by the bar itself. */
+    --role-bar-fill: color-mix(in oklab, var(--color-canvas) 82%, transparent);
+    --role-bar-glow: none;
 
     /* WHAT DARKENS THE PHOTOGRAPH — three near-blacks, as bare RGB triples because every stop below sets its own
        alpha. The plate's well is deeper than the page's own black, and the phone crop sits between them. */
-    --role-scrim: 12 9 7;
-    --role-scrim-well: 9 6 4;
-    --role-scrim-crop: 10 7 5;
+    --role-scrim: 15 13 10;
+    --role-scrim-well: 11 10 8;
+    --role-scrim-crop: 13 11 9;
     /* The art on the plate, at the rung this width wants. */
     --role-plate-art: url("/assets/plate/temple-1600.avif");
     /* How much of the photograph survives, and the flat tint laid over whatever does. */
@@ -210,7 +227,7 @@
 
     /* The home page's own furniture: the stage's frame shadow, the veil over the demo figure that lifts its play
        button, the hero's subtitle, the ember rule under the closing "forever", and the plate's foot. */
-    --role-stage-shadow: 0 2px 0 rgba(201, 160, 92, 0.06), 0 0 2.5rem 0.4rem rgba(0, 0, 0, 0.6), 0 2rem 4.5rem -0.8rem rgba(0, 0, 0, 0.9);
+    --role-stage-shadow: var(--ui-edge), var(--ui-drop-lg);
     --role-play-veil: rgba(10, 7, 5, 0.06);
     --role-play-veil-on: rgba(10, 7, 5, 0.42);
     --role-play-content-on: #fff6e6;
@@ -232,6 +249,10 @@
         min-height: 100vh;
         overflow-x: hidden;
         text-rendering: optimizeLegibility;
+        /* The app's window ground: the canvas, with the one light falling from the top left. */
+        background-image: var(--ui-room-light);
+        background-repeat: no-repeat;
+        background-attachment: fixed;
     }
 /* GREYSCALE AA BELONGS ONLY WHERE THE HALATION IS, which is the rule the app keeps in
        _editor/ui/src/styles/base.css and the site did not. Light type on a dark ground blooms and reads heavier than
@@ -251,15 +272,17 @@
         border-color: var(--color-line);
     }
 
-/* EVERY HEADING TAKES THE BRAND FACE, and the big ones opt up into the display face with `.display`. */
+/* EVERY HEADING IS THE APP'S ONE FACE, crisp and a hair tight, as the editor prints its chrome headings; the big ones
+   opt up to the display steps with `.display`. The brand face is the wordmark's alone. */
     h1,
     h2,
     h3,
     h4,
     h5,
     h6 {
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-weight: var(--font-weight-semibold);
+        letter-spacing: -0.005em;
     }
 
 /* Where the lines break. */
@@ -289,131 +312,74 @@
 }
 
 @layer components {
-    /* DISPLAY TYPE CARVED STONE, NOT POLISHED METAL — and the difference is texture, not colour. */
+    /* DISPLAY TYPE is the app's face at a size, set tight: one family from the headline to the smallest label, so the
+       site reads as the product's own pages. Weight follows the scheme (the dark one writes a step lighter). */
     .display {
         font-family: var(--font-display);
-        /* Lora's regular weight keeps the same letterforms in both skins. */
-        font-weight: 400;
-        font-synthesis: none;
+        font-weight: var(--font-weight-semibold);
         color: var(--role-display-ink);
-        letter-spacing: normal;
-        line-height: 1.24;
+        letter-spacing: -0.022em;
+        line-height: 1.15;
     }
-
 
     /* Each headline beat owns its stop span. */
     .stop {
         color: var(--color-primary-500);
-        margin-left: 0.06em;
+        margin-left: 0.04em;
         font-family: var(--font-display);
-        filter: var(--house-ember-stop-glow);
     }
 
     /* LABELS */
-    /* The band opener: spaced gold capitals trailing a hairline that fades out to the right. It marks. */
+    /* The band opener: a short label in the accent's ink, sentence case, as the app names a section. It marks. */
     .eyebrow {
         display: inline-flex;
         align-items: center;
-        gap: 0.6rem;
-        font-size: var(--text-2xs);
-        line-height: var(--text-2xs--line-height);
+        gap: 0.5rem;
+        font-size: 0.8125rem;
+        line-height: 1.25rem;
         font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        color: var(--color-gold);
+        letter-spacing: 0;
+        color: var(--color-gold-bright);
     }
-    .eyebrow::after {
-        content: "";
-        width: 3.5rem;
-        height: 1px;
-        background: linear-gradient(90deg, var(--color-line-bright), transparent);
-    }
-    /* Inside a card or a rail the trailing rule has nowhere to run and reads as a broken border. */
+    /* Kept as a name so a label inside a card can still say it has no trailing rule: there is none any more. */
     .eyebrow-bare::after {
         display: none;
     }
 
-    /* BUTTONS CARTOUCHES WITH THE CORNERS CUT OUT OF THEM. */
+    /* BUTTONS: THE APP'S TIERS (_editor/ui/src/components/primitives/button.ts). `.btn` is the boring tier, the neutral
+       plate every alternative action wears; `.btn-primary` is the loud one, the page's one conversion. Same radius,
+       same height steps, same plates as the editor's buttons in each look. */
     .btn {
-        /* Clipping keeps the diagonal outside the outer rule. */
-        --cut: 7.3px;
-
         position: relative;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.55rem;
-        padding: 0.85rem 1.6rem;
+        gap: 0.5rem;
+        min-height: 2.75rem;
+        padding: 0.55rem 1.15rem;
 
         font-family: var(--font-sans);
         font-size: 0.9375rem;
         font-weight: var(--font-weight-medium);
-        letter-spacing: 0.015em;
         line-height: 1.35;
         color: var(--color-content);
         text-decoration: none;
         white-space: nowrap;
 
-        background-color: var(--role-btn-face);
-        border: 1px solid transparent;
-        border-image-source: var(--house-cartouche);
-        border-image-slice: 13;
-        border-image-width: 13px;
-        border-image-repeat: stretch;
-        clip-path: polygon(
-            var(--cut) 0,
-            calc(100% - var(--cut)) 0,
-            100% var(--cut),
-            100% calc(100% - var(--cut)),
-            calc(100% - var(--cut)) 100%,
-            var(--cut) 100%,
-            0 calc(100% - var(--cut)),
-            0 var(--cut)
-        );
-        /* Colour is the only paint property that transitions here, and it interpolates cleanly. */
-        transition: color 0.22s ease;
-/* Overlay layers require a stacking context for negative z-index. */
-        z-index: 0;
-    }
-
-/* The lit frame, stacked and faded in. */
-    .btn::before {
-        content: "";
-        position: absolute;
-        inset: -1px;
-        border: 1px solid transparent;
-        border-image-source: var(--house-cartouche-lit);
-        border-image-slice: 13;
-        border-image-width: 13px;
-        border-image-repeat: stretch;
-        clip-path: inherit;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.22s ease;
-        z-index: -1;
-    }
-    .btn:hover::before,
-    .btn:focus-visible::before {
-        opacity: 1;
-    }
-
-    /* The wash, on its own layer for the same reason, and under the label. */
-    .btn::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: var(--role-btn-wash);
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.22s ease;
-        z-index: -1;
-    }
-    .btn:hover::after,
-    .btn:focus-visible::after {
-        opacity: 1;
+        border: 1px solid color-mix(in srgb, var(--color-content) 16%, transparent);
+        border-radius: var(--radius-md);
+        background-color: color-mix(in srgb, var(--color-content) 8%, transparent);
+        transition:
+            background-color var(--motion-quick) var(--ease-smooth),
+            border-color var(--motion-quick) var(--ease-smooth),
+            box-shadow var(--motion-quick) var(--ease-smooth);
     }
     .btn:hover {
-        color: var(--role-btn-hover-content);
+        border-color: color-mix(in srgb, var(--color-content) 26%, transparent);
+        background-color: color-mix(in srgb, var(--color-content) 14%, transparent);
+    }
+    .btn:active {
+        background-color: color-mix(in srgb, var(--color-content) 18%, transparent);
     }
 
 /* An icon inside a control is a FLEX ITEM, not a letter: `block` so it stops sitting on the text baseline with a descender's worth of space under it. */
@@ -428,168 +394,181 @@
         opacity: 0.85;
     }
 
-    /* Gold actions keep their engraving inside the cut corners. */
+    /* THE LOUD TIER is the house's cast bronze (house.css), as the app casts its gilded loud button: the metal's body,
+       bevel and grain, and a sheen that crosses it under the pointer. Sanctum adds its cut corners below. */
     .btn-primary {
+        isolation: isolate;
+        overflow: hidden;
         color: var(--house-bronze-ink);
         font-weight: var(--font-weight-semibold);
+        letter-spacing: 0.01em;
         text-shadow: var(--house-bronze-ink-lip);
         background-color: var(--house-bronze-fill);
         background-image: var(--house-bronze-sweep), var(--house-bronze-grain), var(--house-bronze-body);
         background-size: 100% 100%;
         background-repeat: no-repeat;
-        border-image-source: var(--house-cartouche-bronze);
-        box-shadow: var(--house-bronze-bevel);
-        transition: box-shadow 0.2s ease;
+        border-color: rgb(122 78 24 / 0.55);
+        box-shadow: var(--house-bronze-bevel), 0 1px 2px rgb(60 32 6 / 0.28);
     }
-    .btn-primary::before {
-        border-image-source: var(--house-cartouche-bronze-lit);
-    }
-    /* The reflection moves only while the control is being targeted. */
     .btn-primary::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
         background: var(--house-bronze-sheen);
         background-size: 220% 100%;
         background-position: 100% 0;
-        transition: background-position 0.65s ease, opacity 0.2s ease;
+        transition:
+            background-position 0.65s ease,
+            opacity 0.2s ease;
     }
     .btn-primary:hover,
     .btn-primary:focus-visible {
         color: var(--house-bronze-ink);
-        box-shadow: var(--house-bronze-bevel-lit);
+        background-color: var(--house-bronze-fill);
+        border-color: rgb(122 78 24 / 0.7);
+        box-shadow:
+            var(--house-bronze-bevel-lit),
+            0 0 0 3px rgb(206 156 80 / 0.16),
+            0 6px 18px -6px rgb(206 156 80 / 0.6);
     }
     .btn-primary:hover::after,
     .btn-primary:focus-visible::after {
         background-position: 0% 0;
     }
-    /* Clipping cannot hide keyboard focus. */
+    /* Inside the metal, where no outer ring can be clipped. */
     .btn-primary:focus-visible {
         outline: 2px solid var(--house-bronze-ink);
         outline-offset: -4px;
     }
     .btn-primary:active {
+        background-color: var(--house-bronze-fill);
         box-shadow: var(--house-bronze-bevel-pressed);
     }
     .btn-primary:active::after {
         opacity: 0;
     }
+    /* In Sanctum the loud button keeps the cartouche's cut corners: the one ornament the app leaves, for the one action
+       that moves things (sanctum.css, `.ui-button-loud`). */
+    @media (prefers-color-scheme: dark) {
+        .btn-primary {
+            --cut: 5.6px;
+            border-radius: 0;
+            border-color: transparent;
+            border-image-source: var(--house-cartouche-bronze);
+            border-image-slice: 13;
+            border-image-width: 10px;
+            border-image-repeat: stretch;
+            box-shadow: var(--house-bronze-bevel);
+            clip-path: polygon(
+                var(--cut) 0,
+                calc(100% - var(--cut)) 0,
+                100% var(--cut),
+                100% calc(100% - var(--cut)),
+                calc(100% - var(--cut)) 100%,
+                var(--cut) 100%,
+                0 calc(100% - var(--cut)),
+                0 var(--cut)
+            );
+        }
+        .btn-primary:hover,
+        .btn-primary:focus-visible {
+            border-color: transparent;
+            border-image-source: var(--house-cartouche-bronze-lit);
+            box-shadow: var(--house-bronze-bevel-lit);
+        }
+        .btn-primary:active {
+            box-shadow: var(--house-bronze-bevel-pressed);
+        }
+        .btn-sm.btn-primary {
+            --cut: 4.5px;
+            border-image-width: 8px;
+        }
+        /* THE BORING TIER IS BASALT in Sanctum: a smooth dark plate lit along its top, the limestone's darker sibling. */
+        .btn:not(.btn-primary) {
+            border-color: rgb(6 4 2 / 0.55);
+            background-color: #37312a;
+            background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
+            box-shadow:
+                inset 0 1px 0 rgb(255 246 228 / 0.08),
+                var(--ui-drop-sm);
+        }
+        .btn:not(.btn-primary):hover {
+            border-color: rgb(6 4 2 / 0.55);
+            background-color: #423b33;
+            box-shadow:
+                inset 0 1px 0 rgb(255 246 228 / 0.12),
+                var(--ui-drop-sm);
+        }
+        .btn:not(.btn-primary):active {
+            background-color: #2c2721;
+            box-shadow:
+                inset 0 1px 2px rgb(6 4 2 / 0.45),
+                0 1px 0 rgb(255 250 238 / 0.03);
+        }
+    }
 
-    /* The plain cartouche is already the secondary, so this only names it — every call site that says. */
+    /* The boring tier, named for the call sites that say so. */
     .btn-secondary {
         color: var(--color-content);
     }
 
-/* The compact cartouche, for the bar and for secondary rows. */
+/* The compact button, for the bar and for secondary rows. */
     .btn-sm {
-        --cut: 5.4px;
-        padding: 0.55rem 1.05rem;
+        min-height: 2.125rem;
+        padding: 0.35rem 0.85rem;
         font-size: 0.875rem;
-        border-image-slice: 15;
-        border-image-width: 11px;
-    }
-    .btn-sm::before {
-        border-image-slice: 15;
-        border-image-width: 11px;
     }
 
-    /* FRAMES, CARDS AND WINDOWS */
-
-/* Frames use double rules, turned corners, and optional lotus finials. */
-    .frame {
-        position: relative;
-        border: 1px solid var(--color-line-strong);
-        background: var(--role-frame-fill);
-    }
-    .frame::before {
-        content: "";
-        position: absolute;
-        inset: 4px;
-        border: 1px solid var(--color-line);
-        pointer-events: none;
-    }
-
-    .corner {
-        position: absolute;
-        width: var(--corner-size);
-        height: var(--corner-size);
-        color: var(--color-gold);
-        opacity: 0.95;
-        pointer-events: none;
-    }
-    .corner svg {
-        display: block;
-        width: 100%;
-        height: 100%;
-    }
-    .corner-tl {
-        top: -1px;
-        left: -1px;
-    }
-    .corner-tr {
-        top: -1px;
-        right: -1px;
-        transform: scaleX(-1);
-    }
-    .corner-bl {
-        bottom: -1px;
-        left: -1px;
-        transform: scaleY(-1);
-    }
-    .corner-br {
-        right: -1px;
-        bottom: -1px;
-        transform: scale(-1);
-    }
-
-/* The finial. */
-    .finial {
-        position: absolute;
-        top: 0;
-        left: 50%;
-        display: grid;
-        place-items: center;
-        transform: translate(-50%, -55%);
-        filter: var(--house-finial-glow);
-        pointer-events: none;
-    }
-
-/* THE CARD: the frame at content scale — a single rule and a warm translucent panel. */
+    /* SURFACES: THE APP'S CARD (_editor/ui/src/styles/primeng.css, `.ui-card`). A raised plate lit by the room's one
+       light, set off by a hairline of light and a soft drop rather than a drawn rule. `.frame` holds one exhibit, `.card`
+       one of several; they differ only in how round they are. */
+    .frame,
     .card {
         position: relative;
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
-        transition:
-            border-color 0.25s ease,
-            transform 0.25s ease;
+        border-radius: var(--radius-xl);
+        background-color: var(--color-card);
+        background-image: var(--ui-room-light);
+        background-attachment: fixed;
+        box-shadow: var(--ui-card-shadow);
     }
-    .card:hover {
-        border-color: var(--color-line-strong);
+    .card {
+        border-radius: var(--ui-radius);
+        transition: box-shadow var(--motion-quick) var(--ease-smooth);
     }
+    /* A card that is one press answers the pointer the app's way: its lip and drop a step up, no lift, no rim. */
     a.card:hover {
-        transform: translateY(-2px);
+        box-shadow: var(--ui-card-shadow-lit);
     }
 
-/* THE WINDOW: ONE FRAME, AND EVERY SCREENSHOT ON THE SITE IS IN IT. */
+/* Turned corners and finials were the carved frame's; the app's plates wear none. Kept as names so a page still
+   carrying one draws nothing. */
+    .corner,
+    .finial {
+        display: none;
+    }
+
+/* THE WINDOW: every screenshot on the site, in the app's own window shape: rounded, lit, and dropped deep. */
     .window {
         position: relative;
+        overflow: hidden;
+        border-radius: var(--radius-xl);
         background: var(--role-window-fill);
-        border: 1px solid var(--color-line-strong);
-        box-shadow: var(--role-window-shadow);
-        transition:
-            border-color 0.25s ease,
-            transform 0.25s ease;
+        box-shadow: var(--ui-edge), var(--ui-drop-lg);
+        transition: box-shadow var(--motion-quick) var(--ease-smooth);
     }
     a.window:hover {
-        border-color: var(--color-line-bright);
-        transform: translateY(-2px);
+        box-shadow: var(--ui-lip-bright), var(--ui-edge), var(--ui-drop-lg);
     }
-/* THE RAIL IS A LEDGE, AND IT IS EMPTY. */
+/* The window's title strip, where the route the shot was taken on is set. */
     .window-rail {
         display: flex;
         align-items: center;
         justify-content: flex-end;
-        height: var(--corner-size);
-        /* The ledge's own width, minus what the two turned corners reach into it from either end. */
-        padding: 0 calc(var(--corner-size) + 0.4rem);
-        border-bottom: 1px solid var(--color-line);
+        min-height: 1.75rem;
+        padding: 0 1rem;
+        border-bottom: 1px solid var(--ui-edge-line);
         background: var(--role-rail-fill);
     }
 /* Where the shot was taken. */
@@ -615,9 +594,7 @@
         flex: none;
         color: var(--color-primary-500);
     }
-    .lotus svg,
-    .lozenge svg,
-    .divider svg {
+    .lotus svg {
         display: block;
         width: 100%;
         height: 100%;
@@ -634,16 +611,26 @@
         width: 2.2rem;
         height: 2.2rem;
     }
-    /* The lozenge: the site's full stop. A bullet in a list, the knot in a divider, the stud at an elbow. */
-    .lozenge {
-        display: inline-block;
-        flex: none;
-        width: 0.55rem;
-        height: 0.55rem;
-        color: var(--color-primary-500);
+    /* A list's marks, the app's: a check for a thing that holds, a quiet dot for a plain item (Bullet.astro). */
+    .mark-check {
+        display: block;
+        width: 0.875rem;
+        height: 0.875rem;
+        color: var(--color-success);
     }
+    .mark-dot {
+        display: block;
+        width: 0.3125rem;
+        height: 0.3125rem;
+        border-radius: 999px;
+        background: currentColor;
+        color: var(--color-subtle);
+        opacity: 0.8;
+    }
+    /* A plain item set back a step further, beside a list it is compared with. */
     .lozenge-quiet {
         color: var(--color-subtle);
+        opacity: 0.6;
     }
 
     /* Mark boxes stay one line tall so wrapped text cannot misalign them. */
@@ -682,26 +669,14 @@
         transform: translateY(-0.065em);
     }
 
-    /* The horizontal breath between a block of copy and the thing it leads to. */
-    .divider {
-        display: block;
-        width: 100%;
-        max-width: 15rem;
-        height: 1rem;
-        color: var(--color-gold);
-        opacity: 0.85;
-    }
-
     /* SURFACES */
-/* THE WALL — what a band without a photograph behind it sits on. */
+/* THE WALL — what a band without a photograph behind it sits on: the app's room light, one warm source from the top
+   left, rather than a drawn grid. The app's window ground has no lines on it. */
     .wall {
         position: absolute;
         inset: 0;
         pointer-events: none;
-        background-image:
-            linear-gradient(var(--role-wall-grid) 1px, transparent 1px), linear-gradient(90deg, var(--role-wall-grid) 1px, transparent 1px);
-        background-size: 84px 84px;
-        mask-image: radial-gradient(ellipse 85% 62% at 50% 0%, rgba(0, 0, 0, 0.85), transparent 72%);
+        background: radial-gradient(70% 60% at 15% 0%, var(--role-wall-light), transparent 70%);
     }
 
 /* THE FIRST THING UNDER A FIXED BAR has to clear it, and the bar's height is a function of the window — so the clearance has to be too. */
@@ -727,58 +702,41 @@
         overflow: clip;
     }
 
-    /* The hairline between bands: gold, and fading out at both ends rather than running wall to wall. */
+    /* Bands are parted by space, as the app parts its sections: no drawn rule between them. */
     .band + .band {
-        border-top: 1px solid transparent;
-        border-image: linear-gradient(90deg, transparent, var(--color-line-strong) 22%, var(--color-line-strong) 78%, transparent) 1;
+        border-top: 0;
     }
 
-/* THE SAME RULE, ON A SECTION THAT NAMES ITS OWN EDGE. */
+/* A section that names its own edge takes the app's quiet rule, the full width of its shell. */
     .band-rule {
-        border-color: transparent;
-        border-image: linear-gradient(90deg, transparent, var(--color-line-strong) 22%, var(--color-line-strong) 78%, transparent) 1;
+        border-color: var(--color-line);
     }
 
-    /* The plinth is a full-bleed strip for measured figures. */
+    /* The plinth is a full-bleed strip for measured figures: a step of tone, no rules. */
     .plinth {
         position: relative;
-        background: linear-gradient(180deg, transparent 0%, var(--role-plinth-fill) 42%, var(--role-plinth-fill) 58%, transparent 100%);
-    }
-    .plinth::before,
-    .plinth::after {
-        content: "";
-        position: absolute;
-        right: 0;
-        left: 0;
-        height: 1px;
-        background: linear-gradient(90deg, transparent, var(--color-line-strong) 22%, var(--color-line-strong) 78%, transparent);
-        pointer-events: none;
-    }
-    .plinth::before {
-        top: 0;
-    }
-    .plinth::after {
-        bottom: 0;
+        background: var(--role-plinth-fill);
     }
 
-    /* A translucent tint chip: a squared cartouche rather than a pill, because a pill is the one shape. */
+    /* A chip: the app's pill, a tint with the accent's ink on it. */
     .chip {
         display: inline-flex;
         align-items: center;
         gap: 0.375rem;
-        border: 1px solid var(--color-line);
-        padding: 0.25rem 0.625rem;
-        font-size: var(--text-2xs);
+        border-radius: 999px;
+        padding: 0.25rem 0.7rem;
+        font-size: 0.75rem;
         line-height: 1;
         min-height: 1.6rem;
-        font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.04em;
-        color: var(--color-gold);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-gold-bright);
+        background: var(--role-chip-fill);
     }
 
     /* Terminal/code window. */
     .code-window {
-        border: 1px solid var(--color-line);
+        border: 1px solid var(--ui-edge-line);
+        border-radius: var(--radius-lg);
         background: var(--role-code-fill);
         font-family: var(--font-mono);
         font-size: 0.8125rem;
@@ -861,7 +819,7 @@
         margin-bottom: 1rem;
         border-top: 1px solid var(--color-line);
         padding-top: 1.75rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 1.5rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-content);
@@ -874,7 +832,7 @@
     .docs-body h3 {
         margin-top: 2rem;
         margin-bottom: 0.75rem;
-        font-family: var(--font-mark);
+        font-family: var(--font-sans);
         font-size: 1.125rem;
         font-weight: var(--font-weight-semibold);
         color: var(--color-content);
@@ -902,6 +860,7 @@
     .docs-body .docs-anchor[data-copied]::after {
         content: "Link copied";
         margin-left: 0.5rem;
+        border-radius: var(--radius-xs);
         background: var(--color-overlay);
         padding: 0.15rem 0.4rem;
         font-size: 0.7rem;
@@ -966,6 +925,7 @@
     }
     /* Inline code : never code inside a .code-window (Shiki) block */
     .docs-body :not(pre) > code {
+        border-radius: var(--radius-xs);
         background: var(--color-overlay);
         padding: 0.1rem 0.375rem;
         font-family: var(--font-mono);
@@ -1025,7 +985,8 @@
         max-width: 100%;
         margin: 1.25rem 0;
         overflow-x: auto;
-        border: 1px solid var(--color-line);
+        border: 1px solid var(--ui-edge-line);
+        border-radius: var(--radius-lg);
         background: var(--role-code-fill);
         padding: 0.75rem 1rem;
         font-family: var(--font-mono);
@@ -1047,21 +1008,18 @@
     .faq-item summary::marker {
         content: "";
     }
-    .faq-mark {
-        flex: none;
-        width: 0.6rem;
-        height: 0.6rem;
-        color: var(--color-gold);
-        transition: transform 0.25s ease;
-    }
-    .faq-mark svg {
+    /* The disclosure's mark is the app's: a chevron that turns down as the row opens (DisclosureRow). */
+    .faq-chevron {
         display: block;
-        width: 100%;
-        height: 100%;
+        width: 0.45rem;
+        height: 0.45rem;
+        border-right: 1.75px solid var(--color-subtle);
+        border-bottom: 1.75px solid var(--color-subtle);
+        transform: translateX(-2px) rotate(-45deg);
+        transition: transform var(--motion-base) var(--ease-smooth);
     }
-    .faq-item[open] .faq-mark {
-        transform: rotate(90deg) scale(1.15);
-        color: var(--color-primary-500);
+    .faq-item[open] .faq-chevron {
+        transform: translateY(-2px) rotate(45deg);
     }
 
 /* Opt component blocks (cards, diagrams, steppers) out of prose spacing/typography : including the section rule and anchor a prose h2 now carries. */
@@ -1081,6 +1039,7 @@
     /* Keyboard keys named in prose ("press /"). */
     .docs-body kbd {
         border: 1px solid var(--color-line-strong);
+        border-radius: var(--radius-xs);
         background: var(--color-overlay);
         padding: 0.05rem 0.35rem;
         font-family: var(--font-mono);

@@ -4,7 +4,6 @@
    from the bench's receipts at build (lib/benchmarks/receipts.ts); /benchmarks/ holds the method and the receipts. */
 import { measuredBand } from "@intentic/site-content/benchmarks";
 import { benchmarkFigures } from "../../lib/benchmarks/receipts";
-import Corners from "../Corners.astro";
 import FieldChart from "../benchmarks/FieldChart.astro";
 import Band from "../kit/Band.astro";
 import SectionHead from "../kit/SectionHead.astro";
@@ -25,7 +24,6 @@ const copy = measuredBand(benchmarkFigures);
             </p>
         </div>
         <div class="frame measured-exhibit">
-            <Corners />
             <FieldChart standing={benchmarkFigures.hello.field} unit="tokens" title={copy.chartTitle} note={copy.chartNote} caption={copy.caption} source={copy.source} />
         </div>
     </div>

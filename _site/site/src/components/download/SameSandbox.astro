@@ -28,7 +28,7 @@ const appHost = new URL(APP_URL).host;
                 <div class="node">
                     <span class="node-glyph" set:html={glyphSvg(door.glyph, "h-5 w-5")} />
                     <div class="min-w-0">
-                        <p class="font-mark text-base leading-snug text-content">{door.title}</p>
+                        <p class="font-sans text-base leading-snug text-content">{door.title}</p>
                         <p class="text-xs text-subtle">{door.sub}</p>
                     </div>
                 </div>
@@ -45,7 +45,7 @@ const appHost = new URL(APP_URL).host;
     <div class="node node-lit">
         <span class="node-glyph" set:html={glyphSvg("sandbox", "h-6 w-6")} />
         <div class="min-w-0">
-            <p class="font-mark text-lg leading-snug text-content">The same sandbox</p>
+            <p class="font-sans text-lg leading-snug text-content">The same sandbox</p>
             <p class="text-xs text-muted">Same script, same Docker containers, same private connection</p>
         </div>
     </div>
@@ -55,7 +55,7 @@ const appHost = new URL(APP_URL).host;
     <div class="node">
         <span class="node-glyph" set:html={glyphSvg("browsers", "h-5 w-5")} />
         <div class="min-w-0">
-            <p class="font-mark text-base leading-snug text-content">Any device</p>
+            <p class="font-sans text-base leading-snug text-content">Any device</p>
             <p class="text-xs text-subtle">Sign in at {appHost}</p>
         </div>
     </div>
@@ -110,8 +110,9 @@ const appHost = new URL(APP_URL).host;
         align-items: center;
         gap: 0.9rem;
         padding: 0.9rem 1rem;
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
     }
     .node-glyph {
         display: grid;
@@ -120,22 +121,20 @@ const appHost = new URL(APP_URL).host;
         height: 2.5rem;
         flex: none;
         color: var(--color-gold);
-        border: 1px solid var(--color-line);
-        background: var(--role-frame-fill);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     .node-glyph :global(svg) {
         display: block;
     }
     .node-lit {
         padding: 1.25rem 1.2rem;
-        border-color: var(--role-ember-line-strong);
-        background: var(--wash-ember);
-        box-shadow: var(--role-ember-glow);
+        box-shadow: 0 0 0 1.5px var(--role-picked-ring), var(--ui-card-shadow);
     }
     .node-lit .node-glyph {
         width: 3rem;
         height: 3rem;
         color: var(--color-primary-400);
-        border-color: var(--role-ember-line);
     }
 </style>

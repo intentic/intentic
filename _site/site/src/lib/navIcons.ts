@@ -9,7 +9,7 @@
 // drawing, so a row here and its tile in the product look like the same thing. The menu draws them at almost twice
 // the rail's size, so each one is built in up to four layers rather than the rail's one line:
 //   plane  the body, filled at a low alpha (`--role-glyph-plane`)
-//   line   the gilt stroke (`url(#nav-gilt)`, defined once in Nav.astro)
+//   line   the glyph's stroke, drawn in currentColor on a tile's plate (NavNiche.astro, kit Glyph)
 //   spark  a stroke in the ember, for the one part that IS the meaning (the approval's tick)
 //   jewel  a small ember solid, the lit mark. Ember stays a small mark, never a fill (house.css).
 

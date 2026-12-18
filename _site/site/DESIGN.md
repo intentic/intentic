@@ -1,15 +1,15 @@
 # The intentic.dev design system
 
-The homepage introduces Intentic with a temple photograph, a lotus, Lora headings and a working demo. A visitor following an automation or tracing access should recognise the same people, tools, actions and states in the editor.
+The site is drawn in the editor's own design language: its palette, type, radii, surfaces, buttons and icons. The homepage adds a temple photograph behind its first screen, the lotus beside the wordmark and a working demo. A visitor following an automation or tracing access should recognise the same people, tools, actions and states in the editor.
 
 ## Principles
 
 1. **Answer one question at a time.** Use a real screen for what a visitor will see, a diagram for a relationship that spans screens, and a table or chart for a comparison.
-2. **Use the editor as the reference for product UI.** Follow the [UI kit](../../_editor/ui/README.md), [Light roles](../../_editor/ui/src/styles/semantic-colors.css) and [Sanctum](../../_editor/web/src/skins/sanctum.css) for hierarchy, symbols and state. Allow more space for reading on the site.
-3. **Reserve ornament for the entrance and featured exhibits.** Group related details with space, type and small changes in tone. A frame belongs around a whole example. Give each item inside it a name. Add a border only where the boundary matters.
+2. **The editor is the source of truth.** Follow the [UI kit](../../_editor/ui/README.md), [Light roles](../../_editor/ui/src/styles/semantic-colors.css) and [Sanctum](../../_editor/web/src/skins/sanctum.css) for palette, surfaces, hierarchy, symbols and state. Allow more space for reading on the site, never a second look. Sanctum dropped its carved look (gold rules round panels, engraved headings, tracked gold capitals) on 2026-12-03, and the site follows it.
+3. **Elevation is light, not lines.** Group related details with space, type and small changes in tone. A card is a plate lit along its top with a soft drop, never a gold-ruled box. Add a border only where the boundary matters. No cut corners, cartouches, finials or turned corners: the bronze download button is the one ornament left, as it is in the app.
 4. **Show the answer at rest.** Keep prices, prerequisites, branches and outcomes visible. A Tip can hold supporting detail. Motion can trace a path a visitor can already follow without it.
 
-The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and real examples. Some still use the older square frames and gilt icons. The [migration plan](../../docs/marketing/site-design-plan.md) lists the differences to resolve.
+The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and real examples. The [migration plan](../../docs/marketing/site-design-plan.md) records how the site moved onto the editor's design.
 
 ## Words
 
@@ -40,25 +40,27 @@ Start with a plain canvas for reading, diagrams and product controls. A differen
 | Ground | What it is | Where it goes |
 | --- | --- | --- |
 | Plate | The temple photograph under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's closing band. Nowhere else. |
-| Wall | An 84px gold hairline grid fading from the top (`.wall`). | A marketing section with little text. |
+| Wall | The room's light: one warm pool from the top left (`.wall`), as the app's window ground has. | A marketing section with little text. |
 | Lamp | A warm pool of light behind the exhibit (`--role-lamp`). | One featured figure or live shot, away from the plate. |
-| Plinth | A lit strip with hairlines above and below (`.plinth`). | A row of stats, or one measured figure. |
+| Plinth | A strip one step of tone off the canvas, no rules (`.plinth`). | A row of stats, or one measured figure. |
 | Plain | The canvas. | Docs, tables, FAQ, legal pages and detailed diagrams. |
 
 Use `Band` for spacing and the separator between sections. A plinth has its own rules and shorter `--plinth-pad`. Keep adjacent sections quiet around a lamp.
 
 ## Materials and depth
 
-The editor separates surfaces with light and tone. Keep columns flush, use a small change of fill for a group, and reserve elevation for a selected item or a floating control. Preserve the app's shapes when showing a control. Use one focus mark and make it visible in both themes.
+The site uses the app's elevation tokens, answered per scheme (Sanctum's values in `global.css`, the light scheme's in `desk.css`): `--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop`/`--ui-drop-lg`, `--ui-card-shadow` and `--ui-card-shadow-lit`, `--ui-plate`/`--ui-plate-shadow`, `--ui-hover-wash`, `--ui-room-light`, `--ui-well` and the overlay's `--ui-overlay-fill`/`-line`/`-shadow`. Radii are the app's scale (`--radius-xs` to `--radius-2xl`, `--ui-radius` for a card). Keep columns flush and reserve a deeper drop for a selected item or a floating control. Use one focus mark and make it visible in both themes.
 
-| Site treatment | Existing recipe | Where it belongs |
+| Site treatment | Recipe | Where it belongs |
 | --- | --- | --- |
-| Stone | `--wash-panel` and `--color-line` | Marketing tiles. Product rows can share a surface. |
-| Frame | `.frame` or `Window` | One exhibit, such as a product capture. Keep turned corners and the finial off repeated items. |
-| Lacquer | `--role-nav-lacquer` and a shadow | Floating navigation and Tips. |
-| Well | `--role-code-fill` | A command or editable field. |
+| Card | `.card`, or the card fill with `--ui-card-shadow` and `--ui-radius` | A tile, a panel, one of several. A pressable one takes `--ui-card-shadow-lit` under the pointer, never a lift. |
+| Frame | `.frame` (the card at `--radius-xl`) or `Window` | One exhibit, such as a product capture. |
+| Plate | `--ui-plate` with `--ui-plate-shadow` | A glyph's tile, a small control inside a card, the picked row. |
+| Overlay | `--ui-overlay-fill`, its hairline and `--ui-overlay-shadow` | The nav menus, the download picker and Tips. |
+| Well | `--role-code-fill` or `--ui-well` | A command or editable field. |
+| Picked | `--role-picked-ring` round the card | The reader's own system, the step they are on. |
 
-Use [house.css](../../_shared/entry-css/house.css) for the bronze and ember materials shared with the entry screens. [global.css](src/styles/global.css) defines the site palette and base styles, [system.css](src/styles/system.css) the kit's roles, and [desk.css](src/styles/desk.css) the light overrides. Keep the app's reset, layout and theme selectors in the app.
+Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the entry screens and the app's loud button. [global.css](src/styles/global.css) defines the palette and base styles, [system.css](src/styles/system.css) the kit's roles, and [desk.css](src/styles/desk.css) the light overrides. Keep the app's reset, layout and theme selectors in the app.
 
 ## Actions
 
@@ -66,27 +68,29 @@ Match the editor's [button tiers](../../_editor/ui/src/components/primitives/but
 
 | Editor tier | Site use |
 | --- | --- |
-| Loud | The main conversion, such as downloading Intentic. This is where the cast bronze `btn-primary` belongs. |
+| Loud | The main conversion, such as downloading Intentic: the cast bronze `btn-primary`, cut-corner in the dark scheme (Sanctum's loud button) and rounded in the light one (the app's gilded button). |
 | Accent | Complete a task, confirm a choice or resolve a blocker. |
-| Boring | Run an optional tool or take an alternative path. Use the secondary treatment. |
+| Boring | Run an optional tool or take an alternative path: `.btn`, Sanctum's basalt plate in the dark and the neutral wash in the light. |
 | Quiet | Go back, dismiss, show details or navigate with a text link. |
 
 Keep destinations as links. Use buttons for changes on the page. A linked tile with a Tip needs separate, reachable targets for the link and its info button.
 
 ## Type
 
+One face, the app's: Public Sans for everything from the hero to the smallest label, JetBrains Mono for literals. Baloo 2 (`--font-mark`) sets the wordmark and nothing else, as `AppBrand` does in the app.
+
 | Step | Face | Token | What it sets |
 | --- | --- | --- | --- |
-| display-1 | Lora, 500 on the focused hero | `--text-display-1` | The hero headline. Home pages only. |
-| display-2 | Lora 400 | `--text-display-2` | A band's heading, an inner page's h1. |
-| display-3 | Lora 400 | `--text-display-3` | An exhibit's title, a stat's value, a price. |
-| title | Baloo 2, the brand face (h3–h6) | `--text-title` | A marketing tile's title. |
+| display-1 | Public Sans semibold, tracked -0.03em | `--text-display-1` | The hero headline. Home pages only. |
+| display-2 | Public Sans semibold, tracked -0.022em | `--text-display-2` | A band's heading, an inner page's h1. |
+| display-3 | Public Sans semibold | `--text-display-3` | An exhibit's title, a stat's value, a price. |
+| title | Public Sans semibold (h3–h6) | `--text-title` | A tile's title. |
 | lede | Public Sans, muted | `--text-lede` | The sentence under a heading. |
 | note | Public Sans | `--text-note` | A tile's line, a Tip's body, a caption. |
-| eyebrow | Public Sans capitals, tracked .22em, gold | `--text-2xs` | An optional marketing section label. |
+| eyebrow | Public Sans semibold, sentence case, the accent's ink | `.eyebrow` | An optional section label, as the app names a section. |
 | mono | JetBrains Mono | `text-2xs` to `text-sm` | Commands, paths, routes and literal values. |
 
-Use `--role-display-ink` for display headings. `SectionHead` owns the measure (24ch for headings and `--container-copy` for a lede) and vertical spacing. Keep the ember full stop to the hero and close. Body text, product labels, and diagram steps use Public Sans in sentence case. Reserve JetBrains Mono for commands, identifiers and values that benefit from alignment. Read weights from the theme.
+Use `--role-display-ink` for display headings. `SectionHead` owns the measure (24ch for headings and `--container-copy` for a lede) and vertical spacing. Keep the ember full stop to the hero and close. Labels are sentence case: no tracked capitals anywhere a reader reads words. Read weights from the theme: the dark scheme writes a step lighter, as the app does.
 
 ## Colour
 
@@ -100,14 +104,14 @@ Use `--role-display-ink` for display headings. `SectionHead` owns the measure (2
 
 Use the editor's [icon set](../../_editor/ui/src/icons/iconSets.ts) and [SVG paths](../../_editor/ui/src/icons/glyph.ts) as the reference for product subjects. Automations is the clock with a returning arrow. Preserve the path, including any circles. Use line icons for diagrams and controls, sized to the text beside them. A repeated icon should help someone recognise the same thing elsewhere.
 
-The site's [registry](src/lib/navIcons.ts) currently supplies both `Glyph` renderings. Its line version uses `currentColor`. The decorated version adds a plane, gilt, spark and jewel for navigation or a featured marketing illustration. Avoid introducing a local icon table for a diagram. Keep provider marks from `PROVIDER_BRAND_PATHS` and system marks from `desktop-downloads.ts` and `download/glyphs.ts` (`BRAND`) intact. Every other download and setup glyph is the editor's, named in the same map as the diagrams' ([diagram-glyphs.ts](src/lib/diagram-glyphs.ts)). Chrome (search, a menu button, GitHub and its star, Discord, a link that leaves the site) is the editor's icon by its own name through `AppIcon.astro`; markup a component cannot hold takes a subject's glyph from `glyphSvg`. Use `Point` for a list marker and reserve the lotus for the brand.
+The site's [registry](src/lib/navIcons.ts) supplies both `Glyph` renderings, and both draw in `currentColor`. The line version sits beside words. The niche version sets the glyph on the app's tile plate (`--ui-plate`) in the accent's ink, for a tile, a menu row or a node; its row lights it with `--niche-lit` and `--niche-glow`. Avoid introducing a local icon table for a diagram. Keep provider marks from `PROVIDER_BRAND_PATHS` and system marks from `desktop-downloads.ts` and `download/glyphs.ts` (`BRAND`) intact. Every other download and setup glyph is the editor's, named in the same map as the diagrams' ([diagram-glyphs.ts](src/lib/diagram-glyphs.ts)). Chrome (search, a menu button, GitHub and its star, Discord, a link that leaves the site) is the editor's icon by its own name through `AppIcon.astro`; markup a component cannot hold takes a subject's glyph from `glyphSvg`. `Point` and `Bullet` mark a list the app's way: its check for a thing that holds, its quiet dot for a plain item, a number on a small plate for a step. The lotus is the brand's, beside the wordmark and at the close.
 
 ## Detail on demand
 
 A [Tip](src/components/kit/Tip.astro) answers a secondary question. Use a dotted term for a definition, an info button after the lede for a section, or the tile itself for a detail about that tile.
 
 - Keep to a three-word title, a body of up to 40 words, optional label/value rows and at most one link. Use tabular figures for values.
-- Use the lacquer surface, a gilt top edge and a lozenge pointing at the trigger. Limit the width to `--tip-width`. Let the Tip flip above its trigger near the bottom and leave 8px at the viewport edges.
+- Use the app's overlay: rounded, its edge a hairline of light, a small arrow pointing at the trigger. Limit the width to `--tip-width`. Let the Tip flip above its trigger near the bottom and leave 8px at the viewport edges.
 - Open on keyboard focus, tap or hover. The pointer waits `--tip-intent` (80ms) and has `--tip-grace` (150ms) to travel into the card. Keep these delays under reduced motion. A pointer-opened card closes when its trigger scrolls away. A focused card follows its trigger.
 - Close on Escape, a second tap, a tap outside or when another Tip opens. A button with `popovertarget` opens the card in the top layer and keeps tap and dismissal available without the script.
 - Keep the detail in HTML. The Markdown mirror drops buttons, so a term sits outside its button with the button laid over it. Put a tile's info button after its title in reading order.
@@ -179,7 +183,7 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 | `PageHero` (`content/`) | An inner page's head: `SectionHead` at level 1 in the band shell, then jump links and the default slot (actions, a short answer). An `aside` slot stands a picture beside it, or with `split="even"` an exhibit as wide as the head. | Hand-built `page-hero` sections. |
 | `PageNext` (`content/`) | The foot of a page in a set: the next feature, comparison or guide, the loud conversion and the boring alternative. | Three hand-built "Next" sections. |
 | `FaqList` (`content/`) | The Ledger's rows: questions as native disclosures, one open at a time, anchors kept. | `ComparisonFaq`, pricing's open grid of answers. |
-| `Glyph` | A line icon or a decorated marketing glyph. | `NavNiche` outside the nav, inline SVG icons, lotus bullets. |
+| `Glyph` | A line icon, or the glyph on the app's tile plate. | `NavNiche` outside the nav, inline SVG icons. |
 | `Tip` | The hover card. | Paragraphs under cards, small-print notes. |
 | `FeatureTile` | Glyph, title, line, optional Tip and link. A measured figure (a `Stat`) goes in its slot, under the line. | `Station`, the download page's tiles. |
 | `TileGrid` | Lays out tiles (2, 3 or 4 columns) or a strip of stats. | Hand-written grids with their own breakpoints. |

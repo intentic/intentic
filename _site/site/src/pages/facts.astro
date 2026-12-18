@@ -42,8 +42,8 @@ const builtOn = new Date().toISOString().slice(0, 10);
             <table class="w-full border-collapse text-left">
                 <thead>
                     <tr class="border-b border-line-strong">
-                        <th scope="col" class="pr-6 pb-2.5 text-2xs font-semibold tracking-wide text-subtle uppercase">Fact</th>
-                        <th scope="col" class="pb-2.5 text-2xs font-semibold tracking-wide text-subtle uppercase">Answer</th>
+                        <th scope="col" class="pr-6 pb-2.5 text-xs font-semibold text-content">Fact</th>
+                        <th scope="col" class="pb-2.5 text-xs font-semibold text-content">Answer</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -83,7 +83,7 @@ const builtOn = new Date().toISOString().slice(0, 10);
                             <li>
                                 <a
                                     href={link.href}
-                                    class="border border-line px-3 py-1.5 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                                    class="rounded-md border border-line px-3 py-1.5 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
                                 >
                                     {link.label}
                                 </a>

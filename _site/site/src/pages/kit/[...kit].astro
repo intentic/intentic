@@ -47,7 +47,7 @@ const TYPE_STEPS = [
     { token: "--text-display-1", sample: "Agents that ship.", class: "display text-display-1" },
     { token: "--text-display-2", sample: "Share agents with your team.", class: "display text-display-2" },
     { token: "--text-display-3", sample: "5,869 of 6,120", class: "display text-display-3 tabular-nums" },
-    { token: "--text-title", sample: "Agent workspace", class: "font-mark text-title font-semibold text-content" },
+    { token: "--text-title", sample: "Agent workspace", class: "font-sans text-title font-semibold text-content" },
     { token: "--text-lede", sample: "One sentence under a heading, in the muted ink.", class: "text-lede text-muted" },
     { token: "--text-note", sample: "A tile's line, a Tip's body, a caption.", class: "text-note text-muted" },
     { token: "eyebrow · --text-2xs", sample: "Eyebrow", class: "eyebrow" },
@@ -184,10 +184,10 @@ const budgets = Object.entries(COPY_BUDGETS);
                     <div>
                         <p class="eyebrow eyebrow-bare">Materials, back to front</p>
                         <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
-                            <div class="kit-material border border-line bg-(image:--wash-panel)"><span>Stone</span></div>
+                            <div class="rounded-lg kit-material border border-line bg-(image:--wash-panel)"><span>Stone</span></div>
                             <div class="kit-material frame"><span>Frame</span></div>
                             <div class="kit-material kit-lacquer"><span>Lacquer</span></div>
-                            <div class="kit-material border border-line bg-(--role-code-fill)"><span>Well</span></div>
+                            <div class="rounded-lg kit-material border border-line bg-(--role-code-fill)"><span>Well</span></div>
                         </div>
                     </div>
                 </div>

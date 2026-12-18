@@ -25,7 +25,7 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
 
 <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
     <div class="min-w-0">
-        <p class="text-xs font-semibold tracking-[0.08em] text-gold uppercase">Intentic OS</p>
+        <p class="eyebrow">Intentic OS</p>
         <h2 class="display mt-2 text-2xl sm:text-3xl">Give your sandboxes a machine of their own</h2>
         <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">
             A spare PC or a small server becomes a dedicated host for sandboxes. It needs no screen: you reach it from{" "}
@@ -62,7 +62,7 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
                     <li class="flex gap-4 p-5">
                         <span class="os-step-number">{index + 1}</span>
                         <div>
-                            <p class="font-mark text-base text-content">{step.title}</p>
+                            <p class="font-sans text-base text-content">{step.title}</p>
                             <p class="mt-0.5 text-sm text-muted">{step.body}</p>
                         </div>
                     </li>
@@ -141,8 +141,9 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
 
 <style>
     .os-steps {
-        border: 1px solid var(--color-line);
-        background: var(--wash-panel);
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        box-shadow: var(--ui-card-shadow);
     }
     .os-steps > li + li {
         border-top: 1px solid var(--color-line);
@@ -156,8 +157,9 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
         font-size: var(--text-xs);
         font-weight: var(--font-weight-semibold);
         color: var(--color-gold);
-        border: 1px solid var(--color-line-strong);
-        background: var(--role-frame-fill);
+        border-radius: var(--radius-md);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
     }
     [data-os] a[aria-disabled] {
         pointer-events: none;

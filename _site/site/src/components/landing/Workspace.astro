@@ -1,7 +1,6 @@
 ---
 import type { LandingContent } from "@intentic/site-content/landing";
 import IntroBand from "./IntroBand.astro";
-import Corners from "../Corners.astro";
 import Point from "../Point.astro";
 
 interface Props {
@@ -15,7 +14,6 @@ const { content, cta = { href: "/features/review/", label: "How reviewing agent 
 <IntroBand id="workspace" intro={content}>
     <div class="compare">
         <div class="card compare-ours">
-            <Corners />
             <div class="compare-head">
                 <h3>{content.comparison.ours.label}</h3>
                 <span>{content.comparison.ours.note}</span>

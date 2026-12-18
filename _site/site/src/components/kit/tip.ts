@@ -7,15 +7,15 @@
 //   keyboard   focus that is keyboard focus opens it, and it stays while focus is on the trigger or inside the card;
 //   touch      a finger never hovers: a tap toggles, on the (i), the term, or anywhere on a tile that is not a link;
 //   placement  below the trigger (the whole tile, for an area Tip), above it when the viewport's foot is too close, and
-//              8px clear of every edge. The lozenge keeps pointing at the trigger when the card is pushed sideways.
+//              8px clear of every edge. The arrow keeps pointing at the trigger when the card is pushed sideways.
 
 import { tokenMs } from "./motion";
 
 /** Kept clear of the viewport's edges. */
 const EDGE = 8;
-/** Between the trigger and the card: room for the lozenge set into its edge. */
+/** Between the trigger and the card: room for the arrow set into its edge. */
 const GAP = 10;
-/** The lozenge stays this far in from the card's ends, on its straight edge. */
+/** The arrow stays this far in from the card's ends, on its straight edge. */
 const POINTER_INSET = 16;
 
 let pointerType = "mouse";

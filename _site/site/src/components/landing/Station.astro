@@ -4,14 +4,20 @@ import Bullet from "../Bullet.astro";
 
 interface Props {
     step: LandingFact;
+    /** The step's number in a sequence, set on the app's small plate; without one the station is an alternative and
+        takes the quiet dot. */
+    n?: number;
     class?: string;
 }
 
-const { step, class: className } = Astro.props;
+const { step, n, class: className } = Astro.props;
 ---
 
 <div class:list={["station", className]}>
-    <h3><Bullet />{step.title}</h3>
+    <h3>
+        {n === undefined ? <Bullet mark="dot" /> : <Bullet><span class="station-n">{n}</span></Bullet>}
+        {step.title}
+    </h3>
     <p>{step.body}</p>
     <slot />
 </div>
