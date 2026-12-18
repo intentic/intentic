@@ -336,7 +336,8 @@ it(`stands in for a spawned child whose first turn has not begun, and gives way 
     const board = await mountBoard();
     const standIns = (): (string | null)[] => [...(tray(board)?.querySelectorAll(`[data-starting-child]`) ?? [])].map((row) => row.getAttribute(`aria-label`));
 
-    expect(count(board, t(`agents.childRows.workingCount`, { running: 2, total: 2 }))).toBe(`2`);
+    // Working as the rows read it: the held one waits for WS2, so one of the two is at work.
+    expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 2 }))).toBe(`2`);
     await focus(board, `ship the release`);
     // Newest asked for first, as working rows are; held ones say so, the rest are starting.
     expect(standIns()).toEqual([`WS3 cook models offline: ${t(`agents.childRows.queued`)}`, `WS2 near-field veil: ${t(`agents.childRows.starting`)}`]);
@@ -346,7 +347,7 @@ it(`stands in for a spawned child whose first turn has not begun, and gives way 
     await settle();
     expect(standIns()).toEqual([`WS3 cook models offline: ${t(`agents.childRows.queued`)}`]);
     expect(rows(board)).toEqual([expect.stringMatching(/^WS2 near-field veil/)]);
-    expect(count(board, t(`agents.childRows.workingCount`, { running: 2, total: 2 }))).toBe(`2`);
+    expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 2 }))).toBe(`2`);
 });
 
 // 2026-11-24, jelly-ymz3: the agents two of an orchestrator's slices started rode its tray as if it had started them.
