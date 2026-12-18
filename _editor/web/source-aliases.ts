@@ -54,8 +54,12 @@ const contractModuleEntries = readdirSync(fromRoot(`_shared/sandbox-contract/src
     .map((id) => [`@intentic/sandbox-contract/${id}`, fromRoot(`_shared/sandbox-contract/src/${id}.ts`)] as const);
 
 // A folder of the contract published as one subpath (its `index.ts`, as `./app-routes` is): after its own modules, which
-// its key would otherwise swallow. The app's addresses, which the route table and every link are built from.
-const contractFolderEntries = [[`@intentic/sandbox-contract/app-routes`, fromRoot(`_shared/sandbox-contract/src/app-routes/index.ts`)] as const];
+// its key would otherwise swallow. The app's addresses, which the route table and every link are built from; an
+// account's allowance groups and windows, built, walked and converted from the flat readings filed before them.
+const contractFolderEntries = [
+    [`@intentic/sandbox-contract/app-routes`, fromRoot(`_shared/sandbox-contract/src/app-routes/index.ts`)],
+    [`@intentic/sandbox-contract/models/allowances`, fromRoot(`_shared/sandbox-contract/src/models/allowances/index.ts`)],
+] as const;
 
 // The kit's entry points the app reaches by source; listed here rather than among the hand-named ones below.
 const uiEntries = [[`@intentic/ui/reload-reason`, fromRoot(`_editor/ui/src/lib/reloadReason.ts`)] as const];
