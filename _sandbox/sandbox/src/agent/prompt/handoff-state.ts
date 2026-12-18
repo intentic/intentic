@@ -5,7 +5,7 @@ import type { Services } from "../../composition.js";
 import { changedFiles } from "../../git/changes/changes.js";
 import { workspaceRelative } from "../../rules/workspace-relative.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
-import { readTaskStore, type StoredTask, taskStoreDir } from "../run/task-store.js";
+import { readTaskStore, type StoredTask } from "../run/task-store.js";
 import type { VerificationStanding } from "../verification/agent-verification.js";
 
 // The transcript fold carries what a hand-off turn was told, not what is true; this note supplies that from the
@@ -136,7 +136,7 @@ const readTree = async (deps: HandoffStateDeps, state: HandoffState): Promise<Tr
 // task updated in an earlier turn.
 const readChecklist = async (deps: HandoffStateDeps, state: HandoffState): Promise<readonly { readonly text: string; readonly status: StoredTask["status"] }[]> => {
     if (state.retiredSessionId !== undefined && /^[\w-]+$/.test(state.retiredSessionId)) {
-        const stored = await readTaskStore(taskStoreDir(deps.agentWorktrees.sessionStore(deps.agents.entry(state.conversationId)), state.retiredSessionId));
+        const stored = await readTaskStore(deps.agentWorktrees.sessionStore(deps.agents.entry(state.conversationId)), state.retiredSessionId);
         if (stored.length > 0) {
             return stored.map((task) => ({ text: task.subject, status: task.status }));
         }

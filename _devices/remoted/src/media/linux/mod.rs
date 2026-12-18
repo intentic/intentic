@@ -452,7 +452,8 @@ impl Platform for Linux {
                     display: display.clone(),
                     id: monitor.to_owned(),
                 };
-                // The person's pointer stays drawn on their display; GetImage leaves it out of the picture.
+                // The person's pointer stays drawn on their display; GetImage leaves it out of the picture, and a
+                // capture reading an Xvfb's framebuffer in place hides it there itself (cast-x11 capture.rs).
                 let (input, stops) = x11_extras(&display, monitor, hub, false);
                 Ok(Opened {
                     source: Box::new(source),

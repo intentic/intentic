@@ -23,6 +23,7 @@ import {
 import { newConversationId, SUBAGENT_PREFIX } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { type Holding, type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
+import { type TurnStanding, turnStandingOf } from "../../conversations/actor/turn-standing.js";
 import type { Services } from "../../composition.js";
 import { markConversationTaint, RUNTIME_SOURCE } from "../../guard/turn-taint.js";
 import { type KillCause, killNote, runtimeKilled, witnessedKillCause } from "./child-death.js";
@@ -245,6 +246,14 @@ export const armSupervisor = (actors: Actors, conversationId: string, supervisor
     actors.holdings(SUPERVISORS).hold(conversationId, conversationId, supervisor);
 };
 
+/**
+ * Takes back an earlier turn's arming: planned for every turn that may not supervise, since the arming is the gate the
+ * shell's doors read, and one left standing let a later turn its role or outside content kept from spawning hand work on.
+ */
+export const disarmSupervisor = (actors: Actors, conversationId: string): void => {
+    actors.holdings(SUPERVISORS).drop(conversationId);
+};
+
 /** The armed supervisor for a conversation, or undefined if none was armed. */
 export const supervisorFor = (actors: Actors, conversationId: string): ChildSupervisor | undefined =>
     actors.holdings(SUPERVISORS).get(conversationId);
@@ -255,6 +264,39 @@ export const isSpawnedChild = (actors: Actors, conversationId: string): boolean 
 
 // How deep a conversation sits under the spawns above it; 0 for one nobody spawned.
 export const spawnDepthOf = (actors: Actors, conversationId: string): number => actors.holdings(CHILDREN).get(conversationId)?.depth ?? 0;
+
+// A spawned child may still spawn helpers of its own, but a hand-off to another sandbox stays with the conversation
+// nobody spawned (2026-11-30). Said by every door a hand-off goes through, since each ends in the supervisor's `delegate`.
+const SPAWNED_HAND_OFF =
+    "This conversation may not hand work on: another conversation spawned it, and handing work to another sandbox stays with the conversation nobody spawned.";
+
+// Why a turn no supervisor was armed for may not hand work on, as far as its standing says.
+const unarmedWhy = (standing: TurnStanding | undefined): string => {
+    const role = standing?.role === undefined ? "its role" : `its role (${standing.role.name})`;
+    if (standing === undefined) {
+        return "no turn that may delegate has been planned on it since the sandbox started.";
+    }
+    if (!standing.powers.delegate) {
+        return `${role} does not delegate.`;
+    }
+    if (!standing.powers.shell || standing.powers.files !== "write") {
+        return `${role} holds no shell or no write access, and a delegating turn holds both.`;
+    }
+    return "its turn was started by outside content, or sits at the owner's delegation depth.";
+};
+
+/**
+ * Why this conversation may not hand work to another sandbox now, or undefined when it may: a turn no supervisor was armed
+ * for, and a conversation another one spawned. The doors a turn's own tools reach ask it before the hand-off (the
+ * `agents delegate` route, a link card's `delegate`); the supervisor's own `delegate` refuses a spawned child as well,
+ * for the doors that reach it with no arming read (a contact's `delegate`, a runner's forwarded call).
+ */
+export const handOffRefusal = (actors: Actors, conversationId: string): string | undefined => {
+    if (spawnDepthOf(actors, conversationId) > 0) {
+        return SPAWNED_HAND_OFF;
+    }
+    return supervisorFor(actors, conversationId) === undefined ? `This conversation may not hand work on: ${unarmedWhy(turnStandingOf(actors, conversationId))}` : undefined;
+};
 
 // Every child this daemon knows of, for invariant.ts to cross-check against live turns. Settled children stay listed
 // since a follow-up `send` resumes them.
@@ -1673,7 +1715,8 @@ export const childSupervisor = (services: Services, parent: ChildParent): ChildS
             return cancelled;
         },
         wait: (options) => waitForWork(services.conversations, parent.conversationId, options),
-        delegate: (ask) => linked.delegate(parent, ask),
+        delegate: (ask) =>
+            spawnDepthOf(services.conversations, parent.conversationId) > 0 ? Promise.resolve({ ok: false, message: SPAWNED_HAND_OFF }) : linked.delegate(parent, ask),
         links: () => linked.links(parent.conversationId),
     };
 };

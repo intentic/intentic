@@ -190,6 +190,7 @@ const readingsOf = (entry: PersistedAgent, state: ConversationState | undefined)
         ...opt("activity", state?.turn.activity),
         ...opt("checklist", checklistOf(entry, state)),
         ...(state?.phase.kind === "running" ? { startedAt: state.phase.startedAt } : {}),
+        ...opt("landingSince", state?.turn.landingSince),
         ...opt("loop", loop),
         ...opt("workflow", workflow),
         ...(watches !== undefined && watches.length > 0 ? { watches: [...watches] } : {}),

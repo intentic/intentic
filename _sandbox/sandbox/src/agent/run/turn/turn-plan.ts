@@ -8,7 +8,7 @@ import type { Services } from "../../../composition.js";
 import { armPlan, type TurnArmPlan, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
 import type { TurnBriefing } from "../../prompt/turn-briefing.js";
 import type { TurnTrimState } from "../../prompt/window/context-trim.js";
-import { armSupervisor } from "../../subagents/children.js";
+import { armSupervisor, disarmSupervisor } from "../../subagents/children.js";
 import { dependencyDirForCommand } from "../../tools/notices/agent-deps.js";
 import type { TurnBase } from "../../providers/agent-request.js";
 import { type AccountMove, decideTurn, type TurnDecision } from "../decide/turn-decision.js";
@@ -84,6 +84,18 @@ const movedNotice = (move: AccountMove): AccountMoved => {
     return { why: move.spent === true ? "spent" : "refused", from: move.labels.from, to: move.labels.to, said: move.reason };
 };
 
+/**
+ * The move off an account that cannot serve is the conversation's, not only this turn's: switchAccount's profile write,
+ * so every later turn and every window reads where it runs now. Its session carries across (already chosen before
+ * planning), and the session frame binds it to the new account. Said in the chat as well as the log, on the turn's own
+ * run: the reader learns where the turn ran and why, rather than finding the chat on another account with nothing said.
+ * A local turn's planning makes it (planTurn), and so does a runner's turn before it is sent (runner-account.ts).
+ */
+export const moveConversation = async (services: Pick<Services, "agents" | "conversations">, conversationId: string, move: AccountMove): Promise<void> => {
+    await services.agents.switchAccount(conversationId, move.to);
+    turnRunOf(services.conversations, conversationId)?.note(accountMovedRow(movedNotice(move)));
+};
+
 // Who the turn acts as, named for whoever reads its standing: its card, or the built-in it wears (a child inherits this).
 // Absent only for a name no card carries, and for a turn planned with no role at all.
 const standingRole = (role: TurnDecision["context"]["role"]): TurnStanding["role"] => {
@@ -132,9 +144,14 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
     for (const { fields, message } of decision.warnings) {
         services.logger.warn(fields, message);
     }
-    // children.routes.ts reads this arming as its gate, so a turn whose role may not delegate never records one.
+    // children.routes.ts and every hand-off door read this arming as their gate, so a turn whose role may not delegate
+    // records none, and takes back the one an earlier turn on the conversation left. A turn refused before it runs says
+    // nothing of what the conversation may do, so it leaves the arming as it was: a background `agents wait` the last
+    // turn started keeps its door while the next turn waits on an account or on memory.
     if (decision.spawn && context.children !== undefined && input.conversationId !== undefined) {
         armSupervisor(services.conversations, input.conversationId, context.children);
+    } else if (decision.ok && input.conversationId !== undefined) {
+        disarmSupervisor(services.conversations, input.conversationId);
     }
     if (!decision.ok) {
         const { warnings: _logged, spawn: _armed, ...refusal } = decision;
@@ -144,14 +161,9 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
     if (input.conversationId !== undefined) {
         recordTurnStanding(services.conversations, input.conversationId, standingOf(decision, input));
     }
-    // The move off a blocked account is the conversation's, not only this turn's: switchAccount's profile write, so every
-    // later turn and every window reads where it runs now. Its session carries across (already chosen before planning),
-    // and the session frame binds it to the new account. Said in the chat as well as the log, on the turn's own run: the
-    // reader learns where the turn ran and why, rather than finding the chat on another account with nothing said.
     const move = decision.accountMove;
     if (move !== undefined && input.conversationId !== undefined) {
-        await services.agents.switchAccount(input.conversationId, move.to);
-        turnRunOf(services.conversations, input.conversationId)?.note(accountMovedRow(movedNotice(move)));
+        await moveConversation(services, input.conversationId, move);
     }
     // Nothing is planned for the turn's end: no check runs there and nothing sends the model back. CI checks what the
     // owner pushes, off everyone's clock.

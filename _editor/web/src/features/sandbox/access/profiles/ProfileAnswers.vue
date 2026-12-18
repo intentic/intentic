@@ -12,11 +12,13 @@ import AiAccountsPicker from "../ai-accounts/AiAccountsPicker.vue";
 import MultiPick from "../pick/MultiPick.vue";
 import { useRoleReach } from "../useRoleReach";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
+import { useExtensions } from "../../../../models/extensions/useExtensions";
 import ToolCeilingPicker from "./ToolCeilingPicker.vue";
 const { profile, disabled = false } = defineProps<{ profile: AccessProfile; disabled?: boolean }>();
 const emit = defineEmits<{ change: [profile: AccessProfile] }>();
 const t = useT();
 const { reach } = useRoleReach();
+const { extensions } = useExtensions();
 const set = (change: Partial<AccessProfile>): void => emit(`change`, { ...profile, ...change });
 const agents = computed(() =>
     ([`off`, `chat`, `run`, `home`] as const).map((value) => ({ value, label: t(`sandbox.accessProfiles.agents_${value}`) })),
@@ -82,7 +84,7 @@ const modes = computed(() => [
                 @change="set({ aiAccounts: $event === `all` ? undefined : [...$event] })"
         /></Section>
         <Section :label="t(`sandbox.accessProfiles.tools`)"
-            ><ToolCeilingPicker :tools="profile.tools" :disabled="disabled" @change="set({ tools: $event })"
+            ><ToolCeilingPicker :tools="profile.tools" :installed="extensions" :disabled="disabled" @change="set({ tools: $event })"
         /></Section>
         <Section :label="t(`sandbox.accessProfiles.roles`)">
             <p class="m-0 text-xs text-subtle">{{ t(`sandbox.accessProfiles.rolesHint`) }}</p>

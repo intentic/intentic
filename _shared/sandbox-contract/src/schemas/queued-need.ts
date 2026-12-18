@@ -14,6 +14,9 @@ export const QUEUED_TEXT_MAX = 20_000;
 // The longest folder a device call's need carries. A longer one is clipped for the card, which then says so (`clipped`).
 export const QUEUED_WHERE_MAX = 1_000;
 
+// The longest environment name (run_command's `in`) a device call's card carries, queued or live.
+export const QUEUED_IN_MAX = 200;
+
 export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment"] as const;
 export const QueuedGateSchema = z
     .enum(QUEUED_GATES)
@@ -41,7 +44,7 @@ const DeviceCallSchema = z.object({
         .describe("The folder it would run in, as the call named it. Absent where the call named none, so it runs in the tool's default folder."),
     in: z
         .string()
-        .max(200)
+        .max(QUEUED_IN_MAX)
         .optional()
         .describe('The environment on that computer it would run in, as the call named it: `wsl` or `wsl:<distro>` on a Windows PC, `windows` from inside a WSL distro. Absent for the computer itself.'),
 });

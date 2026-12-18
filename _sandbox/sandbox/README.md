@@ -1505,7 +1505,8 @@ flowchart LR
   document (`cacheFile`); `store/documents-coverage.test.ts` fails on any other. Before any store opens, `store/evolution/state-convergence.ts` does only what a read
   cannot (documents that moved, structural steps: a regroup, a database schema, an import) under a journal a
   rolled-back build undoes, committed once boot converges; it runs each document's conversions without writing, so one
-  that would fail is named first. A step or write that throws partway is put back at once, `/health` reports the
+  that would fail is named first, and each stored file whose conversion fails is put on the owner's problems card
+  (`manifestProblems`, as a standing problem like the conversation database's) until the next start (2026-12-17). A step or write that throws partway is put back at once, `/health` reports the
   journal `failed` for the rest of that boot (a host takes it as the update not having taken), and the stores go on
   converting on read; nothing of that boot commits. `src/state-plan.ts` is the same plan, read-only, for `ic`'s pre-flight, and `src/environment/compose-overlay.ts` prints, read-only, the environment overlay this image's daemon composes for a sandbox, which `ic` builds on a swap onto it (`composedOverlay`, the same function the daemon materializes). Both
   take every document and structural step from `bootstrap/state-registry.ts` (`main.ts` hands it to the boot step),
@@ -1636,7 +1637,8 @@ flowchart LR
   namespace and still ends with its turn. The daemon does not start previews itself: between turns it has no way into
   a conversation's namespace.
 - Idle resource policy (2026-10-25): listed workspace previews rest after fifteen minutes without a visit or an open
-  connection, even while editors and agents remain active, and their preview route wakes them with their autostart
+  connection (to the assigned port, or, for a dev server that binds its own, to what its preview resolves it to:
+  `appInUse`, 2026-12-17), even while editors and agents remain active, and their preview route wakes them with their autostart
   recipe. Unknown socket state preserves the server. Arbitrary shell jobs have no safe replay recipe and retain
   their existing lifetime. Browser sessions normally rest after ten idle minutes, shortened to two while the
   shared memory budget reports sustained pressure; visible streams, in-flight browser tools, help requests and the

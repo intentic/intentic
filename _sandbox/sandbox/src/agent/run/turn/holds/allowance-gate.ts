@@ -4,7 +4,9 @@ import type { TurnInput } from "../../../../seams/turn-starter.js";
 import { opt } from "../../../../opt.js";
 import { type AllowanceWall, allowanceWall, fleetCapacityOf, type ServiceabilityDeps } from "../../../../usage/serviceability/serviceability.js";
 import { reopenOfRouted } from "../booking-ask.js";
+import { requestOf } from "../queued-message.js";
 import { sendableAt } from "../../../../conversations/actor/limit-booking.js";
+import { handPicked } from "./spent-door.js";
 
 /* WHAT GOES OUT WITH NOBODY PRESSING ANYTHING NEVER GOES INTO AN ALLOWANCE THE RECORDS CALL SPENT. A person's words the
    sandbox releases by itself (a memory hold once room comes back, a booking whose time came) used to go straight to the
@@ -12,7 +14,8 @@ import { sendableAt } from "../../../../conversations/actor/limit-booking.js";
    those words into a held turn, re-run hours later behind a note of the sandbox's own instead of as they were written
    (2026-10-17). spent-door.ts holds a turn the sandbox starts itself the same way; this is the other half, for a person's
    words the sandbox lets go: they are booked for the reopen instead, where every window draws them as scheduled, and go
-   then. A person's own press still always goes: they may know what the records do not. */
+   then. A person's own press still always goes, and so do words on an account they picked by hand: they may know what
+   the records do not. */
 
 // The request a release would make, as far as who pays for it: the provider, the account, the model.
 type Routed = Pick<TurnInput, "agent" | "harness" | "account" | "model"> & { readonly conversationId: string };
@@ -64,14 +67,19 @@ export const spentUntil = async (services: WallDeps & Pick<Services, "agents">, 
 /**
  * Books the waiting words `ids` names for the reopen of the account they would go on (the newest person's among them,
  * whose routing their turn takes), where the records call it spent with one ahead: what the sandbox does instead of
- * letting them go by itself. Answers whether it booked them; false lets them go now.
+ * letting them go by itself. Answers whether it booked them; false lets them go now. Words on an account the person
+ * picked by hand go now whatever it reads (spent-door.ts handPicked): the pick is their word that the records are wrong,
+ * and the provider's answer decides, as it does for the same pick sent with nothing running.
  */
 export const rebookedForReopen = async (services: Services, conversationId: string, ids: readonly string[], now: number): Promise<boolean> => {
     // A person's words only: the sandbox's and an agent's never wait on a clock (turn-admission.ts, bookingFor).
     const words = services.conversations.queued(conversationId).items.filter((item) => item.voice === "person" && ids.includes(item.id));
     const routedBy = words.at(-1);
-    const until = routedBy === undefined ? undefined : await spentUntil(services, routedBy.turn, now);
-    if (routedBy === undefined || until === undefined) {
+    if (routedBy === undefined || handPicked(requestOf(routedBy))) {
+        return false;
+    }
+    const until = await spentUntil(services, routedBy.turn, now);
+    if (until === undefined) {
         return false;
     }
     // Booked as the reopen it is, so every window can tell it from a time somebody chose (`reopenOf`).

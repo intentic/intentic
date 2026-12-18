@@ -3,7 +3,6 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
 import { preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { DaemonPlacement } from "../../providers/capacity/daemonPlacement";
 
 // Which account the next turn runs on, answered here once for every surface that names it (the picker's highlight, the
@@ -34,9 +33,11 @@ export const autoAccount = <T extends PlacementRow>(rows: readonly T[]): T | und
 
 // Whether the daemon moves a turn off the conversation's own account before sending it (blocked-account.ts
 // offBlockedAccount, account-placement.ts offSpentAccount): one an organisation switched off, or one the records call
-// spent, pinned or not. A routed provider balances its own credentials, so neither rule asks about one.
-const leavesRecorded = (provider: AgentProvider, state: AccountState): boolean =>
-    !KeyedProviderSchema.safeParse(provider).success && ((state.kind === `blocked` && state.fix === `admin`) || state.kind === `spent`);
+// spent, pinned or not. Every row here is an account the turn's own loop runs on: a routed subscription, which the
+// translator balances itself, is read as a pool before it gets here (runServing.ts), and Grok Build's and Kimi CLI's
+// sign-ins are moved among themselves as any pickable provider's accounts are (placement.ts judgedOnLoop). Until
+// 2026-12-17 those two were read as routed here and in the daemon, so a chat on a spent CLI sign-in was sent to it.
+const leavesRecorded = (state: AccountState): boolean => (state.kind === `blocked` && state.fix === `admin`) || state.kind === `spent`;
 
 /** Where the next turn runs. */
 export interface ServingAccount {
@@ -92,7 +93,7 @@ export const servingAccount = <T extends PlacementRow & { readonly id: string }>
     if (held === undefined) {
         return undefined;
     }
-    if (!next.named && leavesRecorded(provider, held.state)) {
+    if (!next.named && leavesRecorded(held.state)) {
         const moved = moveDestination(
             rows.filter((row) => row !== held),
             reportsPlanLimits(provider),

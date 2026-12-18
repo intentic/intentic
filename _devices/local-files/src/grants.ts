@@ -4,7 +4,8 @@ import { basename, dirname } from "node:path";
 // What one window of the desktop app may touch, handed over by the app itself on this process's stdin and never by a
 // page: a page only ever presents the token it was given, and the token decides the folder. A folder grant reads and
 // writes inside its folder. A file grant (a document opened on its own) reads the folder the file is in, for the
-// pictures and links a document points at beside it, and writes only that one file. A read-only grant writes nothing.
+// pictures and links a document points at beside it, but nothing hidden there (paths.ts, Reach), and writes only that
+// one file. A read-only grant writes nothing.
 // A handoff grant is a file grant for pages the app does not serve (the web app at its own address): it answers only
 // those pages, and only with the document's bytes.
 

@@ -7,7 +7,7 @@ import { type ChildLookups, waitForWork, workWaitAnswer } from "./waiting/work-w
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { childLandingWords } from "../../conversations/land/child-lands.js";
-import { type ChildActionResult, type ChildSupervisor, childReportOf, pendingQuestionOf, supervisorFor } from "./children.js";
+import { type ChildActionResult, type ChildSupervisor, childReportOf, handOffRefusal, pendingQuestionOf, supervisorFor } from "./children.js";
 import { childResultOf } from "./child-records.js";
 import { receiptedSupervisor } from "./retries/call-receipts.js";
 import { HALF_A_MOVE } from "./child-words.js";
@@ -334,9 +334,11 @@ const createChildrenRoutes = (services: Services) => ({
         if (conversationId === undefined) {
             return c.json({ ok: false, message: "No conversation to file the task under: this shell carries no turn stamp (INTENTIC_TURN_OWNER is unset)." }, 400);
         }
+        // The same gate a link card's `delegate` asks: its turn's arming, and a spawned child's hand-offs staying with the lead.
+        const refusal = handOffRefusal(services.conversations, conversationId);
         const supervisor = supervisorFor(services.conversations, conversationId);
-        if (supervisor === undefined) {
-            return c.json({ ok: false, message: "This conversation may not hand work on: no turn with full agency has run on it (or the daemon restarted since)." }, 403);
+        if (refusal !== undefined || supervisor === undefined) {
+            return c.json({ ok: false, message: refusal ?? "This conversation may not hand work on." }, 403);
         }
         // allow(silent-catch): a body that is not JSON is answered as a malformed one, just below.
         const parsed = DelegateBodySchema.safeParse(await c.req.json().catch(() => undefined));

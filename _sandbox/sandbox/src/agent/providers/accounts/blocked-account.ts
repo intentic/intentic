@@ -1,11 +1,9 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../../composition.js";
 import { FIRST_RECHECK_MS, LONGEST_RECHECK_MS } from "../claude/claude-seat-check.js";
-import { judgedAccounts } from "../../../usage/serviceability/serviceability.js";
-import { moveTarget, type PlaceDeps } from "./placement.js";
+import { judgedOnLoop, moveTarget, type PlaceDeps } from "./placement.js";
 
 // Before moving/holding an implicitly remembered unserviceable account, ration a Claude seat recheck; an answer clears the mark.
 // Explicit account intent still attempts it (picker, automation, named press or booked move), allowing the real refusal or recovery to speak.
@@ -49,25 +47,30 @@ const SERVABLE: AccountRoute = { kind: "keep", servable: true };
 
 /**
  * Where a turn goes when the account its conversation remembers is blocked. `named` is the account the turn itself
- * names, `remembered` the one routingFor fills in from the conversation's profile. Any provider whose accounts a turn
- * names (a routed provider's conversation is bound to none: the daemon's gateway places each of its requests,
- * translator-gateway.ts): Claude's carry the seat marks, and every one's the entitlement refusals on file.
+ * names, `remembered` the one routingFor fills in from the conversation's profile. Any loop whose turns name an account
+ * (a routed subscription's conversation is bound to none: the daemon's gateway places each of its requests,
+ * translator-gateway.ts), moved among the accounts serving that loop (placement.ts judgedOnLoop): Claude's carry the
+ * seat marks, and every one's the entitlement refusals on file.
  */
 export const offBlockedAccount = async (
     deps: BlockedAccountDeps,
     turn: {
         readonly provider: AgentProvider;
+        readonly harness: AgentHarness;
         readonly named: string | undefined;
         readonly remembered: string | undefined;
         readonly model: string | undefined;
     },
 ): Promise<AccountRoute> => {
     const { provider, named, remembered, model } = turn;
-    if (named !== undefined || remembered === undefined || KeyedProviderSchema.safeParse(provider).success) {
+    if (named !== undefined || remembered === undefined) {
         return KEEP;
     }
     // One reading for both questions, judged for the model the turn spends, as the limit move's destination is.
-    const accounts = await judgedAccounts(deps, provider, model === undefined || model === "" ? undefined : { id: model });
+    const accounts = await judgedOnLoop(deps, provider, turn.harness, model);
+    if (accounts === undefined) {
+        return KEEP;
+    }
     const current = accounts.find((account) => account.id === remembered);
     const state = current?.state;
     if (state?.kind !== "blocked" || state.fix !== "admin") {

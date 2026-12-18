@@ -261,7 +261,7 @@ const migrationLeg = async (
     const at = Date.now();
     const machine = await prisma.hostedMachine.findUnique({
         where: { sandboxId },
-        include: { sandbox: { select: { token: true, owner: { select: { email: true } } } } },
+        include: { sandbox: { select: { ownerId: true, token: true, owner: { select: { email: true } } } } },
     });
     if (machine === null) {
         return { ok: false, detail: ` the machine row was gone before it could be moved` };
@@ -275,7 +275,7 @@ const migrationLeg = async (
         }
         const moved = await prisma.hostedMachine.findUniqueOrThrow({
             where: { sandboxId },
-            include: { sandbox: { select: { token: true, owner: { select: { email: true } } } } },
+            include: { sandbox: { select: { ownerId: true, token: true, owner: { select: { email: true } } } } },
         });
         const down = await migrateHosted(prisma, config, logger, moved, { tier: FREE_TIER.id }, `platform`, sleep);
         const tookMs = Date.now() - at;

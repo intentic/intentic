@@ -15,9 +15,16 @@ const relayed = async (events: AgentEvent[], input: typeof turn & { resume?: "au
     const out: AgentEvent[] = [];
     // The runs ended on the runner, as `runner/conversation`.
     const interrupted: string[] = [];
+    // The seats marked refused here, as `account: reason`.
+    const seats: string[] = [];
     const deps = {
         conversations: { send: (_id: string, event: unknown) => sent.push(event) },
-        logger: { info: () => undefined },
+        logger: { info: () => undefined, warn: () => undefined },
+        claudeSeats: {
+            refuse: async (account: string, reason: string) => {
+                seats.push(`${account}: ${reason}`);
+            },
+        },
         runnerHub: {
             client: (runner: string) => ({
                 interrupt: async ({ conversationId }: { conversationId: string }) => {
@@ -31,7 +38,7 @@ const relayed = async (events: AgentEvent[], input: typeof turn & { resume?: "au
     for await (const frame of remoteFailuresHere(deps as never, input, "omen", frames(...events))) {
         out.push(frame);
     }
-    return { sent, out, interrupted };
+    return { sent, out, interrupted, seats };
 };
 
 const refused: AgentEvent = {
@@ -90,4 +97,19 @@ test("a re-run the runner booked for itself is offered for a press here, never r
 test("a frame that promised nothing passes through untouched", () => {
     const frame = { kind: "error" as const, message: "nope" };
     expect(unbooked(frame)).toBe(frame);
+});
+
+// The runner files a seat refusal in its own records, about an account it does not hold; this sandbox routes the
+// conversation's next turn off a switched-off account only once it knows (agent/run/placement/runner-account.ts).
+test("a lent Claude account the runner found switched off is marked here, and the runner's own accounts are not", async () => {
+    lentToRunner("omen", "acct-seat", "token-lent");
+    const switchedOff = (account: string): AgentEvent => ({
+        kind: "error",
+        code: "claude-not-entitled",
+        account,
+        message: "Your organization has disabled Claude Code.",
+    });
+    expect((await relayed([switchedOff("acct-seat"), { kind: "done" }])).seats).toEqual(["acct-seat: Your organization has disabled Claude Code."]);
+    expect((await relayed([switchedOff("runner-own"), { kind: "done" }])).seats).toEqual([]);
+    expect((await relayed([{ ...refused, account: "acct-seat" }])).seats).toEqual([]);
 });

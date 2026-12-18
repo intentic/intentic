@@ -4,7 +4,7 @@ import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import type { AgentTool } from "../agent/tools/agent-tools.js";
 import type { TurnLease } from "../agent/tools/turn-mounts.js";
-import { type ChildSupervisor, supervisorFor } from "../agent/subagents/children.js";
+import { type ChildSupervisor, handOffRefusal, supervisorFor } from "../agent/subagents/children.js";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
 import { sdk } from "../engines/claude-sdk.js";
 import { sdkServerDoor } from "../runtimes/daemon-tools/sdk-door.js";
@@ -64,9 +64,6 @@ const recordsTools = (card: LinkCard, sandbox: string) =>
         shared: `Only while "${sandbox}"'s owner shares its records on the link (\`about\` says whether); read-only, starts no turn there.`,
     });
 
-const NOT_HERE =
-    "This turn may not hand work on: it was started by outside content, or its role does not delegate.";
-
 const linkServer = (deps: LinkMountDeps, card: LinkCard, conversationId: string | undefined) => {
     const sandbox = card.config.name ?? card.id;
     return sdk().createSdkMcpServer({
@@ -89,9 +86,12 @@ const linkServer = (deps: LinkMountDeps, card: LinkCard, conversationId: string 
                     description: z.string().max(200).optional().describe("One line naming the task, for the board on both sides."),
                 },
                 async (args) => {
+                    // The gate `agents delegate` asks too (children.ts handOffRefusal): the turn's arming, and a spawned
+                    // child's hand-offs staying with the conversation nobody spawned.
+                    const refusal = conversationId === undefined ? "This turn may not hand work on: it belongs to no conversation." : handOffRefusal(deps.conversations, conversationId);
                     const supervisor = supervising(deps, conversationId);
-                    if (supervisor === undefined) {
-                        return answer({ ok: false, message: NOT_HERE });
+                    if (refusal !== undefined || supervisor === undefined) {
+                        return answer({ ok: false, message: refusal ?? "This turn may not hand work on." });
                     }
                     const result = await supervisor.delegate({ to: card.id, task: args.task, description: args.description });
                     return answer(result.ok ? { ok: true, child: result.id, ...opt("note", result.note) } : { ok: false, message: result.message });

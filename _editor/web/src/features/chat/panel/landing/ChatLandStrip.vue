@@ -22,6 +22,7 @@ import type { LandStrip } from "./landStrip";
 import HandsOffOffer from "./HandsOffOffer.vue";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { useDockLit } from "../dock/dockLit";
+import { useLandingLine } from "../../../../parts/fleet/landingLine";
 
 const props = defineProps<{ agent: FleetAgent; strip: LandStrip }>();
 
@@ -31,6 +32,8 @@ const router = useRouter();
 const { canShip } = useTier();
 const { maker } = useAudience();
 const lit = useDockLit();
+// "Landing…", with how long the land has run once it outlasts a blip.
+const landingLine = useLandingLine(() => props.agent);
 
 // The collaborator's ask goes to the daemon the way the board card's does, held in the same ledger entry, so a press
 // here and one on the card or the review page hold each other.
@@ -91,7 +94,7 @@ const conflict = computed(() => ({
         <!-- Under work that waits for a press: the one time letting the sandbox take such presses over is worth asking. -->
         <HandsOffOffer />
     </ChatDockRow>
-    <ChatDockRow v-else-if="strip.kind === `landing`" icon="spinner" spin tone="busy" :title="words.landing" role="status" data-land-strip />
+    <ChatDockRow v-else-if="strip.kind === `landing`" icon="spinner" spin tone="busy" :title="landingLine" role="status" data-land-strip />
     <ChatDockRow v-else icon="exclamation-triangle" tone="warning" :title="conflict.chip" role="status" data-land-strip>
         <!-- The one way on from a refused land: its review, where the conflict is read and fixed. -->
         <template #actions>

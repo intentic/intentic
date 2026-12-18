@@ -51,9 +51,9 @@ export interface LocalFacts {
  * for, never by a token. The sandbox signs in to it on its own (Connect), so the tool here keeps its login.
  */
 export interface LocalFoundProvider {
-    /** The sandbox's id for it (`claude`, `codex`, `gemini`, `grok`, `kimi`), as `PROVIDER_SPECS` names them. */
+    /** The sandbox's id for it (`claude`, `codex`, `gemini`, `grok`, `kimi`, `devin`), as `PROVIDER_SPECS` names them. */
     readonly provider: string;
-    /** The tools it was found signed in through: `claude-code`, `codex`, `gemini-cli`, `opencode`, `hermes`, `openclaw`. */
+    /** The tools it was found signed in through: `claude-code`, `codex`, `gemini-cli`, `opencode`, `hermes`, `openclaw`, `devin`. */
     readonly tools: readonly string[];
     readonly email: string | null;
     /** The plan as the tool recorded it (`max`, `team`, `plus`…). */

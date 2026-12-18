@@ -8,6 +8,9 @@ import type { HookMarketplace, HookPlugin, HookScript, SettingsHook } from "@int
 import { frontmatterHooks } from "./frontmatter-hooks.js";
 import { enabledPluginsOf, installedPluginDirs, jsonIn, pluginHooks, skillFolderPlugins } from "./plugin-hooks.js";
 import { homeDir } from "../../system/home-dir.js";
+import type { JsonValue } from "@intentic/base/json";
+import { z } from "zod";
+import { opt } from "../../opt.js";
 
 /* The hooks Claude Code loads for one turn, folded to one sha256: from the user and project sources
  * (`settingSources: ["user", "project"]`) each settings file's and each skill, subagent or command frontmatter's `hooks`
@@ -79,7 +82,7 @@ interface Declaration {
 
 // Keys sorted at every depth, arrays kept in order: a reformatted or reordered file is the same set, a reordered hook
 // list is not.
-const canonical = (value: unknown): unknown => {
+export const canonical = (value: unknown): unknown => {
     if (Array.isArray(value)) {
         return value.map(canonical);
     }
@@ -282,6 +285,35 @@ const scriptOf = async (word: Word, place: HookPlace, pluginRoot?: string): Prom
     // An unreadable script still pins its presence, so it becoming readable later changes the set.
     const sha256 = await sha256File(file).catch(() => "unreadable");
     return { path: spelled(path, place), sha256 };
+};
+
+// The rows a project's Claude Code settings file declares, for another loader that reads the same file (Cursor's project
+// hooks, cursor-project-hooks.ts); `file` names one other than the project's settings.json.
+export const projectSettingsRows = (hooks: JsonValue, place: HookPlace, file?: string): SettingsHook[] =>
+    rowsOf({ source: "project", hooks, ...opt("file", file) }, place);
+
+// Cursor's own hooks.json: one flat list of hooks per event; a piece of another shape names no script.
+const FlatHooksSchema = z.record(z.string(), z.array(z.json()).catch([])).catch({});
+const HookObjectSchema = z.record(z.string(), z.json());
+
+// Every script the hook objects under `hooks` name by an existing path, once each and sorted, as an approval pins them;
+// `hooks` is a Claude Code settings file's (event, matchers, hooks), or with `flat` one list of hooks per event, as
+// Cursor's own hooks.json holds them.
+export const scriptsNamed = async (hooks: readonly JsonValue[], place: HookPlace, flat = false): Promise<HookScript[]> => {
+    const objects = hooks.flatMap((declared): Record<string, unknown>[] =>
+        flat
+            ? Object.values(FlatHooksSchema.parse(declared))
+                  .flat()
+                  .flatMap((entry) => {
+                      const hook = HookObjectSchema.safeParse(entry).data;
+                      return hook === undefined ? [] : [hook];
+                  })
+            : hookObjectsOf(declared),
+    );
+    const found = await Promise.all(objects.flatMap(candidatesOf).map((word) => scriptOf(word, place)));
+    return [...new Map(found.filter((script) => script !== undefined).map((script) => [script.path, script])).values()].toSorted((a, b) =>
+        a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+    );
 };
 
 type SettingsSource = "user" | "project";

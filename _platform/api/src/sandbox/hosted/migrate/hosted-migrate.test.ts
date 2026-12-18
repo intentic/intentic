@@ -56,7 +56,7 @@ const machine = (over: Partial<MigratableMachine> = {}): MigratableMachine => ({
     environmentHash: null,
     migratingId: null,
     buildingId: null,
-    sandbox: { token: `t0k3n`, owner: { email: `owner@example.test` } },
+    sandbox: { ownerId: `u1`, token: `t0k3n`, owner: { email: `owner@example.test` } },
     ...over,
 });
 
@@ -71,15 +71,17 @@ interface MigrationRow {
     [key: string]: unknown;
 }
 
-// Enough Prisma for one machine and its migrations: the row the lock lives on, the migration rows, and the sandbox's
-// `lastSeenAt`, which is the announce the verification waits for.
+// Enough Prisma for one machine and its migrations: the row the lock lives on, the migration rows, the sandbox's
+// `lastSeenAt`, which is the announce the verification waits for, and the meter's stretch on the row (`wokeAt`) with
+// the minutes it charges (`charged`).
 const BEFORE = new Date(`2026-09-20T09:00:00Z`);
 const AFTER = new Date(`2026-09-20T10:00:00Z`);
 
-const fakePrisma = (seed: { machine?: MigratableMachine; announces?: boolean } = {}) => {
+const fakePrisma = (seed: { machine?: MigratableMachine; announces?: boolean; wokeAt?: Date | null } = {}) => {
     const row = seed.machine ?? machine();
-    const state = { ...row } as Record<string, unknown>;
+    const state = { ...row, wokeAt: seed.wokeAt ?? null } as Record<string, unknown>;
     const migrations: MigrationRow[] = [];
+    const charged: { minutes: number }[] = [];
     // The FIRST read is the mark the verification takes before the restart, so it always answers the old stamp; every
     // read after it is a poll, and answers the new one once the daemon is meant to have checked in.
     const announces = seed.announces !== false;
@@ -88,9 +90,18 @@ const fakePrisma = (seed: { machine?: MigratableMachine; announces?: boolean } =
     const prisma = {
         $transaction: async (work: unknown) =>
             Array.isArray(work) ? Promise.all(work as Promise<unknown>[]) : (work as (tx: unknown) => Promise<unknown>)(prisma),
+        $queryRaw: async () => [],
         hostedMachine: {
             findUniqueOrThrow: async () => ({ ...state }),
+            findUnique: async () => ({ ...state }),
             update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(state, data),
+        },
+        hostedPlan: { findUnique: async () => null },
+        hostedUsage: {
+            upsert: async ({ create }: { create: { minutes: number } }) => {
+                charged.push({ minutes: create.minutes });
+                return create;
+            },
         },
         hostedMigration: {
             create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -122,7 +133,7 @@ const fakePrisma = (seed: { machine?: MigratableMachine; announces?: boolean } =
             },
         },
     };
-    return { prisma: prisma as unknown as PrismaClient, migrations, state };
+    return { prisma: prisma as unknown as PrismaClient, migrations, state, charged };
 };
 
 /** The id of the only snapshot the fake holds, which is the one the run under test just took. */
@@ -410,6 +421,77 @@ describe(`a project's machine`, () => {
         const fly = projectFly();
         await migrateHosted(fakePrisma().prisma, config(), logger, machine(), { tier: `standard`, region: `arn` }, `platform`, noSleep);
         expect(folderOf(fly.machines.get(built(fly, machine()).machineId)?.config)).toBe(FOLDER);
+    });
+});
+
+/* A MACHINE A MIGRATION STARTS IS METERED FROM ITS START, as a wake's is. A downgrade waits for its machine to sleep and
+ * then starts it to prove the new shape comes up: that machine used to run unbilled until it stopped itself, and out of
+ * sight of the meter's stop for spent hours or a suspension, which reads only machines with an open stretch. */
+describe(`the meter on a machine a migration starts`, () => {
+    // When the stretch open on the row began; a row holding none fails the case here.
+    const wokeAtOf = (state: Record<string, unknown>): number => {
+        const at = state[`wokeAt`];
+        if (!(at instanceof Date)) {
+            throw new Error(`no stretch is open on the row`);
+        }
+        return at.getTime();
+    };
+    const asleep = (fly: ReturnType<typeof stubFly>) => {
+        const held = fly.machines.get(`m1`);
+        if (held === undefined) {
+            throw new Error(`the fake holds no machine m1`);
+        }
+        held.state = `stopped`;
+    };
+
+    it(`opens a stretch when a resize starts a sleeping machine`, async () => {
+        const fly = stubFly();
+        asleep(fly);
+        const { prisma, state } = fakePrisma();
+        const before = Date.now();
+        expect((await migrateHosted(prisma, config(), logger, machine(), { tier: `standard` }, `owner@example.test`, noSleep)).state).toBe(`done`);
+        expect(fly.machines.get(`m1`)?.state).toBe(`started`);
+        expect(wokeAtOf(state)).toBeGreaterThanOrEqual(before);
+    });
+
+    it(`charges the stretch a running machine had and opens the next, so a resize loses none of it`, async () => {
+        stubFly();
+        const wokeAt = new Date(Date.now() - 30 * 60_000);
+        const { prisma, state, charged } = fakePrisma({ wokeAt });
+        await migrateHosted(prisma, config(), logger, machine(), { tier: `standard` }, `owner@example.test`, noSleep);
+        expect(charged).toEqual([{ minutes: 30 }]);
+        expect(wokeAtOf(state)).toBeGreaterThan(wokeAt.getTime());
+    });
+
+    it(`opens it on the new machine once a move has swapped to it`, async () => {
+        const fly = stubFly();
+        asleep(fly);
+        const { prisma, state } = fakePrisma();
+        const moved = await migrateHosted(prisma, config(), logger, machine(), { tier: `standard`, region: `arn` }, `platform`, noSleep);
+        expect(moved.state).toBe(`done`);
+        expect(state).toMatchObject({ machineId: built(fly, machine()).machineId });
+        expect(state[`wokeAt`]).toBeInstanceOf(Date);
+    });
+
+    it(`opens it when a failed move starts the original again`, async () => {
+        const fly = stubFly();
+        asleep(fly);
+        const { prisma, state } = fakePrisma({ announces: false });
+        await expect(migrateHosted(prisma, config(), logger, machine(), { tier: `standard`, region: `arn` }, `platform`, noSleep)).rejects.toThrow(
+            /did not announce itself/u,
+        );
+        expect(fly.machines.get(`m1`)?.state).toBe(`started`);
+        expect(state).toMatchObject({ machineId: `m1` });
+        expect(state[`wokeAt`]).toBeInstanceOf(Date);
+    });
+
+    it(`leaves a machine whose snapshot never finished as it was, unstarted and unmetered`, async () => {
+        const fly = stubFly({ snapshotNeverFinishes: true });
+        asleep(fly);
+        const { prisma, state } = fakePrisma();
+        await expect(migrateHosted(prisma, config(), logger, machine(), { tier: `standard` }, `owner@example.test`, noSleep)).rejects.toThrow();
+        expect(fly.machines.get(`m1`)?.state).toBe(`stopped`);
+        expect(state[`wokeAt`]).toBeNull();
     });
 });
 

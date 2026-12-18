@@ -1,6 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { undefinedIfMissing } from "@intentic/base/errors";
+import { readRegularFile } from "../../store/plain-files/regular-file.js";
 
 // The CLI's own record of a session's checklist, read back on resume: task-checklist.ts's fold starts empty each turn,
 // so an update naming last turn's task would be dropped silently. Read before the CLI starts to seed the fold with
@@ -32,29 +34,42 @@ const SESSION_ID = /^[\w-]+$/;
 // conversation's is outside the workspace entirely.
 export const taskStoreDir = (store: string, sessionId: string): string => join(store, "tasks", sessionId);
 
-const readTask = async (dir: string, name: string): Promise<StoredTask | undefined> => {
+// A task file as read where the store really is: a fenced or jailed turn writes its own store, so a link there (the
+// tasks folder, or a task file) could point the daemon at another conversation's list, which the checklist and the
+// next turn's prompt would then carry. Each file is opened without following a link at its name and kept only when the
+// opened file really is inside the store (regular-file.ts), asked of the descriptor rather than the name.
+const readTask = async (dir: string, name: string, store: string): Promise<StoredTask | undefined> => {
     try {
-        const parsed = StoredTaskSchema.safeParse(JSON.parse(await readFile(join(dir, name), "utf8")));
-        return parsed.success ? parsed.data : undefined;
+        const read = await readRegularFile(join(dir, name), { follow: false, roots: [store] });
+        const parsed = read === undefined ? undefined : StoredTaskSchema.safeParse(JSON.parse(read.bytes.toString("utf8")));
+        return parsed?.success === true ? parsed.data : undefined;
     } catch {
         return undefined;
     }
 };
 
-// Every task in the store, in id order, the order the CLI lists them and the agent made them. A file that can't be read
-// or doesn't parse is left out rather than failing the read.
-export const readTaskStore = async (dir: string): Promise<StoredTask[]> => {
+// Every task the session kept in `store`, in id order, the order the CLI lists them and the agent made them. A file
+// that can't be read, doesn't parse or lies outside the store is left out rather than failing the read.
+export const readTaskStore = async (store: string, sessionId: string): Promise<StoredTask[]> => {
+    if (!SESSION_ID.test(sessionId)) {
+        return [];
+    }
+    const real = await realpath(store).catch(undefinedIfMissing);
+    if (real === undefined) {
+        return [];
+    }
+    const dir = taskStoreDir(real, sessionId);
     const names = await readdir(dir).catch(() => [] as string[]);
-    const tasks = await Promise.all(names.filter((name) => TASK_FILE.test(name)).map((name) => readTask(dir, name)));
+    const tasks = await Promise.all(names.filter((name) => TASK_FILE.test(name)).map((name) => readTask(dir, name, real)));
     return tasks.filter((task): task is StoredTask => task !== undefined).toSorted((a, b) => Number(a.id) - Number(b.id));
 };
 
 // The seed for a turn, or nothing: a first turn has no session to read, a hand-built request has no store to read it
 // from, and a session that kept no list seeds nothing.
 export const checklistSeedOf = async (turn: { readonly sessionId?: string; readonly sessionStore?: string }): Promise<ChecklistSeed | undefined> => {
-    if (turn.sessionId === undefined || turn.sessionStore === undefined || !SESSION_ID.test(turn.sessionId)) {
+    if (turn.sessionId === undefined || turn.sessionStore === undefined) {
         return undefined;
     }
-    const tasks = await readTaskStore(taskStoreDir(turn.sessionStore, turn.sessionId));
+    const tasks = await readTaskStore(turn.sessionStore, turn.sessionId);
     return tasks.length === 0 ? undefined : { sessionId: turn.sessionId, tasks };
 };

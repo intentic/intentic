@@ -593,9 +593,14 @@ const onUnjournalled = (state: ConversationState, run: string): Decision<undefin
         : unchanged({ ...state, journal: undefined }, undefined);
 };
 
-// The card reads `landing` from the first holder's claim; each release counts one off, and the last one hides it.
-const onLandLeased = (state: ConversationState): Decision<undefined> => ({
-    state: { ...state, turn: { ...state.turn, landing: true }, land: { held: state.land.held + 1 } },
+// The card reads `landing` from the first holder's claim, and its clock from when that claim was made; each release
+// counts one off, and the last one hides it.
+const onLandLeased = (state: ConversationState, now: number): Decision<undefined> => ({
+    state: {
+        ...state,
+        turn: { ...state.turn, landing: true, landingSince: state.turn.landing ? state.turn.landingSince : now },
+        land: { held: state.land.held + 1 },
+    },
     effects: state.turn.landing ? [] : BROADCAST,
     reply: undefined,
 });
@@ -605,7 +610,11 @@ const onLandReleased = (state: ConversationState): Decision<undefined> => {
     if (held > 0) {
         return unchanged({ ...state, land: { held } }, undefined);
     }
-    return { state: { ...state, turn: { ...state.turn, landing: false }, land: { held } }, effects: BROADCAST, reply: undefined };
+    return {
+        state: { ...state, turn: { ...state.turn, landing: false, landingSince: undefined }, land: { held } },
+        effects: BROADCAST,
+        reply: undefined,
+    };
 };
 
 // A rewind shares the turn mutex: refused under a live turn or another rewind, and holding off every `begin` until
@@ -701,7 +710,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     settle: (state, event, _now, entry) => onSettle(state, entry, event.keepsEnding === true),
     "resume-promised": (state) => unchanged({ ...state, turn: { ...state.turn, resuming: true } }, undefined),
     "resume-abandoned": (state, event, _now, entry) => onAbandon(state, event.reason, entry),
-    "land-leased": onLandLeased,
+    "land-leased": (state, _event, now) => onLandLeased(state, now),
     "land-released": onLandReleased,
     "rewind-leased": onRewindLeased,
     "rewind-released": onRewindReleased,

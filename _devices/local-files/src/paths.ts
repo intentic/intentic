@@ -1,6 +1,6 @@
 import type { Stats } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
-import hostPath, { basename, dirname, join, type PlatformPath, relative } from "node:path";
+import hostPath, { basename, dirname, join, type PlatformPath, relative, sep } from "node:path";
 import { isInside, windowsHolds } from "@intentic/base/contained";
 import { undefinedIfMissing } from "@intentic/base/errors";
 
@@ -41,21 +41,51 @@ export const cleanRelPath = (path: string): string | undefined => segmentsOf(pat
 // Why a path is refused whose real path leaves the folder, however it was spelled.
 export const OUTSIDE = `outside this folder`;
 
+// What a window reads: its folder, and for a document opened on its own (a file grant, grants.ts) that document, by its
+// path in the folder. A Grant is one. A document's window reads the folder for the pictures and links beside the
+// document, but nothing hidden in it, so a note opened from a home folder never reaches `.ssh`, `.aws` or `.config`:
+// no path with a name in it that starts with a dot, whether it is spelled that way or a link leads there, except the
+// document itself (a `.bashrc` opened on its own). Every read of a path (resolveExisting), listing (walk.ts) and search
+// (search.ts) asks `hides`; a folder's window has no document, and reads all of it.
+export interface Reach {
+    readonly root: string;
+    readonly file?: string | undefined;
+}
+
+// Why a document's own window is refused a hidden path beside it.
+export const HIDDEN = `A document opened on its own can't read hidden files beside it.`;
+
+// Whether `reach` keeps `path` (root-relative, forward slashes, as segmentsOf leaves it) from its window.
+export const hides = (reach: Reach, path: string): boolean =>
+    reach.file !== undefined && path !== reach.file && path.split(`/`).some((name) => name.startsWith(`.`));
+
+// The same, of where something really is: a real path below the root, however it was reached. One outside the root is
+// not hidden but outside, which every caller refuses on its own.
+export const hidesReal = (reach: Reach, abs: string): boolean =>
+    reach.file !== undefined && within(reach.root, abs) && hides(reach, relative(reach.root, abs).split(sep).join(`/`));
+
 const realOf = (abs: string): Promise<string | undefined> =>
     // allow(silent-catch): a path that does not resolve is the undefined its callers read as "nothing there".
     realpath(abs).catch(() => undefined);
 
-// An existing file or folder to read, as its real path.
-export const resolveExisting = async (root: string, path: string): Promise<Resolved> => {
+// An existing file or folder `reach` may read, as its real path: inside the root, and nothing hidden from a document's
+// window by its spelling or by where it leads.
+export const resolveExisting = async (reach: Reach, path: string): Promise<Resolved> => {
     const segments = segmentsOf(path);
     if (segments === undefined) {
         return { kind: `refused`, why: `invalid path` };
     }
-    const real = await realOf(join(root, ...segments));
+    if (hides(reach, segments.join(`/`))) {
+        return { kind: `refused`, why: HIDDEN };
+    }
+    const real = await realOf(join(reach.root, ...segments));
     if (real === undefined) {
         return { kind: `missing` };
     }
-    return within(root, real) ? { kind: `found`, abs: real } : { kind: `refused`, why: OUTSIDE };
+    if (!within(reach.root, real)) {
+        return { kind: `refused`, why: OUTSIDE };
+    }
+    return hidesReal(reach, real) ? { kind: `refused`, why: HIDDEN } : { kind: `found`, abs: real };
 };
 
 // Why a write is refused at a link that resolves to nothing (dangling, or a loop): where it would land is unknowable

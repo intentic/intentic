@@ -56,6 +56,14 @@ export const ProgramAskSchema = z.object({
         .describe(
             "Which fragments of the text the pattern match fired on: every matched class's, or, under the hard rule, only the class the title names. Offsets into text, in order, never overlapping.",
         ),
+    cwd: z
+        .string()
+        .optional()
+        .describe("The folder it would run in, as the call named it. Absent where the call named none, so it runs in the tool's default folder."),
+    in: z
+        .string()
+        .optional()
+        .describe('The environment on that computer it would run in, as the call named it: `wsl` or `wsl:<distro>` on a Windows PC, `windows` from inside a WSL distro. Absent for the computer itself.'),
 });
 export type ProgramAsk = z.infer<typeof ProgramAskSchema>;
 

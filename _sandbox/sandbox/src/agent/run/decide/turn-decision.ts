@@ -98,13 +98,13 @@ const underRepoChecks = (settings: SandboxSettings, declared: readonly Rule[]): 
 // the one its conversation runs on for this provider, else none, which the credential resolver answers by serviceability.
 // A session resumes only under the account that minted it, so a turn naming none must not wander, except off an account
 // that can no longer serve it (blocked-account.ts), onto the ready one the conversation is moved to.
-const routedInput = (input: RoutedAgentTurn, entry: ConversationEntry | undefined, route: ReachedRoute | undefined): RoutedAgentTurn => {
+export const routedInput = (input: RoutedAgentTurn, entry: ConversationEntry | undefined, route: ReachedRoute | undefined): RoutedAgentTurn => {
     const account = route?.kind === "move" || route?.kind === "pin" ? route.to : routingFor(entry?.profile, input).account;
     return account === undefined || account === input.account ? input : { ...input, account };
 };
 
 // What the log owes a turn moved off its conversation's account.
-const routeWarnings = (route: ReachedRoute | undefined, input: AgentTurn): TurnWarning[] => {
+export const routeWarnings = (route: ReachedRoute | undefined, input: AgentTurn): TurnWarning[] => {
     if (route?.kind === "pin") {
         return [{ fields: { conversationId: input.conversationId, to: route.to }, message: "account: left to the pick, run on one the people it works for may use" }];
     }
@@ -123,6 +123,27 @@ const routeWarnings = (route: ReachedRoute | undefined, input: AgentTurn): TurnW
                       : "account: the conversation's account cannot serve, moving the conversation to one that can",
         },
     ];
+};
+
+/**
+ * What the account route refuses a turn with, before anything spawns rather than sent into a certain refusal, its words
+ * held: no account of the provider can serve it (`held`), or none the people the conversation works for may use
+ * (`refused`, account-reach.ts). Undefined: it runs where routedInput says. A local turn's decision asks it first
+ * (decideTurn), and so does a turn sent to a runner, whose account is decided here though it is planned there
+ * (runner-account.ts).
+ */
+export const accountRefusal = (route: ReachedRoute | undefined, input: RoutedAgentTurn): DecidedRefusal | undefined => {
+    if (route?.kind === "held") {
+        const { account, reason } = route;
+        const warning = { fields: { conversationId: input.conversationId, account, reason }, message: "account: no account of the provider can serve, turn held" };
+        return { ok: false, code: "claude-not-entitled", message: heldForAccountMessage(input.agent, reason), account, warnings: [warning], spawn: false };
+    }
+    if (route?.kind === "refused") {
+        const { account, message } = route;
+        const warning = { fields: { conversationId: input.conversationId, provider: input.agent, account }, message: "account: outside what the people it works for may use, refused before sending" };
+        return { ok: false, code: "account-not-allowed", message, ...opt("account", account), warnings: [warning], spawn: false };
+    }
+    return undefined;
 };
 
 // Taught through the `agents` CLI to runtimes with only a shell door, once, on the conversation's opening turn. A runtime
@@ -324,17 +345,9 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
         // Spread whole: the reading rides through to the composer's notice, which can only size a raise it was told.
         return { ok: false, code: "sandbox-memory-low", ...facts.held, warnings: [], spawn: false };
     }
-    // Refused before anything spawns rather than sent into a certain refusal; turned away at the door, so the words wait.
-    if (facts.accountRoute?.kind === "held") {
-        const { account, reason } = facts.accountRoute;
-        const warning = { fields: { conversationId: input.conversationId, account, reason }, message: "account: no account of the provider can serve, turn held" };
-        return { ok: false, code: "claude-not-entitled", message: heldForAccountMessage(input.agent, reason), account, warnings: [warning], spawn: false };
-    }
-    // The people this conversation works for may not run it on that account, or on any of the provider's (account-reach.ts).
-    if (facts.accountRoute?.kind === "refused") {
-        const { account, message } = facts.accountRoute;
-        const warning = { fields: { conversationId: input.conversationId, provider: input.agent, account }, message: "account: outside what the people it works for may use, refused before sending" };
-        return { ok: false, code: "account-not-allowed", message, ...opt("account", account), warnings: [warning], spawn: false };
+    const refusedAccount = accountRefusal(facts.accountRoute, input);
+    if (refusedAccount !== undefined) {
+        return refusedAccount;
     }
     const runtime = turnRuntime(input, facts.entry);
     const unserved = servedModelRefusal(facts, input, runtime, context.base.spec.effort);

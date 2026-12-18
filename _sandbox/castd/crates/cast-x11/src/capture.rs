@@ -1,7 +1,8 @@
 //! X11 capture: the screen (or one region of it, `--crop`) as BGRX, driven by XDamage. With Xvfb started `-shmem`,
-//! the framebuffer is read in place, with no copy at all; otherwise each damaged band is fetched with MIT-SHM GetImage,
-//! as on a real X server (a person's own `:0`), and with plain GetImage where the server cannot attach castd's shared
-//! memory (a display across the network).
+//! the framebuffer is read in place, with no copy at all, and the pointer Xvfb paints into it is hidden while the
+//! capture holds it; otherwise each damaged band is fetched with MIT-SHM GetImage, as on a real X server (a person's
+//! own `:0`), and with plain GetImage where the server cannot attach castd's shared memory (a display across the
+//! network).
 
 use cast_core::capture::{Capture, Damage, ScreenSource};
 use cast_core::geometry::{Band, Rect, ResizeLimits};
@@ -205,6 +206,17 @@ impl Capturer {
                     "capturing directly from the Xvfb framebuffer (shmid {})",
                     buf.shmid
                 );
+                // Xvfb paints its pointer into this very framebuffer (only GetImage takes it out), so read in place the
+                // picture would carry it a network and an encode behind the viewer's own, which wears its shape
+                // (desktop.rs). Hidden for as long as this connection lives, whoever else streams the display: a
+                // person's session, read with GetImage, keeps its pointer, and an Xvfb has nobody at it.
+                if let Err(e) = conn
+                    .xfixes_hide_cursor(root)
+                    .map_err(e2s)
+                    .and_then(|hidden| hidden.check().map_err(e2s))
+                {
+                    log::warn!("the pointer could not be hidden, so it shows in the picture: {e}");
+                }
                 let at = offset + area.y as usize * fb_stride + area.x as usize * 4;
                 (Store::Shm(buf), at, fb_stride, true)
             }

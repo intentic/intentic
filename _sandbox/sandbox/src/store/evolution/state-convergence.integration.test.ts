@@ -6,6 +6,7 @@ import { z } from "zod";
 import { rename, retype } from "./conversions.js";
 import { conversionDigest, defineDocument } from "./documents.js";
 import { clearNewestRun, newestRunDocument } from "../newest-run.js";
+import { clearManifestProblems, manifestProblems } from "../manifest/manifest-problems.js";
 import { commitState, convergeState, planState, resetStateStatus, type StateRoots, stateStatus } from "./state-convergence.js";
 import { GRACE_MS, readJournal, writeJournal } from "./state-journal.js";
 import type { StructuralStep } from "./state-steps.js";
@@ -31,6 +32,7 @@ const json = async (path: string): Promise<unknown> => JSON.parse(await readFile
 afterEach(async () => {
     clearNewestRun();
     resetStateStatus();
+    clearManifestProblems();
     await Promise.all(made.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -334,6 +336,67 @@ test("a failing conversion is reported, and neither it nor any other document's 
     expect(await json(join(roots.workspace, "evolution/settings.json"))).toEqual({ colour: "dark" });
     expect(await json(join(roots.workspace, "evolution/bad.json"))).toEqual({ theme: 3 });
     expect((await readJournal(roots.history)).episodes).toEqual([]);
+});
+
+test("a stored file whose conversion fails is put in front of the owner, whatever file it is, and the others are not", async () => {
+    const roots = await volumes();
+    const failing = retype(
+        "theme",
+        (value): value is number => typeof value === "number",
+        () => {
+            throw new Error("no such theme");
+        },
+        "converts numbered themes",
+    );
+    // A daemon-written record nobody hand-edits, a ledger of entries on the daemon's own volume, and a healthy file.
+    await put(join(roots.workspace, "evolution/bad.json"), { theme: 3 });
+    await put(join(roots.history, "evolution/runs.json"), [{ theme: "dark" }, { theme: 4 }]);
+    await put(join(roots.workspace, "evolution/settings.json"), { colour: "dark" });
+    await convergeState({
+        roots,
+        version: "1.400.0",
+        logger,
+        mayWrite: true,
+        documents: [
+            defineDocument({ path: "evolution/bad.json", schema: Settings, history: [failing] }),
+            defineDocument({ root: "history", path: "evolution/runs.json", portability: "identity", schema: Settings, granularity: "entries", history: [failing] }),
+            settingsAt([colour]),
+        ],
+        steps: [],
+    });
+    const fix = "Roll the sandbox back to the version before, or update it once a newer version is out: the file is probably fine, and it is this version's conversion that failed.";
+    expect(manifestProblems(roots.workspace, roots.history)).toEqual([
+        {
+            path: "/history/evolution/runs.json",
+            problems: [
+                {
+                    kind: "invalidEntry",
+                    reason: "conversion-failed",
+                    detail: 'intentic 1.400.0 could not convert an entry in it to its own shape when it started (conversion "converts numbered themes" failed: no such theme); that entry is skipped and kept as written',
+                    fix,
+                },
+            ],
+        },
+        {
+            path: "evolution/bad.json",
+            problems: [
+                {
+                    kind: "unreadable",
+                    reason: "conversion-failed",
+                    detail: 'intentic 1.400.0 could not convert it to its own shape when it started (conversion "converts numbered themes" failed: no such theme)',
+                    fix,
+                },
+            ],
+        },
+    ]);
+});
+
+test("a guest daemon, which converts nothing, reports nothing either", async () => {
+    const roots = await volumes();
+    const failing = retype("theme", (value): value is number => typeof value === "number", () => { throw new Error("no such theme"); }, "converts numbered themes");
+    await put(join(roots.workspace, "evolution/bad.json"), { theme: 3 });
+    await convergeState({ roots, version: "1.400.0", logger, mayWrite: false, documents: [defineDocument({ path: "evolution/bad.json", schema: Settings, history: [failing] })], steps: [] });
+    expect(manifestProblems(roots.workspace, roots.history)).toEqual([]);
 });
 
 test("a structural step's writes and effect run under the same journal", async () => {

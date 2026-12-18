@@ -50,7 +50,12 @@ flowchart LR
   then on disk: the real path of whatever
   exists must still be inside the granted folder, so a link cannot lead out (`paths.ts`). A folder grant reads and
   writes inside its folder. A single-document grant reads the document's folder, for the pictures and links beside
-  it and the folder the window can show, and writes only the document.
+  it and the folder the window can show, and writes only the document. It reads nothing hidden there: no path with a
+  name in it that starts with a dot, whether spelled that way or reached through a link, except the document itself
+  (a `.bashrc` opened on its own). Its reads refuse one ("A document opened on its own can't read hidden files beside
+  it."), and its listings, searches, path lookups and change events leave them out, so a note opened from the home
+  folder never reaches `.ssh`, `.aws` or `.config` (`Reach` in `paths.ts`). _(2026-12-18) Until then it read every
+  hidden file in that folder too._
 - **No write follows a link.** A write lands on a path with no link left in it: the file's real path, or its nearest
   existing folder's real path with the missing names below it. A link at the name is followed only to a real place
   inside the folder, and a link that points at nothing, as the file or on the way to it, is refused ("“name” is a

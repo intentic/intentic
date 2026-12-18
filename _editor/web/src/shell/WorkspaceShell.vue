@@ -33,9 +33,10 @@ import {
 } from "../models/sandbox/addSandbox";
 import { removeSandboxNeeded } from "../models/sandbox/removeSandbox";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
-import { newSandboxBusy, newSandboxGeneration, newSandboxShownBy } from "../features/home/newSandbox/newSandbox";
+import { followedSetups, newSandboxBusy, newSandboxGeneration, newSandboxShownBy, setupToTakeUp } from "../features/home/newSandbox/newSandbox";
 import { tellHomeRuns } from "../features/home/homeProcesses";
 import { useAuth } from "../client/auth/useAuth";
+import { useSandbox } from "../client/sandbox/useSandbox";
 import { signInAt } from "../lib/routes/signIn";
 import { loadShellDesktop, loadShellMobile } from "./shellChunks";
 import { holdFirstScreenUntil } from "../lib/windows/firstScreenDrawn";
@@ -144,9 +145,11 @@ watch(
 );
 // The new sandbox's run is held here, above Home, so another tile pressed or a sandbox entered meanwhile leaves it going,
 // and its dialog stands over whatever screen the press was made on; a fresh host for each run, and none once a run has
-// ended and nothing asks for one.
+// ended and nothing asks for one. A setup still under way as the page loaded asks for one too, to be taken up again.
+const sandbox = useSandbox();
+const takesUp = computed(() => setupToTakeUp(sandbox.sandboxes.value, followedSetups.value) !== undefined);
 const newSandboxHosted = computed(
-    () => user.value !== null && (newSandboxBusy.value || (!mobile.value && (newSandboxShownBy(route) || newSandboxAsked.value))),
+    () => user.value !== null && (newSandboxBusy.value || (!mobile.value && (newSandboxShownBy(route) || newSandboxAsked.value || takesUp.value))),
 );
 // Home's own runs, told to the desktop app so This computer draws them beside its own (features/home/homeProcesses.ts).
 tellHomeRuns();

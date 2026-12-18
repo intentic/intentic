@@ -1,4 +1,4 @@
-<!-- The scope chip's list, and the composer's "Start from": the shared workspace (its main line) first, then each repository's other branches, then every conversation's copy under the board's own lanes, each row saying what that conversation is doing, how much it changed and when it last worked, so two copies with the same title can be told apart. Each lane and each repository folds to its latest few; typing reaches every row. -->
+<!-- The scope chip's list, and the composer's "Start from": the shared workspace (its main line) first, then each repository's other branches, then every conversation's copy under the board's own lanes, a child's under the card it rides there, each row saying what that conversation is doing, how much it changed and when it last worked, so two copies with the same title can be told apart. Each lane, family and repository folds to its latest few; typing reaches every row. -->
 <script setup lang="ts">
 import { DiffStat, Icon, SearchBar, SectionHeader, ui, useListNavigation } from "@intentic/ui";
 import { formatDayMonth, timeAgo } from "@intentic/ui/format";
@@ -14,7 +14,7 @@ import { answeredAt } from "../../../models/agent-status/answeredAt";
 import { canStartFresh } from "../../../models/fleet/freshSession";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { branchGroups, copyMatches, scopeGroups, switchableCopies } from "./scopeChoices";
+import { branchGroups, copyMatches, type ScopeRow, scopeGroups, switchableCopies } from "./scopeChoices";
 import { useBranchChoices } from "./useBranchChoices";
 
 const t = useT();
@@ -40,8 +40,9 @@ const { fleet, agentById } = useAgents();
 const { choices: branches } = useBranchChoices();
 
 const query = ref(``);
-// Lanes and repositories the reader has opened past their fold, for as long as the list stays open.
+// Lanes, families and repositories the reader has opened past their fold, for as long as the list stays open.
 const unfolded = ref<ReadonlySet<FleetLane>>(new Set());
+const openedFamilies = ref<ReadonlySet<string>>(new Set());
 const unfoldedRepos = ref<ReadonlySet<string>>(new Set());
 // Read once per opening: a list open for a few seconds does not need its ages ticking.
 const now = sandboxNow();
@@ -63,14 +64,19 @@ const WEEK_MS = 7 * 24 * 60 * 60_000;
 // Within the week as an age ("3h ago", "2d ago"); past it the day, since "40d ago" is a sum the reader has to do.
 const ageOf = (at: number): string => (now - at < WEEK_MS ? timeAgo(at, { now, days: true }) : formatDayMonth(at));
 
-// Each row as drawn: the board's glyph for what it is doing, the name, how much it changed, how long since it worked.
-interface CopyRow {
-    readonly agent: FleetAgent;
-    readonly title: string;
-    readonly standing: ReturnType<typeof agentStandingMeta>;
-    readonly diff: FleetAgent["diff"];
-    readonly age: string;
-}
+// Each row as drawn: the board's glyph for what it is doing, the name, how much it changed, how long since it worked,
+// a step in for each the board nests it; or a family's own "Show more", under the copies it folds.
+type CopyRow =
+    | {
+          readonly kind: `copy`;
+          readonly agent: FleetAgent;
+          readonly depth: number;
+          readonly title: string;
+          readonly standing: ReturnType<typeof agentStandingMeta>;
+          readonly diff: FleetAgent["diff"];
+          readonly age: string;
+      }
+    | Extract<ScopeRow, { kind: `more` }>;
 const LANE_LABEL = {
     attention: `shared.attention`,
     active: `shared.active`,
@@ -78,19 +84,25 @@ const LANE_LABEL = {
 } as const satisfies Record<FleetLane, string>;
 
 const groups = computed(() =>
-    scopeGroups(copies.value, { current: currentAgent.value, query: query.value, unfolded: unfolded.value }).map((group) => ({
-        lane: group.lane,
-        label: t(LANE_LABEL[group.lane]),
-        total: group.agents.length + group.hidden,
-        hidden: group.hidden,
-        rows: group.agents.map((agent): CopyRow => ({
-            agent,
-            title: agentDisplayTitle(agent),
-            standing: agentStandingMeta(agent),
-            diff: (agent.diff?.files ?? 0) > 0 ? agent.diff : undefined,
-            age: ageOf(answeredAt(agent)),
-        })),
-    })),
+    scopeGroups(copies.value, { current: currentAgent.value, query: query.value, unfolded: unfolded.value, opened: openedFamilies.value }).map(
+        (group) => ({
+            lane: group.lane,
+            label: t(LANE_LABEL[group.lane]),
+            total: group.total,
+            hidden: group.hidden,
+            rows: group.rows.map((row): CopyRow =>
+                row.kind === `more`
+                    ? row
+                    : {
+                          ...row,
+                          title: agentDisplayTitle(row.agent),
+                          standing: agentStandingMeta(row.agent),
+                          diff: (row.agent.diff?.files ?? 0) > 0 ? row.agent.diff : undefined,
+                          age: ageOf(answeredAt(row.agent)),
+                      },
+            ),
+        }),
+    ),
 );
 
 // One heading per repository once there are several; a lone repository's is just "Branches".
@@ -125,7 +137,9 @@ interface Row {
 const rows = computed<readonly Row[]>(() => [
     ...(sharedShown.value ? [{ key: SHARED, scope: SHARED_SCOPE }] : []),
     ...branchSections.value.flatMap((section) => section.rows.map((row): Row => ({ key: keyOf(row.scope), scope: row.scope }))),
-    ...groups.value.flatMap((group) => group.rows.map((row): Row => ({ key: keyOf(agentScope(row.agent.id)), scope: agentScope(row.agent.id) }))),
+    ...groups.value.flatMap((group) =>
+        group.rows.flatMap((row): Row[] => (row.kind === `copy` ? [{ key: keyOf(agentScope(row.agent.id)), scope: agentScope(row.agent.id) }] : [])),
+    ),
 ]);
 const indexOf = computed(() => new Map(rows.value.map((row, index) => [row.key, index])));
 const { activeIndex, activeRow, move, setRowEl } = useListNavigation(rows, (row) => row.key);
@@ -175,6 +189,10 @@ const unfold = (lane: FleetLane): void => {
     unfolded.value = new Set([...unfolded.value, lane]);
     refocus();
 };
+const openFamily = (family: string): void => {
+    openedFamilies.value = new Set([...openedFamilies.value, family]);
+    refocus();
+};
 const unfoldRepo = (repo: string): void => {
     unfoldedRepos.value = new Set([...unfoldedRepos.value, repo]);
     refocus();
@@ -200,8 +218,12 @@ onMounted(() => {
     });
 });
 
-const ROW = `ui-row-select ui-off flex w-full items-center gap-2.5 px-3 py-1.5 text-left`;
-const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w-full px-3 pl-[2.375rem] max-md:min-h-11`);
+const ROW = `ui-row-select ui-off flex w-full items-center gap-2.5 py-1.5 pr-3 text-left`;
+const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w-full pr-3 max-md:min-h-11`);
+// Each step the board nests a copy goes 1rem further in; a "Show more" sits under the titles it unfolds, past the glyph.
+const INDENT = [`pl-3`, `pl-7`, `pl-11`, `pl-15`] as const;
+const indent = (depth: number): string => INDENT[Math.min(depth, INDENT.length - 1)] ?? `pl-3`;
+const MORE_INDENT = [`pl-[2.375rem]`, `pl-[3.375rem]`] as const;
 </script>
 
 <template>
@@ -228,7 +250,7 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                 type="button"
                 role="option"
                 :aria-selected="on(SHARED_SCOPE)"
-                :class="[ROW, `max-md:min-h-12`, { 'ui-row-cursor': activeOn(SHARED), 'ui-row-select-on': on(SHARED_SCOPE) }]"
+                :class="[ROW, `pl-3 max-md:min-h-12`, { 'ui-row-cursor': activeOn(SHARED), 'ui-row-select-on': on(SHARED_SCOPE) }]"
                 @click="emit(`pick`, SHARED_SCOPE)"
                 @mouseenter="hover(SHARED)"
             >
@@ -254,7 +276,7 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                     type="button"
                     role="option"
                     :aria-selected="on(row.scope)"
-                    :class="[ROW, `max-md:min-h-11`, { 'ui-row-cursor': activeOn(keyOf(row.scope)), 'ui-row-select-on': on(row.scope) }]"
+                    :class="[ROW, `pl-3 max-md:min-h-11`, { 'ui-row-cursor': activeOn(keyOf(row.scope)), 'ui-row-select-on': on(row.scope) }]"
                     @click="emit(`pick`, row.scope)"
                     @mouseenter="hover(keyOf(row.scope))"
                 >
@@ -272,7 +294,7 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                     <span class="min-w-11 shrink-0 text-right text-2xs tabular-nums text-subtle">{{ row.age }}</span>
                     <Icon name="check" class="w-3 shrink-0 text-2xs text-accent" :class="on(row.scope) ? `` : `invisible`" aria-hidden="true" />
                 </button>
-                <button v-if="section.hidden > 0" type="button" :class="MORE" @click="unfoldRepo(section.repo)">
+                <button v-if="section.hidden > 0" type="button" :class="[MORE, MORE_INDENT[0]]" @click="unfoldRepo(section.repo)">
                     {{ t(`workspace.workspaceScopeChip.showMore`, { count: section.hidden }, section.hidden) }}
                 </button>
             </template>
@@ -284,48 +306,54 @@ const MORE = ui.textButton({ tone: `link`, size: `xs`, flush: true }, `min-h-8 w
                         <span class="text-2xs tabular-nums text-subtle">{{ group.total }}</span>
                     </template>
                 </SectionHeader>
-                <button
-                    v-for="row in group.rows"
-                    :id="optionId(row.agent.id)"
-                    :key="row.agent.id"
-                    :ref="(el) => setRowEl(keyOf(agentScope(row.agent.id)), el)"
-                    type="button"
-                    role="option"
-                    :aria-selected="row.agent.id === currentAgent"
-                    :class="[
-                        ROW,
-                        `max-md:min-h-11`,
-                        { 'ui-row-cursor': activeOn(keyOf(agentScope(row.agent.id))), 'ui-row-select-on': row.agent.id === currentAgent },
-                    ]"
-                    @click="emit(`pick`, agentScope(row.agent.id))"
-                    @mouseenter="hover(keyOf(agentScope(row.agent.id)))"
-                >
-                    <!-- What the conversation is doing, in the board's own glyph: the one thing that tells forty rows apart at a glance. -->
-                    <Icon
-                        :name="row.standing.icon"
-                        :spin="row.standing.spin === true"
-                        class="w-4 shrink-0 text-xs"
-                        :class="row.standing.class"
-                        v-tooltip.left="row.standing.label"
-                    />
-                    <span class="sr-only">{{ row.standing.label }}</span>
-                    <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
-                    <span
-                        data-select-title
-                        class="min-w-0 flex-1 truncate text-sm text-content md:text-xs"
-                        v-tooltip.bottom.overflow="row.title"
-                        >{{ row.title }}</span
+                <template v-for="row in group.rows" :key="row.kind === `copy` ? row.agent.id : `more:${row.family}`">
+                    <button
+                        v-if="row.kind === `copy`"
+                        :id="optionId(row.agent.id)"
+                        :ref="(el) => setRowEl(keyOf(agentScope(row.agent.id)), el)"
+                        type="button"
+                        role="option"
+                        :aria-selected="row.agent.id === currentAgent"
+                        :data-depth="row.depth"
+                        :class="[
+                            ROW,
+                            indent(row.depth),
+                            `max-md:min-h-11`,
+                            { 'ui-row-cursor': activeOn(keyOf(agentScope(row.agent.id))), 'ui-row-select-on': row.agent.id === currentAgent },
+                        ]"
+                        @click="emit(`pick`, agentScope(row.agent.id))"
+                        @mouseenter="hover(keyOf(agentScope(row.agent.id)))"
                     >
-                    <DiffStat v-if="row.diff !== undefined" :additions="row.diff.insertions" :deletions="row.diff.deletions" />
-                    <span class="min-w-11 shrink-0 text-right text-2xs tabular-nums text-subtle">{{ row.age }}</span>
-                    <Icon
-                        name="check"
-                        class="w-3 shrink-0 text-2xs text-accent"
-                        :class="row.agent.id === currentAgent ? `` : `invisible`"
-                        aria-hidden="true"
-                    />
-                </button>
-                <button v-if="group.hidden > 0" type="button" :class="MORE" @click="unfold(group.lane)">
+                        <!-- What the conversation is doing, in the board's own glyph: the one thing that tells forty rows apart at a glance. -->
+                        <Icon
+                            :name="row.standing.icon"
+                            :spin="row.standing.spin === true"
+                            class="w-4 shrink-0 text-xs"
+                            :class="row.standing.class"
+                            v-tooltip.left="row.standing.label"
+                        />
+                        <span class="sr-only">{{ row.standing.label }}</span>
+                        <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
+                        <span
+                            data-select-title
+                            class="min-w-0 flex-1 truncate text-sm text-content md:text-xs"
+                            v-tooltip.bottom.overflow="row.title"
+                            >{{ row.title }}</span
+                        >
+                        <DiffStat v-if="row.diff !== undefined" :additions="row.diff.insertions" :deletions="row.diff.deletions" />
+                        <span class="min-w-11 shrink-0 text-right text-2xs tabular-nums text-subtle">{{ row.age }}</span>
+                        <Icon
+                            name="check"
+                            class="w-3 shrink-0 text-2xs text-accent"
+                            :class="row.agent.id === currentAgent ? `` : `invisible`"
+                            aria-hidden="true"
+                        />
+                    </button>
+                    <button v-else type="button" :class="[MORE, MORE_INDENT[1]]" data-family-more @click="openFamily(row.family)">
+                        {{ t(`workspace.workspaceScopeChip.showMore`, { count: row.hidden }, row.hidden) }}
+                    </button>
+                </template>
+                <button v-if="group.hidden > 0" type="button" :class="[MORE, MORE_INDENT[0]]" @click="unfold(group.lane)">
                     {{ t(`workspace.workspaceScopeChip.showMore`, { count: group.hidden }, group.hidden) }}
                 </button>
             </template>

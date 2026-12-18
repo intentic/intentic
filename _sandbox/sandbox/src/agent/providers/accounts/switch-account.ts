@@ -174,11 +174,18 @@ export const switchAccount = async (
     return { kind: "moved" };
 };
 
-// What a person's words wait with goes on the account picked: same provider and loop, its own model kept.
+// What a person's words wait with goes on the account picked: same provider and loop, its own model kept, and marked as
+// picked by hand (`accountPicked`), since every switch through here is a person's pick. Unmarked, the words named only
+// the account the pick had pinned to the conversation, which reads as nothing new: their turn was moved off it where the
+// records called it spent (turn-facts.ts accountRouteOf), and words booked for later were booked again for its reopen
+// (allowance-gate.ts), the very wait the pick was made to end.
 const followPick = (
     services: Pick<Services, "conversations">,
     conversationId: string,
     routing: { readonly agent: AgentProvider; readonly harness: AgentHarness; readonly account: string },
 ): void => {
-    services.conversations.send(conversationId, { kind: "queue-rerouted", routing: { agent: routing.agent, harness: routing.harness, account: routing.account } });
+    services.conversations.send(conversationId, {
+        kind: "queue-rerouted",
+        routing: { agent: routing.agent, harness: routing.harness, account: routing.account, accountPicked: true },
+    });
 };

@@ -7,6 +7,8 @@
      asking to finish a setup left unfinished (`?finish=<id>`) is that press, made for the reader: no dialog, the row's
      own run. `?machine=hosted` (and its `tier=`) picks a machine of ours in the dialog; `?found=` is where its reader
      lands once it is open (lib/foundOnComputer.ts).
+     A SETUP STILL UNDER WAY AS THE PAGE LOADS is taken up again (2026-12-17, newSandbox.ts `setupToTakeUp`): a reload
+     had left it only "Finish setting up" in the checklist.
      A READER ELSEWHERE IS TOLD WHAT CHANGED (2026-11-22): inside another sandbox the rail's tile is a small thing to watch,
      so a run that needs their answer, or stopped, stands in the notification lane for as long as that is true, with the
      press that shows it, and one that became ready says so once with the press that opens it. Nobody is moved. -->
@@ -29,6 +31,8 @@ import NewSandboxDialog from "./NewSandboxDialog.vue";
 import { desktopGauge, hostedGauge, machineGauge, type NewSandboxGauge } from "./newSandboxGauge";
 import {
     finishAskedBy,
+    followedSetup,
+    followedSetups,
     machineAskedBy,
     markReady,
     newSandbox,
@@ -39,6 +43,7 @@ import {
     type NewSandboxRun,
     readNewSandbox,
     seenReady,
+    setupToTakeUp,
     tierAskedBy,
 } from "./newSandbox";
 
@@ -54,8 +59,13 @@ let finished: SandboxSummary | undefined;
 // How the run ended, decided once: whatever answers after that (a navigation this host made, a late report) is not news.
 let settled = false;
 
-// Over: the shell mounts the next host if Home still asks for one, and none otherwise.
+// Over: the shell mounts the next host if Home still asks for one, and none otherwise. Its row, followed here, is not
+// taken up again by itself (newSandbox.ts `setupToTakeUp`): a run let go stays let go.
 const end = (): void => {
+    const id = here.add.created.value?.id;
+    if (id !== undefined) {
+        followedSetup(id);
+    }
     newSandboxBusy.value = false;
     newSandboxGeneration.value += 1;
 };
@@ -287,6 +297,23 @@ watch(
             void run.resume(row, machineAskedBy(route));
         } else {
             void router.replace(HOME_PATH);
+        }
+    },
+    { immediate: true },
+);
+// A setup still under way as the page loaded (newSandbox.ts `setupToTakeUp`), taken up for the reader while nothing else
+// asks this host for anything: its tile stands on the rail again and nobody is moved, but a reader on Home's first run,
+// with no other sandbox, is shown its page, as a first sandbox's reader is.
+watch(
+    () => setupToTakeUp(sandbox.sandboxes.value, followedSetups.value),
+    (row) => {
+        if (row === undefined || pressed.value || watching.value || newSandboxAsked.value) {
+            return;
+        }
+        followedSetup(row.id);
+        void run.resume(row);
+        if (route.name === `home` && !switchableSandboxes(sandbox.sandboxes.value).some((box) => box.id !== row.id)) {
+            void router.replace(ADD_SANDBOX_HOME_PATH);
         }
     },
     { immediate: true },

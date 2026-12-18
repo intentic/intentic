@@ -5,6 +5,7 @@ import { remintEarned, type RoutedTurn } from "../../seams/turn-starter.js";
 import { opt } from "../../opt.js";
 import { lastLentToRunner } from "../ownership/account-holds.js";
 import type { RunnerClient } from "../runner-peer.js";
+import type { ClaudeSeatStore } from "../../agent/providers/claude/claude-seats.js";
 
 /* WHO CARRIES A RUNNER'S FAILED TURN ON: this sandbox, never the runner. A failure frame says `autoResume: "scheduled"`
    when the daemon that classified it booked a re-run in its own resume pass. A runner's frame said so of the runner's own
@@ -22,15 +23,34 @@ import type { RunnerClient } from "../runner-peer.js";
    The refused run is ended on the runner as the refusal arrives: it can do nothing more on that token, and the re-run
    waits for it to be over. Left to end by itself, a runner whose CLI held itself open for its background work after the
    refusal kept the conversation busy for fifteen silent minutes, until its stall guard ended it (2026-12-08,
-   sub-noodle-tkpu on omen). */
+   sub-noodle-tkpu on omen).
+
+   An account this sandbox lent that the runner found switched off by its organisation (`claude-not-entitled`) is marked
+   here too, as a local refusal marks it (frame-effects.ts `seat-refusal`): the runner files it in its own records, about
+   an account it does not hold, and this sandbox, which routes the conversation's next turn off such an account before
+   sending it (agent/run/placement/runner-account.ts) and lets held words go once another can take them
+   (account-refusal-release.ts), never heard of it. */
 
 type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
 
 export interface RemoteFailureDeps {
     readonly conversations: Pick<ConversationActors, "send">;
-    readonly logger: Pick<Logger, "info">;
+    readonly logger: Pick<Logger, "info" | "warn">;
     readonly runnerHub: { readonly client: (id: string) => Pick<RunnerClient, "interrupt"> | undefined };
+    readonly claudeSeats: Pick<ClaudeSeatStore, "refuse">;
 }
+
+// Marks the seat of a Claude account this sandbox lent the runner as refused by its organisation; any other account is
+// the runner's own business.
+const markLentSeat = (deps: RemoteFailureDeps, runnerId: string, frame: ErrorFrame): void => {
+    const { account } = frame;
+    if (frame.code !== "claude-not-entitled" || account === undefined || lastLentToRunner(runnerId, account) === undefined) {
+        return;
+    }
+    void deps.claudeSeats
+        .refuse(account, frame.message)
+        .catch((error: unknown) => deps.logger.warn({ err: error, runner: runnerId, account }, "claude account: could not record the entitlement refusal a runner met"));
+};
 
 // Over a link that is up only: a stop owed for later (runner-relay.ts stopRemoteTurn) could land on the re-run itself.
 const endRefusedRun = (deps: RemoteFailureDeps, runnerId: string, conversationId: string): void => {
@@ -59,6 +79,7 @@ const failureHere = (
     seen: { readonly sessionId: string | undefined; readonly answered: boolean },
 ): ErrorFrame => {
     const { conversationId } = turn;
+    markLentSeat(deps, runnerId, frame);
     // A re-mint's own re-run refused before it ran is dead; one refused after it ran met a later rotation (seams/turn-starter.ts remintEarned).
     if (frame.code === "claude-token-refused" && frame.account !== undefined && remintEarned(turn, seen.answered)) {
         const { account } = frame;

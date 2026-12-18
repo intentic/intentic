@@ -11488,6 +11488,9 @@
             "daemonDidntKeep": "Le daemon de ce sandbox n'a pas conservé {fields}. {remedy}",
             "updateToNewerImage": "Mettez à jour le sandbox vers une image plus récente pour l'utiliser."
         },
+        "useSkills": {
+            "couldntSwitch": "Impossible de basculer {name}"
+        },
         "diagnosis": {
             "chainLabel": "Où la connexion se rompt",
             "linkDevice": "Cet appareil",
@@ -13194,6 +13197,11 @@
             "browser": "Navigateur",
             "delegate": "Sous-agents",
             "sandbox": "Réglages du sandbox",
+            "extensions": "Extensions",
+            "extensionsSome": "Uniquement celles-ci",
+            "extensionsSearch": "Rechercher une extension",
+            "extensionsNoneOffered": "Aucune extension activée ne donne d’outils ni de skills aux agents.",
+            "extensionAbsent": "Non activée",
             "tools": "Plafond des outils",
             "assistants": "Assistants",
             "allAssistants": "Tous les assistants de ces zones",
@@ -13443,6 +13451,8 @@
             "noProfile": "Aucun profil à lui",
             "readOnly": "Seule une personne qui gère les personnes et l’accès place un rôle sur un autre profil.",
             "editProfiles": "Modifier ce qu’un profil permet",
+            "extensions": "Extensions : {names}",
+            "noExtensions": "Aucune extension",
             "moveFailed": "Impossible de placer le rôle sur ce profil",
             "explainer": {
                 "title": "Ses limites vivent dans l’accès, pas sur la carte",

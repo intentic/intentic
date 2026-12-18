@@ -29,7 +29,7 @@ const TWO = [
     { id: "spare", label: "spare" },
 ] as OauthAccount[];
 
-const cold: ColdTurn = { provider: "claude", named: undefined, remembered: "home", pinned: false, cold: true, model: undefined };
+const cold: ColdTurn = { provider: "claude", harness: "native", named: undefined, remembered: "home", pinned: false, cold: true, model: undefined };
 
 test("a cold, unpinned conversation moves to an account with at least the gap more room, saying both rooms", async () => {
     expect(await placeCold(deps({ home: reading(70), spare: reading(70 - REPLACE_GAP) }), cold)).toEqual({
@@ -121,7 +121,7 @@ describe("a conversation remembering an account the records call spent", () => {
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({ devin: refusals }) }),
         providerAccounts: async (provider) => (provider === "devin" ? [...accounts] : []),
     });
-    const turn = { provider: "devin", named: undefined, remembered: "spent", model: "swe-1-6-slow" } as const;
+    const turn = { provider: "devin", harness: "native", named: undefined, remembered: "spent", model: "swe-1-6-slow" } as const;
 
     test("moves onto an account nothing has refused, where the provider publishes no allowance", async () => {
         expect(await offSpentAccount(devin([quota]), turn)).toEqual({
@@ -139,6 +139,30 @@ describe("a conversation remembering an account the records call spent", () => {
         expect(await offSpentAccount(devin(everyone), turn)).toEqual({ kind: "keep" });
         expect(await offSpentAccount(devin([]), turn)).toEqual({ kind: "keep" });
         expect(await offSpentAccount(devin([quota]), { ...turn, named: "spent" })).toEqual({ kind: "keep" });
+    });
+
+    // 2026-10-29: a chat on a spent Kimi CLI or Grok Build sign-in was sent there to be refused, with another of the
+    // CLI's sign-ins free, because those providers are routed on their other loops.
+    test("moves a vendor CLI's chat onto another of that CLI's sign-ins, never the translator's credential", async () => {
+        // SAFETY: as DEVIN above; `variant` names the loop door a sign-in came through.
+        const signIns = [
+            { id: "spent", label: "spent", variant: "kimi-cli" },
+            { id: "free", label: "free", variant: "kimi-cli" },
+        ] as OauthAccount[];
+        const kimi: BlockedAccountDeps = {
+            ...deps({}),
+            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                onFile: async () => ({ kimi: [{ ...quota, account: "spent", model: undefined }] }),
+            }),
+            providerAccounts: async (provider) => (provider === "kimi" ? [...signIns] : []),
+            cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
+                accounts: async () => ({ codex: [], gemini: [], grok: [], kimi: [{ name: "kimi.json", label: "translator" }] }),
+            }),
+        };
+        const onCli = { provider: "kimi", harness: "vendor", named: undefined, remembered: "spent", model: undefined } as const;
+        expect(await offSpentAccount(kimi, onCli)).toMatchObject({ kind: "move", from: "spent", to: "free", spent: true });
+        // The translator's subscription is the gateway's to place, request by request.
+        expect(await offSpentAccount(kimi, { ...onCli, harness: "claude-code", remembered: "kimi.json" })).toEqual({ kind: "keep" });
     });
 
     test("moves a Claude conversation onto proven room, or an unread account once every read one is refused", async () => {

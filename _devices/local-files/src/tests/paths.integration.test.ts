@@ -22,15 +22,15 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe(`resolveExisting`, () => {
     it(`finds a file, and a link that stays inside as what it points at`, async () => {
-        expect(await resolveExisting(root, `docs/a.md`)).toEqual({ kind: `found`, abs: join(root, `docs`, `a.md`) });
-        expect(await resolveExisting(root, `inside.md`)).toEqual({ kind: `found`, abs: join(root, `docs`, `a.md`) });
+        expect(await resolveExisting({ root }, `docs/a.md`)).toEqual({ kind: `found`, abs: join(root, `docs`, `a.md`) });
+        expect(await resolveExisting({ root }, `inside.md`)).toEqual({ kind: `found`, abs: join(root, `docs`, `a.md`) });
     });
 
     it(`says missing for nothing there, and refuses what leads out by a link or by spelling`, async () => {
-        expect(await resolveExisting(root, `docs/b.md`)).toEqual({ kind: `missing` });
-        expect(await resolveExisting(root, `key.txt`)).toEqual({ kind: `refused`, why: `outside this folder` });
-        expect(await resolveExisting(root, `secrets/key.txt`)).toEqual({ kind: `refused`, why: `outside this folder` });
-        expect(await resolveExisting(root, `../secrets/key.txt`)).toEqual({ kind: `refused`, why: `invalid path` });
+        expect(await resolveExisting({ root }, `docs/b.md`)).toEqual({ kind: `missing` });
+        expect(await resolveExisting({ root }, `key.txt`)).toEqual({ kind: `refused`, why: `outside this folder` });
+        expect(await resolveExisting({ root }, `secrets/key.txt`)).toEqual({ kind: `refused`, why: `outside this folder` });
+        expect(await resolveExisting({ root }, `../secrets/key.txt`)).toEqual({ kind: `refused`, why: `invalid path` });
     });
 });
 

@@ -4,6 +4,7 @@ import { carryingOn } from "../../../../conversations/actor/conversation-holding
 import type { Ending } from "../../../../conversations/registry/agents-store.js";
 import { routingFor } from "../../../../conversations/registry/routing.js";
 import { offBlockedAccount } from "../../../providers/accounts/blocked-account.js";
+import { requestOf } from "../queued-message.js";
 import { handPicked } from "./spent-door.js";
 
 /* WORDS AN ACCOUNT'S REFUSAL HANDED BACK GO AGAIN BY THEMSELVES ONCE THE PROVIDER CAN SERVE THEM. An account its
@@ -18,8 +19,11 @@ import { handPicked } from "./spent-door.js";
 const accountRefused = (ending: Ending | undefined): boolean => ending?.kind === "failed" && ending.code === "claude-not-entitled";
 
 // Whether the words held for `conversationId` would now run somewhere: a move off the blocked account, or the account
-// itself serving again. A turn that names another account or one a person picked goes where it says (turn-facts.ts
-// accountRouteOf), so letting it go would only be refused again.
+// itself serving again. A turn that names another account goes where it says (turn-facts.ts accountRouteOf), so letting
+// it go would only be refused again. So does a turn on an account a person picked: no move takes it off, and only that
+// account serving again lets it go. Whether a pick is a person's is read off the whole request (requestOf), which carries
+// the sender. A queued message's turn alone carries none, so every pick read as nobody's, and words picked onto the
+// blocked account went out again on every pass into the same refusal (2026-12-17).
 const servableNow = async (services: Services, conversationId: string, turns: readonly Parameters<typeof handPicked>[0][]): Promise<boolean> => {
     const entry = services.agents.entry(conversationId);
     const [first] = waitingOf(services.conversations.queued(conversationId));
@@ -27,12 +31,12 @@ const servableNow = async (services: Services, conversationId: string, turns: re
         return false;
     }
     const { turn } = first;
-    const { provider, account: remembered } = routingFor(entry.profile, { agent: turn.agent, harness: turn.harness });
-    if (remembered === undefined || turns.some((each) => handPicked(each) || (each.account !== undefined && each.account !== remembered))) {
+    const { provider, harness, account: remembered } = routingFor(entry.profile, { agent: turn.agent, harness: turn.harness });
+    if (remembered === undefined || turns.some((each) => each.account !== undefined && each.account !== remembered)) {
         return false;
     }
-    const route = await offBlockedAccount(services, { provider, named: undefined, remembered, model: turn.model });
-    return route.kind === "move" || (route.kind === "keep" && route.servable === true);
+    const route = await offBlockedAccount(services, { provider, harness, named: undefined, remembered, model: turn.model });
+    return (route.kind === "move" && !turns.some(handPicked)) || (route.kind === "keep" && route.servable === true);
 };
 
 /** Lets go the words an account's refusal held, in every conversation where the provider can now serve them. */
@@ -42,7 +46,7 @@ export const releaseAccountHolds = async (services: Services, now: number): Prom
             continue;
         }
         const waiting = waitingOf(services.conversations.queued(conversationId));
-        if (!(await servableNow(services, conversationId, waiting.map((item) => item.turn)))) {
+        if (!(await servableNow(services, conversationId, waiting.map(requestOf)))) {
             continue;
         }
         const ids = waiting.map((item) => item.id);

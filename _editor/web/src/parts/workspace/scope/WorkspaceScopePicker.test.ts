@@ -96,6 +96,21 @@ it(`folds a long lane, and unfolds it on a press`, async () => {
     expect(options(el)).toHaveLength(21);
 });
 
+it(`nests a child's copy under its parent's, and unfolds a big family on its own press`, async () => {
+    fleet.value = [
+        copy(`p`, { title: `Fan-out` }),
+        ...Array.from({ length: 5 }, (_, i) => copy(`c${i}`, { title: `Child ${i}`, startedBy: `agent:p`, updatedAt: 9_000 - i })),
+    ];
+    const el = await mount({});
+
+    const depths = [...el.querySelectorAll(`[role=option][data-depth]`)].map((row) => row.getAttribute(`data-depth`));
+    expect(depths).toEqual([`0`, `1`, `1`, `1`]);
+    el.querySelector<HTMLButtonElement>(`[data-family-more]`)?.click();
+    await nextTick();
+    expect(el.querySelectorAll(`[role=option][data-depth="1"]`)).toHaveLength(5);
+    expect(el.querySelector(`[data-family-more]`)).toBeNull();
+});
+
 it(`finds a folded copy by typing, and Enter switches to it`, async () => {
     fleet.value = [
         ...Array.from({ length: 20 }, (_, i) => copy(`f${i}`, { updatedAt: 10_000 - i })),

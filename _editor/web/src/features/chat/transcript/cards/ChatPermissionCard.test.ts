@@ -168,4 +168,33 @@ describe(`the command a request holds`, () => {
         await tick();
         expect(shown(plain)).toBe(false);
     });
+
+    it(`shows the folder and environment on the card before the command is opened, and adds nothing when neither is set`, () => {
+        const placed = mount({
+            ...holding,
+            program: { ...holding.program, spans: [], cwd: `/home/me/project`, in: `wsl:archlinux` },
+        });
+        // Visible on the collapsed card, not hidden behind the command disclosure.
+        expect(shown(placed)).toBe(false);
+        expect(placed.querySelector(`[data-command-environment]`)?.textContent).toBe(`In the WSL distro archlinux`);
+        expect(placed.querySelector(`[data-command-folder]`)?.textContent?.trim()).toBe(`In the folder /home/me/project`);
+        expect(placed.querySelector(`[data-command-folder] code`)?.textContent).toBe(`/home/me/project`);
+
+        const environment = (named: string): string | undefined => {
+            app?.unmount();
+            document.body.innerHTML = ``;
+            const el = mount({ ...holding, program: { ...holding.program, spans: [], in: named } });
+            return el.querySelector(`[data-command-environment]`)?.textContent ?? undefined;
+        };
+        expect(environment(`wsl`)).toBe(`In WSL's default distro`);
+        expect(environment(`windows`)).toBe(`On the Windows side, outside WSL`);
+        expect(environment(`docker`)).toBe(`In docker`);
+
+        app?.unmount();
+        document.body.innerHTML = ``;
+        const bare = mount({ ...holding, program: { ...holding.program, spans: [] } });
+        expect(bare.querySelector(`[data-command-place]`)).toBeNull();
+        expect(bare.querySelector(`[data-command-environment]`)).toBeNull();
+        expect(bare.querySelector(`[data-command-folder]`)).toBeNull();
+    });
 });

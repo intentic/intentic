@@ -14,13 +14,13 @@ import type { Services } from "../composition.js";
 import { repoGitDir, syncRootExcludes, syncProjectExcludes } from "../workspace/layout/git-layout.js";
 import { isValidRepoId } from "../workspace/layout/repo-discovery.js";
 import { currentRepos } from "../workspace/watch/repo-watch.js";
-import { isControlPlanePath, isReviewableStatePath, resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import type { ActionResult } from "./changes/changes-commits.js";
 import { MAX_REPO_CHANGES } from "./changes/changes.js";
 import { createChipStaging } from "./changes/chip-staging.js";
 import { createCoalescedScan } from "./review/coalesced-scan.js";
 import { conflictedSides, stagedSides, unstagedSides, withCodeCounts } from "./changes/code-counts.js";
 import { createIndexTargets, ownWork } from "./changes/index-targets.js";
+import { repoPathGuards } from "./repo-path-guards.js";
 import { createDiscardRuns } from "./ops/discard-runs.js";
 import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { callerSigner, withRequester } from "./attribution/commit-attribution.js";
@@ -95,30 +95,10 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         }
         throw new ORPCError("NOT_FOUND", { message: "unknown repo" });
     };
-    // Bars a path from leaving the repo dir or reaching the control plane (for `root`, that dir is the workspace);
-    // control-plane hits 404, matching the workspace routes.
-    const guardRepoPath = (dir: string, path: string): string => {
-        const target = resolveWithin(dir, path);
-        if (target === undefined) {
-            throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
-        }
-        if (isControlPlanePath(dir, target)) {
-            throw new ORPCError("NOT_FOUND", { message: "not found" });
-        }
-        return target;
-    };
-    // Same two floors as guardRepoPath, plus a carve-out for a tracked, `versioned` control-plane entry
-    // (capabilities.json) so its diff isn't 404'd; the write path still refuses it.
-    const guardDiffPath = (dir: string, path: string): string => {
-        const target = resolveWithin(dir, path);
-        if (target === undefined) {
-            throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
-        }
-        if (isControlPlanePath(dir, target) && !isReviewableStatePath(dir, target)) {
-            throw new ORPCError("NOT_FOUND", { message: "not found" });
-        }
-        return target;
-    };
+    const guards = repoPathGuards((why) => {
+        // Control-plane hits 404, matching the workspace routes.
+        throw why === "outside" ? new ORPCError("BAD_REQUEST", { message: "invalid path" }) : new ORPCError("NOT_FOUND", { message: "not found" });
+    });
     // Serializes user writes here with an agent's land (conversations/land.ts) on the same repo lock (worktrees.withRepoLock);
     // never nest calls, the chain is a queue, not reentrant. Read-only routes stay outside it.
     const onRepo = async <T>(repo: string, task: (dir: string) => Promise<T>): Promise<T> => {
@@ -335,7 +315,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // matches neither list. Agent reviews use their own ref-vs-worktree route (no index to split).
         fileDiff: i.fileDiff.handler(async ({ input }) => {
             const dir = await repoDir(input.repo);
-            guardDiffPath(dir, input.path);
+            await guards.diff(dir, input.path);
             if (input.side === "staged") {
                 return services.git.stagedFileDiff(dir, input.path);
             }
@@ -365,7 +345,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         commitDiff: i.commitDiff.handler(async ({ input }) => ({ files: await services.git.commitChanges(await repoDir(input.repo), input.sha) })),
         commitFileDiff: i.commitFileDiff.handler(async ({ input }) => {
             const dir = await repoDir(input.repo);
-            guardDiffPath(dir, input.path);
+            guards.blob(dir, input.path);
             return services.git.commitFileDiff(dir, input.sha, input.path);
         }),
         // Commit-context-menu write actions. Branch/tag are non-destructive (a duplicate name's error just propagates);
@@ -560,14 +540,14 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         }),
         files: i.files.handler(async ({ input }) => ({ files: await services.git.listFiles(await repoDir(input.repo)) })),
         readFile: i.readFile.handler(async ({ input }) => {
-            const content = await services.files.read(guardRepoPath(await repoDir(input.repo), input.path));
+            const content = await services.files.read(await guards.file(await repoDir(input.repo), input.path));
             if (content === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "not found" });
             }
             return { path: input.path, content };
         }),
         writeFile: i.writeFile.handler(async ({ input }) => {
-            await services.files.write(guardRepoPath(await repoDir(input.repo), input.path), input.content);
+            await services.files.write(await guards.file(await repoDir(input.repo), input.path), input.content);
             invalidateScan();
             notifyWrite();
             return { ok: true } as const;
@@ -576,7 +556,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         // mid-commit is the same race). Path is guarded before the lock, so a bad path never takes a queue slot.
         publishFile: i.publishFile.handler(async ({ input }) => {
             const dir = await repoDir(input.repo);
-            const target = guardRepoPath(dir, input.path);
+            const target = await guards.file(dir, input.path);
             const result = await whileCommitting(input.repo, () =>
                 onRepo(input.repo, () =>
                     services.git.publishFile(dir, { path: input.path, content: input.content, message: input.message }, (content) =>

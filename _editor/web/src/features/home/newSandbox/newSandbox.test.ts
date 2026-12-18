@@ -1,9 +1,13 @@
+import type { SandboxHosted } from "@intentic/api-contract";
 import { ref } from "vue";
 import { askNewSandbox, closeNewSandbox } from "../../../models/sandbox/addSandbox";
 import { finishOnHome } from "../../../models/sandbox/finishOnHome";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 import {
     closesBackTo,
     finishAskedBy,
+    followedSetup,
+    followedSetups,
     machineAskedBy,
     markReady,
     newSandboxDialogShown,
@@ -14,6 +18,7 @@ import {
     newSandboxTileShown,
     readySandboxes,
     seenReady,
+    setupToTakeUp,
     tierAskedBy,
     type NewSandboxFacts,
 } from "./newSandbox";
@@ -125,6 +130,37 @@ describe(`finishing a setup left unfinished on Home`, () => {
         expect(newSandboxDialogShown(asked, runOf({ pressed: true, resumed: true }))).toBe(false);
         expect(newSandboxPageShown(asked, runOf({ pressed: true, resumed: true }))).toBe(true);
         expect(newSandboxTileShown({ name: `home`, query: {} }, runOf({ pressed: true, resumed: true }))).toBe(true);
+    });
+});
+
+describe(`a setup still under way as the page loads`, () => {
+    const machine = (state: SandboxHosted[`state`]): SandboxHosted => ({ region: `ams`, warm: true, state });
+
+    it(`takes up a machine of ours coming up for a row of the reader's own that never checked in`, () => {
+        for (const state of [`starting`, `awake`] as const) {
+            const row = sandboxSummary({ id: `row1`, hosted: machine(state) });
+            expect(setupToTakeUp([row], new Set())).toBe(row);
+        }
+    });
+
+    it(`leaves a row with nothing coming up, one that checked in, another's, and any other lane a setup to finish`, () => {
+        const rows = [
+            ...([`asleep`, `down`, `unknown`, undefined] as const).map((state, index) => sandboxSummary({ id: `idle${index}`, hosted: machine(state) })),
+            sandboxSummary({ id: `in`, hosted: machine(`awake`), lastSeenAt: `2026-12-17T10:00:00Z` }),
+            sandboxSummary({ id: `shared`, hosted: machine(`starting`), tier: `writer` }),
+            // A run on this computer or a connected machine: finishing it would mint a fresh code under the run still going.
+            sandboxSummary({ id: `own-machine`, setupCodeClaimedAt: `2026-12-17T10:00:00Z` }),
+        ];
+        expect(setupToTakeUp(rows, new Set())).toBeUndefined();
+    });
+
+    it(`takes a row up once: one a run of this window followed and let go is not taken up again`, () => {
+        const row = sandboxSummary({ id: `row-followed`, hosted: machine(`starting`) });
+        expect(setupToTakeUp([row], followedSetups.value)).toBe(row);
+        followedSetup(row.id);
+        followedSetup(row.id);
+        expect([...followedSetups.value].filter((id) => id === row.id)).toHaveLength(1);
+        expect(setupToTakeUp([row], followedSetups.value)).toBeUndefined();
     });
 });
 

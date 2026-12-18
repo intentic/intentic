@@ -275,3 +275,73 @@ fn the_desktop_thread_says_where_the_pointer_moves() {
     }
     hub.stop();
 }
+
+#[test]
+fn a_framebuffer_read_in_place_never_carries_the_pointer() {
+    use x11rb::protocol::xfixes::ConnectionExt as _;
+    use x11rb::protocol::xtest::ConnectionExt as _;
+    let Some(bin) = xvfb_binary() else {
+        eprintln!("cast-x11 pointer-in-picture test stands down: needs Xvfb (CASTD_TEST_XVFB)");
+        return;
+    };
+    let fb = xvfb(&bin, 450..500, true);
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        w: 320,
+        h: 240,
+    };
+    fill(&fb.1, whole, 0x0033_6699);
+    // Xvfb paints its pointer into the framebuffer read in place, once something shows one: the root window wears an
+    // arrow here (the cursor font's left_ptr), as a desktop's window would (QEMU's, Chromium's), and XTEST moves it, as
+    // a viewer's input does.
+    let (conn, n) = x11rb::rust_connection::RustConnection::connect(Some(&fb.1)).unwrap();
+    let root = conn.setup().roots[n].root;
+    let font = conn.generate_id().unwrap();
+    conn.open_font(font, b"cursor").unwrap();
+    let arrow = conn.generate_id().unwrap();
+    conn.create_glyph_cursor(arrow, font, font, 68, 69, 0, 0, 0, 0xffff, 0xffff, 0xffff)
+        .unwrap();
+    conn.change_window_attributes(
+        root,
+        &x11rb::protocol::xproto::ChangeWindowAttributesAux::new().cursor(arrow),
+    )
+    .unwrap();
+    conn.xtest_fake_input(
+        x11rb::protocol::xproto::MOTION_NOTIFY_EVENT,
+        0,
+        x11rb::CURRENT_TIME,
+        root,
+        100,
+        100,
+        0,
+    )
+    .unwrap();
+    conn.sync().unwrap();
+    let cap = Capturer::open(Some(&fb.1), None, true).unwrap();
+    assert!(cap.direct, "Xvfb -shmem's framebuffer was not found");
+    // A round trip on another connection: the server has done what the capture asked of it by then.
+    conn.sync().unwrap();
+    let (px, stride) = cap.pixels().expect("pixels in memory");
+    let painted: Vec<(u32, u32)> = (84..132)
+        .flat_map(|y| (84..132).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let at = y as usize * stride + x as usize * 4;
+            px[at..at + 3] != [0x99, 0x66, 0x33]
+        })
+        .collect();
+    assert!(
+        painted.is_empty(),
+        "the pointer is in the picture: {} pixels around it differ from the screen, first {:?}",
+        painted.len(),
+        painted.first()
+    );
+    // The viewers still learn its look: the shape stays the server's to say while it is hidden.
+    conn.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+    let image = conn.xfixes_get_cursor_image().unwrap().reply().unwrap();
+    assert!(
+        image.width > 0 && image.height > 0,
+        "no cursor image while hidden"
+    );
+    drop(cap);
+}

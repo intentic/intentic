@@ -180,9 +180,36 @@ const fakePrisma = () => {
         },
     };
     const client = { sandbox, directoryListing };
+    // Transaction-scoped advisory locks as Postgres holds them: taken by the transaction's raw SELECT, waited for by
+    // anyone asking for the same one, let go when the transaction ends.
+    const locks = new Map<string, Promise<void>>();
+    type Transaction = typeof client & { $executeRaw: (sql: TemplateStringsArray, ...values: unknown[]) => Promise<number> };
+    const transaction = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+        const releases: (() => void)[] = [];
+        const $executeRaw = async (_sql: TemplateStringsArray, ...values: unknown[]): Promise<number> => {
+            const key = values.map(String).join(`|`);
+            for (let held = locks.get(key); held !== undefined; held = locks.get(key)) {
+                await held;
+            }
+            const lock = Promise.withResolvers<void>();
+            locks.set(key, lock.promise);
+            releases.push(() => {
+                locks.delete(key);
+                lock.resolve();
+            });
+            return 1;
+        };
+        try {
+            return await work({ ...client, $executeRaw });
+        } finally {
+            for (const release of releases) {
+                release();
+            }
+        }
+    };
     // SAFETY: only the delegates pinning, its summary and the listed doors call, each in the shape they read; a
     // transaction runs on the same tables.
-    const prisma: PrismaClient = { ...client, $transaction: async <T>(work: (tx: typeof client) => Promise<T>): Promise<T> => work(client) } as never;
+    const prisma: PrismaClient = { ...client, $transaction: transaction } as never;
     return { prisma, sandboxes, listings };
 };
 
@@ -318,6 +345,17 @@ describe(`sandbox.pinIdentity`, () => {
         expect(here.listings.has(`r1`)).toBe(false);
         expect((await here.announce(cardOf(keysOf(`dev`), { seq: 2 }))).status).toBe(200);
         expect([...here.listings.keys()]).toEqual([`r2`]);
+    });
+
+    /* TWO PINS OF ONE KEY AT THE SAME INSTANT, from two rows: both used to read the key unheld, and the second write
+     * broke the unique pinned key and answered 500. They now run one after the other, and the later moves the pin. */
+    it(`pins one key from two rows at the same instant one after the other, leaving it on exactly one row`, async () => {
+        const here = platform();
+        const outcomes = await Promise.allSettled([here.pin(`r1`), here.pin(`r2`)]);
+        const said = outcomes.map((outcome) => (outcome.status === `rejected` ? String(outcome.reason) : outcome.status));
+        expect(said).toEqual([`fulfilled`, `fulfilled`]);
+        const pinned = [here.pinOf(`r1`), here.pinOf(`r2`)].filter((pin) => pin.listedKey !== null);
+        expect(pinned).toEqual([{ listedSandbox: DEV.sandbox, listedKey: keysOf(`dev`).fingerprint }]);
     });
 
     it(`drops the card a row held for another identity when it is pinned to a new one, and keeps it for the same one`, async () => {

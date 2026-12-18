@@ -6,7 +6,7 @@ import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { poolName, poolRunOut, type RunOut, type RunOuts } from "../../../usage/run-outs.js";
 import type { JudgedAccount } from "../../../usage/serviceability/serviceability.js";
-import { runningOn, turnPulseOf } from "../turn/turn-pulse.js";
+import { runningOn, type TurnPulse, turnPulseOf } from "../turn/turn-pulse.js";
 import { type BudgetAccount, type BudgetWindow, capacity, type ChildCost, choose, leastShort, type Projection } from "./budget.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
 import { turnRate } from "./token-meter.js";
@@ -59,6 +59,9 @@ const CHILD_HOURS_BOUNDS = { least: 0.25, most: 4 };
 const MEASURED_AFTER_MS = 10 * 60_000;
 // A placed child counts on its account until its turn's pulse appears, at most this long.
 const COMMITTED_FOR_MS = 15 * 60_000;
+// A turn placed as it plans (notePlaced) counts on its account until its runtime starts, at most this long: planning and
+// the runtime's start are seconds apart, and a turn refused in between must not count for a quarter of an hour.
+const PLACED_FOR_MS = 2 * 60_000;
 // A pulse stamped this much before its claim is still the claimed turn's: the two clocks are read a moment apart.
 const CLOCK_SLACK_MS = 1_000;
 // How long a probe holds its account's other children back with no reading having taught a figure: past this, what it
@@ -107,9 +110,12 @@ interface Committed {
     readonly account: string | undefined;
     readonly tokensPerHour: number;
     readonly at: number;
+    // How long it counts with no pulse of its turn: COMMITTED_FOR_MS for a claimed child, PLACED_FOR_MS for a placed turn.
+    readonly forMs: number;
 }
 
-// The children placed whose turns have not begun yet, by child id.
+// The children placed whose turns have not begun yet, and the turns placed as they plan whose runtimes have not started
+// yet, by conversation id (a child's id is its conversation's).
 const committed = new Map<string, Committed>();
 
 interface Probe {
@@ -146,13 +152,31 @@ const serialized = <T>(provider: string, run: () => Promise<T>): Promise<T> => {
 };
 
 /** What a child of this model is expected to spend an hour, and for how long. */
-export const childCostOf = (deps: Pick<PlannerDeps, "burnRates">, provider: string, model: string | undefined): ChildCost => {
-    const pace = model === undefined ? undefined : deps.burnRates.modelPace(provider, model);
+export const childCostOf = (deps: Partial<Pick<PlannerDeps, "burnRates">>, provider: string, model: string | undefined): ChildCost => {
+    const pace = model === undefined ? undefined : deps.burnRates?.modelPace(provider, model);
     const hours = pace?.childHours ?? PRIOR_CHILD_HOURS;
     return {
         tokensPerHour: pace?.tokensPerHour ?? PRIOR_TOKENS_PER_AGENT_HOUR * modelShare(model),
         hours: Math.min(CHILD_HOURS_BOUNDS.most, Math.max(CHILD_HOURS_BOUNDS.least, hours)),
     };
+};
+
+// Every turn of this sandbox's on the provider: each whose runtime runs now, and each placed (a claimed child, a turn
+// placed as it planned) whose runtime has not started yet. A claim whose turn began (and is counted by its pulse while it
+// runs), or that never did in time, has done its work and is dropped as it is found.
+const turnsOn = (provider: string, now: number): { readonly running: readonly TurnPulse[]; readonly placed: readonly Committed[] } => {
+    const running = runningOn(provider);
+    const pulsing = new Set(running.map((pulse) => pulse.conversationId));
+    const placed: Committed[] = [];
+    for (const [conversationId, claim] of committed) {
+        const began = (turnPulseOf(conversationId)?.startedAt ?? Number.NEGATIVE_INFINITY) >= claim.at - CLOCK_SLACK_MS;
+        if (began || now - claim.at > claim.forMs) {
+            committed.delete(conversationId);
+        } else if (claim.provider === provider && !pulsing.has(conversationId)) {
+            placed.push(claim);
+        }
+    }
+    return { running, placed };
 };
 
 // What every turn running on the provider spends an hour, by account (undefined: one not known), placed children included.
@@ -162,22 +186,50 @@ const loadByAccount = (deps: Pick<PlannerDeps, "burnRates">, provider: string, n
         const kept = load.get(account) ?? { tokensPerHour: 0, agents: 0 };
         load.set(account, { tokensPerHour: kept.tokensPerHour + tokensPerHour, agents: kept.agents + 1 });
     };
-    const running = runningOn(provider);
-    const pulsing = new Set(running.map((pulse) => pulse.conversationId));
+    const { running, placed } = turnsOn(provider, now);
     for (const pulse of running) {
         const measured = turnRate(pulse.conversationId, now);
         add(pulse.account, measured !== undefined && measured.observedMs >= MEASURED_AFTER_MS ? measured.tokensPerHour : childCostOf(deps, provider, pulse.model).tokensPerHour);
     }
-    for (const [childId, child] of committed) {
-        // Its turn began (and is counted above while it runs), or it never did in time: the claim has done its work.
-        const began = (turnPulseOf(childId)?.startedAt ?? Number.NEGATIVE_INFINITY) >= child.at - CLOCK_SLACK_MS;
-        if (began || now - child.at > COMMITTED_FOR_MS) {
-            committed.delete(childId);
-        } else if (child.provider === provider && !pulsing.has(childId)) {
-            add(child.account, child.tokensPerHour);
-        }
+    for (const claim of placed) {
+        add(claim.account, claim.tokensPerHour);
     }
     return load;
+};
+
+/**
+ * How many of this sandbox's turns are on each of the provider's accounts now: running, or placed and about to start
+ * (turnsOn). What a pick between accounts it cannot tell apart otherwise spreads by (placement.ts leastBusyFirst).
+ */
+export const turnsByAccount = (provider: string, now: number = Date.now()): ReadonlyMap<string, number> => {
+    const { running, placed } = turnsOn(provider, now);
+    const counts = new Map<string, number>();
+    for (const account of [...running.map((pulse) => pulse.account), ...placed.map((claim) => claim.account)]) {
+        if (account !== undefined) {
+            counts.set(account, (counts.get(account) ?? 0) + 1);
+        }
+    }
+    return counts;
+};
+
+/**
+ * A turn of `conversationId` placed on `account` as it plans: counted there from now (turnsByAccount, and the load a
+ * plan reads) until its runtime starts, so the next turn placed in the same moment sees it. A pulse appears only once a
+ * runtime starts, seconds after its account was picked, and ten subagents spawned at once were each placed in those
+ * seconds on the same account (2026-10-29, Devin's). Replaces a claim the planner made for the same child.
+ */
+export const notePlaced = (
+    deps: Partial<Pick<PlannerDeps, "burnRates">>,
+    turn: { readonly conversationId: string; readonly provider: string; readonly model: string | undefined; readonly account: string },
+    now: number = Date.now(),
+): void => {
+    committed.set(turn.conversationId, {
+        provider: turn.provider,
+        account: turn.account,
+        tokensPerHour: childCostOf(deps, turn.provider, turn.model).tokensPerHour,
+        at: now,
+        forMs: PLACED_FOR_MS,
+    });
 };
 
 // One window as the projection reads it: a window whose reset has passed has reopened, whatever its last reading said.
@@ -327,7 +379,7 @@ export const claimBudget = (deps: PlannerDeps, input: ClaimInput, now: () => num
         }
         // A pool with no current reading stands in for the provider's accounts, and places on none of them.
         const account = plan.placed && pick.account.unreadSince === undefined ? pick.account.id : undefined;
-        committed.set(input.childId, { provider: input.provider, account, tokensPerHour: plan.child.tokensPerHour, at });
+        committed.set(input.childId, { provider: input.provider, account, tokensPerHour: plan.child.tokensPerHour, at, forMs: COMMITTED_FOR_MS });
         const probe = pick.account.unmeasured === true;
         if (probe) {
             probes.set(input.childId, { provider: input.provider, account: pick.account.id, at });

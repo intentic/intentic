@@ -4,6 +4,7 @@ import "@intentic/testing/dom";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { type SandboxSettings, type SkillSummary, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { NoticeModel } from "@intentic/ui";
 import PrimeVue from "primevue/config";
 import { stubGlobal } from "@intentic/testing/bun";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
@@ -18,6 +19,7 @@ const skills = ref<SkillSummary[]>([]);
 const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
 const capabilities = ref<CapabilitySummary[]>([]);
 const setEnabled = jest.fn();
+const refusal = ref<NoticeModel | undefined>(undefined);
 const revealSideView = jest.fn((_view: string, _input: object, _options: object) => true);
 const push = jest.fn();
 
@@ -27,6 +29,7 @@ jest.mock(`../../environment/useSkills`, () => ({
         settings,
         loaded: computed(() => ({ state: `ready`, data: [skills.value, settings.value], refreshing: false, refreshError: undefined })),
         setEnabled,
+        refusal,
     }),
 }));
 jest.mock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
@@ -77,6 +80,7 @@ afterEach(() => {
     capabilities.value = [];
     settings.value = SandboxSettingsSchema.parse({});
     setEnabled.mockClear();
+    refusal.value = undefined;
     revealSideView.mockClear();
     push.mockClear();
 });
@@ -200,4 +204,15 @@ test(`no filter until the list is long enough to need one, then it reaches every
     expect(host.textContent).toContain(`Nothing matches that filter.`);
     // A filter that hides every one of the reader's own is not an empty shelf to fill.
     expect(host.textContent).not.toContain(`None yet. Write one`);
+});
+
+test(`a refused switch says why above the shelves its switch sits on`, async () => {
+    skills.value = [skill({ id: `lsp`, name: `lsp`, origin: `builtin`, editable: false, removable: false })];
+    const host = mount();
+    expect(host.textContent).not.toContain(`Couldn't switch lsp`);
+
+    refusal.value = { tone: `danger`, title: `Couldn't switch lsp`, detail: `settings.json could not be read by this build` };
+    await nextTick();
+    expect(host.textContent).toContain(`Couldn't switch lsp`);
+    expect(host.textContent).toContain(`settings.json could not be read by this build`);
 });

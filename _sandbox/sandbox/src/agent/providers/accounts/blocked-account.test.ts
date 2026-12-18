@@ -44,7 +44,7 @@ const TWO = [
     { id: "spare", label: "spare" },
 ] as OauthAccount[];
 const SEAT_OFF = { home: { at: 0, reason: "Your organization has disabled Claude Code." } };
-const remembered = { provider: "claude" as const, named: undefined, remembered: "home", model: undefined };
+const remembered = { provider: "claude" as const, harness: "native" as const, named: undefined, remembered: "home", model: undefined };
 
 test("an account whose seat was taken away moves to the roomiest ready account", async () => {
     expect(await offBlockedAccount(deps({ accounts: TWO, seats: SEAT_OFF, usage: { spare: reading(30) } }), remembered)).toEqual({
@@ -128,7 +128,7 @@ describe("a Cursor account the server refused outright", () => {
         { id: "billable", label: "billable", connectedAt: 0 },
     ];
     const refusedOutright = (account: string): ProviderRefusal => ({ at: Date.now(), kind: "entitlement", message: "[role_forbidden] not available", account });
-    const onCursor = { provider: "cursor" as const, named: undefined, remembered: "admin", model: "composer-2.5" };
+    const onCursor = { provider: "cursor" as const, harness: "native" as const, named: undefined, remembered: "admin", model: "composer-2.5" };
 
     test("moves the conversation to a live account it has not refused", async () => {
         expect(await offBlockedAccount(deps({ accounts: [], cursor: CURSOR, cursorRefusals: [refusedOutright("admin")] }), onCursor)).toEqual({

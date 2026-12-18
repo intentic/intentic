@@ -1,7 +1,7 @@
 import { laterRunAnswers, movedAt, runStackOf, stackHeads } from "@intentic/sandbox-contract/models/agent-stack";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { callsOwner, type FleetLane, laneOf, runCallsOwner, supervisorIdOf } from "../../agent-status/agentStatus-lanes";
-import { heardByParent, limited, onlyOwnerCanAnswer, unregistered } from "../../agent-status/agentStatus-standing";
+import { heardByParent, limited, onlyOwnerCanAnswer, turnWorking, unregistered } from "../../agent-status/agentStatus-standing";
 import { subagentLive } from "../subagentRoster";
 import { attentionLaneOrder, type FleetAgent, finishedNeedsReland } from "../useAgents-fleet";
 import { type ActiveReading, activeOrderBy, joinReadings, ownReading } from "./activePhase";
@@ -431,8 +431,12 @@ const keyOfRow = (row: TrayChild): string | undefined => (inProcess(row) ? undef
 
 // One section's rows in tree order: a row whose starter's row is here too goes right under it, a step in, the rows one
 // starter started in the section's own order; every other row stays where the section put it. Writes the line of each
-// row a rider started into `lines`.
-const nest = <T extends TrayChild>(rows: readonly T[], starters: ReadonlyMap<string, FleetAgent>, lines: Map<string, TrayLine>): readonly T[] => {
+// row a rider started into `lines`. The workspace's scope switcher nests a family's copies with it too.
+export const nest = <T extends TrayChild>(
+    rows: readonly T[],
+    starters: ReadonlyMap<string, FleetAgent>,
+    lines: Map<string, TrayLine>,
+): readonly T[] => {
     if (starters.size === 0) {
         return rows;
     }
@@ -579,8 +583,10 @@ export const trayCount = (children: readonly FleetAgent[], subagents: readonly S
     if (total === 0) {
         return undefined;
     }
-    // A draft not sent yet (a fresh session being written) is in the tray, and runs nothing.
-    const running = children.filter((child) => laneOf(child) === `active` && child.status !== `draft`).length + subagents.filter(subagentLive).length;
+    // At work as the rows' own glyphs read it (childLook `working`), not as the lane files it: Active also holds what only
+    // waits (an armed watch, a held turn or a send waiting for memory, a parent whose children work) and a draft, and on
+    // 2026-12-04 a card read "5 of 76 working" with nothing running.
+    const running = children.filter(turnWorking).length + subagents.filter((session) => session.status === `running`).length;
     return { total, running };
 };
 

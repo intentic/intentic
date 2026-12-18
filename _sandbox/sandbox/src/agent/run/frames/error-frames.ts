@@ -21,6 +21,7 @@ import {
 } from "../../../engines/failure-sentences.js";
 import { opt } from "../../../opt.js";
 import type { RefusalPoint } from "../refusal-fork.js";
+import type { TurnRefusal } from "../../providers/adapter.js";
 import { limitCause, limitFrame, throttled } from "./limits/limit-cause.js";
 
 type ErrorEvent = Extract<AgentEvent, { kind: "error" }>;
@@ -389,3 +390,17 @@ export const codedFailure = (frame: ErrorEvent, rules: readonly FailureRule[] = 
 
 // The words without their stderr, given back the full stop the fold took off them (withStderrTail joins on ". stderr: ").
 const sentenceOf = (said: string, whole: string): string => (said === whole || /[.!?]$/u.test(said) ? said : `${said}.`);
+
+// A refusal that ran nothing, as the frame the chat draws, in the sandbox's own words (`own`). `unattended` rides with it
+// because the row it becomes offers to send the message again (failure-rows.ts), which is only true where somebody typed
+// one: an automation, a loop or a watch wake has no composer holding anything. `memory` lets that row offer the raise.
+export const refusalFrame = (refusal: Omit<TurnRefusal, "ok">, unattended: boolean): ErrorEvent => ({
+    kind: "error",
+    message: refusal.message,
+    own: true,
+    ...opt("code", refusal.code),
+    ...opt("unattended", unattended ? true : undefined),
+    ...opt("memory", refusal.memory),
+    ...opt("account", refusal.account),
+    ...opt("privacyRoute", refusal.privacyRoute),
+});

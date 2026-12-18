@@ -72,10 +72,16 @@ const pinRefusal = (row: PinnableRow, ask: PinAsk): PinRefusal | undefined => {
 
 /* Pins the row to the identity, in one transaction: every other row pinned to its key, or to the key its document says it
  * rotated from, loses its pin and its card (the consent proves the key's holder moved it), and so does this row's own
- * card when it was pinned to another identity before. */
+ * card when it was pinned to another identity before. Each key's lock is taken first, so two pins of one key at the
+ * same instant run one after the other, and the second moves the pin as it would a minute later. (2026-12-17) Both
+ * used to read the key unheld, and the second write broke the unique `listedKey` and answered 500. */
 export const pinRow = async (prisma: PrismaClient, rowId: string, identity: SandboxIdentityV2) =>
     prisma.$transaction(async (tx) => {
         const keys = [...keysOfDocument(identity)];
+        // In one order, so two pins naming the same two keys never each hold one and wait for the other.
+        for (const key of [...new Set(keys)].toSorted()) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('listed-key'), hashtext(${key}))`;
+        }
         const held = await tx.sandbox.findMany({ where: { listedKey: { in: keys } }, select: { id: true } });
         const others = held.map((row) => row.id).filter((id) => id !== rowId);
         const own = await tx.sandbox.findUniqueOrThrow({ where: { id: rowId }, select: { listedSandbox: true, listedKey: true } });

@@ -1,4 +1,7 @@
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { STATE_DIR } from "@intentic/constants";
 
 import { createApp } from "../app.js";
 import { markCheckRunning } from "../workspace/deps/checks-in-flight.js";
@@ -121,6 +124,55 @@ test("git.writeFile writes a contained file and rejects a path escape", async ()
     expect(writes).toEqual([{ path: join(workspace.root, "intent", "deploy.config.ts"), content: "next" }]);
     expect(await errorCode(client.git.writeFile({ repo: "intent", path: "../escape", content: "x" }))).toBe("BAD_REQUEST");
     expect(writes).toHaveLength(1);
+});
+
+// An agent writes the repositories these routes read and write, so it can leave a folder link in one. Followed, it would
+// carry a read or a write out of the repository, or into the control plane, which the path as spelled never names.
+test("git.readFile, writeFile and fileDiff refuse a path a folder link leads out of the repo or into the control plane", async () => {
+    const workspace = tempWorkspace([{ name: "intent" }]);
+    const outside = mkdtempSync(join(tmpdir(), "git-routes-outside-"));
+    writeFileSync(join(outside, "key"), "secret");
+    mkdirSync(join(workspace.root, STATE_DIR, "secrets", "auth"), { recursive: true });
+    writeFileSync(join(workspace.root, STATE_DIR, "secrets", "auth", "key"), "secret");
+    mkdirSync(join(workspace.root, "intent", "kept"));
+    writeFileSync(join(workspace.root, "intent", "kept", "notes.md"), "mine");
+    symlinkSync(outside, join(workspace.root, "intent", "out"));
+    symlinkSync(join(workspace.root, STATE_DIR), join(workspace.root, "state"));
+    symlinkSync("kept", join(workspace.root, "intent", "inside"));
+    const touched: string[] = [];
+    const client = clientFor(
+        createApp(
+            services({
+                workspace,
+                files: fakeFiles({
+                    read: async (absPath) => {
+                        touched.push(absPath);
+                        return "read";
+                    },
+                    write: async (absPath) => {
+                        touched.push(absPath);
+                    },
+                }),
+                git: {
+                    ...services().git,
+                    unstagedFileDiff: async (_dir, path) => {
+                        touched.push(path);
+                        return {};
+                    },
+                },
+            }),
+        ),
+    );
+    expect(await errorCode(client.git.readFile({ repo: "intent", path: "out/key" }))).toBe("BAD_REQUEST");
+    expect(await errorCode(client.git.writeFile({ repo: "intent", path: "out/key", content: "x" }))).toBe("BAD_REQUEST");
+    expect(await errorCode(client.git.fileDiff({ repo: "intent", path: "out/key", side: "unstaged" }))).toBe("BAD_REQUEST");
+    expect(await errorCode(client.git.readFile({ repo: "root", path: "state/secrets/auth/key" }))).toBe("NOT_FOUND");
+    expect(await errorCode(client.git.fileDiff({ repo: "root", path: "state/secrets/auth/key", side: "unstaged" }))).toBe("NOT_FOUND");
+    expect(touched).toEqual([]);
+    // A link that stays inside the repo still reads, and a link at the name itself is a diff of its own text.
+    expect(await client.git.readFile({ repo: "intent", path: "inside/notes.md" })).toEqual({ path: "inside/notes.md", content: "read" });
+    expect(await client.git.fileDiff({ repo: "intent", path: "out", side: "unstaged" })).toEqual({});
+    expect(touched).toEqual([join(workspace.root, "intent", "inside", "notes.md"), "out"]);
 });
 
 test("git.changes aggregates dirty repos across root + roles + clones, skipping clean ones and reporting broken ones", async () => {

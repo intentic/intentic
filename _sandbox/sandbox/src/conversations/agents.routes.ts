@@ -19,7 +19,7 @@ import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { deliverToListenerChannel } from "../extensions/listener/listener-deliver.js";
 import { conversationLines, matchLines } from "../sessions/search/transcript-search.js";
-import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
+import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { pruneEmptiedDirs } from "../git/changes/changes-index.js";
 import { scratchScopeOf } from "../git/changes/scratch.js";
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
@@ -446,7 +446,9 @@ export const createAgentsRoutes = (services: Services) => {
                 return services.git.refFileDiff(main, input.path, anchor, entry.placement.branch);
             }
             const dir = services.agentWorktrees.worktreeDir(entry.id, input.repo);
-            if (resolveWithin(dir, input.path) === undefined) {
+            // As it really lands, not only as spelled: the agent writes its checkout, and a folder link it left there
+            // would otherwise lead the read of the working side out of it. A link at the name is shown as its own text.
+            if ((await resolveRealWithin(dir, input.path, { entry: true })) === undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: "invalid path" });
             }
             return services.git.fileDiff(dir, input.path, await anchorOf(entry.placement, dir, main, entry.placement.branch, undefined, composed.base));

@@ -1,9 +1,14 @@
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type Capability, deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { InProcessServer, MountSpec } from "../../agent/tools/turn-mounts.js";
 import { armSupervisor, type ChildSupervisor } from "../../agent/subagents/children.js";
+import { CHILDREN } from "../../agent/subagents/child-records.js";
+import { childRecordOf } from "../../agent/subagents/child-spec.js";
+import { recordTurnStanding } from "../../conversations/actor/turn-standing.js";
+import { RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
 import type { DelegateAsk } from "../linked-children.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { linkMountsOf } from "../link-mounts.js";
@@ -105,5 +110,53 @@ test("a turn that may not hand work on may not operate another sandbox either, a
         const no = JSON.parse(textOf(await call(server, "tools/call", { name, arguments: args })));
         expect(no).toMatchObject({ ok: false, message: expect.stringContaining("may not operate another sandbox") });
     }
+    server.close();
+});
+
+// 2026-11-30: a spawned child may still spawn helpers, so its turn arms a supervisor; a hand-off to another sandbox stays
+// with the conversation nobody spawned all the same, whichever door the child tries.
+test("a spawned child is refused the card's delegate though its turn armed a supervisor, and is told why", async () => {
+    const { conversations } = memoryFleet();
+    conversations.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ conversationId: "conv-lead", cwd: WORKSPACE_ROOT }, { prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
+    const asked: DelegateAsk[] = [];
+    armSupervisor(
+        conversations,
+        "sub-kid",
+        unstubbed<ChildSupervisor>("supervisor", {
+            delegate: async (ask) => {
+                asked.push(ask);
+                return { ok: true, id: "linked-brave-otter-2" };
+            },
+        }),
+    );
+    const server = await started(serverOf(mounted([ops], "sub-kid", conversations)[0]));
+
+    const no = JSON.parse(textOf(await call(server, "tools/call", { name: "delegate", arguments: { task: "Count incidents." } })));
+
+    expect(no).toEqual({ ok: false, message: expect.stringContaining("another conversation spawned it") });
+    expect(asked).toEqual([]);
+    server.close();
+});
+
+test("a turn whose role does not delegate is told so by name", async () => {
+    const { conversations } = memoryFleet();
+    recordTurnStanding(conversations, "conv-lean", {
+        at: 1,
+        unattended: false,
+        role: { id: "reviewer", name: "Reviewer" },
+        granted: [],
+        withheldByRole: [],
+        withheldByGate: [],
+        withheldByReach: [],
+        fence: undefined,
+        powers: RolePowersSchema.parse({ delegate: false }),
+        runtime: "claude-code",
+        secrets: "masked",
+    });
+    const server = await started(serverOf(mounted([ops], "conv-lean", conversations)[0]));
+
+    const no = JSON.parse(textOf(await call(server, "tools/call", { name: "delegate", arguments: { task: "Count incidents." } })));
+
+    expect(no).toEqual({ ok: false, message: "This conversation may not hand work on: its role (Reviewer) does not delegate." });
     server.close();
 });

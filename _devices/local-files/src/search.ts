@@ -5,7 +5,7 @@ import { refuse } from "@intentic/contract-serve";
 import { includeMatcher } from "@intentic/sandbox-contract/policy/search-globs";
 import { referenceTails } from "@intentic/sandbox-contract/text/path-refs";
 import type { WorkspaceSearchGroup, WorkspaceSearchResult } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { cleanRelPath, resolveExisting, segmentsOf } from "./paths.js";
+import { cleanRelPath, type Reach, resolveExisting, segmentsOf } from "./paths.js";
 import type { Ripgrep } from "./ripgrep.js";
 import { type Cut, type Found, SEARCH_BOUNDS, type SearchBounds } from "./search-hits.js";
 import { findHere, matcherOf, NOT_A_PATTERN } from "./search-read.js";
@@ -17,9 +17,10 @@ export { SEARCH_BOUNDS, type SearchBounds } from "./search-hits.js";
 // The explorer's search over a folder on the user's disk, answered in the daemon's shape (workspace-search.ts in the
 // contract) without its index: every search reads the folder as it is now. `find` matches lines of text, `files`
 // matches paths as quick-open does, and any other mode runs as `find`, since a folder has no index of symbols or
-// meaning to ask. Ripgrep answers where this computer can run one (search-rg.ts), inside the folder's WSL distro when it
-// lives in one (ripgrep.ts); otherwise the folder is read here (search-read.ts). What one search reads is bounded, and
-// an answer cut by a bound says which, rather than reading as all.
+// meaning to ask. A document's own window finds nothing hidden from it (paths.ts, Reach). Ripgrep answers where this
+// computer can run one (search-rg.ts), inside the folder's WSL distro when it lives in one (ripgrep.ts); otherwise the
+// folder is read here (search-read.ts). What one search reads is bounded, and an answer cut by a bound says which,
+// rather than reading as all.
 
 export interface SearchQuery {
     readonly query: string;
@@ -66,11 +67,14 @@ interface Answer {
 // reader scrolls to it, and a new search starts from its own first page.
 const KEPT_ANSWERS = 8;
 const KEPT_MS = 5 * 60_000;
-const kept = new Map<string, { readonly root: string; readonly at: number; readonly answer: Answer }>();
+const kept = new Map<string, { readonly reach: string; readonly at: number; readonly answer: Answer }>();
 
-const keep = (root: string, answer: Answer): string => {
+// Whose answer a kept one is: a folder's window and a document's window on the same folder find different things.
+const keyOf = (reach: Reach): string => `${reach.root}\0${reach.file ?? ``}`;
+
+const keep = (reach: Reach, answer: Answer): string => {
     const id = randomUUID();
-    kept.set(id, { root, at: Date.now(), answer });
+    kept.set(id, { reach: keyOf(reach), at: Date.now(), answer });
     for (const [old, entry] of kept) {
         if (kept.size > KEPT_ANSWERS || Date.now() - entry.at > KEPT_MS) {
             kept.delete(old);
@@ -115,12 +119,12 @@ const budget = (bounds: SearchBounds): (() => boolean) => {
 };
 
 // Every file a search may read under `dir`, by rg where it runs, else walked here.
-const listed = async (root: string, scope: RgScope, bounds: SearchBounds, rg: Ripgrep | undefined): Promise<Listed> => {
-    const byRg = rg === undefined ? undefined : await filesByRg(rg, root, scope, bounds.scanned);
+const listed = async (reach: Reach, scope: RgScope, bounds: SearchBounds, rg: Ripgrep | undefined): Promise<Listed> => {
+    const byRg = rg === undefined ? undefined : await filesByRg(rg, reach, scope, bounds.scanned);
     if (byRg !== undefined) {
         return byRg;
     }
-    const swept = await sweep(root, { ...scope, maxFiles: bounds.scanned, over: budget(bounds) });
+    const swept = await sweep(reach, { ...scope, maxFiles: bounds.scanned, over: budget(bounds) });
     return { paths: swept.files.map((file) => file.path), cut: swept.cut };
 };
 
@@ -133,11 +137,11 @@ const filesMatching = (paths: readonly string[], query: string): WorkspaceSearch
 
 // The lines matching the query, by rg where it runs, else read here. A pattern rg cannot read is asked again as plain
 // text, as the search here does with one it cannot (search-read.ts), and the answer says so either way.
-const linesMatching = async (root: string, search: SearchQuery, scope: RgScope, bounds: SearchBounds, rg: Ripgrep | undefined): Promise<Answer> => {
+const linesMatching = async (reach: Reach, search: SearchQuery, scope: RgScope, bounds: SearchBounds, rg: Ripgrep | undefined): Promise<Answer> => {
     if (rg !== undefined) {
-        const byRg = await findByRg(rg, root, search, scope, bounds.hits);
+        const byRg = await findByRg(rg, reach, search, scope, bounds.hits);
         if (byRg?.unreadPattern === true) {
-            const plain = await findByRg(rg, root, { ...search, literal: true }, scope, bounds.hits);
+            const plain = await findByRg(rg, reach, { ...search, literal: true }, scope, bounds.hits);
             return { mode: `find`, found: plain ?? { groups: [] }, note: NOT_A_PATTERN };
         }
         if (byRg !== undefined) {
@@ -147,12 +151,12 @@ const linesMatching = async (root: string, search: SearchQuery, scope: RgScope, 
     // A pattern the search here would backtrack on without end is refused before the folder is read (search-read.ts).
     const matcher = matcherOf(search);
     const over = budget(bounds);
-    const swept = await sweep(root, { ...scope, maxFiles: bounds.scanned, over });
+    const swept = await sweep(reach, { ...scope, maxFiles: bounds.scanned, over });
     const found = await findHere(swept.files, matcher.regex, bounds.hits, over);
     return { mode: `find`, found: { groups: found.groups, cut: swept.cut ?? found.cut }, note: matcher.note };
 };
 
-const answerTo = async (root: string, search: SearchQuery, options: SearchOptions): Promise<Answer> => {
+const answerTo = async (reach: Reach, search: SearchQuery, options: SearchOptions): Promise<Answer> => {
     const bounds = options.bounds ?? SEARCH_BOUNDS;
     const mode = search.mode === `files` ? `files` : `find`;
     const dir = dirOf(search.dir);
@@ -167,18 +171,19 @@ const answerTo = async (root: string, search: SearchQuery, options: SearchOption
         signal: options.signal,
     };
     if (mode === `find`) {
-        return linesMatching(root, search, scope, bounds, options.rg);
+        return linesMatching(reach, search, scope, bounds, options.rg);
     }
-    const files = await listed(root, scope, bounds, options.rg);
+    const files = await listed(reach, scope, bounds, options.rg);
     return { mode, found: { groups: filesMatching(files.paths, search.query), cut: files.cut } };
 };
 
-export const searchFolder = async (root: string, search: SearchQuery, options: SearchOptions = {}): Promise<WorkspaceSearchResult> => {
+export const searchFolder = async (reach: Reach, search: SearchQuery, options: SearchOptions = {}): Promise<WorkspaceSearchResult> => {
     const bounds = options.bounds ?? SEARCH_BOUNDS;
     const cursor = cursorOf(search.after);
     const held = cursor.id === undefined ? undefined : kept.get(cursor.id);
-    const answer = held?.root === root ? held.answer : await answerTo(root, search, options);
-    const id = held?.root === root && cursor.id !== undefined ? cursor.id : keep(root, answer);
+    const mine = held?.reach === keyOf(reach);
+    const answer = mine ? held.answer : await answerTo(reach, search, options);
+    const id = mine && cursor.id !== undefined ? cursor.id : keep(reach, answer);
     const { groups, cut } = answer.found;
     const { page, shown, next } = pageOf(groups, cursor.offset, search.limit);
     const result: WorkspaceSearchResult = {
@@ -206,11 +211,11 @@ export const searchFolder = async (root: string, search: SearchQuery, options: S
 // Which file a written path means: the path itself when it is there, else the one file whose path ends the same way,
 // the longest ending first. A path two files could end in resolves to nothing rather than to a guess, and so does one
 // in a folder too large to walk within the bounds: a file found once in the part walked may have a twin past it.
-export const resolveIn = async (root: string, reference: string, options: SearchOptions = {}): Promise<{ path?: string }> => {
+export const resolveIn = async (reach: Reach, reference: string, options: SearchOptions = {}): Promise<{ path?: string }> => {
     const bounds = options.bounds ?? SEARCH_BOUNDS;
-    const tails = referenceTails(reference, root.split(sep).join(`/`));
+    const tails = referenceTails(reference, reach.root.split(sep).join(`/`));
     const literal = cleanRelPath(tails[0] ?? reference.replaceAll(`\\`, `/`));
-    if (literal !== undefined && literal !== `` && (await resolveExisting(root, literal)).kind === `found`) {
+    if (literal !== undefined && literal !== `` && (await resolveExisting(reach, literal)).kind === `found`) {
         return { path: literal };
     }
     const name = literal?.split(`/`).at(-1);
@@ -218,7 +223,7 @@ export const resolveIn = async (root: string, reference: string, options: Search
         return {};
     }
     const scope: RgScope = { dir: [], includeIgnored: false, wanted: (path) => path.endsWith(name), budgetMs: bounds.budgetMs, signal: options.signal };
-    const files = await listed(root, scope, bounds, options.rg);
+    const files = await listed(reach, scope, bounds, options.rg);
     if (files.cut !== undefined) {
         return {};
     }

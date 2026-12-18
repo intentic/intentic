@@ -157,16 +157,18 @@ export const gateSettingsHooks = async (
     return { held: !(unasked && (await approveUnasked(historyRoot, set.digest, now))), set };
 };
 
-// A set the daemon runs itself rather than Claude Code (a repository's checkout hooks, conversations/worktrees/
-// checkout-hooks.ts): whether the owner approved it in this exact form, filing it under Approvals beside the settings
-// hook sets when not, so it is approved, dismissed and revoked through the same cards and the same ledger.
-export const hookSetApproved = async (historyRoot: string, set: HookSet, conversationId: string | undefined, now = Date.now()): Promise<boolean> => {
+// A set read by something other than Claude Code's own gate (a repository's checkout hooks, conversations/worktrees/
+// checkout-hooks.ts, which the daemon runs itself; the project hooks Cursor loads, cursor-project-hooks.ts): whether the
+// owner approved it in this exact form, filing it under Approvals beside the settings hook sets when not, so it is
+// approved, dismissed and revoked through the same cards and the same ledger. `unasked`: the owner's guardrails answer
+// for it as they do for a Claude Code set (capabilities.extensions allowed).
+export const hookSetApproved = async (historyRoot: string, set: HookSet, conversationId: string | undefined, now = Date.now(), unasked = false): Promise<boolean> => {
     if (await approved(historyRoot, set.digest)) {
         return true;
     }
     // No plugins in such a set, so no module is ever read.
     await requestApproval(historyRoot, set, conversationId, () => Promise.reject(new Error("no module to read")), now);
-    return false;
+    return unasked && (await approveUnasked(historyRoot, set.digest, now));
 };
 
 // Said to the model and shown on the message, so neither reads a hook that did not fire as a broken one.

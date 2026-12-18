@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import { z } from "zod";
 import { estimateTokens } from "@intentic/base/format";
 import {
@@ -13,6 +11,7 @@ import {
     parseSession,
     readSessionChain,
     type SessionLine,
+    writeBesideSession,
 } from "./claude-session-copy.js";
 import { callsAndResults, type Result, targetOf } from "./claude-session-trim.js";
 
@@ -211,6 +210,6 @@ export const writePrunedCopy = async (
         cleared.set(callId, { stub: answer(measured) });
     }
     const { text } = copySession(read.chain, Number.POSITIVE_INFINITY, copyId, { kept: plan.kept, cleared }, { keepThinking: true });
-    await writeFile(join(dirname(read.path), `${copyId}.jsonl`), text, { flag: "wx" });
+    await writeBesideSession(store, read.path, `${copyId}.jsonl`, text);
     return { sessionId: copyId, ...measured };
 };

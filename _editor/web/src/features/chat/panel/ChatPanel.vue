@@ -16,9 +16,10 @@ import { useChat } from "../../../models/conversations/run/useChat";
 import { useChatFloating } from "../../../models/conversations/panel/chatFloating";
 import { useWorkflowRuns } from "../../../models/fleet/useWorkflowRuns";
 import { MIN_PANE_PX, useLayout } from "../../../workbench/window/useLayout";
-import { toAppPx, uiLength } from "../../../workbench/window/uiScale";
+import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import ChatPane from "./ChatPane.vue";
 import { livePanel } from "./panelFocusWatch";
+import { useOffscreenPanes } from "./offscreen/offscreenPanes";
 import ChatSubagentPane from "./subagent/ChatSubagentPane.vue";
 import SealGate from "./seal/SealGate.vue";
 import { isSealed } from "../../../models/agent-status/sealView";
@@ -203,6 +204,19 @@ provideRailCarries(() => showsRail.value && !split.value);
 
 // Past the floor the row scrolls, so the focused pane scrolls back into view (a no-op if already visible).
 const paneRow = ref<HTMLElement>();
+// A split's columns scrolled out of the row by more than one floor, never worked in, are drawn empty (offscreen/offscreenPanes.ts).
+// A column showing a subagent or a seal's gate is left alone.
+const withheld = useOffscreenPanes({
+    row: paneRow,
+    columns: () =>
+        split.value && !bar
+            ? shown.value.flatMap((conversation) =>
+                  sealedCard(conversation) === undefined && subagentIn(conversation) === undefined ? [conversation.conversationId] : [],
+              )
+            : [],
+    focused: () => (only === undefined ? activeId.value : only.conversationId),
+    margin: () => toScreenPx(MIN_PANE_PX),
+});
 watch([() => activeId.value, shown], () => {
     void nextTick(() => {
         paneRow.value?.querySelector(`.chat-pane-on`)?.scrollIntoView({ block: `nearest`, inline: `nearest` });
@@ -390,8 +404,9 @@ watch(
                     <SealGate v-if="sealedCard(conversation) !== undefined && !bar" :conversation-id="conversation.conversationId" />
                     <!-- Kept mounted while a subagent is shown over it, so stepping back finds the parent where it was left. -->
                     <ChatPane
-                        v-else-if="sealedCard(conversation) === undefined"
+                        v-else-if="sealedCard(conversation) === undefined && !withheld.has(conversation.conversationId)"
                         v-show="subagentIn(conversation) === undefined"
+                        :data-pane-id="conversation.conversationId"
                         :conversation="conversation"
                         :focused="only !== undefined || conversation.conversationId === activeId"
                         :closable="split"
@@ -399,6 +414,13 @@ watch(
                         @focus="only === undefined && setActive(conversation.conversationId)"
                         @close="closePane(conversation.conversationId)"
                     />
+                    <!-- The same column, empty, while it stands scrolled out of the row. -->
+                    <div
+                        v-else-if="sealedCard(conversation) === undefined"
+                        class="chat-pane relative flex min-h-0 min-w-0 flex-1 flex-col"
+                        :data-pane-id="conversation.conversationId"
+                        aria-hidden="true"
+                    ></div>
                     <!-- A subagent its runtime ran in-process, stepped into from its parent's column; keyed by the subagent, so another one is a fresh read.
                          After the parent's pane, so the row's last drawn pane is the one the capacity rail pads (chat.css). -->
                     <ChatSubagentPane

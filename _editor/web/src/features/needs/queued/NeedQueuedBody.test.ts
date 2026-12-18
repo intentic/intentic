@@ -94,16 +94,16 @@ it("quotes the queued command whole, says why it waited and which guardrail held
 
 it("says which environment and folder a command would run in, since its yes is kept for exactly those", () => {
     const { el, done } = mount({ ...DELETE, call: { ...DELETE.call, program: `rm -rf build`, cwd: `/home/me/project`, in: `wsl:archlinux` } });
-    expect(el.querySelector(`[data-queued-environment]`)?.textContent).toBe(`In the WSL distro archlinux`);
-    expect(el.querySelector(`[data-queued-folder]`)?.textContent?.trim()).toBe(`In the folder /home/me/project`);
-    expect(el.querySelector(`[data-queued-folder] code`)?.textContent).toBe(`/home/me/project`);
+    expect(el.querySelector(`[data-command-environment]`)?.textContent).toBe(`In the WSL distro archlinux`);
+    expect(el.querySelector(`[data-command-folder]`)?.textContent?.trim()).toBe(`In the folder /home/me/project`);
+    expect(el.querySelector(`[data-command-folder] code`)?.textContent).toBe(`/home/me/project`);
     done();
 });
 
 it("words each environment the computer takes, shows any other as the call gave it, and says nothing where the call named neither", () => {
     const environment = (named: string): string | undefined => {
         const { el, done } = mount({ ...DELETE, call: { gate: `device-command`, device: `rog`, program: `rm -rf build`, how: `command`, in: named } });
-        const said = el.querySelector(`[data-queued-environment]`)?.textContent ?? undefined;
+        const said = el.querySelector(`[data-command-environment]`)?.textContent ?? undefined;
         done();
         return said;
     };
@@ -111,8 +111,8 @@ it("words each environment the computer takes, shows any other as the call gave 
     expect(environment(`windows`)).toBe(`On the Windows side, outside WSL`);
     expect(environment(`docker`)).toBe(`In docker`);
     const { el, done } = mount(DELETE);
-    expect(el.querySelector(`[data-queued-environment]`)).toBeNull();
-    expect(el.querySelector(`[data-queued-folder]`)).toBeNull();
+    expect(el.querySelector(`[data-command-environment]`)).toBeNull();
+    expect(el.querySelector(`[data-command-folder]`)).toBeNull();
     done();
 });
 

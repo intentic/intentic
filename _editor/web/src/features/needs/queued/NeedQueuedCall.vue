@@ -8,7 +8,8 @@ import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
 import { Code } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { queuedAmount, queuedEnvironment, queuedText } from "./queuedCall";
+import CommandPlace from "../../../components/card/CommandPlace.vue";
+import { queuedAmount, queuedText } from "./queuedCall";
 
 const t = useT();
 
@@ -25,30 +26,13 @@ const fact = computed((): string | undefined => {
     }
     return undefined;
 });
-// Where on that computer a command would run, wherever the call named it: the environment (a WSL distro, or Windows
-// from inside one), then the folder, which is read inside that environment.
-const environment = computed((): string | undefined => {
-    const call = subject.call;
-    if (call.gate !== `device-command` || call.in === undefined) {
-        return undefined;
-    }
-    const named = queuedEnvironment(call.in);
-    if (named.kind === `wsl`) {
-        return named.distro === undefined ? t(`needs.queued.inWslDefault`) : t(`needs.queued.inWsl`, { distro: named.distro });
-    }
-    return named.kind === `windows` ? t(`needs.queued.inWindows`) : t(`needs.queued.inNamed`, { environment: named.name });
-});
-const folder = computed((): string | undefined => (subject.call.gate === `device-command` ? subject.call.cwd : undefined));
 const quoted = computed(() => queuedText(subject.call));
 </script>
 
 <template>
     <div class="flex min-w-0 flex-col gap-1.5" data-queued-call>
         <p v-if="fact" class="text-xs text-content/85" data-queued-fact>{{ fact }}</p>
-        <p v-if="environment" class="text-xs text-content/85" data-queued-environment>{{ environment }}</p>
-        <p v-if="folder" class="min-w-0 text-xs text-content/85" data-queued-folder>
-            {{ t(`needs.queued.inFolder`) }} <code class="font-mono break-all">{{ folder }}</code>
-        </p>
+        <CommandPlace v-if="subject.call.gate === `device-command`" :cwd="subject.call.cwd" :environment="subject.call.in" />
         <template v-if="quoted">
             <Code v-if="quoted.shell" :code="quoted.text" lang="bash" wrap :scroll-lines="8" />
             <Code v-else :code="quoted.text" wrap :scroll-lines="8" />

@@ -11,7 +11,7 @@ import { refuse } from "@intentic/contract-serve";
 import type { Format } from "@intentic/fileq/formats";
 import type { DerivedState, WorkspaceDerived } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { z } from "zod";
-import { resolveExisting } from "./paths.js";
+import { type Reach, resolveExisting } from "./paths.js";
 import { Turns } from "./turns.js";
 
 // A document's text for the quick look, a picture's or a recording's description, rendered by fileq's own readers in
@@ -67,10 +67,10 @@ interface Source {
     readonly format: Format | undefined;
 }
 
-// The file a path names, read like any other read (a document opened alone reads its folder); undefined for nothing
-// there or not a file.
-const sourceOf = async (root: string, path: string): Promise<Source | undefined> => {
-    const resolved = await resolveExisting(root, path);
+// The file a path names, read like any other read (a document opened alone reads its folder, but nothing hidden in it);
+// undefined for nothing there or not a file.
+const sourceOf = async (reach: Reach, path: string): Promise<Source | undefined> => {
+    const resolved = await resolveExisting(reach, path);
     if (resolved.kind === `refused`) {
         return refuse(resolved.why, 400);
     }
@@ -138,8 +138,8 @@ export class DerivedTexts {
     }
 
     // What is kept for `path` as it is now, rendering nothing.
-    async read(root: string, path: string): Promise<WorkspaceDerived> {
-        const source = await sourceOf(root, path);
+    async read(reach: Reach, path: string): Promise<WorkspaceDerived> {
+        const source = await sourceOf(reach, path);
         if (source?.format === undefined) {
             return absent(path, false, `undeliverable`);
         }
@@ -152,8 +152,8 @@ export class DerivedTexts {
     }
 
     // Renders `path` now unless what is kept is current, and answers with the text or why there is none.
-    async derive(root: string, path: string): Promise<WorkspaceDerived> {
-        const source = await sourceOf(root, path);
+    async derive(reach: Reach, path: string): Promise<WorkspaceDerived> {
+        const source = await sourceOf(reach, path);
         if (source === undefined) {
             return absent(path, false, `undeliverable`, `There is no file there to read.`);
         }

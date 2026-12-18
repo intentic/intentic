@@ -1,15 +1,17 @@
 import type { WorkspaceSearchHit, WorkspaceSearchSpan } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import { scannerPruneGlobs } from "@intentic/workspace-ignore";
+import { hides, type Reach } from "./paths.js";
 import type { Ripgrep } from "./ripgrep.js";
 import { type Cut, type Found, MAX_PER_FILE, MAX_TEXT_BYTES, byMatches, groupOf, hitOf } from "./search-hits.js";
 import type { Pattern } from "./search-read.js";
 
 // A folder's search run by ripgrep (ripgrep.ts), over the files the explorer lists: the folder's own .gitignore files
 // honoured whether or not it is a repository, nothing above the folder read, the ignored folders (node_modules, build
-// output) and a version history pruned unless asked for, dotfiles in. What the file API refuses (isLockedWorkspacePath)
-// is dropped from what comes back. Patterns are rg's, as the sandbox's search reads them, and rg runs in time linear
-// in the text, so no pattern needs refusing here.
+// output) and a version history pruned unless asked for, dotfiles in. A document's own window (paths.ts, Reach) is
+// walked without them, naming the document itself when it is one; rg follows no link, so none leads it to a hidden
+// file. What the file API refuses (isLockedWorkspacePath) is dropped from what comes back. Patterns are rg's, as the
+// sandbox's search reads them, and rg runs in time linear in the text, so no pattern needs refusing here.
 
 export interface RgScope {
     // The subtree to look in, as segments below the root; empty for the whole folder.
@@ -22,10 +24,10 @@ export interface RgScope {
 }
 
 // The walk every run makes, matching the explorer's (walk.ts): see above.
-const walkArgs = (scope: RgScope): string[] => {
+const walkArgs = (reach: Reach, scope: RgScope): string[] => {
     const args = [
         `--no-config`,
-        `--hidden`,
+        ...(reach.file === undefined ? [`--hidden`] : []),
         `--no-ignore-parent`,
         `--no-ignore-global`,
         `--no-ignore-exclude`,
@@ -45,6 +47,10 @@ const walkArgs = (scope: RgScope): string[] => {
     return args;
 };
 
+// Where a run starts: the whole folder, and a document's window's own document when it is hidden, which rg reads only
+// when named.
+const startsOf = (reach: Reach): string[] => (reach.file?.startsWith(`.`) === true ? [`./`, `./${reach.file}`] : [`./`]);
+
 // A path as rg prints it (`./a/b`), as the contract speaks it (`a/b`). On Windows rg's JSON names a file with
 // backslashes whatever `--path-separator` says (that switch reaches only its plain output, measured 2026-10-17 with rg
 // 15.2.0), and no Windows file name can hold one, so every backslash there is a separator.
@@ -52,11 +58,11 @@ export const printedPath = (printed: string, platform: NodeJS.Platform = process
     (platform === `win32` ? printed.replaceAll(`\\`, `/`) : printed).replace(/^\.\//, ``);
 
 // That path, when the caller may have it.
-const keptPath = (printed: string, scope: RgScope): string | undefined => {
+const keptPath = (printed: string, reach: Reach, scope: RgScope): string | undefined => {
     const path = printedPath(printed);
     const dir = scope.dir.join(`/`);
     const inDir = dir === `` || path.startsWith(`${dir}/`);
-    return inDir && !isLockedWorkspacePath(path) && scope.wanted(path) ? path : undefined;
+    return inDir && !isLockedWorkspacePath(path) && !hides(reach, path) && scope.wanted(path) ? path : undefined;
 };
 
 // A run's stop: its clock, the time it was given counted from now, or the caller letting go of the answer.
@@ -78,15 +84,15 @@ export interface Listed {
 }
 
 // Every file the explorer would list under the scope, up to `maxFiles`; undefined when no rg could run.
-export const filesByRg = async (rg: Ripgrep, root: string, scope: RgScope, maxFiles: number): Promise<Listed | undefined> => {
+export const filesByRg = async (rg: Ripgrep, reach: Reach, scope: RgScope, maxFiles: number): Promise<Listed | undefined> => {
     const paths: string[] = [];
     let cut: Cut | undefined;
     const clock = clockFor(scope);
     const exit = await rg(
-        root,
-        [...walkArgs(scope), `--files`, `--`, `./`],
+        reach.root,
+        [...walkArgs(reach, scope), `--files`, `--`, ...startsOf(reach)],
         (line) => {
-            const path = keptPath(line, scope);
+            const path = keptPath(line, reach, scope);
             if (path !== undefined) {
                 paths.push(path);
             }
@@ -164,8 +170,8 @@ export type RgFound = Found & { readonly unreadPattern?: true };
 
 // Every file's matching lines under the scope, until the files, `maxHits` or the clock run out; undefined when no rg
 // could run. A pattern rg cannot read answers `unreadPattern` with nothing found, for the caller to ask as plain text.
-export const findByRg = async (rg: Ripgrep, root: string, pattern: Pattern, scope: RgScope, maxHits: number): Promise<RgFound | undefined> => {
-    const args = [...walkArgs(scope), `--json`, `--max-count`, String(MAX_PER_FILE + 1), `--max-filesize`, String(MAX_TEXT_BYTES)];
+export const findByRg = async (rg: Ripgrep, reach: Reach, pattern: Pattern, scope: RgScope, maxHits: number): Promise<RgFound | undefined> => {
+    const args = [...walkArgs(reach, scope), `--json`, `--max-count`, String(MAX_PER_FILE + 1), `--max-filesize`, String(MAX_TEXT_BYTES)];
     if (pattern.literal === true) {
         args.push(`-F`);
     }
@@ -173,7 +179,7 @@ export const findByRg = async (rg: Ripgrep, root: string, pattern: Pattern, scop
         args.push(`-w`);
     }
     // Any case unless asked, never rg's smart case, where a capital would narrow the search unasked.
-    args.push(pattern.caseSensitive === true ? `-s` : `-i`, `-e`, pattern.query, `--`, `./`);
+    args.push(pattern.caseSensitive === true ? `-s` : `-i`, `-e`, pattern.query, `--`, ...startsOf(reach));
 
     const files = new Map<string, { hits: WorkspaceSearchHit[]; capped: boolean }>();
     let current: { hits: WorkspaceSearchHit[]; capped: boolean } | undefined;
@@ -182,7 +188,7 @@ export const findByRg = async (rg: Ripgrep, root: string, pattern: Pattern, scop
     const clock = clockFor(scope);
     const onEvent = (event: RgEvent): boolean => {
         if (event.type === `begin`) {
-            const path = event.data.path?.text === undefined ? undefined : keptPath(event.data.path.text, scope);
+            const path = event.data.path?.text === undefined ? undefined : keptPath(event.data.path.text, reach, scope);
             current = path === undefined ? undefined : { hits: [], capped: false };
             if (path !== undefined && current !== undefined) {
                 files.set(path, current);
@@ -211,7 +217,7 @@ export const findByRg = async (rg: Ripgrep, root: string, pattern: Pattern, scop
         return true;
     };
     const exit = await rg(
-        root,
+        reach.root,
         args,
         (line) => {
             try {
@@ -228,7 +234,7 @@ export const findByRg = async (rg: Ripgrep, root: string, pattern: Pattern, scop
         return undefined;
     }
     // A run that failed having found nothing: the pattern, or the folder (one that cannot be read) answering nothing.
-    if (exit.code === 2 && files.size === 0 && (await refusesPattern(rg, root, pattern))) {
+    if (exit.code === 2 && files.size === 0 && (await refusesPattern(rg, reach.root, pattern))) {
         return { groups: [], unreadPattern: true };
     }
     cut ??= clock.late() ? `time` : undefined;

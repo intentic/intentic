@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, type Stats } from "node:fs";
+import { constants as fsConstants, createReadStream, createWriteStream, type Stats } from "node:fs";
 import { chown, link, lstat, open, readdir, rm, utimes } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Transform, Writable } from "node:stream";
@@ -125,9 +125,20 @@ const thawFile = async (path: string): Promise<boolean> => {
     if (packed === undefined || !packed.isFile() || (await present(path))) {
         return false;
     }
+    // The file the lstat above saw and no other: the store may be a fenced or jailed turn's own, and a name swapped for
+    // a link since would otherwise decompress whatever it points at into the store, for the turn to read.
+    const source = await open(frozen, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+    const opened = await source.stat().catch(async (error: unknown) => {
+        await source.close();
+        throw error;
+    });
+    if (opened.ino !== packed.ino || opened.dev !== packed.dev || !opened.isFile()) {
+        await source.close();
+        return false;
+    }
     const staging = stagingOf(path);
     try {
-        await pipeline(createReadStream(frozen), createZstdDecompress(), createWriteStream(staging, { flags: "wx", mode: 0o600 }));
+        await pipeline(source.createReadStream(), createZstdDecompress(), createWriteStream(staging, { flags: "wx", mode: 0o600 }));
         await flush(staging);
         // The freeze kept the plain file's own mode, owner and times on the compressed one.
         await keepAttributes(staging, packed);

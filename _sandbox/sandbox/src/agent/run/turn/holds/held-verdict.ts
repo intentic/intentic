@@ -1,4 +1,4 @@
-import { type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentHarness, type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Services } from "../../../../composition.js";
 import type { HeldRecord } from "../../../../conversations/actor/conversation-state.js";
@@ -44,12 +44,15 @@ type LimitHold = HeldOf<"limit"> & Pick<HeldRecord, "recordedAt" | "reading">;
 // conversation's own (as the gate reads it, allowance-gate.ts spentUntil).
 interface Route {
     readonly provider: AgentProvider;
+    // The loop it runs on, whose accounts alone a move may land on (placement.ts judgedOnLoop).
+    readonly harness: AgentHarness;
     readonly model: string | undefined;
     readonly account: string | undefined;
 }
 
 const routeOf = (services: Pick<Services, "agents">, conversationId: string, held: LimitHold): Route => ({
     provider: withRuntimeDefaults(held.input).agent,
+    harness: withRuntimeDefaults(held.input).harness,
     model: held.input.model === undefined || held.input.model === "" ? undefined : held.input.model,
     account: held.input.account ?? services.agents.entry(conversationId)?.profile.account,
 });
@@ -174,7 +177,7 @@ const moveTo = async (services: HeldReadDeps, conversationId: string, held: Limi
     const route = routeOf(services, conversationId, held);
     return (await bookedServes(services, route, booked, now))
         ? booked
-        : moveDestinationOf(services, { conversationId, provider: route.provider, model: route.model, refused: route.account });
+        : moveDestinationOf(services, { conversationId, provider: route.provider, harness: route.harness, model: route.model, refused: route.account });
 };
 
 // Whether the account a move was booked onto may still take it: anything but spent or blocked, as the records read it.

@@ -34,8 +34,8 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe(`a document's text`, () => {
     it(`is absent until asked for, then kept where the app keeps its cache and read back from there`, async () => {
-        expect(await derived.read(root, `plan.docx`)).toEqual({ present: false, path: `plan.docx`, derivable: true, state: `idle` });
-        const rendered = await derived.derive(root, `plan.docx`);
+        expect(await derived.read({ root }, `plan.docx`)).toEqual({ present: false, path: `plan.docx`, derivable: true, state: `idle` });
+        const rendered = await derived.derive({ root }, `plan.docx`);
         expect(rendered).toEqual({
             present: true,
             path: `plan.docx`,
@@ -48,12 +48,12 @@ describe(`a document's text`, () => {
             truncated: false,
             stale: false,
         });
-        expect(await derived.read(root, `plan.docx`)).toEqual(rendered);
+        expect(await derived.read({ root }, `plan.docx`)).toEqual(rendered);
         expect(readdirSync(cache)).toEqual([expect.stringMatching(/^[0-9a-f]{40}\.json$/)]);
     });
 
     it(`renders a spreadsheet's sheets as tables`, async () => {
-        expect(await derived.derive(root, `budget.xlsx`)).toMatchObject({
+        expect(await derived.derive({ root }, `budget.xlsx`)).toMatchObject({
             present: true,
             content: `## Budget\n\n| Item | Cost |\n| --- | --- |\n| Paper | 12 |`,
         });
@@ -62,30 +62,30 @@ describe(`a document's text`, () => {
     // Nothing is written into the folder being read: no shadow, no scratch file.
     it(`writes nothing into the folder it reads`, async () => {
         const before = readdirSync(root).toSorted();
-        await derived.derive(root, `plan.docx`);
-        await derived.derive(root, `budget.xlsx`);
+        await derived.derive({ root }, `plan.docx`);
+        await derived.derive({ root }, `budget.xlsx`);
         expect(readdirSync(root).toSorted()).toEqual(before);
     });
 
     // Keyed by the file's version: a document edited since is not answered with its old text.
     it(`is absent again once the file changes`, async () => {
-        await derived.derive(root, `plan.docx`);
+        await derived.derive({ root }, `plan.docx`);
         writeFileSync(join(root, `plan.docx`), docxOf(`Revised plan`, [`Ship it later.`]));
         utimesSync(join(root, `plan.docx`), new Date(2_000_000_000_000), new Date(2_000_000_000_000));
-        expect(await derived.read(root, `plan.docx`)).toMatchObject({ present: false, derivable: true, state: `idle` });
-        expect(await derived.derive(root, `plan.docx`)).toMatchObject({ present: true, content: expect.stringContaining(`# Revised plan`) });
+        expect(await derived.read({ root }, `plan.docx`)).toMatchObject({ present: false, derivable: true, state: `idle` });
+        expect(await derived.derive({ root }, `plan.docx`)).toMatchObject({ present: true, content: expect.stringContaining(`# Revised plan`) });
     });
 
     it(`says when nothing reads the file, or nothing is there`, async () => {
-        expect(await derived.read(root, `notes.txt`)).toEqual({ present: false, path: `notes.txt`, derivable: false, state: `undeliverable` });
-        expect(await derived.derive(root, `notes.txt`)).toEqual({
+        expect(await derived.read({ root }, `notes.txt`)).toEqual({ present: false, path: `notes.txt`, derivable: false, state: `undeliverable` });
+        expect(await derived.derive({ root }, `notes.txt`)).toEqual({
             present: false,
             path: `notes.txt`,
             derivable: false,
             state: `undeliverable`,
             reason: `Nothing here reads this kind of file.`,
         });
-        expect(await derived.derive(root, `gone.docx`)).toMatchObject({
+        expect(await derived.derive({ root }, `gone.docx`)).toMatchObject({
             present: false,
             derivable: false,
             reason: `There is no file there to read.`,

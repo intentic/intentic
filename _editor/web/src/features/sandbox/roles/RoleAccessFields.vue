@@ -11,6 +11,7 @@ import { accessPath } from "../../../models/sandbox/sandboxNav";
 import { roleBoundsWords } from "../../../models/sandbox/roles/roleBounds";
 import { useAccessProfiles } from "../../../models/sandbox/access/useAccessProfiles";
 import { useAreas } from "../../../models/sandbox/access/useAreas";
+import { useExtensions } from "../../../models/extensions/useExtensions";
 import FolderPicker from "../devices/FolderPicker.vue";
 import RoleAccessExplainer from "./RoleAccessExplainer.vue";
 
@@ -36,6 +37,23 @@ const reachedBy = computed<string[]>(() => {
 const { available, profiles, save } = useAccessProfiles();
 const { holds } = useAccess();
 const holding = computed<AccessProfileEntry[]>(() => profiles.value.filter((profile) => profile.roles?.includes(roleId) === true));
+
+// The one limit the bounds phrase cannot name: which extensions' tools and skills a profile keeps, by the names their
+// tiles carry (an id no installed extension has stays as written). Nothing when the profile leaves every enabled one.
+const { extensions: installed } = useExtensions();
+const extensionsWords = (profile: AccessProfileEntry): string | undefined => {
+    const named = profile.tools?.extensions;
+    if (named === undefined) {
+        return undefined;
+    }
+    if (named.length === 0) {
+        return t(`sandbox.roleAccess.noExtensions`);
+    }
+    const names = named.map((id) => installed.value.find((extension) => extension.id === id)?.manifest.name ?? id);
+    return t(`sandbox.roleAccess.extensions`, { names: names.join(`, `) });
+};
+const boundsOf = (profile: AccessProfileEntry): string =>
+    [roleBoundsWords([profile]), extensionsWords(profile)].filter((words) => words !== undefined).join(` · `);
 // An organisation's profile is read-only here: it can hold a card, but nobody in this sandbox moves a card onto or off it.
 const fromOrg = computed(() => holding.value.filter((profile) => profile.origin === `org`));
 const own = computed(() => holding.value.filter((profile) => profile.origin !== `org`));
@@ -98,7 +116,7 @@ const pick = async (id: string | undefined): Promise<void> => {
                 <ul v-if="holding.length > 0" class="m-0 flex list-none flex-col gap-1 p-0">
                     <li v-for="profile in holding" :key="profile.id" class="flex items-baseline gap-2 text-sm">
                         <span class="font-medium text-content">{{ profile.label ?? profile.id }}</span>
-                        <span class="text-xs text-subtle">{{ roleBoundsWords([profile]) }}</span>
+                        <span class="text-xs text-subtle">{{ boundsOf(profile) }}</span>
                         <span v-if="profile.origin === `org`" class="text-xs text-subtle">{{ t(`sandbox.accessProfiles.org`) }}</span>
                     </li>
                 </ul>

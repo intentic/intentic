@@ -67,7 +67,7 @@ const writeUpload = async (target: UploadTarget, request: Request, cap: number):
 export const rawFor = (grant: Grant, office: LocalOffice, folder: LocalFolder, cap = MAX_WRITE_BYTES) =>
     ({
         "GET /workspace/raw": async ({ url, request }) => {
-            const resolved = await resolveExisting(grant.root, url.searchParams.get(`path`) ?? ``);
+            const resolved = await resolveExisting(grant, url.searchParams.get(`path`) ?? ``);
             if (resolved.kind === `refused`) {
                 return json({ error: resolved.why }, 400);
             }

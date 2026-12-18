@@ -103,8 +103,8 @@ sandboxes, never yours: say what you would have run there, and why.
 - A link's tasks reach **only the conversations they opened** over there; its other conversations are readable only
   through its records, while its owner shares them, and its files only through operating it, while its owner allows that.
 - Your role picks linked sandboxes on its **devices** list, beside computers, and handing one work also needs its
-  **delegate** shelf, as `spawn` does; a turn started by outside content may not hand work on. The people this
-  conversation works for must have been given the link card.
+  **delegate** shelf, as `spawn` does; a turn started by outside content may not hand work on, nor may a conversation
+  another one spawned. The people this conversation works for must have been given the link card.
 
 ## Delegating as the person, with no link
 

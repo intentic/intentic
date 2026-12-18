@@ -41,7 +41,7 @@ pub struct FoundProvider {
     /// The sandbox's id for it (`PROVIDER_SPECS` in sandbox-contract), what the workspace's `?found=` names.
     pub provider: &'static str,
     /// The tools it was found signed in through, in the order they were read: `claude-code`, `codex`, `gemini-cli`,
-    /// `opencode`, `hermes`, `openclaw`.
+    /// `opencode`, `hermes`, `openclaw`, `devin`.
     pub tools: Vec<&'static str>,
     pub email: Option<String>,
     /// The plan as the tool recorded it (`max`, `pro`, `team`, `plus`…), when it did.
@@ -189,6 +189,9 @@ struct Home {
     claude_json: PathBuf,
     /// Codex's folder, moved by `CODEX_HOME`.
     codex_dir: PathBuf,
+    /// Devin's CLI's data folder, where its sign-in is: `%APPDATA%\devin` on Windows, `~/.local/share/devin` (or under
+    /// `XDG_DATA_HOME`) elsewhere and in a distro.
+    devin_dir: PathBuf,
     /// For a distro's home: its name and its `/` as this process opens it.
     wsl: Option<(String, PathBuf)>,
     /// Folders under which nothing is anybody's project: the home's tool folders and Intentic's own, and for this
@@ -220,7 +223,12 @@ impl Home {
             None => (root.join(".claude"), root.join(".claude.json")),
         };
         let codex_dir = var("CODEX_HOME").unwrap_or_else(|| root.join(".codex"));
-        let mut skip = own_folders(root, &claude_dir, &codex_dir);
+        let devin_dir = if cfg!(windows) {
+            config.join("devin")
+        } else {
+            data.join("devin")
+        };
+        let mut skip = own_folders(root, &claude_dir, &codex_dir, &devin_dir);
         skip.push(std::env::temp_dir());
         Home {
             root: root.to_path_buf(),
@@ -230,6 +238,7 @@ impl Home {
             claude_dir,
             claude_json,
             codex_dir,
+            devin_dir,
             wsl: None,
             skip,
         }
@@ -238,15 +247,18 @@ impl Home {
     /// A Linux home with every tool where it keeps itself by default: a distro's, or a plain one in a test.
     fn linux(root: &Path, recorded: &str, wsl: Option<(String, PathBuf)>) -> Home {
         let (claude_dir, codex_dir) = (root.join(".claude"), root.join(".codex"));
+        let data = root.join(".local").join("share");
+        let devin_dir = data.join("devin");
         Home {
             root: root.to_path_buf(),
             recorded: recorded.to_string(),
             config: root.join(".config"),
-            data: root.join(".local").join("share"),
-            skip: own_folders(root, &claude_dir, &codex_dir),
+            skip: own_folders(root, &claude_dir, &codex_dir, &devin_dir),
+            data,
             claude_json: root.join(".claude.json"),
             claude_dir,
             codex_dir,
+            devin_dir,
             wsl,
         }
     }
@@ -304,6 +316,7 @@ fn scan(homes: &[Home], distros: &[(String, PathBuf)], projects: &[Project]) -> 
         opencode(home, &mut providers);
         hermes(home, &mut providers);
         openclaw(home, &mut providers);
+        devin(home, &mut providers);
         editors(home, distros, &mut candidates);
         jetbrains(home, &mut candidates);
     }
@@ -375,7 +388,7 @@ fn distro_homes(name: &str, root: &Path) -> Vec<Home> {
 
 /// The folders of a home that hold nobody's project: Intentic's own (its sandboxes' folders, `~/intentic`) and the
 /// tools' own, whose histories are what is being read.
-fn own_folders(root: &Path, claude_dir: &Path, codex_dir: &Path) -> Vec<PathBuf> {
+fn own_folders(root: &Path, claude_dir: &Path, codex_dir: &Path, devin_dir: &Path) -> Vec<PathBuf> {
     vec![
         root.join("intentic"),
         root.join(".intentic"),
@@ -385,6 +398,7 @@ fn own_folders(root: &Path, claude_dir: &Path, codex_dir: &Path) -> Vec<PathBuf>
         root.join(".gemini"),
         root.join(".hermes"),
         root.join(".openclaw"),
+        devin_dir.to_path_buf(),
     ]
 }
 
@@ -624,6 +638,43 @@ fn openclaw(home: &Home, providers: &mut Providers) {
             }
         }
     }
+}
+
+/// Devin's CLI signed in (`devin auth login`): `credentials.toml` in its data folder holds the account's key as
+/// `windsurf_api_key`. The file names no account and no plan (`devin auth status` asks Cognition for those), so Devin
+/// is found by name alone. The key is looked for, never kept.
+fn devin(home: &Home, providers: &mut Providers) {
+    let Ok(file) = read_head(&home.devin_dir.join("credentials.toml"), HEAD_BYTES) else {
+        return;
+    };
+    if toml_has_text(&file, "windsurf_api_key") {
+        providers.add("devin", "devin", None, None, home);
+    }
+}
+
+/// Whether a TOML file's top level sets `key` to a string that is not empty: `key = "…"` or `key = '…'` before the
+/// first table, the only shape a one-line string value takes.
+fn toml_has_text(toml: &str, key: &str) -> bool {
+    for line in toml.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            return false;
+        }
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        if name.trim().trim_matches(|c| c == '"' || c == '\'') != key {
+            continue;
+        }
+        let value = value.trim();
+        return ["\"", "'"].iter().any(|quote| {
+            value
+                .strip_prefix(quote)
+                .and_then(|rest| rest.split_once(quote))
+                .is_some_and(|(text, _)| !text.is_empty())
+        });
+    }
+    false
 }
 
 /// The sandbox's provider for a tool's own name for a subscription login, or nothing for one the sandbox does not
@@ -1113,6 +1164,7 @@ mod tests {
     const ACCESS: &str = "sk-ant-oat01-ACCESS-never-shown";
     const REFRESH: &str = "sk-ant-ort01-REFRESH-never-shown";
     const CODEX_REFRESH: &str = "rt_CODEX-REFRESH-never-shown";
+    const DEVIN_KEY: &str = "devin-KEY-never-shown";
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -1135,8 +1187,8 @@ mod tests {
         )
     }
 
-    /// A lived-in Linux home: Claude Code and Codex signed in, Hermes and opencode holding logins of their own, and
-    /// the folders their histories name, some real and some not.
+    /// A lived-in Linux home: Claude Code, Codex and Devin's CLI signed in, Hermes and opencode holding logins of their
+    /// own, and the folders their histories name, some real and some not.
     fn lived_in(root: &Path) -> Home {
         let home = Home::linux(root, &root.display().to_string(), None);
         let code = root.join("repositories");
@@ -1243,6 +1295,15 @@ mod tests {
             })
             .to_string(),
         );
+        // As `devin auth login` writes it.
+        write(
+            &root
+                .join(".local")
+                .join("share")
+                .join("devin")
+                .join("credentials.toml"),
+            &format!("windsurf_api_key = \"{DEVIN_KEY}\"\napi_server_url = \"https://server.codeium.com\"\n"),
+        );
         write(
             &root.join(".config").join("Code").join("User").join("globalStorage").join("storage.json"),
             &serde_json::json!({
@@ -1284,18 +1345,53 @@ mod tests {
             .providers
             .iter()
             .any(|found| found.tools.contains(&"opencode") && found.provider == "codex"));
+        let devin = found
+            .providers
+            .iter()
+            .find(|found| found.provider == "devin")
+            .unwrap();
+        assert_eq!(devin.tools, vec!["devin"]);
+        assert_eq!(devin.email, None);
+        assert_eq!(devin.plan, None);
 
         let said = serde_json::to_string(&found).unwrap();
         for secret in [
             ACCESS,
             REFRESH,
             CODEX_REFRESH,
+            DEVIN_KEY,
             "codex-access",
             "sk-or-never-shown",
             "id_token",
         ] {
             assert!(!said.contains(secret), "{secret} reached the page");
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn devin_is_found_by_a_key_in_its_credentials_and_not_by_an_empty_or_nested_one() {
+        let key = |toml: &str| toml_has_text(toml, "windsurf_api_key");
+        assert!(key("windsurf_api_key = \"k\"\n"));
+        assert!(key("# signed in\n  windsurf_api_key='k'\n"));
+        assert!(key("\"windsurf_api_key\" = \"k\""));
+        assert!(!key("windsurf_api_key = \"\"\n"));
+        assert!(!key("api_server_url = \"https://x\"\n"));
+        assert!(!key("[other]\nwindsurf_api_key = \"k\"\n"));
+        assert!(!key("windsurf_api_key_old = \"k\"\n"));
+
+        // A credentials file that holds no key is no sign-in.
+        let root = scratch("devin-signed-out");
+        let home = Home::linux(&root, &root.display().to_string(), None);
+        write(
+            &home.devin_dir.join("credentials.toml"),
+            "api_server_url = \"https://server.codeium.com\"\n",
+        );
+        let found = scan(&[home], &[], &[]);
+        assert!(found
+            .providers
+            .iter()
+            .all(|found| found.provider != "devin"));
         fs::remove_dir_all(root).unwrap();
     }
 

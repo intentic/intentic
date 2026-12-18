@@ -7,6 +7,7 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { landWord } from "../../../../models/fleet/branches/branchLanding";
 import TourMark from "../../../tour/TourMark.vue";
+import LandingWords from "../../../../parts/fleet/LandingWords.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 
 // A Ready card's presses (AgentCard draws this only while it is Ready or its land runs): a maintainer's Land now, a
@@ -53,9 +54,9 @@ const landable = computed(() => props.agent.status === `ready`);
                 class="min-w-0 max-w-full self-start whitespace-nowrap"
                 @click.stop="emit('land')"
             >
-                <Icon :name="landing ? 'spinner' : 'check'" :spin="landing" /><span class="min-w-0 truncate">{{
-                    landing ? words.landing : landWord(agent.branches, words.land)
-                }}</span>
+                <Icon :name="landing ? 'spinner' : 'check'" :spin="landing" /><span class="min-w-0 truncate"
+                    ><LandingWords v-if="landing" :agent="agent" /><template v-else>{{ landWord(agent.branches, words.land) }}</template></span
+                >
             </Button>
             <!-- Getting started's mark for the first land, beside the press that does it (only while that is the step). -->
             <TourMark v-if="!landing" step="land" place="card" :priority="3" side="bottom" @click.stop />

@@ -669,6 +669,19 @@ describe(`what a card counts of its family`, () => {
         expect(trayCount(children, [subagent(`s1`, `running`), subagent(`s2`, `completed`)])).toEqual({ total: 6, running: 2 });
     });
 
+    it(`counts what only waits in Active as not running: a held turn, a watch, a supervisor, a draft, a pending spawn`, () => {
+        const children = [
+            limited(`held`, `p`, { next: { kind: `rerun`, at: 9_000 } }),
+            child(`room`, `p`, { next: { kind: `room` } }),
+            child(`watch`, `p`, { awaitingWake: true }),
+            child(`boss`, `p`, { subagents: { running: 2, total: 2 } }),
+            child(`draft`, `p`, { status: `draft` }),
+            working(`landing`, { startedBy: `agent:p`, status: `landing` }),
+            working(`stopping`, { startedBy: `agent:p`, status: `stopping` }),
+        ];
+        expect(trayCount(children, [subagent(`queued`, `pending`), subagent(`asks`, `blocked`)])).toEqual({ total: 9, running: 0 });
+    });
+
     it(`counts a family with none at work as running none`, () => {
         expect(trayCount([child(`done`, `p`)], [subagent(`s`, `completed`)])).toEqual({ total: 2, running: 0 });
     });

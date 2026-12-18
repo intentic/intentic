@@ -20,6 +20,8 @@ import { createAgentExecutionService } from "../../../../workload/agent-executio
 import { streamAgent } from "../../stream-agent.js";
 import { receiptOf } from "../message-receipts.js";
 import { together } from "../../../../conversations/actor/conversation-queue.js";
+import type { StartedRun, TurnInput } from "../../../../seams/turn-starter.js";
+import { createAdmission } from "../turn-admission.js";
 import { turnDoors } from "../turn-doors.js";
 
 // Which waiting messages leave as one turn. A turn carries one sender's attribution, ownership and fence, so a batch
@@ -234,6 +236,7 @@ test("a child's report said into a turn running on a runner reaches the runner's
     const fleet = notedFleet(() => {});
     await beginTurn(fleet.conversations, { conversationId: "c-remote", isolated: true, runner: "rog", prompt: "go", profile: {} }, 1);
     const steered: unknown[] = [];
+    let applied = true;
     const services = unstubbed<Services>("services", {
         agents: fleet.agents,
         conversations: fleet.conversations,
@@ -246,7 +249,7 @@ test("a child's report said into a turn running on a runner reaches the runner's
                 unstubbed<NonNullable<ReturnType<Services["runnerHub"]["client"]>>>("client", {
                     steer: async (input: unknown) => {
                         steered.push(input);
-                        return { applied: true };
+                        return { applied };
                     },
                 }),
         }),
@@ -255,4 +258,38 @@ test("a child's report said into a turn running on a runner reaches the runner's
     const said = await turns.say({ voice: "agent", turn: { conversationId: "c-remote", prompt: "Your subagent `sub-kid` finished: it works." } });
     expect(said).toMatchObject({ delivered: "steered" });
     expect(steered).toMatchObject([{ conversationId: "c-remote", text: "Your subagent `sub-kid` finished: it works.", voice: "agent" }]);
+
+    // A runner turn that takes no words now (its runtime has no mid-turn input, or it is parked on a card there) leaves the
+    // report waiting in the queue, never marked delivered: the turn's end lets it go (turn-doors.ts drainBehindTurns).
+    applied = false;
+    const waited = await turns.say({ voice: "sandbox", turn: { conversationId: "c-remote", prompt: "Your subagent `sub-two` finished." } });
+    expect(waited).toEqual({ delivered: "queued" });
+    expect(fleet.conversations.queued("c-remote").items).toMatchObject([{ voice: "sandbox", turn: { prompt: "Your subagent `sub-two` finished." } }]);
+});
+
+// pebble-2mh3, 2026-11-12, left open there: a person's pick of an account the records call spent was honoured on a send,
+// and lost on words that waited. A Resume on them names the pick, and their turn has to say so too, or it names only the
+// account the pick pinned to the conversation, reads as nothing new, and is moved off it (turn-facts.ts accountRouteOf).
+test("a Resume naming a hand-picked account starts the held words' turn on it, said as picked", async () => {
+    const fleet = notedFleet(() => {});
+    await beginTurn(fleet.conversations, { conversationId: "c1", isolated: false, prompt: "earlier", profile: { agent: "claude", harness: "native", account: "spare" } }, 1);
+    await fleet.conversations.send("c1", { kind: "settle" }, 2).settled;
+    const words = { id: "m1", voice: "person" as const, speaker: { kind: "person" as const, email: "owner@example.com" }, queuedAt: 3 };
+    fleet.conversations.send("c1", { kind: "queue-returned", items: [{ ...words, turn: { conversationId: "c1", prompt: "carry on", messageId: "m1", agent: "claude", harness: "native" } }] });
+    const started: TurnInput[] = [];
+    const services = unstubbed<Services>("services", {
+        agents: fleet.agents,
+        conversations: fleet.conversations,
+        logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
+    });
+    const admission = createAdmission(
+        () => services,
+        async (turn) => {
+            started.push(turn);
+            return unstubbed<StartedRun>("run", { id: "run-1" });
+        },
+    );
+
+    expect(await admission.release({ conversationId: "c1", routing: { agent: "claude", harness: "native", account: "spare", accountPicked: true } })).toEqual({ run: "run-1" });
+    expect(started).toMatchObject([{ prompt: "carry on", account: "spare", accountPicked: true, speaker: words.speaker }]);
 });

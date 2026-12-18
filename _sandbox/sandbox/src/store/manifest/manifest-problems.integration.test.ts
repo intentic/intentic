@@ -214,3 +214,39 @@ test("a problem with the whole registry is reported ahead of its rows', and no r
     recordManifestProblems(path, []);
     expect(manifestProblems(root, history)).toEqual([{ path: `${HISTORY_ROOT}/conversations.db`, problems: [whole] }]);
 });
+
+test("a standing problem is reported whatever the file, while what reads record stays limited to the listed ones", async () => {
+    const root = await workspace();
+    const history = await workspace();
+    const elsewhere = await workspace();
+    const converted = { kind: "unreadable", reason: "conversion-failed", detail: "intentic 1.400.0 could not convert it when it started.", fix: "Roll back." } as const;
+    const records = join(root, STATE_DIR, "records", "workflow-runs.json");
+    recordStandingProblem(records, converted);
+    recordStandingProblem(join(history, "push.json"), converted);
+    // An AI provider's home moved off the workspace (AGENT_AUTH_DIR) is named by its absolute path, never a climb out.
+    recordStandingProblem(join(elsewhere, "keyring-needs.json"), converted);
+    // A read of a daemon-written file recording its own complaint is still not put in front of the owner.
+    recordManifestProblems(join(root, STATE_DIR, "records", "loops.json"), [{ kind: "unreadable", reason: "rejected", detail: "no" }]);
+
+    expect(manifestProblems(root, history)).toEqual(
+        [
+            { path: `${STATE_DIR}/records/workflow-runs.json`, problems: [converted] },
+            { path: `${HISTORY_ROOT}/push.json`, problems: [converted] },
+            { path: join(elsewhere, "keyring-needs.json"), problems: [converted] },
+        ].toSorted((a, b) => a.path.localeCompare(b.path)),
+    );
+});
+
+test("a conversion the boot reported failing is said once, not again by every read that fails the same way", async () => {
+    const root = await workspace();
+    const { path } = settingsFile(root);
+    const atBoot = { kind: "unreadable", reason: "conversion-failed", detail: "intentic 1.400.0 could not convert it when it started.", fix: "Roll back." } as const;
+    recordStandingProblem(path, atBoot);
+    recordManifestProblems(path, [
+        { kind: "unreadable", reason: "conversion-failed", detail: "a conversion to this build's shape failed (no such theme)" },
+        { kind: "unknownKey", detail: "skils", suggestion: "skills" },
+    ]);
+    expect(manifestProblems(root)).toEqual([
+        { path: `${STATE_DIR}/config/settings.json`, problems: [atBoot, { kind: "unknownKey", detail: "skils", suggestion: "skills" }] },
+    ]);
+});

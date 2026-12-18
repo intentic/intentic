@@ -3,6 +3,7 @@ import { AnchoredOverlay, Button, useHoverIntent } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import ChatCommandBlock from "../../components/ChatCommandBlock.vue";
+import CommandPlace from "../../components/card/CommandPlace.vue";
 import { answerableAsk, answerFromBoard, type BoardAnswer } from "../../models/fleet/presses/boardAnswer";
 import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 
@@ -121,6 +122,7 @@ watch(
                 <p class="flex min-w-0 items-start gap-1.5 text-xs font-medium leading-snug text-content">
                     <Icon name="shield" class="shrink-0 text-2xs text-accent" /><span class="min-w-0">{{ line }}</span>
                 </p>
+                <CommandPlace :cwd="program.cwd" :environment="program.in" />
                 <ChatCommandBlock :program="program" />
             </div>
         </AnchoredOverlay>

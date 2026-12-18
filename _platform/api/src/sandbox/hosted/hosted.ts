@@ -340,9 +340,12 @@ const startTrialHosted = async (
     }
 };
 
+// How long a wake waits out a brief holder of the app's lock before answering busy.
+const WAKE_LOCK_WAIT_MS = 10_000;
+
 /* Wake heals missing/stale tunnel config and abandoned probe markers, preserving overlay/guest; stock images may advance through the state gate.
  * If conversion refuses, heal on the current image; if startup fails, restore it. On-trial starts use the same readiness/rollback checks.
- * Busy locks/live probes return HostedMachineBusy. Failed config reads fall back to plain start, leaving healing for the next wake. */
+ * A lock held past ten seconds, or a live probe, returns HostedMachineBusy. Failed config reads fall back to plain start, leaving healing for the next wake. */
 export const wakeHosted = async (
     config: Config,
     hosted: HostedWakeTarget,
@@ -373,7 +376,17 @@ export const wakeHosted = async (
         await startTrialHosted(config, hosted, { ...heal(), project }, logger, record);
         return false;
     }
-    await startHosted(config, hosted);
+    // Under the app's lock like every other start, so the idle sweep cannot destroy the machine between reading it
+    // stopped and tearing it down (hosted-idle.ts). The sweeps that read an app under its lock (health, probation, shape,
+    // the meter) hold it for moments, so a person's wake waits those out rather than sending them back to the browser's
+    // minute-long retry; only a change that keeps it longer (a move, a rebuild) answers busy.
+    const started = await withHostedAppLock(config, hosted.appName, { withinMs: WAKE_LOCK_WAIT_MS }, async () => {
+        await startHosted(config, hosted);
+        return true;
+    });
+    if (started === undefined) {
+        throw new HostedMachineBusy(`this sandbox is being changed right now; try again in a moment`);
+    }
     return false;
 };
 

@@ -9,7 +9,7 @@ import type { Services } from "../../composition.js";
 import { gitViewRepoDir } from "../review/git-view.js";
 import { isValidRepoId } from "../../workspace/layout/repo-discovery.js";
 import { MAX_RAW_BYTES } from "../../workspace/files/workspace-files-download.js";
-import { isControlPlanePath, isReviewableStatePath, resolveWithin } from "../../workspace/files/workspace-files-paths.js";
+import { repoPathGuards } from "../repo-path-guards.js";
 
 export type DiffLocatorDeps = Pick<Services, "files" | "workspace" | "agents" | "agentWorktrees" | "history" | "branchCheckouts">;
 
@@ -110,6 +110,13 @@ export interface DiffLocator {
     readonly open: (located: BlobLocation) => Promise<OpenedSide>;
 }
 
+// The floors every side stands on (repo-path-guards.ts), refused as this route's statuses. The workspace's control plane
+// is the one asked about unless a side names its own checkout's root: a tracked control-plane entry the JSON diff shows
+// must not 404 as a picture, and a side read off disk is asked as it really lands.
+const guards = repoPathGuards((why) => {
+    throw why === "outside" ? new DiffLocateError(400, "invalid path") : new DiffLocateError(404, "not found");
+});
+
 const checkoutRoot = (dir: string, repo: string): string => repo === "root" ? dir : join(dir, ...repo.split("/").map(() => ".."));
 
 export const createDiffLocator = (services: DiffLocatorDeps): DiffLocator => {
@@ -125,36 +132,24 @@ export const createDiffLocator = (services: DiffLocatorDeps): DiffLocator => {
         return join(services.workspace.root, repo);
     };
 
-    // Bars a path from leaving its repo or reaching the control plane, with the same review carve-out as git.routes'
-    // guardDiffPath: a tracked control-plane entry the JSON diff shows must not 404 as a picture.
-    const guardPath = (dir: string, path: string, root = services.workspace.root): string => {
-        const target = resolveWithin(dir, path);
-        if (target === undefined) {
-            throw new DiffLocateError(400, "invalid path");
-        }
-        if (isControlPlanePath(root, target) && !isReviewableStatePath(root, target)) {
-            throw new DiffLocateError(404, "not found");
-        }
-        return target;
-    };
-
     // Uncommitted work (the Changes panel); mirrors stagedFileDiff/unstagedFileDiff/conflictedFileDiff's pairs exactly.
     // `:0:` is the index at stage 0; a conflict has none, so it reads HEAD instead.
     const workingLocation = async (query: Extract<DiffSourceQuery, { source: "working" }>, which: Which): Promise<BlobLocation> => {
         const dir = query.view === undefined ? repoDir(query.repo) : await gitViewRepoDir(services, query.view, query.repo);
-        const file = guardPath(dir, query.path, query.view === undefined ? services.workspace.root : checkoutRoot(dir, query.repo));
+        const root = query.view === undefined ? services.workspace.root : checkoutRoot(dir, query.repo);
+        guards.blob(dir, query.path, root);
         if (query.side === "staged") {
             return { dir, spec: which === "before" ? `HEAD:${query.path}` : `:0:${query.path}` };
         }
-        if (query.side === "unstaged") {
-            return which === "before" ? { dir, spec: `:0:${query.path}` } : { file };
+        if (which === "before") {
+            return { dir, spec: query.side === "unstaged" ? `:0:${query.path}` : `HEAD:${query.path}` };
         }
-        return which === "before" ? { dir, spec: `HEAD:${query.path}` } : { file };
+        return { file: await guards.diffBytes(dir, query.path, root) };
     };
 
     // An agent's work against its review base; archived agents have no checkout, so both sides come from blobs in the
     // main repo, mirroring agents.routes.ts's split for the JSON diff.
-    const agentLocation = (query: Extract<DiffSourceQuery, { source: "agent" }>, which: Which): BlobLocation => {
+    const agentLocation = async (query: Extract<DiffSourceQuery, { source: "agent" }>, which: Which): Promise<BlobLocation> => {
         const entry = services.agents.entry(query.agent);
         if (entry === undefined) {
             throw new DiffLocateError(404, "unknown agent");
@@ -169,19 +164,19 @@ export const createDiffLocator = (services: DiffLocatorDeps): DiffLocator => {
         }
         if (entry.archivedAt !== undefined) {
             const main = services.agentWorktrees.mainDir(query.repo);
-            guardPath(main, query.path);
+            guards.blob(main, query.path, services.workspace.root);
             return { dir: main, spec: which === "before" ? `${composed.base}:${query.path}` : `${worktree.branch}:${query.path}` };
         }
         const dir = services.agentWorktrees.worktreeDir(entry.id, query.repo);
-        const file = guardPath(dir, query.path);
-        return which === "before" ? { dir, spec: `${composed.base}:${query.path}` } : { file };
+        guards.blob(dir, query.path, services.workspace.root);
+        return which === "before" ? { dir, spec: `${composed.base}:${query.path}` } : { file: await guards.diffBytes(dir, query.path, services.workspace.root) };
     };
 
     // A commit against its first parent, the same pairing commitFileDiff uses. The sha is the only wire value reaching
     // git's rev-spec parser; the schema holds it to hex, so it can't be a `--flag` or `..` range.
     const commitLocation = (query: Extract<DiffSourceQuery, { source: "commit" }>, which: Which): BlobLocation => {
         const dir = repoDir(query.repo);
-        guardPath(dir, query.path);
+        guards.blob(dir, query.path, services.workspace.root);
         return { dir, spec: which === "before" ? `${query.sha}^:${query.path}` : `${query.sha}:${query.path}` };
     };
 

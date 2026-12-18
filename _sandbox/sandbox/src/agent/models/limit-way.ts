@@ -1,5 +1,5 @@
 import { estimateTokens } from "@intentic/base/format";
-import type { AgentProvider, AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentProvider, type AgentTurn, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
 import type { Services } from "../../composition.js";
@@ -62,6 +62,8 @@ export const limitWayOf = async (
     const move = await bookLimitMove(services, {
         conversationId: turn.conversationId,
         provider: params.provider,
+        // The loop it ran on: a move lands only on an account serving it (placement.ts judgedOnLoop).
+        harness: withRuntimeDefaults(turn).harness,
         model: params.model,
         refused: params.account,
         ran: params.ran,

@@ -298,14 +298,19 @@ describe("the pass books words for the reopen rather than sending them into a sp
         return { agents, conversations, services, started, drained };
     };
     const words = (id: string, prompt: string) => ({ id, voice: "person" as const, queuedAt: NOW, turn: { conversationId: "c1", prompt, ...PROFILE } });
+    // The same words on acct-b picked by hand, their sender beside them as the queue keeps a person's message.
+    const pickedWords = (id: string, prompt: string) => {
+        const plain = words(id, prompt);
+        return { ...plain, speaker: { kind: "person" as const, email: "owner@example.com" }, turn: { ...plain.turn, accountPicked: true } };
+    };
 
     // Turned away for memory: the entry ends failed on the room code, the words held at the queue's head.
-    const heldForMemory = async (utilization: number) => {
+    const heldForMemory = async (utilization: number, returned = words("m-1", "Fix the images")) => {
         const fleet = await conversation(utilization);
         await beginTurn(fleet.conversations, { conversationId: "c1", isolated: true, prompt: "Fix the images", profile: PROFILE }, NOW - 120_000);
         fleet.conversations.send("c1", { kind: "frame", frame: { kind: "error", code: "sandbox-memory-low", message: "Sandbox memory is low." } }, NOW - 120_000);
         await fleet.conversations.send("c1", { kind: "settle" }, NOW - 110_000).settled;
-        fleet.conversations.send("c1", { kind: "queue-returned", items: [words("m-1", "Fix the images")] }, NOW - 110_000);
+        fleet.conversations.send("c1", { kind: "queue-returned", items: [returned] }, NOW - 110_000);
         return fleet;
     };
 
@@ -344,6 +349,21 @@ describe("the pass books words for the reopen rather than sending them into a sp
 
         await createTurnResumeScheduler(services).tick(NOW);
         expect(drained).toEqual(["c1"]);
+    });
+
+    /* A person's pick of the account outranks the records (spent-door.ts handPicked): the same pick sent with nothing
+       running goes whatever they say, and the provider answers. Words carrying it were booked for the reopen all the
+       same, so the account a person knew had room after a limit reset was never tried (pebble-2mh3, 2026-11-12). */
+    it("lets words go on an account the person picked by hand, though the records call it spent", async () => {
+        const booked = await conversation(100);
+        booked.conversations.send("c1", { kind: "queue-scheduled", item: pickedWords("m-at", "Continue the review"), booking: { until: NOW - 1_000 } }, NOW - 60_000);
+        await createTurnResumeScheduler(booked.services).tick(NOW);
+        expect(booked.drained).toEqual(["c1"]);
+
+        const memory = await heldForMemory(100, pickedWords("m-1", "Fix the images"));
+        await createTurnResumeScheduler(memory.services).tick(NOW);
+        expect(memory.drained).toEqual(["c1"]);
+        expect(memory.conversations.queued("c1").items[0]?.until).toBeUndefined();
     });
 });
 

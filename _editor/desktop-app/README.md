@@ -180,14 +180,14 @@ flowchart LR
   editors on this computer say about it, so a first launch can offer that instead of an empty folder and a blank
   sign-in. It reads this computer's home and, on Windows, the home of every WSL distro that is running (through
   `\\wsl.localhost`; a stopped distro is never started for it). Two things come back. The subscriptions signed in here
-  (Claude Code, Codex in ChatGPT mode, Gemini CLI, and the logins opencode, Hermes and OpenClaw hold), each named by its
-  account's email and plan and never by a token: the sandbox signs in to each on its own from Connect, because these
-  logins renew with single-use refresh tokens and a copy would log one side out. And the folders the tools' histories
-  name (Claude Code's sessions and trusted folders, Codex's trusted projects and sessions, the VS Code family's last
-  windows, JetBrains' recent projects), newest first, at most twelve. Folders that are gone, someone's whole home, the
-  system's, Intentic's own (`~/intentic`) and a folder that only holds other found ones (unless it is a repository
-  itself) are dropped. The reading is kept for two
-  minutes. The main window's empty folder offers those folders under its own recents (the web's
+  (Claude Code, Codex in ChatGPT mode, Gemini CLI, Devin's CLI, and the logins opencode, Hermes and OpenClaw hold), each
+  named by its account's email and plan where its tool keeps them, never by a token: the sandbox signs in to each on its
+  own from Connect, because these logins renew with single-use refresh tokens and a copy would log one side out. And the
+  folders the tools' histories name (Claude Code's sessions and trusted folders, Codex's trusted projects and sessions,
+  the VS Code family's last windows, JetBrains' recent projects), newest first, at most twelve. Folders that are gone,
+  someone's whole home, the system's, Intentic's own (`~/intentic`) and a folder that only holds other found ones
+  (unless it is a repository itself) are dropped. The reading is kept for two minutes. The main window's empty folder
+  offers those folders under its own recents (the web's
   `local/LocalEmptyFolder.vue`, opened with `point`), the rail's sign-in tile names the subscriptions, and the addresses a sandbox is first met
   at (a `/setup` page the app opens, and a folder's own sandbox opened on its folder) carry their ids as
   `found=claude,codex` (`with_found`, read from the last reading so a window is never kept waiting on the disk), so the

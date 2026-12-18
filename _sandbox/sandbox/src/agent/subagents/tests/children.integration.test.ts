@@ -25,7 +25,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childActor } from "../../../auth/principal.js";
 import { spawnedChildren } from "../spawned-children.js";
-import { childRerunHorizonMs, childResultDoor, childResultOf, ledgerOf } from "../child-records.js";
+import { CHILDREN, childRerunHorizonMs, childResultDoor, childResultOf, ledgerOf } from "../child-records.js";
+import { childRecordOf } from "../child-spec.js";
+import type { DelegateAsk } from "../../../links/linked-children.js";
 import { cutChildrenInFlight, RESTART_CUT, spawnedChildrenInFlight } from "../child-restore.js";
 import { readKinds, recoverKinds, RESUMES } from "../../../seams/restart/in-flight.testing.js";
 import type { ResultSchema } from "../child-result.js";
@@ -35,8 +37,11 @@ import {
     answerChild,
     armSupervisor,
     childReportOf,
+    childSupervisor,
     composeRuntimeFloor,
     type ChildSpawnSpec,
+    disarmSupervisor,
+    handOffRefusal,
     pendingQuestionOf,
     resetChildrenForTest,
     sendToChild,
@@ -1186,6 +1191,71 @@ describe("the shell door's arming", () => {
         );
         resetChildrenForTest(actors);
         expect(supervisorFor(actors, "conv-armed")).toBeUndefined();
+    });
+
+    it("forgets an arming a later turn takes back", () => {
+        armSupervisor(
+            actors,
+            "conv-armed",
+            supervisor(() => {}),
+        );
+        disarmSupervisor(actors, "conv-armed");
+        expect(supervisorFor(actors, "conv-armed")).toBeUndefined();
+    });
+});
+
+// A hand-off to another sandbox goes through one of several doors (`agents delegate`, a link card's or a contact's
+// `delegate`, a runner's forwarded call), and each must refuse what the tool list withholds, saying why.
+describe("handing work to another sandbox", () => {
+    const lean = (powers: Parameters<typeof RolePowersSchema.parse>[0]): TurnStanding => ({
+        ...standing({ id: "reviewer", name: "Reviewer" }),
+        powers: RolePowersSchema.parse(powers),
+    });
+    const spawnedKid = (): void => {
+        actors.holdings(CHILDREN).hold("conv-lead", "sub-kid", childRecordOf({ conversationId: "conv-lead", cwd: WORKSPACE_ROOT }, { prompt: "Port it", provider: "claude", model: "claude-sonnet-4-6" }, 1), "sub-kid");
+    };
+    const linked = (asked: DelegateAsk[]): Services =>
+        unstubbed<Services>("services", {
+            conversations: actors,
+            linkedChildren: unstubbed<Services["linkedChildren"]>("linkedChildren", {
+                delegate: async (_parent, ask) => {
+                    asked.push(ask);
+                    return { ok: true, id: "linked-brave-otter-1" };
+                },
+            }),
+        });
+
+    it("lets a lead whose turn armed a supervisor hand work on", () => {
+        armSupervisor(actors, "conv-lead", unstubbed<ChildSupervisor>("supervisor", {}));
+        expect(handOffRefusal(actors, "conv-lead")).toBeUndefined();
+    });
+
+    it("says why a turn with nothing armed may not, as far as its standing tells", () => {
+        expect(handOffRefusal(actors, "conv-unplanned")).toBe("This conversation may not hand work on: no turn that may delegate has been planned on it since the sandbox started.");
+        recordTurnStanding(actors, "conv-lean", lean({ delegate: false }));
+        expect(handOffRefusal(actors, "conv-lean")).toBe("This conversation may not hand work on: its role (Reviewer) does not delegate.");
+        recordTurnStanding(actors, "conv-reader", lean({ files: "read" }));
+        expect(handOffRefusal(actors, "conv-reader")).toBe("This conversation may not hand work on: its role (Reviewer) holds no shell or no write access, and a delegating turn holds both.");
+        recordTurnStanding(actors, "conv-woken", standing({ id: "full", name: "Full access" }));
+        expect(handOffRefusal(actors, "conv-woken")).toBe("This conversation may not hand work on: its turn was started by outside content, or sits at the owner's delegation depth.");
+    });
+
+    it("refuses a spawned child though its turn armed a supervisor to spawn helpers with", () => {
+        spawnedKid();
+        armSupervisor(actors, "sub-kid", unstubbed<ChildSupervisor>("supervisor", {}));
+        expect(handOffRefusal(actors, "sub-kid")).toContain("another conversation spawned it");
+    });
+
+    it("refuses a spawned child at the supervisor itself, the door a contact's delegate and a runner's call reach", async () => {
+        spawnedKid();
+        const asked: DelegateAsk[] = [];
+
+        const refused = await childSupervisor(linked(asked), { conversationId: "sub-kid", cwd: WORKSPACE_ROOT }).delegate({ to: "ops", task: "Count incidents." });
+        const handed = await childSupervisor(linked(asked), { conversationId: "conv-lead", cwd: WORKSPACE_ROOT }).delegate({ to: "ops", task: "Count incidents." });
+
+        expect(refused).toEqual({ ok: false, message: expect.stringContaining("another conversation spawned it") });
+        expect(handed).toEqual({ ok: true, id: "linked-brave-otter-1" });
+        expect(asked).toEqual([{ to: "ops", task: "Count incidents." }]);
     });
 });
 

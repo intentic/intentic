@@ -26,6 +26,7 @@ import { mayDelegate, turnRole } from "../../roles/roles.js";
 import { createCursorAgent, type CursorTurnExtras } from "./cursor-agent.js";
 import { type HarnessServersDeps, turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
 import type { HarnessHooksDeps } from "../../agent/run/harness/harness-hooks.js";
+import { withCursorHookGate } from "../../agent/run/harness/settings-hook-gate.js";
 import { type DaemonServers, daemonServersFor } from "../daemon-tools/daemon-servers.js";
 import { cursorSkillsOf } from "./turn/cursor-skills.js";
 import { type CursorCatalog, createCursorCatalog } from "./models/cursor-catalog.js";
@@ -79,7 +80,18 @@ export type CursorPlanDeps = TurnToolsDeps &
     HarnessServersDeps &
     HarnessHooksDeps &
     ServiceabilityDeps &
-    Pick<Services, "cursorAgent" | "cursorModels" | "cursorStore" | "files" | "providerRefusals" | "privacyShield" | "sandboxSettings" | "turns">;
+    Pick<Services, "cursorAgent" | "cursorModels" | "cursorStore" | "files" | "providerRefusals" | "privacyShield" | "sandboxSettings" | "turns" | "guardrails">;
+
+// The project's own hooks (.cursor/hooks.json and the Claude settings Cursor reads beside it) that the owner has not
+// approved in this form keep the project's settings off the turn, as an unapproved set switches a Claude Code turn's hooks
+// off; guardrails that allow extensions approve the set unasked.
+const projectHookGate = (services: CursorPlanDeps, input: AgentTurn, context: TurnContext) =>
+    withCursorHookGate(
+        services.config.historyRoot,
+        input.conversationId,
+        { spec: context.base.spec, policy: context.base.policy },
+        () => services.guardrails.rule("capabilities.extensions").rule === "allow",
+    );
 
 // Credential rides the request as a key, not an env var: Cursor runs inside this daemon, where an env var is
 // daemon-wide, unlike Codex's or OpenCode's processes.
@@ -118,6 +130,8 @@ export const planCursorTurn = async (
     // extension card or an mcp capability the owner granted must reach a Cursor turn like any other.
     // Read before the lease opens, so a settings read that throws leaves nothing leased.
     const settings = context.settings ?? (await services.sandboxSettings.get());
+    // Read before the lease opens too.
+    const gated = await projectHookGate(services, input, context);
     const mounted = await turnToolsOf(services, granted, {
         conversationId: input.conversationId,
         anonymousBrowser: role.powers.browser,
@@ -152,7 +166,8 @@ export const planCursorTurn = async (
     const tools = [...mounted.tools, ...daemon.tools];
     const request: AgentRequest<CursorCredential> = {
         ...context.base,
-        spec: { ...context.base.spec, model, ...opt("steering", context.steering) },
+        spec: { ...gated.spec, model, ...opt("steering", context.steering) },
+        policy: gated.policy,
         tools: {
             ...context.base.tools,
             ...(tools.length > 0 ? { remote: tools } : {}),

@@ -11,13 +11,16 @@ import type {
     WorkspaceTreeEntry,
 } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { createIgnoreScope, type IgnoreScope, toRelPath, walkMatchers } from "@intentic/workspace-ignore";
-import { segmentsOf, within } from "./paths.js";
+import { hides, hidesReal, type Reach, segmentsOf, within } from "./paths.js";
 
 // The explorer's two reads over a folder on the user's disk, by the daemon's rules for /work
 // (_sandbox/sandbox/src/workspace/files/workspace-tree.ts): breadth first under one entry budget, ignored folders listed
 // but not opened, links listed as what they point at and opened only when they stay inside the folder, dirs before files
 // then in natural name order. What the daemon adds for a workspace it keeps resident (a watched in-memory tree, the barren-folder
-// scan) is left out: a folder here is read when someone looks at it.
+// scan) is left out: a folder here is read when someone looks at it. A document's own window lists its folder without
+// what is hidden from it (paths.ts, Reach): a dotfile, or a link that leads to one, is left out as if it were not there.
+// `hidden` does not count them: it counts what the budget cut, which the explorer offers as "search to reach them", and
+// no search reaches these.
 
 // The eager walk's budget, the daemon's own: spent across the whole folder and re-spent on every refetch.
 export const MAX_ENTRIES = 5000;
@@ -138,13 +141,17 @@ interface Job {
     readonly scope: IgnoreScope;
 }
 
-// A folder's own ignore rules and its entries, or undefined when either cannot be read.
-const listJob = async (job: Job, root: string): Promise<{ readonly scope: IgnoreScope; readonly entries: Entry[] } | undefined> => {
+// Whether an entry is hidden from the window, by its name or by where it really is.
+const hiddenEntry = (reach: Reach, job: Job, entry: Entry): boolean =>
+    hides(reach, job.rel === `` ? entry.name : `${job.rel}/${entry.name}`) || hidesReal(reach, entry.real);
+
+// A folder's own ignore rules and its entries the window may see, or undefined when either cannot be read.
+const listJob = async (job: Job, reach: Reach): Promise<{ readonly scope: IgnoreScope; readonly entries: Entry[] } | undefined> => {
     // allow(silent-catch): a .gitignore that is there but unreadable leaves the folder's rules unknown, so nothing under it
     // lists, never with what it ignores shown as tracked (the daemon's rule, workspace-tree.ts).
     const scope = await job.scope.descend(job.abs, job.rel).catch(() => undefined);
-    const entries = scope === undefined ? undefined : await entriesOf(job.abs, job.real, root);
-    return scope === undefined || entries === undefined ? undefined : { scope, entries };
+    const entries = scope === undefined ? undefined : await entriesOf(job.abs, job.real, reach.root);
+    return scope === undefined || entries === undefined ? undefined : { scope, entries: entries.filter((entry) => !hiddenEntry(reach, job, entry)) };
 };
 
 interface TreeJob extends Job {
@@ -165,13 +172,13 @@ const draftsOf = (job: TreeJob, scope: IgnoreScope, kept: readonly Entry[], root
     });
 
 // Every folder of one level listed, LIST_POOL at a time, each answer at its folder's place.
-const listLevel = async (level: readonly TreeJob[], root: string): Promise<Awaited<ReturnType<typeof listJob>>[]> => {
+const listLevel = async (level: readonly TreeJob[], reach: Reach): Promise<Awaited<ReturnType<typeof listJob>>[]> => {
     const listings: Awaited<ReturnType<typeof listJob>>[] = Array.from({ length: level.length });
     await mapPool(
         level.map((job, index) => ({ job, index })),
         LIST_POOL,
         async ({ job, index }) => {
-            listings[index] = await listJob(job, root);
+            listings[index] = await listJob(job, reach);
         },
     );
     return listings;
@@ -179,7 +186,8 @@ const listLevel = async (level: readonly TreeJob[], root: string): Promise<Await
 
 // The whole folder as far as the budget reaches; a folder that will not fit what is left is deferred whole rather than
 // half listed, and only the root's own cut is counted.
-export const walkTree = async (root: string, maxEntries = MAX_ENTRIES): Promise<WorkspaceTree> => {
+export const walkTree = async (reach: Reach, maxEntries = MAX_ENTRIES): Promise<WorkspaceTree> => {
+    const root = reach.root;
     const tree: Draft[] = [];
     let budget = maxEntries;
     let hidden = 0;
@@ -188,7 +196,7 @@ export const walkTree = async (root: string, maxEntries = MAX_ENTRIES): Promise<
         const next: TreeJob[] = [];
         // Breadth first by design: a level lists before the next, under one budget. Its folders are read at once and
         // taken in order, so the budget falls where it would one by one, and so does every folder the next level opens.
-        const listings = await listLevel(level, root);
+        const listings = await listLevel(level, reach);
         for (const [index, job] of level.entries()) {
             const listed = listings[index];
             if (listed === undefined) {
@@ -246,15 +254,17 @@ interface ChildJob extends Job {
 }
 
 // The listing's first folder, `path` below the root, or undefined when it is not one this grant may list: outside the
-// folder, locked, gone, or under rules that cannot be read.
-const firstJob = async (root: string, path: string): Promise<ChildJob | undefined> => {
+// folder, locked, hidden from it, gone, or under rules that cannot be read.
+const firstJob = async (reach: Reach, path: string): Promise<ChildJob | undefined> => {
+    const root = reach.root;
     const segments = segmentsOf(path);
-    if (segments === undefined || isLockedWorkspacePath(path)) {
+    if (segments === undefined || isLockedWorkspacePath(path) || hides(reach, segments.join(`/`))) {
         return undefined;
     }
     const dir = join(root, ...segments);
     const realDir = await quietly(realpath(dir));
-    const above = realDir === undefined || !within(root, realDir) ? undefined : await scopeAt(root, segments);
+    const listable = realDir !== undefined && within(root, realDir) && !hidesReal(reach, realDir);
+    const above = listable ? await scopeAt(root, segments) : undefined;
     return realDir === undefined || above === undefined
         ? undefined
         : { abs: dir, real: realDir, rel: segments.join(`/`), scope: above.scope, ignored: above.ignored, level: 1 };
@@ -262,8 +272,9 @@ const firstJob = async (root: string, path: string): Promise<ChildJob | undefine
 
 // One folder's entries, down `depth` levels as one flat list, with the ignore rules of every folder above it replayed
 // so an entry inside an ignored folder reads as ignored.
-export const listChildren = async (root: string, path: string, depth = 1): Promise<WorkspaceChildren> => {
-    const first = await firstJob(root, path);
+export const listChildren = async (reach: Reach, path: string, depth = 1): Promise<WorkspaceChildren> => {
+    const root = reach.root;
+    const first = await firstJob(reach, path);
     if (first === undefined) {
         return NOTHING_LISTED;
     }
@@ -275,7 +286,7 @@ export const listChildren = async (root: string, path: string, depth = 1): Promi
         const next: ChildJob[] = [];
         for (const job of level) {
             // One level at a time under one budget.
-            const listed = await listJob(job, root);
+            const listed = await listJob(job, reach);
             const kept = listed?.entries.slice(0, budget) ?? [];
             hidden += (listed?.entries.length ?? 0) - kept.length;
             budget -= kept.length;

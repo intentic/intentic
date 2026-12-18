@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { isConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -45,6 +45,11 @@ export const sessionPaths = async (store: string, sessionId: string): Promise<st
     return present.filter((rel) => rel !== undefined);
 };
 
+// What a move carries: never a link. The jail's store is its turn's own to write, so a link there may name a file outside
+// it (another conversation's session among them), and once carried into the shared store every daemon reader of that
+// store would follow it. Nothing the CLI keeps in a store is a link.
+const notLink = async (source: string): Promise<boolean> => (await lstat(source).catch(undefinedIfMissing))?.isSymbolicLink() !== true;
+
 const movable = (owner: JailStoreOwner): boolean => owner.identity.areas === undefined && isConversationId(owner.id);
 
 /** Before a jailed turn: the conversation's current session out of the shared store into its own, once. */
@@ -65,7 +70,7 @@ export const enterJailStore = async (workspaceRoot: string, historyRoot: string,
     }
     const moved = owner.sessionId === undefined ? [] : await sessionPaths(shared, owner.sessionId);
     for (const rel of moved) {
-        await cp(join(shared, rel), join(staging, rel), { recursive: true });
+        await cp(join(shared, rel), join(staging, rel), { recursive: true, filter: notLink });
     }
     await rename(staging, store);
     // Only once the store stands: a crash before this leaves a second copy in the shared store, never none.
@@ -86,7 +91,7 @@ export const leaveJailStore = async (workspaceRoot: string, historyRoot: string,
     for (const name of SESSION_STATE) {
         if (await exists(join(store, name))) {
             // Never over a file another conversation keeps there: only names no session owns (a plan) could meet one.
-            await cp(join(store, name), join(shared, name), { recursive: true, force: false, errorOnExist: false });
+            await cp(join(store, name), join(shared, name), { recursive: true, force: false, errorOnExist: false, filter: notLink });
         }
     }
     // Set aside first, so readers switch to the shared store at one rename and never read a store half removed.

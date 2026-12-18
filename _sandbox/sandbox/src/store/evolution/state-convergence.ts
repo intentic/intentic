@@ -9,6 +9,7 @@ import { stateRelPath } from "../../state-paths.js";
 import { convertDocument } from "./conversions.js";
 import { conversionDigest, defineDocument, type DocumentRoot, type DocumentSpec, engineEpoch } from "./documents.js";
 import { openEntries } from "../open-document.js";
+import { type ManifestProblem, recordStandingProblem } from "../manifest/manifest-problems.js";
 import { isDowngrade, newestRunVersion, recordNewestRun } from "../newest-run.js";
 import { commitEpisode, type Episode, GRACE_MS, type Journal, openEpisode, pruneEpisodes, readJournal, restoreEpisode, writeJournal } from "./state-journal.js";
 import type { StructuralStep } from "./state-steps.js";
@@ -43,6 +44,8 @@ export interface StatePlan {
     // What this build's conversions change in these files as its stores read them; written by each store's next save.
     readonly converts: readonly PlanStep[];
     readonly failures: readonly PlanFailure[];
+    // The stored files among those failures, by absolute path, for the problem the boot puts in front of the owner.
+    readonly failedFiles: readonly FailedFile[];
     // Every file the plan writes, to its new text (undefined deletes it), in the order they apply.
     readonly writes: ReadonlyMap<string, string | undefined>;
     // Trees copied and renamed, source to destination; applied before the writes, which may land inside them.
@@ -59,6 +62,14 @@ export interface StatePlan {
 // Past this a document's conversions are not tried at plan time: reading a large ledger would cost the boot, not the
 // reader, whose own read converts and reports what it cannot.
 const PLAN_LIMIT = 5 * 1024 * 1024;
+
+// A stored file whose conversions would fail. `whole`: the store's read of it fails outright (and it reads its
+// defaults); otherwise only its failing entries are skipped and the rest stands.
+export interface FailedFile {
+    readonly path: string;
+    readonly detail: string;
+    readonly whole: boolean;
+}
 
 export const documentPath = (roots: StateRoots, spec: Pick<DocumentSpec, "root" | "path">): string => join(roots[spec.root], spec.path);
 
@@ -146,6 +157,7 @@ interface PlanDraft {
     readonly steps: PlanStep[];
     readonly converts: PlanStep[];
     readonly failures: PlanFailure[];
+    readonly failedFiles: FailedFile[];
     readonly touches: string[];
     readonly effects: (() => Promise<void>)[];
     readonly seen: string[];
@@ -224,6 +236,7 @@ const planConversion = async (spec: DocumentSpec, path: string, draft: PlanDraft
         }
     } catch (error) {
         draft.failures.push({ document: displayOf(spec), detail: errorMessage(error) });
+        draft.failedFiles.push({ path, detail: errorMessage(error), whole: spec.directory || spec.granularity !== "entries" });
     }
 };
 
@@ -268,7 +281,7 @@ export interface PlanOptions {
 export const planState = async ({ roots, documents, steps, version = buildVersion, journal, now = Date.now() }: PlanOptions): Promise<StatePlan> => {
     const standing = journal ?? (await readJournal(roots.history));
     const onDisk = documents.filter((spec) => spec.boot);
-    const draft: PlanDraft = { overlay: createOverlay(), steps: [], converts: [], failures: [], touches: [], effects: [], seen: [] };
+    const draft: PlanDraft = { overlay: createOverlay(), steps: [], converts: [], failures: [], failedFiles: [], touches: [], effects: [], seen: [] };
     for (const step of steps.filter((candidate) => candidate.phase === "layout")) {
         await planStep(step, roots, draft);
     }
@@ -291,6 +304,7 @@ export const planState = async ({ roots, documents, steps, version = buildVersio
         steps: draft.steps,
         converts: draft.converts,
         failures: draft.failures,
+        failedFiles: draft.failedFiles,
         writes: draft.overlay.writes,
         copies: draft.overlay.copies,
         renames: draft.overlay.renames,
@@ -427,6 +441,20 @@ const putBack = async (roots: StateRoots, digest: string, logger: Logger): Promi
     }
 };
 
+// What the owner is shown for a stored file this build could not convert as it started, on the card that shows the
+// conversation database's own (store/manifest/manifest-problems.ts). Kept for the process's life: every read of the
+// file fails the same way, and only another build, or a hand on the file and a restart, changes that.
+const convergenceProblem = (failed: FailedFile, version: string, downgrade: boolean): ManifestProblem => ({
+    kind: failed.whole ? "unreadable" : "invalidEntry",
+    reason: "conversion-failed",
+    detail: failed.whole
+        ? `intentic ${version} could not convert it to its own shape when it started (${failed.detail})`
+        : `intentic ${version} could not convert an entry in it to its own shape when it started (${failed.detail}); that entry is skipped and kept as written`,
+    fix: downgrade
+        ? "A newer version ran this sandbox and wrote it: update the sandbox again, since the file itself is probably fine."
+        : "Roll the sandbox back to the version before, or update it once a newer version is out: the file is probably fine, and it is this version's conversion that failed.",
+});
+
 interface Converging extends ConvergeOptions {
     readonly digest: string;
     readonly now: () => number;
@@ -439,6 +467,9 @@ const converge = async ({ roots, documents, steps, version, logger, now, digest,
     const plan = await planState({ roots, documents, steps, version, journal, now: now() });
     for (const failure of plan.failures) {
         logger.warn(failure, "state: a conversion failed; the store reads that file as it stands and reports it");
+    }
+    for (const failed of plan.failedFiles) {
+        recordStandingProblem(failed.path, convergenceProblem(failed, version, plan.downgrade));
     }
     if (plan.downgrade) {
         logger.warn({ version, newest: newestRunVersion() }, "state: a newer build converted these files; this one keeps its hands off what it cannot read");

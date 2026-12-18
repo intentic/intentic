@@ -1,5 +1,6 @@
 import { relative, sep } from "node:path";
 import { HISTORY_ROOT } from "@intentic/constants";
+import { isInside } from "@intentic/base/contained";
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import { isReportedManifest } from "@intentic/sandbox-contract/state/workspace-state";
 import type { ManifestProblem, ManifestProblemReport } from "@intentic/sandbox-contract/schemas/system";
@@ -17,8 +18,10 @@ export type { ManifestProblem, ManifestProblemReport };
 const byPath = new Map<string, readonly ManifestProblem[]>();
 
 // What was wrong with a whole file when this process opened it, which no later read of its contents clears: the
-// conversation database found missing or damaged at boot, and what was done about it. Kept for the process's life,
-// since the file this build now reads is a different one from the file that was wrong.
+// conversation database found missing or damaged at boot, and what was done about it, or a stored file this build could
+// not convert as it started (store/evolution/state-convergence.ts). Kept for the process's life, since the file this
+// build now reads is a different one from the file that was wrong, or reads the same way until another build runs.
+// Recorded only for what the owner must hear about, so reported whatever the file, unlike what reads record.
 const standing = new Map<string, readonly ManifestProblem[]>();
 
 // Called on every manifest read, healthy or not; always calling is what makes the registry self-clearing, since a
@@ -36,8 +39,8 @@ export const recordStandingProblem = (path: string, problem: ManifestProblem): v
     standing.set(path, [...(standing.get(path) ?? []), problem]);
 };
 
-// Manifests with a problem a person can act on, sorted by path for a stable poll; recording is indiscriminate, the
-// audience filter (isReportedManifest) happens here where the path is workspace-relative.
+// Manifests with a problem a person can act on, sorted by path for a stable poll; what reads record is indiscriminate,
+// and its audience filter (isReportedManifest) happens in reportedProblems below, where the path is workspace-relative.
 // A schema rejection looks identical whether hand-mangled or written by a newer, rolled-back build. If the workspace's
 // stamp says newer, the report says so instead of implying damage; nothing reads the file differently.
 export const withSkewHint = (problems: readonly ManifestProblem[], running: string, newest: string | undefined): ManifestProblem[] =>
@@ -67,16 +70,34 @@ export const withSkewHint = (problems: readonly ManifestProblem[], running: stri
     });
 
 // How a report names a file: workspace-relative, or, for one on the daemon's volume, the absolute path it has there
-// (`/history/conversations.db`) whatever root this daemon was started with.
-const reportedPath = (root: string, historyRoot: string | undefined, path: string): string =>
-    historyRoot !== undefined && path.startsWith(`${historyRoot}${sep}`)
-        ? `${HISTORY_ROOT}/${relative(historyRoot, path).split(sep).join("/")}`
-        : relative(root, path);
+// (`/history/conversations.db`) whatever root this daemon was started with; one on neither (an AI provider's home moved
+// off the workspace) by its absolute path.
+const reportedPath = (root: string, historyRoot: string | undefined, path: string): string => {
+    if (historyRoot !== undefined && path.startsWith(`${historyRoot}${sep}`)) {
+        return `${HISTORY_ROOT}/${relative(historyRoot, path).split(sep).join("/")}`;
+    }
+    return isInside(root, path) ? relative(root, path) : path;
+};
+
+// One file's problems: its standing ones first, then what its last read recorded, which only the files the contract
+// lists are reported for. A conversion that failed when this build started fails the same way on every read, so a read
+// saying so again is left out.
+const reportedProblems = (path: string, rel: string): ManifestProblem[] => {
+    const held = standing.get(path) ?? [];
+    if (!isReportedManifest(rel)) {
+        return [...held];
+    }
+    const convertFailed = held.some((problem) => problem.reason === "conversion-failed");
+    return [...held, ...(byPath.get(path) ?? []).filter((problem) => !(convertFailed && problem.reason === "conversion-failed"))];
+};
 
 export const manifestProblems = (root: string, historyRoot?: string): ManifestProblemReport[] =>
     [...new Set([...standing.keys(), ...byPath.keys()])]
-        .map((path) => ({ rel: reportedPath(root, historyRoot, path), problems: [...(standing.get(path) ?? []), ...(byPath.get(path) ?? [])] }))
-        .filter(({ rel }) => isReportedManifest(rel))
+        .map((path) => {
+            const rel = reportedPath(root, historyRoot, path);
+            return { rel, problems: reportedProblems(path, rel) };
+        })
+        .filter(({ problems }) => problems.length > 0)
         // Copied on the way out, never by reference, since this is the registry's own array.
         .map(({ rel, problems }) => ({ path: rel, problems: withSkewHint(problems, version, newestRunVersion()) }))
         .toSorted((a, b) => a.path.localeCompare(b.path));

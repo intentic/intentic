@@ -4,7 +4,7 @@ import { type StarterReadiness, waitForStarter } from "../system/boot/prewarm.js
 import { answers } from "../ports/port-probe.js";
 import { anyConnected } from "../ports/established.js";
 import { autostartKeys, runAutostart } from "../scaffold/autostart.js";
-import { installAppRest, startAppRest } from "../scaffold/app-rest.js";
+import { appInUse, installAppRest, startAppRest } from "../scaffold/app-rest.js";
 import { connectedCount, subscribePresence } from "../system/presence.js";
 import { appPanelKey } from "../workspace/layout/app-previews.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -54,10 +54,11 @@ export const startWorkspaceApps = async ({ logger, traits, role, services, shutd
                         subscribeConnected: (listener) => subscribePresence(() => listener()),
                         listed: () => autostartKeys(services.workspace.root),
                         running: (key) => services.processes.running(key),
-                        inUse: async (key) => {
-                            const port = services.processes.portOf(key);
-                            return port !== undefined && (await anyConnected([port]));
-                        },
+                        inUse: appInUse({
+                            assigned: (key) => services.processes.portOf(key),
+                            upstreamOf: services.panelUpstreamOf,
+                            connected: (ports) => anyConnected(ports),
+                        }),
                         stop: (key) => services.processes.stop(key),
                         start: async (keys) => {
                             const woken = await runAutostart(services, keys);

@@ -360,6 +360,26 @@ describe("a conversation's queue", () => {
         ]);
     });
 
+    // The bug these pin (pebble-2mh3, 2026-11-12, left open there): a Resume on held words names the account the person
+    // picked by hand, and the move dropped the pick, so the words named only the account the pick had pinned to the
+    // conversation, which reads as nothing new, and their turn was moved off it as a spent one.
+    it("carries a person's hand pick of the account onto the words it moves, and never onto another account", () => {
+        const queue = hold(waiting(message("m1", "one")), "refused");
+        // Already on that account: written all the same, since the pick is new.
+        const picked = rerouted(queue, { agent: "codex", harness: "native", account: "acct-1", accountPicked: true });
+        expect(picked.revision).toBe(queue.revision + 1);
+        expect(picked.items[0]?.turn).toMatchObject({ account: "acct-1", accountPicked: true });
+        // A move that keeps them on that account keeps it: the picker following a model pick, or a pick naming nothing new.
+        expect(rerouted(picked, { agent: "codex", harness: "native", account: "acct-1" })).toBe(picked);
+        expect(rerouted(picked, { agent: "codex", harness: "native", account: "acct-1", model: "gpt-6-mini" }).items[0]?.turn).toMatchObject({
+            model: "gpt-6-mini",
+            accountPicked: true,
+        });
+        // Moved to another account, or left to the conversation's own: the pick was of acct-1, and stays behind.
+        expect(rerouted(picked, { agent: "codex", harness: "native", account: "acct-2" }).items[0]?.turn).not.toHaveProperty("accountPicked");
+        expect(rerouted(picked, { agent: "claude", harness: "native" }).items[0]?.turn).not.toHaveProperty("accountPicked");
+    });
+
     // The bug these pin (2026-10-20): a message booked for a spent account's reopen kept no reason, so a window told it
     // from a time somebody chose only by matching its instant against whatever the usage feed said that minute.
     it("keeps the allowance a booking waits out with the booking, through a move to another account, and drops it with a new time", () => {

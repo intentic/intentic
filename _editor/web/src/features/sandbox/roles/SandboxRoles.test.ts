@@ -467,6 +467,23 @@ it(`names the profiles that hold a role, and moves it onto another one`, async (
     expect(save).not.toHaveBeenCalled();
 });
 
+// The bounds phrase says "Read-only" or counts limits; which extensions a role keeps is the one limit it cannot name.
+it(`names the extensions a holding profile narrows the role to, and says when it keeps none`, async () => {
+    roles.value = [{ id: `review`, label: `Reviewer`, capabilities: [] }];
+    profiles.value = [
+        { id: `books`, label: `Bookkeeping`, tools: { extensions: [`acme.ledger`, `shopkit.storefront`] }, roles: [`review`], origin: `sandbox` },
+        { id: `bare`, label: `Bare`, tools: { files: `read`, shell: false, extensions: [] }, roles: [`review`], origin: `org` },
+        { id: `open`, label: `Open`, roles: [`review`], origin: `org` },
+    ];
+    const el = mount({ open: `review` });
+    await openRole(el, `review`);
+    await openTab(el, `Access`);
+    const lines = [...el.querySelectorAll(`li`)].map((item) => [...item.children].map((part) => part.textContent?.trim()).join(` | `));
+    expect(lines).toContain(`Bookkeeping | 1 limit · Extensions: acme.ledger, shopkit.storefront`);
+    expect(lines).toContain(`Bare | Read-only · No extensions | Managed by the organisation`);
+    expect(lines).toContain(`Open | Full powers | Managed by the organisation`);
+});
+
 it(`leaves the profile picker to someone who runs people and access`, async () => {
     peopleRight.value = false;
     roles.value = [{ id: `review`, capabilities: [] }];

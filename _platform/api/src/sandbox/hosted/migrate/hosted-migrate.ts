@@ -27,6 +27,7 @@ import { withHostedAppLock } from "../hosted-app-lock.js";
 import { hostedProjectOf } from "../hosted-project.js";
 import { hostedEnabled, hostedInstanceId, hostedMachineConfig, type HostedProvisionArgs, startAfterUpdate } from "../hosted.js";
 import { hostedShapeFor, sameShape, shapeOfRow } from "../hosted-shape.js";
+import { openHostedStretch } from "../hosted-usage.js";
 import { runningImageOf } from "../gate/state-gate.js";
 
 /* Resize in place (same app/volume/host), growing disk first if needed; region changes or full hosts require a copied-volume move.
@@ -101,7 +102,7 @@ export interface MigratableMachine {
     readonly environmentHash: string | null;
     readonly migratingId: string | null;
     readonly buildingId: string | null;
-    readonly sandbox: { readonly token: string; readonly owner: { readonly email: string } };
+    readonly sandbox: { readonly ownerId: string; readonly token: string; readonly owner: { readonly email: string } };
 }
 
 /**
@@ -281,8 +282,40 @@ const closeFailed = async (prisma: PrismaClient, machineRowId: string, migration
     ]);
 };
 
+/* A MACHINE THIS RUN STARTED IS METERED FROM ITS START, as a wake's is (hosted-changes.ts openStretchOrStop): the
+ * stretch the row still holds is charged and a new one opened. A machine the run woke from sleep (a downgrade waits for
+ * that) otherwise ran unbilled until it stopped itself, and out of the meter's sight, which stops only machines with an
+ * open stretch for spent hours or a suspension (hosted-meter.ts). A row gone mid-run leaves nothing to bill, so the
+ * machine is stopped again. */
+const meterStart = async (prisma: PrismaClient, config: Config, logger: Logger, machine: MigratableMachine, machineId: string): Promise<void> => {
+    let opened: boolean;
+    try {
+        opened = await openHostedStretch(prisma, { id: machine.id, sandboxId: machine.sandboxId, ownerId: machine.sandbox.ownerId });
+    } catch (error) {
+        // Never the run's failure: a resize or a move that worked is not undone for its meter.
+        logger.error(
+            { err: error, app: machine.appName },
+            `hosted migrate: the started machine's stretch could not be opened; it runs unmetered until it stops`,
+        );
+        return;
+    }
+    if (opened) {
+        return;
+    }
+    await stopMachine(config.hosted.flyApiToken, machine.appName, machineId).catch((error) =>
+        logger.error({ err: error, app: machine.appName }, `hosted migrate: a machine started after its row was deleted could not be stopped`),
+    );
+};
+
 /* GROWS THE DISK AND REPLACES THE GUEST, then starts and waits to be told it came up. Same volume throughout. */
-const applyResize = async (prisma: PrismaClient, config: Config, machine: MigratableMachine, plan: MigrationPlan, sleep: Sleep): Promise<void> => {
+const applyResize = async (
+    prisma: PrismaClient,
+    config: Config,
+    logger: Logger,
+    machine: MigratableMachine,
+    plan: MigrationPlan,
+    sleep: Sleep,
+): Promise<void> => {
     const { flyApiToken } = config.hosted;
     if (plan.to.shape.volumeGb > plan.from.shape.volumeGb) {
         await extendVolume(flyApiToken, machine.appName, machine.volumeId, plan.to.shape.volumeGb);
@@ -297,12 +330,13 @@ const applyResize = async (prisma: PrismaClient, config: Config, machine: Migrat
         hostedMachineConfig(config, args, machine.appName, machine.volumeId, overlay, undefined, plan.to.shape),
     );
     await startAfterUpdate(config, machine);
+    await meterStart(prisma, config, logger, machine, machine.machineId);
     await awaitAnnounce(prisma, machine.sandboxId, mark, sleep);
 };
 
 // Puts the old guest back on the machine it never left. The disk keeps whatever size it was grown to, which is
 // harmless: a smaller guest on a bigger disk is a working machine, and shrinking it is not a thing Fly does.
-const undoResize = async (config: Config, machine: MigratableMachine, plan: MigrationPlan): Promise<void> => {
+const undoResize = async (prisma: PrismaClient, config: Config, logger: Logger, machine: MigratableMachine, plan: MigrationPlan): Promise<void> => {
     const args = await provisionArgsOf(config, machine, plan.from.tier);
     const overlay = { image: machine.image, environmentHash: machine.environmentHash };
     await updateMachine(
@@ -312,6 +346,7 @@ const undoResize = async (config: Config, machine: MigratableMachine, plan: Migr
         hostedMachineConfig(config, args, machine.appName, machine.volumeId, overlay, undefined, plan.from.shape),
     );
     await startAfterUpdate(config, machine);
+    await meterStart(prisma, config, logger, machine, machine.machineId);
 };
 
 /** What a move built, which is also what its rollback has to take away again. */
@@ -422,7 +457,7 @@ export const migrateHosted = async (
 
             if (plan.kind === `resize`) {
                 applied = true;
-                await applyResize(prisma, config, pinned, plan, sleep);
+                await applyResize(prisma, config, logger, pinned, plan, sleep);
                 await setState(prisma, row.id, `verifying`);
                 await commitMigration(prisma, machine.id, row.id, plan);
                 logger.info({ app: machine.appName, from: plan.from.tier, to: plan.to.tier }, `hosted migrate: resized in place`);
@@ -434,6 +469,9 @@ export const migrateHosted = async (
             await setState(prisma, row.id, `verifying`, { newMachineId: built.machineId, newVolumeId: built.volumeId });
             // The swap, and only now: the new machine has said it is up on the new disk.
             await commitMigration(prisma, machine.id, row.id, plan, built);
+            // Metered from the swap: until then the row named the old machine, which reads stopped, so the meter would
+            // have closed a stretch opened at the new one's start.
+            await meterStart(prisma, config, logger, machine, built.machineId);
             // Best effort, and logged rather than thrown: the sandbox is already living on the new pair, and litter
             // is not a reason to fail a migration that worked. Nothing collects it later (the orphan sweep never
             // looks inside a live app, and the row is done), so the error line is the only record of what is left.
@@ -451,7 +489,7 @@ export const migrateHosted = async (
             }
             const undone =
                 applied &&
-                (await rollback(config, logger, pinned, plan).then(
+                (await rollback(prisma, config, logger, pinned, plan).then(
                     () => true,
                     (failure: unknown) => {
                         logger.error({ err: failure, app: machine.appName }, `hosted migrate: putting the machine back failed; it needs a person`);
@@ -470,13 +508,14 @@ export const migrateHosted = async (
 
 // Puts the machine back as it was. A resize restores the old guest; a move never touched the original, so it only has
 // to be started again. Nothing here destroys anything of the original's, which is the point.
-const rollback = async (config: Config, logger: Logger, machine: MigratableMachine, plan: MigrationPlan): Promise<void> => {
+const rollback = async (prisma: PrismaClient, config: Config, logger: Logger, machine: MigratableMachine, plan: MigrationPlan): Promise<void> => {
     if (plan.kind === `resize`) {
-        await undoResize(config, machine, plan);
+        await undoResize(prisma, config, logger, machine, plan);
         return;
     }
     logger.warn({ app: machine.appName }, `hosted migrate: the move failed; starting the original machine again`);
     await startAfterUpdate(config, machine);
+    await meterStart(prisma, config, logger, machine, machine.machineId);
 };
 
 /** One machine's migrations, newest first: what the Billing page shows while one runs and after it ends. */

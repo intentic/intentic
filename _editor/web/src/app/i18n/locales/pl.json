@@ -10764,6 +10764,9 @@
             "daemonDidntKeep": "Demon tego sandboxa nie zachował {fields}. {remedy}",
             "updateToNewerImage": "Zaktualizuj sandbox do nowszego obrazu, żeby z tego korzystać."
         },
+        "useSkills": {
+            "couldntSwitch": "Nie udało się przełączyć {name}"
+        },
         "diagnosis": {
             "chainLabel": "Gdzie zrywa się połączenie",
             "linkDevice": "To urządzenie",
@@ -12470,6 +12473,11 @@
             "browser": "Przeglądarka",
             "delegate": "Podagenci",
             "sandbox": "Ustawienia piaskownicy",
+            "extensions": "Rozszerzenia",
+            "extensionsSome": "Tylko te",
+            "extensionsSearch": "Znajdź rozszerzenie",
+            "extensionsNoneOffered": "Żadne włączone rozszerzenie nie daje agentom narzędzi ani umiejętności.",
+            "extensionAbsent": "Niewłączone",
             "tools": "Limit narzędzi",
             "assistants": "Asystenci",
             "allAssistants": "Wszyscy asystenci w tych obszarach",
@@ -12719,6 +12727,8 @@
             "noProfile": "Bez własnego profilu",
             "readOnly": "Tylko osoba zarządzająca osobami i dostępem przenosi rolę na inny profil.",
             "editProfiles": "Zmień, na co pozwala profil",
+            "extensions": "Rozszerzenia: {names}",
+            "noExtensions": "Bez rozszerzeń",
             "moveFailed": "Nie udało się przenieść roli na ten profil",
             "explainer": {
                 "title": "Jej granice są w dostępie, nie na karcie",

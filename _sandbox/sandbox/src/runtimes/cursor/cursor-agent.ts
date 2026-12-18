@@ -333,7 +333,13 @@ const turnOptions = async (input: TurnOptionsInput): Promise<AgentOptions> => {
             "cursor: the project's MCP servers can't all be reached through the privacy shield, so its project settings are not loaded on this turn",
         );
     }
-    const projectServers = project !== undefined && "servers" in project ? project.servers : {};
+    // Cursor loads the project's hooks with its project settings, and a set the owner has not approved in this form is not
+    // loaded (agent/run/harness/settings-hook-gate.ts withCursorHookGate), so neither is the rest, its MCP servers included.
+    const heldHooks = request.policy.settingsHooks?.held === true;
+    if (heldHooks) {
+        input.logger.warn("cursor: the project's hooks wait for the owner's approval, so its project settings are not loaded on this turn");
+    }
+    const projectServers = project !== undefined && "servers" in project && !heldHooks ? project.servers : {};
     return {
         model: input.selection,
         apiKey: request.credential.apiKey,
@@ -346,8 +352,9 @@ const turnOptions = async (input: TurnOptionsInput): Promise<AgentOptions> => {
             cwd: request.spec.cwd,
             ...opt("dirs", input.dirs.length > 0 ? [...input.dirs] : undefined),
             // mdm carries the command gate (cursor-hooks.ts); user is skipped, it also reads this daemon's Claude
-            // settings; project is skipped on a shielded turn whose MCP servers can't be proxied.
-            settingSources: withheldProject ? ["mdm"] : ["mdm", "project"],
+            // settings; project is skipped on a shielded turn whose MCP servers can't be proxied, and while its hooks
+            // wait for the owner's approval.
+            settingSources: withheldProject || heldHooks ? ["mdm"] : ["mdm", "project"],
             customTools: shield === undefined ? customTools : shieldedCustomTools(customTools, shield),
             // Every `Task` child is sent the same tool headers as the main loop (the list, and the tools withheld
             // above), which without this it is not: a child keeps its own curated toolset.

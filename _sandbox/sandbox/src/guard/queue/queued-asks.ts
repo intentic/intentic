@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Need, QueuedCall as ShownCall, QueuedGate, QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { QUEUED_TEXT_MAX, QUEUED_WHERE_MAX, QueuedNeedSchema } from "@intentic/sandbox-contract/schemas/queued-need";
+import { QUEUED_IN_MAX, QUEUED_TEXT_MAX, QUEUED_WHERE_MAX, QueuedNeedSchema } from "@intentic/sandbox-contract/schemas/queued-need";
 import { opt } from "../../opt.js";
 import { callWords, declinedWords, queuedWords } from "./queued-words.js";
 
@@ -117,7 +117,8 @@ const oneAtATime = async <T>(lock: string, work: () => Promise<T>): Promise<T> =
 // The longest case of the agent's a need carries (NeedSchema `why`).
 const WHY_MAX = 280;
 
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+// A word cut to its field's size for an owner's card, marked where it was cut.
+export const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
 // Every word of the call cut to its field's size (schemas/queued-need.ts), its text to what a need holds.
 const shownOf = (call: ShownCall): ShownCall => {
@@ -129,7 +130,7 @@ const shownOf = (call: ShownCall): ShownCall => {
                 device: clip(call.device, 200),
                 program: text(call.program),
                 ...opt("cwd", call.cwd === undefined ? undefined : clip(call.cwd, QUEUED_WHERE_MAX)),
-                ...opt("in", call.in === undefined ? undefined : clip(call.in, 200)),
+                ...opt("in", call.in === undefined ? undefined : clip(call.in, QUEUED_IN_MAX)),
             };
         case "secret-send":
             return {

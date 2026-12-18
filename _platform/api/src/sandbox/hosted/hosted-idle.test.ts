@@ -2,8 +2,11 @@ import { installFakeFly } from "@intentic/testing/fly-fake";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../../config.js";
+import { fakeHostedAppLock } from "../../testing.js";
 import { reapIdleHosted } from "./hosted-idle.js";
 import { DAY_MS } from "../../durations.js";
+
+jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as never;
 
@@ -153,6 +156,63 @@ describe(`collecting the machines nobody came back to`, () => {
         // Running is not a person (its alarm starts it for schedules), so the notice stands: withdrawing it here would
         // mail a fresh one after every scheduled run. A person coming back withdraws it by moving their stamp.
         expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
+    });
+
+    /* A WAKE RACING THE COLLECTION (specs/HostedStretch.tla, NoDestroyWhileRunning). The sweep reads its candidates and
+     * Fly's state, then tears the app down: a wake landing in between used to lose the machine its owner had just opened.
+     * The teardown now holds the app's lock, which every start holds too, and reads everything that decided it again. */
+    describe(`a wake racing the collection`, () => {
+        const due = () => machine({ idleWarnedAt: daysAgo(8) });
+
+        it(`keeps a machine a wake started after the sweep first read it stopped`, async () => {
+            const fly = stubFly(`stopped`);
+            const flyFetch = globalThis.fetch;
+            let looks = 0;
+            stubGlobal(`fetch`, async (input: RequestInfo | URL, init?: RequestInit) => {
+                const answer = await flyFetch(input, init);
+                const seen = fly.machines.get(`m1`);
+                // The owner's wake starts the machine right after the sweep's first look at it.
+                if ((init?.method ?? `GET`) === `GET` && String(input).endsWith(`/machines/m1`) && ++looks === 1 && seen !== undefined) {
+                    fly.machines.set(`m1`, { ...seen, state: `started` });
+                }
+                return answer;
+            });
+            const prisma = prismaWith([due()]);
+            expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
+            expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
+            expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
+        });
+
+        it(`keeps a machine whose owner opened it after the sweep read its candidates`, async () => {
+            const fly = stubFly(`stopped`);
+            const stale = due();
+            // The person's wake moved their stamp; its start has not reached the lock yet.
+            const fresh = { ...stale, sandbox: { ...stale.sandbox, personSeenAt: new Date() } };
+            const prisma = prismaWith([stale], {
+                hostedMachine: {
+                    findMany: jest.fn().mockResolvedValue([stale]),
+                    findUnique: jest.fn().mockResolvedValue(fresh),
+                    update: jest.fn().mockResolvedValue({}),
+                    delete: jest.fn().mockResolvedValue({}),
+                },
+            });
+            expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
+            expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
+            expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
+        });
+
+        it(`leaves the machine to tomorrow while a start or a change holds the app's lock`, async () => {
+            const fly = stubFly(`stopped`);
+            const prisma = prismaWith([due()]);
+            const held = Promise.withResolvers<void>();
+            const other = fakeHostedAppLock(config(), `intentic-sbx-a`, true, async () => held.promise);
+            const tally = await reapIdleHosted(prisma, config(), logger);
+            held.resolve();
+            await other;
+            expect(tally).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
+            expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
+            expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
+        });
     });
 
     // 2026-10-18: a machine its alarm boots for a nightly cron announces every night, and was never collected.

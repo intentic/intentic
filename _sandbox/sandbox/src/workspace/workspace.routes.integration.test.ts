@@ -950,6 +950,47 @@ test("GET /diff/raw streams a diff side's bytes: blob for the index side, disk f
     }
 });
 
+// The worktree side is read off a tree an agent writes: a link it left there, at the name or a folder on the way, must not
+// hand out the bytes of what it points at outside the repo, or in its control plane.
+test("GET /diff/raw refuses a worktree side a link leads out of the repo or into the control plane", async () => {
+    const root = await mkdtemp(join(tmpdir(), "intentic-diff-raw-link-"));
+    const outside = await mkdtemp(join(tmpdir(), "intentic-diff-raw-outside-"));
+    try {
+        await writeFile(join(outside, "key.png"), "secret");
+        await mkdir(join(root, STATE_DIR, "secrets", "auth"), { recursive: true });
+        await writeFile(join(root, STATE_DIR, "secrets", "auth", "key.png"), "secret");
+        await writeFile(join(root, "logo.png"), "mine");
+        await symlink(join(outside, "key.png"), join(root, "planted.png"));
+        await symlink(outside, join(root, "out"));
+        await symlink(join(root, STATE_DIR), join(root, "state"));
+        await symlink("logo.png", join(root, "alias.png"));
+        const opened: string[] = [];
+        const app = createApp(
+            services({
+                workspace: workspacePaths(root),
+                files: fakeFiles({
+                    open: async (absPath) => {
+                        opened.push(absPath);
+                        return { size: 4, tag: `W/"x"`, body: () => new Blob(["mine"]).stream() };
+                    },
+                }),
+            }),
+        );
+        const after = async (path: string): Promise<number> =>
+            (await app.request(`/diff/raw?source=working&repo=root&path=${encodeURIComponent(path)}&side=unstaged&which=after`)).status;
+        expect(await after("planted.png")).toBe(400);
+        expect(await after("out/key.png")).toBe(400);
+        expect(await after("state/secrets/auth/key.png")).toBe(404);
+        expect(opened).toEqual([]);
+        // A link that stays inside the repo still shows what it points at.
+        expect(await after("alias.png")).toBe(200);
+        expect(opened).toEqual([join(root, "alias.png")]);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+        await rm(outside, { recursive: true, force: true });
+    }
+});
+
 // A changed scan or film past what the daemon would hold whole still compares: the side streams out of git as it is read.
 test("GET /diff/raw streams a side of any size", async () => {
     const root = await mkdtemp(join(tmpdir(), "intentic-diff-raw-large-"));

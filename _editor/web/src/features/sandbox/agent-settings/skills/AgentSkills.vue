@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { Await, Button, Card, Icon, Modal, Row, SearchBar, Section, useDevice } from "@intentic/ui";
+import { Await, Button, Card, Icon, Modal, Notice, Row, SearchBar, Section, useDevice } from "@intentic/ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
@@ -29,7 +29,7 @@ const t = useT();
 
 const FILTERABLE_FROM = 8;
 
-const { skills, settings, loaded, setEnabled } = useSkills();
+const { skills, settings, loaded, setEnabled, refusal } = useSkills();
 const { capabilities } = useCapabilities();
 const { enabled: enabledExtensions } = useExtensions();
 const { mobile } = useDevice();
@@ -126,6 +126,7 @@ const openFileFromSheet = (path: string): void => {
                     <p v-if="refreshError !== undefined" class="flex items-center gap-1.5 text-xs text-danger">
                         <Icon name="exclamation-triangle" class="text-2xs" aria-hidden="true" />{{ refreshError }}
                     </p>
+                    <Notice v-if="refusal !== undefined" :of="refusal" />
 
                     <!-- One surface holding every shelf: a label beside its names, as a properties column reads. -->
                     <Card v-if="shelves.length > 0">

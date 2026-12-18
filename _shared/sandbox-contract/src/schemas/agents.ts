@@ -546,6 +546,7 @@ export const AgentSummarySchema = z.object({
         "What this conversation's merged work is called, once the drafting above has finished. It arrives on the same push that ends the draft, so the promise and the answer travel together.",
     ),
     startedAt: z.number().optional().describe("When the running turn started, in milliseconds. Absent when none is running."),
+    landingSince: z.number().optional().describe("When its land began, in milliseconds. Absent when none is under way."),
     run: z
         .string()
         .optional()

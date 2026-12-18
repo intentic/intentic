@@ -13,6 +13,7 @@ import { queuedAnswered } from "../../needs/queued/queued-calls.js";
 import { clearTurnTaint, createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
 import { sealOutside } from "../../guard/outside-results.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import { QUEUED_IN_MAX, QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 import { createDomainEvents, type DomainEventMap } from "../../seams/domain-events.js";
@@ -236,6 +237,52 @@ describe("somebody answers the card", () => {
 
         expect(await judged).toBeUndefined();
         expect(answers).toEqual([{ answer: "allowed", outcome: "allowed" }]);
+    });
+
+    it("puts the folder and environment on the live card when the call names them, and omits them when it does not", async () => {
+        const withPlace = judgeHostCommand(services, guards, {
+            ...ASKED,
+            cwd: "/home/me/project",
+            in: "wsl:archlinux",
+            exact: exactCall("run_command", { command: ASKED.command, cwd: "/home/me/project", in: "wsl:archlinux" }),
+        });
+        const firstId = await cardUp();
+        const firstCard = turnRunOf(fleet.conversations, CONVERSATION)?.rows.find((row) => row.permission?.requestId === firstId)?.permission;
+        expect(firstCard).toMatchObject({
+            title: "Run this on rog?",
+            program: { text: ASKED.command, cwd: "/home/me/project", in: "wsl:archlinux" },
+        });
+        expect(cards.resolve({ kind: "permission", requestId: firstId, decision: "deny" })).toBe("settled");
+        await withPlace;
+
+        const bare = judgeHostCommand(services, guards, {
+            ...ASKED,
+            exact: exactCall("run_command", { command: ASKED.command }),
+        });
+        const secondId = await cardUp();
+        const secondCard = turnRunOf(fleet.conversations, CONVERSATION)?.rows.find((row) => row.permission?.requestId === secondId)?.permission;
+        expect(secondCard?.program).toMatchObject({ text: ASKED.command });
+        expect(secondCard?.program).not.toHaveProperty("cwd");
+        expect(secondCard?.program).not.toHaveProperty("in");
+        expect(cards.resolve({ kind: "permission", requestId: secondId, decision: "deny" })).toBe("settled");
+        await bare;
+
+        const deep = `/${"d".repeat(QUEUED_WHERE_MAX)}`;
+        const longEnv = `wsl:${"e".repeat(250)}`;
+        const clipped = judgeHostCommand(services, guards, {
+            ...ASKED,
+            cwd: deep,
+            in: longEnv,
+            exact: exactCall("run_command", { command: ASKED.command, cwd: deep, in: longEnv }),
+        });
+        const thirdId = await cardUp();
+        const thirdCard = turnRunOf(fleet.conversations, CONVERSATION)?.rows.find((row) => row.permission?.requestId === thirdId)?.permission;
+        expect(thirdCard?.program?.cwd?.length).toBe(QUEUED_WHERE_MAX);
+        expect(thirdCard?.program?.cwd?.endsWith("…")).toBe(true);
+        expect(thirdCard?.program?.in?.length).toBe(QUEUED_IN_MAX);
+        expect(thirdCard?.program?.in?.endsWith("…")).toBe(true);
+        expect(cards.resolve({ kind: "permission", requestId: thirdId, decision: "deny" })).toBe("settled");
+        await clipped;
     });
 });
 

@@ -1,4 +1,5 @@
 import type { Logger } from "pino";
+import type { PanelUpstream } from "../panels/panel-upstream.js";
 
 // Rests the workspace's autostarted apps (autostart.ts) while unused, and starts them again on a preview visit.
 // Legacy callers can also use editor presence to keep them warm. An app nobody looks at is still a dev server,
@@ -37,6 +38,34 @@ export interface AppRest {
 }
 
 const CHECK_INTERVAL_MS = 60_000;
+
+export interface AppUseDeps {
+    // The port the daemon handed the app, while it runs one.
+    readonly assigned: (key: string) => number | undefined;
+    // What the app's preview serves (panels/panel-upstream.ts), read off the listening sockets.
+    readonly upstreamOf: (key: string) => Promise<PanelUpstream>;
+    // Whether anything holds a connection to any of these ports (ports/established.ts).
+    readonly connected: (ports: readonly number[]) => Promise<boolean>;
+}
+
+// The ports an app's preview resolves to: the one it serves, or each package's server when it runs several. Only the
+// servers found under the app's own directory, never every listener in the sandbox.
+const servedPorts = (upstream: PanelUpstream): number[] =>
+    upstream.state === "serving" ? [upstream.port] : upstream.state === "several" ? upstream.servers.map((server) => server.port) : [];
+
+// `inUse` for apps the daemon starts on a port it assigns. A dev server that ignores PORT and binds its own is served
+// by the preview on that port, so a tab holding it is connected there, not to the assigned port. The assigned port is
+// asked first because asking it needs no listener scan, and most apps take the port they are handed.
+export const appInUse =
+    (deps: AppUseDeps) =>
+    async (key: string): Promise<boolean> => {
+        const assigned = deps.assigned(key);
+        if (assigned !== undefined && (await deps.connected([assigned]))) {
+            return true;
+        }
+        const served = servedPorts(await deps.upstreamOf(key)).filter((port) => port !== assigned);
+        return served.length > 0 && (await deps.connected(served));
+    };
 
 // The check's timer, armed only while a listed app may be running: with nothing to rest there is nothing to look at.
 const checkTimer = (check: () => Promise<void>, everyMs: number, logger: Pick<Logger, "warn">) => {

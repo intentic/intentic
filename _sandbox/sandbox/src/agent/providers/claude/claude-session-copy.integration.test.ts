@@ -1,8 +1,18 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freezeSession } from "../../../sessions/session-freeze.js";
-import { answeredChain, chainBefore, copySession, estimateCopy, parseSession, readSessionChain, type SessionLine, writeSessionCopy } from "./claude-session-copy.js";
+import {
+    answeredChain,
+    chainBefore,
+    copySession,
+    estimateCopy,
+    parseSession,
+    readSessionChain,
+    type SessionLine,
+    writeBesideSession,
+    writeSessionCopy,
+} from "./claude-session-copy.js";
 
 // Hand-written sessions, so the expected shape is arithmetic: which results survive, which lines go, where parents point.
 
@@ -146,6 +156,64 @@ describe("writeSessionCopy", () => {
             expect(await writeSessionCopy(store, "missing", { keep: 10, dropUnanswered: true })).toBeUndefined();
         } finally {
             await rm(store, { recursive: true, force: true });
+        }
+    });
+});
+
+// A fenced or jailed turn writes its own store, so it can put a link where the CLI keeps its session. The daemon reading
+// through it would copy another conversation's session into this one's store, for its next turn to resume.
+describe("a session reached through a link out of the store", () => {
+    const ownSession = async (): Promise<{ readonly store: string; readonly elsewhere: string; readonly theirs: string }> => {
+        const store = await mkdtemp(join(tmpdir(), "session-copy-own-"));
+        const elsewhere = await mkdtemp(join(tmpdir(), "session-copy-other-"));
+        const theirs = join(elsewhere, "projects", "-work");
+        await mkdir(theirs, { recursive: true });
+        await writeFile(join(theirs, "s-1.jsonl"), `${session().map((l) => l.raw).join("\n")}\n`);
+        await mkdir(join(store, "projects"), { recursive: true });
+        return { store, elsewhere, theirs };
+    };
+
+    it("is not read when the session file is a link", async () => {
+        const { store, elsewhere, theirs } = await ownSession();
+        try {
+            await mkdir(join(store, "projects", "-work"));
+            await symlink(join(theirs, "s-1.jsonl"), join(store, "projects", "-work", "s-1.jsonl"));
+            expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
+            expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
+        } finally {
+            await rm(store, { recursive: true, force: true });
+            await rm(elsewhere, { recursive: true, force: true });
+        }
+    });
+
+    it("is not read, nor a copy written there, when the projects folder is a link", async () => {
+        const { store, elsewhere } = await ownSession();
+        try {
+            await rm(join(store, "projects"), { recursive: true });
+            await symlink(join(elsewhere, "projects"), join(store, "projects"));
+            expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
+            expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
+            expect(await readdir(join(elsewhere, "projects", "-work"))).toEqual(["s-1.jsonl"]);
+        } finally {
+            await rm(store, { recursive: true, force: true });
+            await rm(elsewhere, { recursive: true, force: true });
+        }
+    });
+
+    // The folder swapped for a link between the read and the write: the copy lands nowhere rather than outside.
+    it("never has a copy written into a folder outside the store", async () => {
+        const { store, elsewhere, theirs } = await ownSession();
+        try {
+            await symlink(theirs, join(store, "projects", "-work"));
+            const beside = join(store, "projects", "-work", "s-1.jsonl");
+            await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow();
+            await rm(join(store, "projects"), { recursive: true });
+            await symlink(join(elsewhere, "projects"), join(store, "projects"));
+            await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow("not inside its store");
+            expect(await readdir(theirs)).toEqual(["s-1.jsonl"]);
+        } finally {
+            await rm(store, { recursive: true, force: true });
+            await rm(elsewhere, { recursive: true, force: true });
         }
     });
 });

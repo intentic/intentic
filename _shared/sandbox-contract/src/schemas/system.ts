@@ -154,7 +154,8 @@ export const InfoSchema = z.object({
 export type Info = z.infer<typeof InfoSchema>;
 // What the daemon could not read in its own `.intentic/` state files, and in the files on its volume that
 // REPORTED_VOLUME_FILES names. Reported per file, only for files listed in REPORTED_MANIFEST_PATHS or
-// REPORTED_VOLUME_FILES (workspace-state.ts). `kind`:
+// REPORTED_VOLUME_FILES (workspace-state.ts), plus any stored file the daemon's boot could not convert to its shape
+// (reason `conversion-failed`, kept until the next start). `kind`:
 // unreadable: whole file ignored, everything in it at default.
 // unknownKey: only that key ignored; `suggestion` may name what it should be.
 // invalidEntry: one list entry skipped, rest of the file stands.

@@ -1,20 +1,34 @@
-import { type FleetLane, laneOf } from "../../../models/agent-status/agentStatus-lanes";
-import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
+import type { FleetLane } from "../../../models/agent-status/agentStatus-lanes";
+import { cardKey, foldChildren, nest, startersIn, type TrayLine } from "../../../models/fleet/board/childFold";
+import { type FleetAgent, laneGroups } from "../../../models/fleet/useAgents-fleet";
 
-// What the scope switcher lists: every conversation in this sandbox that has a private copy to show, under the board's
-// own lanes so a copy is filed where its card is on /agents. Inside a lane the order is the switcher's own, latest
-// activity first, since the copy someone reaches for is nearly always one that just did something; the board orders
-// Active by when each turn started, which would bury the newest. Each lane folds to a few rows, because a busy sandbox
-// holds dozens of copies (one per conversation ever run, a failed fan-out's children all at once) and a list that long
-// was the switcher's whole problem. A search reaches every copy, folded or not, and the copy on screen is always listed.
+// What the scope switcher lists: every conversation in this sandbox that has a private copy to show, folded into
+// families the way the board folds them (childFold.foldChildren): a conversation another one started rides under the
+// card it rides on /agents, a step in, and one a rider started a step further (childFold.nest), each card in the lane
+// its family stands in there. Inside a lane the order is the switcher's own, latest activity first, a family dated by its
+// latest member, since the copy someone reaches for is nearly always one that just did something; the board orders
+// Active by when each turn started, which would bury the newest. Each lane folds to a few cards and each family to its
+// latest few copies, because a busy sandbox holds dozens of copies (one per conversation ever run, a failed fan-out's
+// children all at once) and a list that long was the switcher's whole problem. A search reaches every copy, folded or
+// not, and the copy on screen is always listed.
 
-/** Rows a folded lane shows: the board's own Finished window, enough to see the latest without scrolling. */
+/** Cards a folded lane shows: the board's own Finished window, enough to see the latest without scrolling. */
 export const SCOPE_WINDOW = 6;
+
+/** Copies a folded family shows under its card. */
+export const FAMILY_WINDOW = 3;
+
+/** One line of a lane: a copy, as many steps in as the board nests it, or the press that unfolds a family. */
+export type ScopeRow =
+    | { readonly kind: `copy`; readonly agent: FleetAgent; readonly depth: number }
+    | { readonly kind: `more`; readonly family: string; readonly hidden: number };
 
 export interface ScopeGroup {
     readonly lane: FleetLane;
-    readonly agents: readonly FleetAgent[];
-    /** Copies in this lane past the fold. Zero while searching, and once the lane is unfolded. */
+    readonly rows: readonly ScopeRow[];
+    /** Every copy filed in this lane, folded ones included. */
+    readonly total: number;
+    /** Cards past the fold. Zero while searching, and once the lane is unfolded. */
     readonly hidden: number;
 }
 
@@ -34,7 +48,30 @@ export const copyMatches = (agent: Pick<FleetAgent, "title" | "branch">, query: 
     return words.every((word) => haystack.includes(word));
 };
 
-const latestFirst = (a: FleetAgent, b: FleetAgent): number => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byLatest =
+    (at: (agent: FleetAgent) => number) =>
+    (a: FleetAgent, b: FleetAgent): number =>
+        at(b) - at(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const latestFirst = byLatest((agent) => agent.updatedAt);
+
+// A card's line, then its riders': the latest few (and the copy on screen) unless the family is open, nested as the
+// board's tray nests them, a step in under the card and one more under the rider that started them.
+const familyRows = (
+    card: FleetAgent,
+    riders: readonly FleetAgent[],
+    fold: { readonly open: boolean; readonly current: string | undefined },
+): ScopeRow[] => {
+    const latest = riders.toSorted(latestFirst);
+    const shown = fold.open ? latest : latest.filter((rider, index) => index < FAMILY_WINDOW || rider.id === fold.current);
+    const lines = new Map<string, TrayLine>();
+    const nested = nest(shown, startersIn(riders), lines);
+    const hidden = latest.length - shown.length;
+    return [
+        { kind: `copy`, agent: card, depth: 0 },
+        ...nested.map((rider): ScopeRow => ({ kind: `copy`, agent: rider, depth: 1 + (lines.get(rider.id)?.depth ?? 0) })),
+        ...(hidden > 0 ? [{ kind: `more`, family: cardKey(card), hidden } as const] : []),
+    ];
+};
 
 export const scopeGroups = (
     copies: readonly FleetAgent[],
@@ -42,19 +79,30 @@ export const scopeGroups = (
         current,
         query = ``,
         unfolded = new Set(),
-    }: { readonly current: string | undefined; readonly query?: string; readonly unfolded?: ReadonlySet<FleetLane> },
+        opened = new Set(),
+    }: {
+        readonly current: string | undefined;
+        readonly query?: string;
+        readonly unfolded?: ReadonlySet<FleetLane>;
+        /** Families unfolded past their fold, by their card's cardKey. */
+        readonly opened?: ReadonlySet<string>;
+    },
 ): ScopeGroup[] => {
     const searching = query.trim() !== ``;
     const matching = searching ? copies.filter((agent) => copyMatches(agent, query)) : copies;
+    // Folded among the copies listed: a child whose parent has no copy here, or did not answer the query, is a card.
+    const fold = foldChildren(laneGroups(matching));
+    const ridersOf = (card: FleetAgent): readonly FleetAgent[] => fold.children.get(cardKey(card)) ?? [];
+    const familyAt = (card: FleetAgent): number => Math.max(card.updatedAt, ...ridersOf(card).map((rider) => rider.updatedAt));
+    const holdsCurrent = (card: FleetAgent): boolean => card.id === current || ridersOf(card).some((rider) => rider.id === current);
     return LANES.map((lane): ScopeGroup => {
-        const agents = matching.filter((agent) => laneOf(agent) === lane).toSorted(latestFirst);
-        if (searching || unfolded.has(lane)) {
-            return { lane, agents, hidden: 0 };
-        }
-        // The lane's head, plus the copy on screen where the order puts it when it falls past the fold.
-        const shown = agents.filter((agent, index) => index < SCOPE_WINDOW || agent.id === current);
-        return { lane, agents: shown, hidden: agents.length - shown.length };
-    }).filter((group) => group.agents.length > 0);
+        const cards = fold.lanes[lane].toSorted(byLatest(familyAt));
+        const total = cards.reduce((sum, card) => sum + 1 + ridersOf(card).length, 0);
+        // The lane's head, plus the family holding the copy on screen where the order puts it when it falls past the fold.
+        const shown = searching || unfolded.has(lane) ? cards : cards.filter((card, index) => index < SCOPE_WINDOW || holdsCurrent(card));
+        const rows = shown.flatMap((card) => familyRows(card, ridersOf(card), { open: searching || opened.has(cardKey(card)), current }));
+        return { lane, rows, total, hidden: cards.length - shown.length };
+    }).filter((group) => group.rows.length > 0);
 };
 
 // BRANCHES: what else the switcher offers besides the copies, one list per repository. The shared checkout stays on its

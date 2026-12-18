@@ -267,7 +267,7 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
     }
     try {
         return await services.perf.track("turn.plan.account", { provider: input.agent }, async () => {
-            const blocked = await offBlockedAccount(services, { provider: input.agent, named: undefined, remembered, model: input.model });
+            const blocked = await offBlockedAccount(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
             if (blocked.kind === "held" && input.account === remembered && (await services.claudeSeatCheck.recheck(remembered, { force: true }))) {
                 return { kind: "keep" };
             }
@@ -275,13 +275,14 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
                 return blocked;
             }
             // Then off a spent allowance, pinned or not (account-placement.ts offSpentAccount).
-            const spent = await offSpentAccount(services, { provider: input.agent, named: undefined, remembered, model: input.model });
+            const spent = await offSpentAccount(services, { provider: input.agent, harness: input.harness, named: undefined, remembered, model: input.model });
             if (spent.kind !== "keep") {
                 return spent;
             }
             const pinned = entry !== undefined && pinnedAccount(entry.profile) === remembered;
             return placeCold(services, {
                 provider: input.agent,
+                harness: input.harness,
                 named: undefined,
                 remembered,
                 pinned,
@@ -334,6 +335,19 @@ const reachedRouteOf = async (
     };
     return services.perf.track("turn.plan.account-reach", { provider: input.agent }, () => routeWithinReach(services, reach, turn, route));
 };
+
+/**
+ * The account route alone, for a turn this sandbox sends to a runner (runner-account.ts): the runner plans the rest of it
+ * there, where none of this sandbox's accounts are, so the very route gatherTurnFacts reads for a local turn is read here
+ * on its own, over the same conversation record and the same installs.
+ */
+export const accountRouteFor = async (services: TurnFactsDeps, input: RoutedTurn & { readonly conversationId: string }): Promise<ReachedRoute> =>
+    reachedRouteOf(
+        services,
+        input,
+        services.agents.entry(input.conversationId),
+        await services.perf.track("turn.plan.capabilities", {}, () => services.capabilities.list()),
+    );
 
 // Every seam the reads above reach.
 export type TurnFactsDeps = ServiceabilityDeps &

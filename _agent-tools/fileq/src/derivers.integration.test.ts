@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { requires } from "@intentic/testing/requires";
 import { onPath } from "./lib/tools.js";
 import { archiveDeriver } from "./lib/derivers/archive.js";
@@ -22,6 +23,7 @@ import { pptxDeriver } from "./lib/derivers/pptx.js";
 import { profileDeriver } from "./lib/derivers/profile.js";
 import { rtfDeriver, rtfParagraphs } from "./lib/derivers/rtf.js";
 import { xlsxDeriver } from "./lib/derivers/xlsx.js";
+import { trimWorkbook } from "./lib/derivers/xlsx-trim.js";
 import { detectFormat } from "./lib/formats.js";
 import {
     docxBodyBytes,
@@ -143,6 +145,66 @@ describe("xlsx", () => {
         expect(doc.markdown).toContain("## Totals");
         expect(doc.markdown).not.toContain("#DIV/0!");
         expect(doc.markdown).toContain("## Spare\n\n(empty sheet)");
+    });
+
+    // The reader parses every row of a sheet before it returns any, so it is handed the workbook cut after the rows
+    // shown (lib/derivers/xlsx-trim.ts); a part of the cut workbook, as the reader gets it.
+    const trimmedPart = async (path: string, part: string): Promise<string> => {
+        const trimmed = await trimWorkbook(path, 200);
+        const bytes = trimmed === undefined ? undefined : unzipSync(trimmed.bytes)[part];
+        return bytes === undefined ? "" : strFromU8(bytes);
+    };
+
+    test("a long sheet reaches the reader cut after the rows shown, and the notes still count all of it", async () => {
+        // Column AH (the 34th) is filled only past the cut, as it would be in a sheet whose late rows grew a column.
+        const filled = Array.from({ length: 260 }, (_, index) => row(index + 1, text(`A${index + 1}`, `line ${index + 1}`) + (index >= 230 ? text(`AH${index + 1}`, "late") : "")));
+        const path = fixture("long.xlsx", workbookBytes([{ name: "Long", rows: filled.join("") }]));
+        const doc = await xlsxDeriver.derive(path);
+        expect(doc.notes).toEqual(['sheet "Long": showing 200 of 260 rows', 'sheet "Long": showing 30 of 34 columns']);
+        const tableRows = doc.markdown.split("\n").filter((line) => line.startsWith("|"));
+        expect(tableRows).toHaveLength(201);
+        expect(tableRows[0]?.split("|")).toHaveLength(32); // 30 columns: the width of the whole sheet, capped
+        const sheet = await trimmedPart(path, "xl/worksheets/sheet1.xml");
+        expect(sheet).toContain('<row r="200">');
+        expect(sheet).not.toContain('<row r="201">');
+        expect(sheet.endsWith("</sheetData></worksheet>")).toBe(true);
+    });
+
+    test("rows the reader reads as empty do not use up the cut", async () => {
+        // Every other row holds only an error or blank text, which the reader reads as an empty row.
+        const rows = Array.from({ length: 460 }, (_, index) => {
+            const r = index + 1;
+            if (r % 2 === 0) {
+                return row(r, text(`A${r}`, `line ${r}`));
+            }
+            return row(r, r % 4 === 1 ? saved(`A${r}`, "#N/A", "e") : text(`A${r}`, "   "));
+        });
+        const doc = await xlsxDeriver.derive(fixture("sparse.xlsx", workbookBytes([{ name: "Sparse", rows: rows.join("") }])));
+        expect(doc.notes).toEqual(['sheet "Sparse": showing 200 of 230 rows']);
+        expect(doc.markdown).toContain("| line 400 |");
+        expect(doc.markdown).not.toContain("line 402");
+    });
+
+    // Text as spreadsheet programs save it: in one shared table, numbered by first use. Here the table comes ahead of
+    // the sheet in the zip, and both put every element under a namespace prefix.
+    test("the shared strings are cut to the entries the kept rows read", async () => {
+        const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const strings = Array.from({ length: 300 }, (_, index) => `<x:si><x:t>text ${index}</x:t></x:si>`);
+        const rows = Array.from({ length: 300 }, (_, index) => `<x:row r="${index + 1}"><x:c r="A${index + 1}" t="s"><x:v>${index}</x:v></x:c></x:row>`);
+        const bytes = zipSync({
+            "xl/sharedStrings.xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<x:sst xmlns:x="${MAIN}" count="300" uniqueCount="300">${strings.join("")}</x:sst>`),
+            ...unzipSync(workbookBytes([{ name: "Words", rows: "" }])),
+            "xl/worksheets/sheet1.xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<x:worksheet xmlns:x="${MAIN}"><x:sheetData>${rows.join("")}</x:sheetData></x:worksheet>`),
+        });
+        const path = fixture("words.xlsx", bytes);
+        const doc = await xlsxDeriver.derive(path);
+        expect(doc.notes).toEqual(['sheet "Words": showing 200 of 300 rows']);
+        expect(doc.markdown).toContain("| text 199 |");
+        expect(doc.markdown).not.toContain("text 200");
+        const table = await trimmedPart(path, "xl/sharedStrings.xml");
+        expect(table).toContain("<x:t>text 199</x:t>");
+        expect(table).not.toContain("text 200");
+        expect(table.endsWith("</x:sst>")).toBe(true);
     });
 });
 
@@ -546,7 +608,6 @@ describe("epub", () => {
     });
 
     test("a zip that is not really an EPUB says what is missing", async () => {
-        const { strToU8, zipSync } = await import("fflate");
         const path = fixture("hollow.epub", zipSync({ mimetype: [strToU8("application/epub+zip"), { level: 0 }], "a.txt": strToU8("x") }));
         const doc = await epubDeriver.derive(path);
         expect(doc.markdown).toBe("");

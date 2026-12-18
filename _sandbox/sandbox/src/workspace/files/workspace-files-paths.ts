@@ -112,6 +112,36 @@ export const resolveWorkspacePath = async (root: string, relPath: string): Promi
     return { kind: "inside", ...contained };
 };
 
+// resolveWorkspacePath for a path inside one repository's folder (`dir`; the workspace itself for `root`), its control
+// plane asked of `root`, which defaults to `dir`. Every route reading or writing a repository's file off disk asks this,
+// not resolveWithin alone: an agent writes the folders these routes read, and a folder link it leaves there would
+// otherwise carry the read out of the repository or into the control plane. `entry` leaves a link at the name itself
+// unfollowed (resolveRealWithin), for a diff, which shows a link's own text; `reviewable` lets through the tracked
+// control-plane entry meant to be reviewed (isReviewableLockedPath), as the diffs do.
+export const resolveRepoPath = async (
+    dir: string,
+    relPath: string,
+    options: { readonly root?: string; readonly entry?: boolean; readonly reviewable?: boolean } = {},
+): Promise<WorkspacePath> => {
+    const root = resolve(options.root ?? dir);
+    const locked = (rel: string): boolean => isLockedWorkspacePath(rel) && !(options.reviewable === true && isReviewableLockedPath(rel));
+    const lexical = resolveWithin(dir, relPath);
+    if (lexical === undefined) {
+        return { kind: "outside" };
+    }
+    if (locked(relative(root, lexical))) {
+        return { kind: "controlPlane" };
+    }
+    const contained = await resolveRealWithin(dir, relPath, { entry: options.entry === true });
+    if (contained === undefined) {
+        return { kind: "outside" };
+    }
+    if (locked(relative(await realPathOf(root), contained.real))) {
+        return { kind: "controlPlane" };
+    }
+    return { kind: "inside", ...contained };
+};
+
 // Whether a resolved path is root or under it, given both sides already resolved; avoids re-resolving root per entry.
 export const isUnder = (realRoot: string, real: string): string | undefined =>
     real === realRoot || real.startsWith(realRoot + sep) ? real : undefined;

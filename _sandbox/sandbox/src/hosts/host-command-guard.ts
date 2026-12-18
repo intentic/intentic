@@ -12,9 +12,10 @@ import { judgedOrAsked } from "../guard/command-guard.js";
 import type { GuardrailDecision, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { type HeldAnswer, createHeldAsks } from "../guard/held-asks.js";
 import { wakeWords } from "../guard/held-cards.js";
-import { createQueuedAsks, type QueuedCall, type QueuedRaise, type QueuedStanding } from "../guard/queue/queued-asks.js";
+import { clip, createQueuedAsks, type QueuedCall, type QueuedRaise, type QueuedStanding } from "../guard/queue/queued-asks.js";
 import { callWords } from "../guard/queue/queued-words.js";
 import type { QueuedCall as ShownCall } from "@intentic/sandbox-contract/schemas/needs";
+import { QUEUED_IN_MAX, QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
 import { opt } from "../opt.js";
 import { guard } from "../guard/guard.js";
 import { excerptProgram } from "../safety/safety-log.js";
@@ -185,6 +186,9 @@ interface DeviceAsk {
     readonly admin: AdminAsk | undefined;
     // Whether the judge had something to say about it (a class matched): its sentence then leads the card.
     readonly judged: boolean;
+    // Where it runs, as the call named it: shown on the live card beside the command, since the yes covers both.
+    readonly cwd?: string;
+    readonly in?: string;
 }
 
 // How a card ended: `answer` is what the call answers (undefined forwards the command, a refusal is what the agent
@@ -213,7 +217,14 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
                 displayName: ask.admin === undefined ? cardDisplayName(ask.kind, ask.machine) : `Run as administrator on ${ask.machine}`,
                 // No marked spans: the title already says what matters here, that it runs on the machine, not the
                 // container.
-                program: { text: excerptProgram(ask.command), language: "bash", truncated: false, spans: [] },
+                program: {
+                    text: excerptProgram(ask.command),
+                    language: "bash",
+                    truncated: false,
+                    spans: [],
+                    ...opt("cwd", ask.cwd === undefined ? undefined : clip(ask.cwd, QUEUED_WHERE_MAX)),
+                    ...opt("in", ask.in === undefined ? undefined : clip(ask.in, QUEUED_IN_MAX)),
+                },
                 // `explain` and not `reason`: they would be the same sentence, printed twice on one card. An admin run
                 // the judge had nothing to say about carries the agent's own reason instead, said as the agent's.
                 ...(ask.admin === undefined || ask.judged ? { explain: ask.sentence } : { description: adminDescription(ask.admin) }),
@@ -335,7 +346,8 @@ interface HostCommandInput {
     // Present on run_command's `admin: true`: asked every time, whatever the judge makes of the command.
     readonly admin?: AdminAsk;
     // Where it runs, as the call named it (policy/device-programs.ts): the folder, and the environment on that computer
-    // (a WSL distro, or Windows from inside one). A queued need shows both, since its yes is kept for exactly these.
+    // (a WSL distro, or Windows from inside one). Both the live card and a queued need show them, since a yes is kept
+    // for exactly these.
     readonly cwd?: string;
     readonly in?: string;
     // The call as the device would run it (host-call-gate.ts `exactCall`): its tool and every argument but the agent's
@@ -456,6 +468,8 @@ const answerAsk = async (services: Services, guards: HostGuardDeps, ask: WouldAs
         admin,
         hard: ask.asksAlways,
         judged: ask.matches.length > 0,
+        ...opt("cwd", input.cwd),
+        ...opt("in", input.in),
     };
     // Queued: no card; a need waits for the owner, and the call answers at once so the turn carries on and may end. A
     // standing yes in the conversation runs it, as it would have answered the card.

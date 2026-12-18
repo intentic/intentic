@@ -126,15 +126,17 @@ const uploadTarget = (at: string | undefined): SandboxTarget => {
 
 // `whole` sends the body as one request with no `&offset=`, for a route that takes its body in one piece (an archive,
 // which the caller already keeps to about one part's size). `encoding` sends each part gzipped, with `&offset=` and
-// progress still counted in the body's own bytes; only for a daemon that advertises the coding.
+// progress still counted in the body's own bytes; only for a daemon that advertises the coding. Answers the body of the
+// last part's answer, for a route whose answer is the work's own (a plan read off the bundle sent).
 export async function sandboxUpload(
     path: string,
     body: Blob,
     opts?: { onProgress?: (loaded: number) => void; signal?: AbortSignal; at?: string; whole?: boolean; encoding?: `gzip` | undefined },
-): Promise<void> {
+): Promise<string> {
     const target = uploadTarget(opts?.at);
     const signal = opts?.signal;
     const partBytes = opts?.whole === true ? Math.max(body.size, 1) : CHUNK_BYTES;
+    let answer = ``;
     for (let offset = 0; offset === 0 || offset < body.size; offset += partBytes) {
         if (signal?.aborted) {
             throw new DOMException(`Upload canceled`, `AbortError`);
@@ -147,7 +149,7 @@ export async function sandboxUpload(
         const url = opts?.whole === true ? `${target.base}${path}` : `${target.base}${path}&offset=${offset}`;
         const { part, sent } = await encodedPart(body, offset, partBytes, opts?.encoding);
         try {
-            await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
+            answer = await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
         } catch (error) {
             if (!(error instanceof SandboxHttpError) || error.status !== 401) {
                 throw error;
@@ -157,9 +159,10 @@ export async function sandboxUpload(
             if (bearer === undefined) {
                 throw error;
             }
-            await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
+            answer = await sendPart(url, part, sent, bearer.token, target.connectToken, opts);
         }
     }
+    return answer;
 }
 
 const sendPart = (
@@ -169,9 +172,9 @@ const sendPart = (
     token: string,
     connectToken: string | undefined,
     opts?: { onProgress?: (loaded: number) => void; signal?: AbortSignal },
-): Promise<void> => {
+): Promise<string> => {
     const signal = opts?.signal;
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open(`POST`, url);
         xhr.setRequestHeader(`authorization`, `Bearer ${token}`);
@@ -204,7 +207,7 @@ const sendPart = (
         });
         xhr.addEventListener(`load`, () => {
             if (xhr.status >= 200 && xhr.status < 300) {
-                resolve();
+                resolve(xhr.responseText);
                 return;
             }
             const detail = parseJsonOr(xhr.responseText, undefined) as { error?: string } | null | undefined;

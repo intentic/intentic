@@ -167,9 +167,10 @@ export interface TurnPolicy {
     readonly handsOff?: boolean;
     // Whether the role may install a missing dependency itself, read by the dependency notice hook.
     readonly dependencyInstallAllowed?: boolean;
-    // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off; otherwise
-    // `digest` names the approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the
-    // mounted plugins the set was read with, so the mid-turn check reads the same ones.
+    // What the settings-hook gate found (guard/hooks/hook-approvals.ts): `held` runs the turn with every hook off (a Cursor
+    // turn, whose project hooks load only with its project settings, without those settings); otherwise `digest` names the
+    // approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the mounted plugins the
+    // set was read with, so the mid-turn check reads the same ones.
     readonly settingsHooks?: { readonly held: boolean; readonly digest?: string; readonly plugins?: readonly MountedPlugin[] };
     // Harness's delegation ceilings: concurrent, per-turn, nesting; undefined leaves the CLI default in place.
     readonly subagentsAtOnce?: number;

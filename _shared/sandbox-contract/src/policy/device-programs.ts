@@ -58,7 +58,8 @@ interface ProgramCarrier extends CarrierReading {
 const present = (value: string | undefined): string | undefined => (value === undefined || value.trim() === "" ? undefined : value);
 
 // Where a program runs, as its call names it: the folder, and on run_command the environment. Read for the owner's card
-// (a queued device call shows both, since its yes is kept for the call with exactly these), never for the classifier.
+// (both the live permission card and a queued device call show them, since a yes is kept for the call with exactly
+// these), never for the classifier.
 interface ProgramPlace {
     cwd?: string;
     in?: string;

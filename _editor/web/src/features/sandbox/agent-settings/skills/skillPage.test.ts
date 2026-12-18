@@ -5,6 +5,7 @@ import "@intentic/testing/dom";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import { type SandboxSettings, type SkillBody, type SkillSummary, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { NoticeModel } from "@intentic/ui";
 import PrimeVue from "primevue/config";
 import { stubGlobal } from "@intentic/testing/bun";
 import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
@@ -19,6 +20,7 @@ const body = ref<SkillBody | undefined>();
 const saveMutate = jest.fn();
 const removeMutate = jest.fn();
 const setEnabled = jest.fn();
+const refusal = ref<NoticeModel | undefined>(undefined);
 const openFile = jest.fn();
 const gone = jest.fn();
 const edited = jest.fn();
@@ -34,6 +36,7 @@ jest.mock(`../../environment/useSkills`, () => ({
         save: { mutateAsync: saveMutate, isPending: ref(false) },
         remove: { mutate: removeMutate },
         setEnabled,
+        refusal,
     }),
 }));
 jest.mock(`../../../../client/sandbox/useSandboxQuery`, () => ({
@@ -87,6 +90,7 @@ afterEach(() => {
     unmount();
     skills.value = [];
     body.value = undefined;
+    refusal.value = undefined;
     for (const fn of [saveMutate, removeMutate, setEnabled, openFile, gone, edited, invalidateQueries]) {
         fn.mockClear();
     }
@@ -253,4 +257,17 @@ test(`a skill gone since its tab opened says so rather than drawing a blank page
     const host = mount(`notes`);
     await settle();
     expect(host.textContent).toContain(`notes isn't here any more.`);
+});
+
+test(`a refused switch says why on the page whose switch was pressed`, async () => {
+    skills.value = [own()];
+    body.value = { id: `notes`, name: `notes`, body: `# notes`, folder: `.agents/skills/notes`, files: [] };
+    const host = mount(`notes`);
+    await settle();
+    expect(host.textContent).not.toContain(`Couldn't switch notes`);
+
+    refusal.value = { tone: `danger`, title: `Couldn't switch notes`, detail: `The skill's folder is read-only.` };
+    await nextTick();
+    expect(host.textContent).toContain(`Couldn't switch notes`);
+    expect(host.textContent).toContain(`The skill's folder is read-only.`);
 });

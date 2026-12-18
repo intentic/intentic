@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import type { ArrivalHost, ArrivalPlan, ArrivalReport, AssistantSource } from "@intentic/sandbox-contract/state/arrival";
 import { Button, Code, NoticeStack, Row, RowNote, StatusBadge, ui, vAction } from "@intentic/ui";
+import type { NoticeModel } from "@intentic/ui/async";
 import Checkbox from "primevue/checkbox";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref, watch } from "vue";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { sandboxRawUploadAnswer } from "../../../client/sandbox/sandboxRawUpload";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useOperation } from "../../../workbench/operations/operations";
+import type { OperationReport } from "../../../workbench/operations/operationRun";
 import { helpTopics, SOURCE_GUIDES } from "../overview/assistantGuide";
 import { useT } from "@intentic/ui/i18n";
 import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
@@ -32,7 +35,8 @@ interface Arrived {
     /** What became of the bundle's name and logo, in a line; undefined when it carried neither. */
     readonly adopted: string | undefined;
 }
-const planOp = useOperation<ArrivalPlan>(`access/arrival/plan`);
+// Its progress is how much of a picked file has gone up, 0 to 1; a device's scan sends nothing and counts nothing.
+const planOp = useOperation<ArrivalPlan, NoticeModel, number>(`access/arrival/plan`);
 const applyOp = useOperation<Arrived>(`access/arrival/apply`);
 // Discarding is its own run, so a refused discard leaves the plan it was asked to drop on screen.
 const discardOp = useOperation(`access/arrival/discard`);
@@ -44,7 +48,12 @@ const adopted = computed(() => applyOp.value.value?.adopted);
 const planError = computed(() => planOp.failure.value ?? discardOp.failure.value);
 const applyError = applyOp.failure;
 // How long the read and the bringing-in have run: both can take minutes, and a held button alone said nothing of it.
-const planWait = planOp.meter;
+// The read's bar is the upload's own count where a file is going up, else the clock's estimate.
+const planWait = computed(() => {
+    const meter = planOp.meter.value;
+    const sent = planOp.progress.value;
+    return meter === undefined || sent === undefined ? meter : { ...meter, measured: sent };
+});
 const applyWait = applyOp.meter;
 
 // Which rows to bring and whether secrets ride along are the reader's answers, so they stay here; a plan found again on
@@ -95,7 +104,7 @@ const sourceLabel = (source: ArrivalPlan["source"]): string =>
     })[source];
 
 // A new plan starts a new arrival, so the last one's report is put away with it. Kept until applied or discarded.
-const readPlan = async (failed: string, read: () => Promise<ArrivalPlan>): Promise<void> => {
+const readPlan = async (failed: string, read: (run: OperationReport<number>) => Promise<ArrivalPlan>): Promise<void> => {
     applyOp.dismiss();
     discardOp.dismiss();
     await planOp.run({
@@ -118,8 +127,15 @@ const readFile = async (event: Event): Promise<void> => {
     if (file === undefined || planning.value) {
         return;
     }
-    // Streamed as one body, like the folder-drop route; a huge bundle never passes through this tab's memory.
-    await readPlan(t(`sandbox.arrivalPanel.couldntReadFile`), () => sandboxRaw(`POST /arrivals/plan`, { input: file }));
+    // Sent as one body straight from the file, so a huge bundle never passes through this tab's memory, over the upload
+    // client's own transport, which counts what has gone up. Never counted back down: a retry after a refused session
+    // sends it again from the start.
+    await readPlan(t(`sandbox.arrivalPanel.couldntReadFile`), (run) =>
+        sandboxRawUploadAnswer(`POST /arrivals/plan`, file, {
+            signal: run.signal,
+            onProgress: (loaded) => run.progress((before) => Math.max(before ?? 0, file.size === 0 ? 1 : loaded / file.size)),
+        }),
+    );
 };
 
 const tickedCount = computed(() => Object.values(ticked.value).filter(Boolean).length);

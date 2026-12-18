@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { SkillDraft, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import { allLoaded, type Loaded } from "@intentic/extension-api";
-import { Await, BrandMark, CopyButton, formatCompact, MarkdownDocument, timeAgo, ui } from "@intentic/ui";
+import { Await, BrandMark, CopyButton, formatCompact, MarkdownDocument, Notice, timeAgo, ui } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -52,7 +52,7 @@ const emit = defineEmits<{
 }>();
 
 const creating = id === NEW_SKILL;
-const { skills, settings, loaded: listLoaded, save, remove, setEnabled } = useSkills();
+const { skills, settings, loaded: listLoaded, save, remove, setEnabled, refusal } = useSkills();
 const { capabilities } = useCapabilities();
 const { enabled: enabledExtensions } = useExtensions();
 
@@ -210,6 +210,8 @@ const LABEL = `text-xs text-subtle pt-0.5`;
                     @update:model-value="(value: boolean) => summary !== undefined && setEnabled(summary, value)"
                 />
             </header>
+
+            <Notice v-if="refusal !== undefined" :of="refusal" />
 
             <Await :of="loaded" :imprint="`sandbox.skill.${id}`" :label="t(`ui.status.reading`)">
                 <!-- The detail layout the skill lands in: its properties beside its text once there is room. -->

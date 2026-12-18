@@ -38,7 +38,11 @@ wrong.
 - Keys are typed as the characters the viewer's own layout produced: a keysym the display's keymap lacks goes onto a
   spare keycode, remapped on the fly and noted in a file so a crash's remaps are undone on the next start.
 - The cursor is hidden on the display (XFixes) and sent to viewers instead, who draw it themselves. On a person's own
-  session (`desktop::spawn_with(…, false)`) it stays drawn: the server leaves it out of GetImage anyway.
+  session (`desktop::spawn_with(…, false)`) it stays drawn: the server leaves it out of GetImage anyway. A capture
+  that reads an Xvfb's framebuffer in place hides it itself, whoever streams the display, since Xvfb paints its
+  pointer into that framebuffer and the picture would carry it a round trip behind the viewer's own. Until 2026-12-17
+  only castd's desktop thread hid it, so an Xvfb started `-shmem` and streamed as a person's session (remoted's `x11`
+  mode) showed it in the picture.
 
 The code is voxl's X11 backend (MIT, v0.4.0 at 21f194f; castd's [LICENSE](../../LICENSE)), with castd's additions
 listed in [castd's README](../../README.md).

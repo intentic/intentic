@@ -293,7 +293,8 @@ WASAPI), whose README holds its measurements; Linux's is below.
   file when they name none. Every monitor RandR 1.5 lists is a screen (`screen-DP-1`), the X screen cropped to it,
   captured with MIT-SHM GetImage and XDamage, typed into with XTEST at the monitor's origin; the cookie is handed to
   cast-x11 (`connect::set_authority`) rather than set in the environment under running threads. The person's pointer
-  stays drawn on their display, and the clipboard goes both ways.
+  stays drawn on their display, and the clipboard goes both ways. An Xvfb taken for a session and read in place (its
+  `-shmem` framebuffer) has its pointer hidden by the capture, which would otherwise read it in the picture.
 - **`wayland`, a Wayland session (GNOME, KDE, wlroots)** ([`wayland/`](src/media/linux/wayland)). Xwayland's root
   shows only X clients, so the screen comes through the desktop portal on the session's bus (the session's own
   `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus`): one screen, `screen-wayland`, the monitor the person

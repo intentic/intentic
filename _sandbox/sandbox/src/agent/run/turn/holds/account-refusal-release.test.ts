@@ -7,6 +7,7 @@ import { holdOf, waitingOf } from "../../../../conversations/actor/conversation-
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 import { BACK_ON, memorySeats, scriptedSeatCheck, STILL_OFF } from "../../../providers/claude/claude-seat-check.testing.js";
 import type { SeatProbe } from "../../../providers/claude/claude-seat-check.js";
+import { opt } from "../../../../opt.js";
 import { releaseAccountHolds } from "./account-refusal-release.js";
 
 // The shinobi-society audit (2026-11-17): a Claude account whose organisation turned Claude Code off refused the turn at
@@ -26,7 +27,9 @@ const setup = (params: {
     readonly usage?: Record<string, AccountUsage>;
     readonly code?: string;
     readonly probe?: SeatProbe;
-    readonly turn?: { readonly account?: string; readonly accountPicked?: true; readonly speaker?: { readonly kind: "person"; readonly email: string } };
+    readonly turn?: { readonly account?: string; readonly accountPicked?: true };
+    // Who sent the words, kept beside their turn as the queue keeps it (queued-message.ts queuedMessageOf).
+    readonly speaker?: { readonly kind: "person"; readonly email: string };
 }) => {
     const { conversations } = memoryFleet();
     const seats = { ...SEAT_OFF };
@@ -63,6 +66,7 @@ const setup = (params: {
                 id: "m-1",
                 voice: "person",
                 queuedAt: 1,
+                ...opt("speaker", params.speaker),
                 turn: { conversationId: CONVERSATION, prompt: "carry on", agent: "claude", harness: "claude-code", ...params.turn },
             },
         ],
@@ -70,6 +74,8 @@ const setup = (params: {
     const held = (): boolean => holdOf(conversations.queued(CONVERSATION)) === "refused" && waitingOf(conversations.queued(CONVERSATION)).length > 0;
     return { services, drained, held };
 };
+
+const OWNER = { kind: "person", email: "owner@example.com" } as const;
 
 test("the words go again by themselves once another account of the provider can take them", async () => {
     const { services, drained, held } = setup({ usage: { spare: claudeReading({ five_hour: { utilization: 30 } }) } });
@@ -97,11 +103,20 @@ test("with nowhere to serve them, a pick of the refused account, or another refu
     expect(nowhere.drained).toEqual([]);
     expect(nowhere.held()).toBe(true);
 
-    const picked = setup({ turn: { account: "home", accountPicked: true, speaker: { kind: "person", email: "owner@example.com" } } });
+    // The sender stands beside the turn, as the queue keeps a person's words: read off the turn alone, the pick was
+    // nobody's, and the words went again each pass, moved nowhere, into the same refusal (2026-12-17).
+    const picked = setup({ turn: { account: "home", accountPicked: true }, speaker: OWNER });
     await releaseAccountHolds(picked.services, Date.now());
     expect(picked.drained).toEqual([]);
+    expect(picked.held()).toBe(true);
 
     const other = setup({ code: "account-not-allowed" });
     await releaseAccountHolds(other.services, Date.now());
     expect(other.drained).toEqual([]);
+});
+
+test("words on an account the person picked go again once that account serves again, never moved to another", async () => {
+    const { services, drained } = setup({ accounts: TWO.slice(0, 1), probe: BACK_ON, turn: { account: "home", accountPicked: true }, speaker: OWNER });
+    await releaseAccountHolds(services, Date.now());
+    expect(drained).toEqual([CONVERSATION]);
 });

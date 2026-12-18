@@ -1,12 +1,14 @@
-import type { SkillDraft, SkillSummary, SkillSwitch } from "@intentic/sandbox-contract/schemas/settings";
+import type { SkillDraft, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import { allLoaded, useLoaded } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { queryClient as sharedClient } from "../../../lib/queryPersistence";
 import { rpcKey } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
+import { useSkillPress } from "./skillPress";
 
 // What the agent knows: the list is a daemon read, since only the daemon sees all the sources a skill can arrive from.
 // Switching a baked tool is a settings write riding useSandboxSettings' optimistic write; switching one of the owner's
@@ -15,7 +17,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 
 export function useSkills() {
     const queryClient = useQueryClient();
-    const { settings, patch, isLoading: settingsLoading, error: settingsError } = useSandboxSettings();
+    const { settings, save: saveSettings, isLoading: settingsLoading, error: settingsError } = useSandboxSettings();
 
     const { query, loaded: listed } = useSandboxQuery(rpcQuery(`skills.list`));
     // The list and the settings that switch its rows, drawn as one: no row is offered before its switch can be read.
@@ -36,27 +38,19 @@ export function useSkills() {
         onSuccess: invalidate,
     });
 
-    const switchOwn = useMutation({
-        mutationFn: (input: SkillSwitch) => sandboxRpc.skills.switch(input),
-        onSuccess: invalidate,
-    });
-
     const skills = computed<SkillSummary[]>(() => query.data.value ?? []);
 
-    // Two doors, by origin. A baked tool edits the settings' skills array directly, not the rows on screen: rebuilding
-    // it from displayed rows would drop an enabled skill the daemon doesn't currently list as a row.
-    const setEnabled = (skill: SkillSummary, enabled: boolean): void => {
-        if (skill.origin === `own`) {
-            switchOwn.mutate({ name: skill.name, on: enabled });
-            return;
-        }
-        const current = settings.value?.skills;
-        if (current === undefined) {
-            return;
-        }
-        patch({ skills: enabled ? [...new Set([...current, skill.name])] : current.filter((entry) => entry !== skill.name) });
-        void invalidate();
-    };
+    // A press on a switch: the list's row moved at once and taken back on a refusal, which is said (skillPress.ts).
+    const { setEnabled, refusal } = useSkillPress({
+        settings,
+        switchOwn: async (input) => {
+            await sandboxRpc.skills.switch(input);
+        },
+        saveSettings: async (next) => {
+            await saveSettings.mutateAsync(next);
+        },
+        client: sharedClient,
+    });
 
     return {
         skills,
@@ -65,5 +59,6 @@ export function useSkills() {
         save,
         remove,
         setEnabled,
+        refusal,
     };
 }

@@ -11488,6 +11488,9 @@
             "daemonDidntKeep": "El daemon de este sandbox no ha conservado {fields}. {remedy}",
             "updateToNewerImage": "Actualiza el sandbox a una imagen más reciente para usarlo."
         },
+        "useSkills": {
+            "couldntSwitch": "No se ha podido cambiar {name}"
+        },
         "diagnosis": {
             "chainLabel": "Dónde se interrumpe la conexión",
             "linkDevice": "Este dispositivo",
@@ -13194,6 +13197,11 @@
             "browser": "Navegador",
             "delegate": "Subagentes",
             "sandbox": "Ajustes de sandbox",
+            "extensions": "Extensiones",
+            "extensionsSome": "Solo estas",
+            "extensionsSearch": "Buscar una extensión",
+            "extensionsNoneOffered": "Ninguna extensión activada da herramientas ni skills a los agentes.",
+            "extensionAbsent": "No activada",
             "tools": "Límite de herramientas",
             "assistants": "Asistentes",
             "allAssistants": "Todos los asistentes de estas áreas",
@@ -13443,6 +13451,8 @@
             "noProfile": "Sin perfil propio",
             "readOnly": "Solo quien gestiona personas y acceso mueve un rol a otro perfil.",
             "editProfiles": "Cambiar lo que permite un perfil",
+            "extensions": "Extensiones: {names}",
+            "noExtensions": "Sin extensiones",
             "moveFailed": "No se pudo mover el rol a ese perfil",
             "explainer": {
                 "title": "Sus límites están en el acceso, no en la tarjeta",

@@ -128,7 +128,7 @@ const streamed = async (deps: ServerDeps, tickets: MediaTickets, request: Reques
         return json({ error: refused }, 403);
     }
     // Resolved again on every read, so a link put in the file's place since never leads out of the folder.
-    const resolved = await resolveExisting(held.grant.root, url.searchParams.get(`path`) ?? ``);
+    const resolved = await resolveExisting(held.grant, url.searchParams.get(`path`) ?? ``);
     if (resolved.kind !== `found` || resolved.abs !== held.abs) {
         return json({ error: `not found` }, 404);
     }
@@ -161,7 +161,7 @@ export const createLocalFilesServer = (deps: ServerDeps): LocalFilesServer => {
         key: keyOf(grant),
         root: grant.root,
         resolve: async (path) => {
-            const resolved = await resolveExisting(grant.root, path);
+            const resolved = await resolveExisting(grant, path);
             return resolved.kind === `found` ? resolved.abs : undefined;
         },
         writable: (path) => {

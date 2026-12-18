@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { isInside } from "@intentic/base/contained";
+import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { thawClaudeSession } from "../../../sessions/session-freeze.js";
+import { readRegularFile } from "../../../store/plain-files/regular-file.js";
 import { trimPlan } from "./claude-session-trim.js";
 
 /* A COPY OF A CLAUDE CODE SESSION, TO RESUME INSTEAD OF THE ORIGINAL.
@@ -255,17 +258,60 @@ export const copySession = (
 const SESSION_ID = /^[\w-]+$/u;
 
 // The CLI files a transcript under its cwd, sanitized; the id alone finds it wherever the turn ran. Thawed first, if the
-// cold-session sweep compressed it (sessions/session-freeze.ts).
+// cold-session sweep compressed it (sessions/session-freeze.ts). Spelled under the store's real path, and only a file
+// that is itself no link: a fenced or jailed turn writes its own store, and a link there could name another
+// conversation's session, which a copy would hand to this one's next turn.
 export const sessionFileOf = async (store: string, sessionId: string): Promise<string | undefined> => {
     if (!SESSION_ID.test(sessionId)) {
         return undefined;
     }
     await thawClaudeSession(store, sessionId);
-    const projects = join(store, "projects");
+    const root = await realpath(store).catch(undefinedIfMissing);
+    if (root === undefined) {
+        return undefined;
+    }
+    const projects = join(root, "projects");
     const dirs = (await readdir(projects, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
     const paths = dirs.filter((dir) => dir.isDirectory()).map((dir) => join(projects, dir.name, `${sessionId}.jsonl`));
-    const found = await Promise.all(paths.map(async (path) => ((await stat(path).catch(undefinedIfMissing))?.isFile() === true ? path : undefined)));
+    const found = await Promise.all(paths.map(async (path) => ((await lstat(path).catch(undefinedIfMissing))?.isFile() === true ? path : undefined)));
     return found.find((path) => path !== undefined);
+};
+
+// The session file's text, opened without following a link at its name and read only when the file as opened really is
+// inside the store (regular-file.ts): asked of the descriptor, so a folder on the way swapped for a link after the
+// lookup above leads nowhere. Undefined for a file that is gone or refused.
+const readSessionText = async (store: string, path: string): Promise<string | undefined> => {
+    const root = await realpath(store).catch(undefinedIfMissing);
+    if (root === undefined) {
+        return undefined;
+    }
+    try {
+        return (await readRegularFile(path, { follow: false, roots: [root] }))?.bytes.toString("utf8");
+    } catch (error) {
+        if (errnoCode(error) === "ENOENT" || errnoCode(error) === "ELOOP") {
+            return undefined;
+        }
+        throw error;
+    }
+};
+
+/**
+ * Writes `name`, a new session, beside the session file at `path`: into its folder as opened (never a link at its
+ * name), only when that folder really is inside `store`, and never over a name already there, a link included. The
+ * folder is the turn's own to write, so it is asked of the descriptor rather than the name.
+ */
+export const writeBesideSession = async (store: string, path: string, name: string, text: string): Promise<void> => {
+    const root = await realpath(store);
+    const folder = await open(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+        const at = `/proc/self/fd/${String(folder.fd)}`;
+        if (!isInside(root, await realpath(at))) {
+            throw new Error(`the session's folder is not inside its store`);
+        }
+        await writeFile(join(at, name), text, { flag: "wx" });
+    } finally {
+        await folder.close();
+    }
 };
 
 // What resuming the session would carry, measured on the file: the chain a resume loads, with the refused request's
@@ -279,7 +325,11 @@ export const readSessionChain = async (
     if (path === undefined) {
         return undefined;
     }
-    const lines = parseSession(await readFile(path, "utf8"));
+    const text = await readSessionText(store, path);
+    if (text === undefined) {
+        return undefined;
+    }
+    const lines = parseSession(text);
     const chain = answeredChain(chainBefore(lines, lines.length), dropUnanswered);
     return chain.some((line) => isMainEntry(line.entry) && line.entry.type === "assistant")
         ? { path, chain, compacted: lines.some(({ entry }) => entry?.isCompactSummary === true || entry?.["subtype"] === "compact_boundary") }
@@ -349,6 +399,6 @@ export const writeSessionCopy = async (
     }
     const copyId = randomUUID();
     const { text, stats } = copySession(read.chain, options.keep, copyId);
-    await writeFile(join(dirname(read.path), `${copyId}.jsonl`), text, { flag: "wx" });
+    await writeBesideSession(store, read.path, `${copyId}.jsonl`, text);
     return { sessionId: copyId, ...stats, chars: contentChars(parseSession(text)), fromChars: contentChars(read.chain) };
 };

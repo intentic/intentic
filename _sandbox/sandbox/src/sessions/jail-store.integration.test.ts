@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
@@ -71,6 +71,22 @@ test("out of the jail everything the store holds goes back to the shared one, an
     expect(claudeStoreOf(workspace, history, owner)).toBe(shared);
     expect(await readFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe("written in the jail\n");
     expect(await readdir(join(history, "conversations", owner.id))).toEqual([]);
+});
+
+// The jail's store is its turn's own to write: a link it leaves there must not reach the shared store, where the daemon's
+// readers of every unjailed conversation's sessions would follow it out.
+test("out of the jail a link the store holds stays behind, its own files go back", async () => {
+    const { workspace, history, shared } = await tree();
+    const store = await enterJailStore(workspace, history, owner);
+    const secret = join(history, "elsewhere.jsonl");
+    await writeFile(secret, `{"sessionId":"someone else's"}\n`);
+    await symlink(secret, join(store, "projects", "-work", "planted.jsonl"));
+    await rm(join(store, "plans"), { recursive: true });
+    await symlink(history, join(store, "plans"));
+    await leaveJailStore(workspace, history, owner);
+    expect(await readFile(join(shared, "projects", "-work", `${SESSION}.jsonl`), "utf8")).toBe(`{"sessionId":"${SESSION}"}\n`);
+    expect(await lstat(join(shared, "projects", "-work", "planted.jsonl")).catch(() => undefined)).toBeUndefined();
+    expect(await lstat(join(shared, "plans")).catch(() => undefined)).toBeUndefined();
 });
 
 test("a conversation with no session yet gets an empty store of its own", async () => {

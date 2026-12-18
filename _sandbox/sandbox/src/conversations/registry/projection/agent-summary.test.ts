@@ -23,6 +23,17 @@ describe("a card's jobs and watches", () => {
     });
 });
 
+describe("a card's land clock", () => {
+    test("counts from when its land began, while one is under way", () => {
+        const idle = idleConversation();
+        expect(liveReadings(entry, { ...idle, turn: { ...idle.turn, landing: true, landingSince: 4_000 } }).landingSince).toBe(4_000);
+    });
+
+    test("stays absent with no land under way", () => {
+        expect(liveReadings(entry, idleConversation()).landingSince).toBeUndefined();
+    });
+});
+
 describe("a card's projection is memoized", () => {
     test("the live readings are projected once per actor state and entry, and again for a new one of either", () => {
         const state = { ...idleConversation(), jobs: [job("here")] };

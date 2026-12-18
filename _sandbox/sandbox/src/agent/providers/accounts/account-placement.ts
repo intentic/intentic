@@ -1,11 +1,9 @@
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { NEARLY_OUT_ROOM } from "@intentic/sandbox-contract/models/plan-pools";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { PROMPT_CACHE_1H_MS } from "../../run/turn/prompt-cache.js";
-import { judgedAccounts } from "../../../usage/serviceability/serviceability.js";
 import type { AccountRoute } from "./blocked-account.js";
-import { coldTarget, moveTarget, type PlaceDeps } from "./placement.js";
+import { coldTarget, judgedOnLoop, moveTarget, type PlaceDeps } from "./placement.js";
 
 /* WHERE A CONVERSATION RUNS ONCE ITS CACHE IS COLD. An account pays for a turn and keeps one thing for the next: the
    provider's prompt cache, which lives on that account. Once the cache has expired, nothing ties the conversation to the
@@ -18,8 +16,8 @@ import { coldTarget, moveTarget, type PlaceDeps } from "./placement.js";
 
    Asked after blocked-account.ts, which moves a turn off an account that cannot serve it, pinned or not. This rule only
    re-places an account that still can serve:
-   - a turn that names its account, a conversation with no account on file, or a routed provider (the daemon's gateway
-     places each of its requests on an account, translator-gateway.ts) is left where routing points;
+   - a turn that names its account, a conversation with no account on file, or a loop whose requests the daemon's gateway
+     places each on an account (a routed subscription, translator-gateway.ts) is left where routing points;
    - an account a person pinned (switch-account.ts) stays while it can serve, warm or cold;
    - a warm cache stays, since moving would throw away what it holds;
    - a cold cache moves only for a clear gain: any gain over an account nearly out; onto an account not nearly out whose
@@ -56,6 +54,8 @@ export const cacheCold = (cache: CacheState | undefined, lastAt: number | undefi
 
 export interface ColdTurn {
     readonly provider: AgentProvider;
+    // The loop it runs on, whose accounts alone it may move among (placement.ts judgedOnLoop).
+    readonly harness: AgentHarness;
     // What the turn itself names; undefined is no choice made for this turn.
     readonly named: string | undefined;
     // The account on file for the conversation, as routingFor fills it in.
@@ -96,10 +96,10 @@ const coldGain = (here: Ready, there: Ready): "nearly-out" | "renews-sooner" | "
 /** Where a cold, unpinned conversation goes: keep, or a move onto an account clearly better to spend now. */
 export const placeCold = async (deps: PlaceDeps, turn: ColdTurn, now: number = Date.now()): Promise<AccountRoute> => {
     const { provider, named, remembered, pinned, cold, model } = turn;
-    if (named !== undefined || remembered === undefined || pinned || !cold || KeyedProviderSchema.safeParse(provider).success) {
+    if (named !== undefined || remembered === undefined || pinned || !cold) {
         return { kind: "keep" };
     }
-    const rows = await judgedAccounts(deps, provider, model === undefined || model === "" ? undefined : { id: model });
+    const rows = (await judgedOnLoop(deps, provider, turn.harness, model)) ?? [];
     const current = rows.find((row) => row.id === remembered);
     if (current?.state.kind !== "ready") {
         return { kind: "keep" };
@@ -141,12 +141,13 @@ export const placeCold = async (deps: PlaceDeps, turn: ColdTurn, now: number = D
    a person picked the account for (turn-facts.ts accountRouteOf): the records are not always right. */
 
 /** Where a conversation remembering a spent account goes: keep, or a move onto the account the move rule picks. */
-export const offSpentAccount = async (deps: PlaceDeps, turn: Pick<ColdTurn, "provider" | "named" | "remembered" | "model">): Promise<AccountRoute> => {
+export const offSpentAccount = async (deps: PlaceDeps, turn: Pick<ColdTurn, "provider" | "harness" | "named" | "remembered" | "model">): Promise<AccountRoute> => {
     const { provider, named, remembered, model } = turn;
-    if (named !== undefined || remembered === undefined || KeyedProviderSchema.safeParse(provider).success) {
+    if (named !== undefined || remembered === undefined) {
         return { kind: "keep" };
     }
-    const rows = await judgedAccounts(deps, provider, model === undefined || model === "" ? undefined : { id: model });
+    // Among the accounts serving the turn's loop: a Grok Build or Kimi CLI chat moves among that CLI's own sign-ins.
+    const rows = (await judgedOnLoop(deps, provider, turn.harness, model)) ?? [];
     const current = rows.find((row) => row.id === remembered);
     if (current?.state.kind !== "spent") {
         return { kind: "keep" };

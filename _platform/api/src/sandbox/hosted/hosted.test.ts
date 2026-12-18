@@ -45,10 +45,12 @@ import * as timersPromisesOriginal from "node:timers/promises";
 
 jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
-/* The settle between a machine's config update and its start (hosted.ts SETTLE_MS) is half a second of real time in production, polled up to sixty times. */
+/* The settle between a machine's config update and its start (hosted.ts SETTLE_MS) is half a second of real time in production, polled up to sixty times.
+ * So does the fake app lock's bounded wait: firing at once, a held lock times out. */
+const pause = jest.fn(async (): Promise<undefined> => undefined);
 jest.mock("node:timers/promises", () => ({
     ...timersPromisesOriginal,
-    setTimeout: async () => undefined,
+    setTimeout: pause,
 }));
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as never;
@@ -1059,6 +1061,47 @@ describe(`wakeHosted`, () => {
         const fly = configuredFly(currentTunnelEnv());
         await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(false);
         expect(updatesIn(fly)).toHaveLength(0);
+        expect(fly.called(`POST`, `/machines/m1/start`)).toHaveLength(1);
+    });
+
+    /* A PLAIN START HOLDS THE APP'S LOCK TOO. The idle sweep collects under it (hosted-idle.ts): a start that skipped it
+     * could land between the sweep reading the machine stopped and tearing it down, and the owner lost the machine
+     * they had just opened. A holder that keeps the lock past the wake's wait gets busy, and the browser asks again. */
+    it(`answers busy, and starts nothing, while the app's lock stays held`, async () => {
+        const fly = configuredFly(currentTunnelEnv());
+        const held = Promise.withResolvers<void>();
+        const other = fakeHostedAppLock(config(), WAKE_TARGET.appName, true, async () => held.promise);
+        const whileHeld = await Promise.all([
+            wakeHosted(config(), WAKE_TARGET, wakeArgs).catch((error: unknown) => error),
+            wakeHosted(config(), WAKE_TARGET).catch((error: unknown) => error),
+        ]);
+        held.resolve();
+        await other;
+        expect(whileHeld.map((outcome) => outcome instanceof HostedMachineBusy)).toEqual([true, true]);
+        expect(fly.called(`POST`, `/machines/m1/start`)).toEqual([]);
+        await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(false);
+        expect(fly.called(`POST`, `/machines/m1/start`)).toHaveLength(1);
+    });
+
+    /* The sweeps that read an app under its lock (health, probation, shape, the meter) hold it for moments. A person's
+     * wake waits such a holder out and starts the machine, rather than sending them to the browser's minute-long retry. */
+    it(`waits out a brief holder of the app's lock, then starts the machine`, async () => {
+        const fly = configuredFly(currentTunnelEnv());
+        const held = Promise.withResolvers<void>();
+        const other = fakeHostedAppLock(config(), WAKE_TARGET.appName, true, async () => held.promise);
+        // The wake's wait never runs out here: only the holder letting go can end it. Its timer starting is the sign the
+        // wake is waiting on the lock, so the holder lets go only then.
+        const waiting = Promise.withResolvers<void>();
+        pause.mockImplementationOnce(() => {
+            waiting.resolve();
+            return new Promise<undefined>(() => {});
+        });
+        const wake = wakeHosted(config(), WAKE_TARGET, wakeArgs);
+        await Promise.race([waiting.promise, wake.catch(() => undefined)]);
+        expect(fly.called(`POST`, `/machines/m1/start`)).toEqual([]);
+        held.resolve();
+        await other;
+        await expect(wake).resolves.toBe(false);
         expect(fly.called(`POST`, `/machines/m1/start`)).toHaveLength(1);
     });
 

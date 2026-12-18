@@ -79,8 +79,8 @@ describe("the permission a card can answer", () => {
         expect(permissionAskOf(state)).toEqual({ requestId: "p-1", ask: "Run `pnpm build`?" });
     });
 
-    test("carries the program it holds, so the card can show what would run", () => {
-        const program: ProgramAsk = { text: "adb shell rm -rf /sdcard/Download/old", language: "bash", truncated: false, spans: [] };
+    test("carries the program it holds, folder and environment included, so the card can show where and what would run", () => {
+        const program: ProgramAsk = { text: "rm -rf build", language: "bash", truncated: false, spans: [], cwd: "/home/me/project", in: "wsl:archlinux" };
         const state = parkedOn([{ requestId: "p-1", kind: "permission", ask: "Run this on rog?", program }]);
         expect(permissionAskOf(state)).toEqual({ requestId: "p-1", ask: "Run this on rog?", program });
     });

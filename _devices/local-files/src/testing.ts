@@ -6,6 +6,7 @@ import type { HostAgents } from "@intentic/host-agents";
 import { unstubbed } from "@intentic/testing";
 import { DerivedTexts } from "./derived.js";
 import type { Grants } from "./grants.js";
+import type { Ripgrep } from "./ripgrep.js";
 import { createLocalFilesServer, type LocalFilesServer, type ServerDeps } from "./server.js";
 import type { Ask as AppAsk } from "./tree-verbs.js";
 import { Watches } from "./watch.js";
@@ -33,6 +34,8 @@ export interface LocalServerOverrides {
     readonly derived?: DerivedTexts;
     // The agents of this computer, for a suite about which windows are served them.
     readonly agents?: HostAgents;
+    // What searches the folder; without it, the folder is read here.
+    readonly rg?: Ripgrep;
 }
 
 export const localServer = (grants: Grants, overrides: LocalServerOverrides = {}): LocalFilesServer =>
@@ -46,6 +49,7 @@ export const localServer = (grants: Grants, overrides: LocalServerOverrides = {}
             ask: overrides.ask ?? NO_APP,
             derived: overrides.derived ?? new DerivedTexts({ dir: join(tmpdir(), `local-files-derived-unused`), log: () => undefined }),
             agents: overrides.agents,
+            rg: overrides.rg,
         },
         origins: new Set([APP]),
         log: () => undefined,

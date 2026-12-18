@@ -1,6 +1,7 @@
 import { pino } from "pino";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { startAppRest, type AppRestDeps } from "./app-rest.js";
+import type { PanelUpstream } from "../panels/panel-upstream.js";
+import { appInUse, startAppRest, type AppRestDeps } from "./app-rest.js";
 
 const logger = pino({ level: "silent" });
 
@@ -229,5 +230,69 @@ describe("startAppRest", () => {
         await minutes(1);
         expect(box.stopped.toSorted()).toEqual(["site--docs", "site--landing"]);
         rest.dispose();
+    });
+});
+
+// Each app's assigned port, what its preview resolves to, and which ports a browser holds open right now.
+const sockets = (assigned: Record<string, number>, upstream: Record<string, PanelUpstream>, open: Set<number>) => {
+    const asked: number[][] = [];
+    const inUse = appInUse({
+        assigned: (key) => assigned[key],
+        upstreamOf: (key) => Promise.resolve(upstream[key] ?? { state: "stopped" }),
+        connected: (ports) => {
+            asked.push([...ports]);
+            return Promise.resolve(ports.some((port) => open.has(port)));
+        },
+    });
+    return { inUse, asked };
+};
+
+describe("appInUse", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    it("keeps an app that ignores its assigned port up while a tab holds the port its preview serves", async () => {
+        const box = workspace();
+        // site--landing was handed 4100 but binds 3000 itself; the preview serves 3000 and the tab is connected there.
+        const { inUse } = sockets(
+            { "site--landing": 4100, "site--docs": 4200 },
+            { "site--landing": { state: "serving", port: 3000, assigned: false }, "site--docs": { state: "serving", port: 4200, assigned: true } },
+            new Set([3000]),
+        );
+        const rest = startAppRest({ ...box, inUse }, { idleMs: 15 * 60_000, consumerOnly: true });
+        await minutes(30);
+        expect(box.stopped).toEqual(["site--docs"]);
+        rest.dispose();
+    });
+
+    it("counts each package's server of an app that runs several", async () => {
+        const { inUse } = sockets(
+            { app: 4100 },
+            { app: { state: "several", servers: [{ port: 5173, dir: "web" }, { port: 3001, dir: "api" }] } },
+            new Set([3001]),
+        );
+        expect(await inUse("app")).toBe(true);
+    });
+
+    it("a connection to a server outside the app keeps nothing up", async () => {
+        // Somebody's own server elsewhere in the sandbox has a visitor; the app serves its assigned port, unused.
+        const { inUse } = sockets({ app: 4100 }, { app: { state: "serving", port: 4100, assigned: true } }, new Set([8080]));
+        expect(await inUse("app")).toBe(false);
+    });
+
+    it("asks only the assigned port while somebody is connected to it", async () => {
+        const { inUse, asked } = sockets({ app: 4100 }, { app: { state: "serving", port: 4100, assigned: true } }, new Set([4100]));
+        expect(await inUse("app")).toBe(true);
+        expect(asked).toEqual([[4100]]);
+    });
+
+    it("an app still starting, with nothing bound yet, is in use only through its assigned port", async () => {
+        const { inUse, asked } = sockets({ app: 4100 }, { app: { state: "starting" } }, new Set());
+        expect(await inUse("app")).toBe(false);
+        expect(asked).toEqual([[4100]]);
     });
 });

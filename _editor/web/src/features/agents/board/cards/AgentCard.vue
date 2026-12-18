@@ -61,6 +61,7 @@ import { useCardStamps } from "../../../../models/fleet/board/useCardStamps";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
+import LandingWords from "../../../../parts/fleet/LandingWords.vue";
 // Not an emit: the destination is the same for every host this card has, and the review panel's own ladder sends the
 // user to exactly this place for exactly this refusal.
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
@@ -762,7 +763,8 @@ const grab = (event: PointerEvent): void => {
                             class="shrink-0 whitespace-nowrap"
                             @click.stop="emit('reland')"
                         >
-                            <Icon v-if="relanding" name="spinner" spin class="text-2xs" />{{ relanding ? words.landing : words.landAgain }}
+                            <template v-if="relanding"><Icon name="spinner" spin class="text-2xs" /><LandingWords :agent="agent" /></template
+                            ><template v-else>{{ words.landAgain }}</template>
                         </Button>
                     </div>
 

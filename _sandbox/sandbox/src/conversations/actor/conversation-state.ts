@@ -98,6 +98,9 @@ export interface TurnRuntime {
     readonly resuming: boolean;
     // What the card shows of the land lease; `begin` hides it, the next acquisition shows it again.
     readonly landing: boolean;
+    // When the card began showing it, the first holder's claim; the card's clock on its Landing line. Set and cleared
+    // with `landing`.
+    readonly landingSince: number | undefined;
     // The ending this turn's `begin` replaced (turn-failure.ts endingSetAside), kept for a refusal at the door to go back
     // to once none of its words wait; spent once the words come back. Undefined before any turn began here since boot.
     readonly endingBefore: PriorEnding | undefined;
@@ -242,6 +245,7 @@ export const freshRuntime = (): TurnRuntime => ({
     review: undefined,
     resuming: false,
     landing: false,
+    landingSince: undefined,
     endingBefore: undefined,
 });
 

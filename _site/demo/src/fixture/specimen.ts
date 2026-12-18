@@ -393,6 +393,8 @@ const messages: TranscriptRow[] = [
                 language: `bash`,
                 truncated: false,
                 spans: [{ start: 42, end: 70 }],
+                cwd: `C:\\Users\\ada\\dev\\install-kit`,
+                in: `windows`,
             },
             status: `allowed`,
         },

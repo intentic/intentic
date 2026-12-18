@@ -47,7 +47,15 @@ jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
         }
         return Promise.resolve({ ok: true });
     },
+    // A picked bundle goes up over the upload client, which counts what it has sent (`upShare` of the file) and answers
+    // the route's own words.
+    sandboxUpload: async (path: string, body: Blob, opts?: { onProgress?: (loaded: number) => void }) => {
+        calls.push({ path });
+        opts?.onProgress?.(Math.round(body.size * upShare));
+        return JSON.stringify(await (held.get(path) ?? Promise.resolve(PLAN)));
+    },
 }));
+let upShare = 1;
 jest.mock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work` })), update: () => Promise.resolve() }),
 }));
@@ -91,6 +99,7 @@ const pickFile = async (): Promise<void> => {
 
 afterEach(() => {
     unmount();
+    upShare = 1;
     calls.length = 0;
     held.clear();
     forgetOperations();
@@ -118,6 +127,19 @@ it(`keeps reading a bundle across the panel closing, then shows its checklist wh
     await mount();
     expect(shown()).toContain(`Repository site`);
     expect(calls.filter((call) => call.path === `/arrivals/plan`)).toHaveLength(1);
+});
+
+it(`fills the reading bar by how much of the bundle has gone up`, async () => {
+    upShare = 0.5;
+    let answer: (plan: unknown) => void = () => {};
+    held.set(`/arrivals/plan`, new Promise((resolve) => (answer = resolve)));
+    await mount();
+    await pickFile();
+
+    expect(document.body.querySelector(`[aria-valuenow]`)?.getAttribute(`aria-valuenow`)).toBe(`50`);
+    answer(PLAN);
+    await settle();
+    expect(shown()).toContain(`Repository site`);
 });
 
 it(`applies the ticked rows and keeps the report until it is put away`, async () => {

@@ -13,11 +13,13 @@ import { judgedAccounts } from "../../../usage/serviceability/serviceability.js"
 import { createUsageRoutes, type UsageRoutesDeps } from "../../../usage/usage.routes.js";
 import { claudeReading } from "../claude/claude-usage.testing.js";
 import { beginPulse, endPulse } from "../../run/turn/turn-pulse.js";
+import { resetBudgetPlanner } from "../../run/spend/budget-planner.js";
 import {
     claudePickModel,
     coldTarget,
     moveDestinationFor,
     moveTarget,
+    notePlaced,
     ownerWaitsOnAll,
     pinOrder,
     placementFor,
@@ -134,6 +136,48 @@ describe("a turn naming no account", () => {
         expect((await unnamedPlacement(services, "devin", [{ id: "first" }], "swe-1-6"))?.id).toBe("first");
     });
 
+    // 2026-10-29: ten Devin subagents started at once all went onto the first account nothing had refused, and stayed
+    // there until it refused one of them. To the rule, every unrefused Devin account is the same.
+    describe("between accounts the rule ranks alike", () => {
+        const DEVINS = { doors: { devin: [account("first"), account("second"), account("third")] } };
+        const live = [{ id: "first" }, { id: "second" }, { id: "third" }];
+        afterEach(() => {
+            resetBudgetPlanner();
+            endPulse("devin-running", "t-devin-running");
+        });
+
+        it("runs on the one fewer of this sandbox's turns run on", async () => {
+            beginPulse({ conversationId: "devin-running", turnId: "t-devin-running", provider: "devin", harness: "native", account: "first", startedAt: Date.now() });
+            expect((await unnamedPlacement(deps(DEVINS), "devin", live, "swe-1-6"))?.id).toBe("second");
+        });
+
+        it("spreads turns placed in the same moment, each counting from the instant it is placed", async () => {
+            const services = deps(DEVINS);
+            const picks = await Promise.all(
+                ["c1", "c2", "c3", "c4"].map(async (conversationId) => (await unnamedPlacement(services, "devin", live, "swe-1-6", { conversationId }))?.id),
+            );
+            expect(picks).toEqual(["first", "second", "third", "first"]);
+        });
+
+        it("counts nothing for a pick that only asks where a turn would go", async () => {
+            const services = deps(DEVINS);
+            await unnamedPlacement(services, "devin", live, "swe-1-6");
+            expect((await unnamedPlacement(services, "devin", live, "swe-1-6"))?.id).toBe("first");
+        });
+
+        it("never lifts a busier account over one the rule ranks above it", async () => {
+            beginPulse({ conversationId: "devin-running", turnId: "t-devin-running", provider: "devin", harness: "native", account: "first", startedAt: Date.now() });
+            const refused = deps({ ...DEVINS, refusals: { devin: [limit("second"), limit("third")] } });
+            expect((await unnamedPlacement(refused, "devin", live, "swe-1-6"))?.id).toBe("first");
+        });
+
+        it("moves a refused turn onto the least busy of the accounts nothing has refused", async () => {
+            const services = deps({ ...DEVINS, refusals: { devin: [limit("first")] } });
+            notePlaced(services, { conversationId: "c-placed", provider: "devin", model: "swe-1-6", account: "second" });
+            expect(await moveDestinationFor(services, "devin", "swe-1-6", { from: "first", harness: "native" })).toBe("third");
+        });
+    });
+
     it("keeps the first account where the verdicts cannot be read", async () => {
         const unreadable: PlacementDeps = {
             ...deps({ claude: [account("one"), account("two")] }),
@@ -159,28 +203,50 @@ describe("a turn naming no account", () => {
 describe("a move off an account that cannot serve", () => {
     it("lands only on proven room, never back on the account it leaves", async () => {
         const services = deps({ claude: [account("spent"), account("half"), account("unmeasured")], usage: { spent: fiveHour(100), half: fiveHour(50) } });
-        expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent" })).toBe("half");
-        expect(await moveDestinationFor(services, "claude", OPUS, { from: "half" })).toBeUndefined();
+        expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", harness: "native" })).toBe("half");
+        expect(await moveDestinationFor(services, "claude", OPUS, { from: "half", harness: "native" })).toBeUndefined();
     });
 
     it("lands on an account nothing has refused where the provider publishes no allowance", async () => {
         const services = deps({ doors: { devin: [account("first"), account("second")] }, refusals: { devin: [limit("first")] } });
-        expect(await moveDestinationFor(services, "devin", "swe-1-6", { from: "first" })).toBe("second");
+        expect(await moveDestinationFor(services, "devin", "swe-1-6", { from: "first", harness: "native" })).toBe("second");
     });
 
     it("lands where the planner places the turn once the load is counted, among the accounts the people may use", async () => {
         await crowding("crowded", async () => {
             const services = deps({ ...CROWDED, claude: [account("spent"), ...(CROWDED.claude ?? [])], usage: { ...CROWDED.usage, spent: fiveHour(100) }, planner: true });
-            expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent" })).toBe("quiet");
-            expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", allows: (id) => id !== "quiet" })).toBe("crowded");
+            expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", harness: "native" })).toBe("quiet");
+            expect(await moveDestinationFor(services, "claude", OPUS, { from: "spent", harness: "native", allows: (id) => id !== "quiet" })).toBe("crowded");
             const others = (await judgedAccounts(services, "claude", { id: OPUS })).filter((row) => row.id !== "spent");
             expect((await moveTarget(services, "claude", OPUS, others))?.id).toBe("quiet");
         });
     });
 
+    // 2026-10-29: a Grok Build or Kimi CLI turn refused for a spent sign-in was never moved, because Grok and Kimi Code are
+    // routed on their other loops. The move stays among the sign-ins of the turn's own loop.
+    it("moves a vendor CLI's turn among that CLI's own sign-ins alone, never onto the translator's or another loop's", async () => {
+        const grok = deps({
+            doors: { grok: [account("own-xai"), account("build-a", { variant: "grok-build" }), account("build-b", { variant: "grok-build" })] },
+            routed: { grok: [{ name: "xai.json", label: "xai" }] },
+            refusals: { grok: [limit("build-a")] },
+        });
+        expect(await moveDestinationFor(grok, "grok", undefined, { from: "build-a", harness: "vendor" })).toBe("build-b");
+        expect(await moveDestinationFor(grok, "grok", undefined, { from: "build-b", harness: "vendor", allows: (id) => id !== "build-a" })).toBeUndefined();
+        // Grok on OpenCode spends the own xAI sign-in, the only one its loop holds; Grok on Claude Code is the gateway's.
+        expect(await moveDestinationFor(grok, "grok", undefined, { from: "own-xai", harness: "opencode" })).toBeUndefined();
+        expect(await moveDestinationFor(grok, "grok", undefined, { from: "xai.json", harness: "claude-code" })).toBeUndefined();
+        const kimi = deps({
+            doors: { kimi: [account("cli-a", { variant: "kimi-cli" }), account("cli-b", { variant: "kimi-cli" })] },
+            routed: { kimi: [{ name: "kimi.json", label: "kimi" }] },
+            refusals: { kimi: [limit("cli-a")] },
+        });
+        expect(await moveDestinationFor(kimi, "kimi", "kimi-k3", { from: "cli-a", harness: "vendor" })).toBe("cli-b");
+        expect(await moveDestinationFor(kimi, "kimi", "kimi-k3", { from: "kimi.json", harness: "claude-code" })).toBeUndefined();
+    });
+
     it("answers nothing for a routed provider, whose gateway already tried every account", async () => {
         const services = deps({ routed: { codex: [{ name: "a.json", label: "a" }, { name: "b.json", label: "b" }] } });
-        expect(await moveDestinationFor(services, "codex", "gpt-6.1-sol", { from: "a.json" })).toBeUndefined();
+        expect(await moveDestinationFor(services, "codex", "gpt-6.1-sol", { from: "a.json", harness: "native" })).toBeUndefined();
     });
 });
 

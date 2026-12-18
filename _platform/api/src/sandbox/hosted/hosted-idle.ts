@@ -5,6 +5,7 @@ import { linkEmail, sendMail } from "../../mail.js";
 import { onHostedPlan } from "./plan/hosted-plan.js";
 import { getMachine, isFlyGone, LIVE_STATES } from "./fly/fly.js";
 import { destroyHosted, forgetHostedMachine, hostedEnabled } from "./hosted.js";
+import { withHostedAppLock } from "./hosted-app-lock.js";
 import { DAY_MS } from "../../durations.js";
 
 // Destroys a hosted machine (disk and all) once its owner hasn't opened it in `hosted.idleDays`, with one warning at
@@ -71,6 +72,45 @@ const noticeServed = (config: Config, machine: IdleCandidate, now: number): bool
     return warnedAt !== null && now - warnedAt.getTime() >= Math.max(0, config.hosted.idleDays - config.hosted.idleWarnDays) * DAY_MS;
 };
 
+/* THE COLLECTION, UNDER THE APP'S LOCK, which every start of the machine holds too (hosted.ts wakeHosted, the state
+ * gate, a migration). Everything that decided it is read again inside: a wake that started the machine after the sweep
+ * first looked leaves it live on Fly, and a person whose wake is still on its way to the lock has already moved their
+ * stamp. Either keeps the machine. Without the lock a wake could start it between the look and the teardown, and the
+ * owner lost a machine they had just opened (specs/HostedStretch.tla, NoDestroyWhileRunning). */
+const collectIdleMachine = async (
+    prisma: PrismaClient,
+    config: Config,
+    logger: Logger,
+    machine: IdleCandidate,
+    now: number,
+): Promise<IdleVerdict> => {
+    const held = await prisma.hostedMachine.findUnique({
+        where: { id: machine.id },
+        select: { machineId: true, idleWarnedAt: true, sandbox: { select: { personSeenAt: true } } },
+    });
+    if (held === null || held.machineId !== machine.machineId) {
+        return `kept`;
+    }
+    const current: IdleCandidate = {
+        ...machine,
+        idleWarnedAt: held.idleWarnedAt,
+        sandbox: { ...machine.sandbox, personSeenAt: held.sandbox.personSeenAt },
+    };
+    const idleDaysSoFar = (now - idleSince(current).getTime()) / DAY_MS;
+    if (idleDaysSoFar < config.hosted.idleDays || !noticeServed(config, current, now)) {
+        return `kept`;
+    }
+    const state = await getMachine(config.hosted.flyApiToken, machine.appName, machine.machineId);
+    if (LIVE_STATES.has(state.state)) {
+        return `kept`;
+    }
+    await destroyHosted(config, machine.appName);
+    // Row and address go with the machine; the sandbox stays, so its owner just picks a new one.
+    await forgetHostedMachine(prisma, { id: machine.id, sandboxId: machine.sandboxId, ownerId: machine.sandbox.ownerId }, state.updatedAt);
+    logger.warn({ app: machine.appName, sandboxId: machine.sandbox.id, idleDays: Math.floor(idleDaysSoFar) }, `hosted idle sweep: machine collected`);
+    return `destroyed`;
+};
+
 // Decides one candidate: on the plan, gone, alive, past the axe with notice served, or owed its one warning. Split
 // from the sweep loop so each stays one job.
 const decideIdleMachine = async (
@@ -104,14 +144,15 @@ const decideIdleMachine = async (
         return `kept`;
     }
     if (idleDaysSoFar >= config.hosted.idleDays && noticeServed(config, machine, now)) {
-        await destroyHosted(config, machine.appName);
-        // Row and address go with the machine; the sandbox stays, so its owner just picks a new one.
-        await forgetHostedMachine(prisma, row, state.updatedAt);
-        logger.warn(
-            { app: machine.appName, sandboxId: machine.sandbox.id, idleDays: Math.floor(idleDaysSoFar) },
-            `hosted idle sweep: machine collected`,
-        );
-        return `destroyed`;
+        const collected = await withHostedAppLock(config, machine.appName, false, () => collectIdleMachine(prisma, config, logger, machine, now));
+        if (collected === undefined) {
+            logger.info(
+                { app: machine.appName, sandboxId: machine.sandbox.id },
+                `hosted idle sweep: the machine is being started or changed; asked again tomorrow`,
+            );
+            return `kept`;
+        }
+        return collected;
     }
     if (standingWarning(machine) !== null) {
         return `kept`;

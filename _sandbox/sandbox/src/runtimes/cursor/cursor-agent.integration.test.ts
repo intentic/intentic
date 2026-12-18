@@ -121,6 +121,18 @@ test("a run that takes the turn and then says nothing at all ends as an outage r
     }
 });
 
+// Cursor loads a project's hooks only with the rest of its project settings, so a set the owner has not approved keeps
+// the project out of the turn (agent/run/harness/settings-hook-gate.ts withCursorHookGate).
+test("a turn whose project hooks wait for the owner's approval opens without the project's settings", async () => {
+    create.mockResolvedValue({ agentId: `agent-held-hooks`, send: async () => ({ wait: async () => ({ status: `success` }), cancel }), close: () => {} });
+
+    await collect(createCursorAgent(deps())({ ...request(), policy: { settingsHooks: { held: true } } }));
+    expect((create.mock.calls.at(-1)?.[0] as AgentOptions | undefined)?.local?.settingSources).toEqual([`mdm`]);
+
+    await collect(createCursorAgent(deps())(request()));
+    expect((create.mock.calls.at(-1)?.[0] as AgentOptions | undefined)?.local?.settingSources).toEqual([`mdm`, `project`]);
+});
+
 // A helper's request (agent-request.ts `policy.sealed`). The empty ALLOWLIST is the assertion, and `disallowedTools`
 // being absent is half of it: an unknown name in a denylist makes Agent.create reject outright.
 test("a sealed request asks with no tool, server or setting source, its system prompt in front of its words", async () => {

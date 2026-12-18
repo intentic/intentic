@@ -23,7 +23,7 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe(`walkTree`, () => {
     it(`lists folders before files, opens what is tracked, and lists what is ignored unopened`, async () => {
-        const walked = await walkTree(root);
+        const walked = await walkTree({ root });
         expect(walked.tree.map((entry) => [entry.name, entry.type, entry.ignored === true, entry.children?.length])).toEqual([
             [`dist`, `dir`, true, undefined],
             [`node_modules`, `dir`, true, undefined],
@@ -39,20 +39,20 @@ describe(`walkTree`, () => {
     it(`carries when a file last changed, and nothing for a folder`, async () => {
         const changed = new Date(`2026-03-04T05:06:07Z`);
         utimesSync(join(root, `.gitignore`), changed, changed);
-        const walked = await walkTree(root);
+        const walked = await walkTree({ root });
         expect(walked.tree.find((entry) => entry.name === `.gitignore`)?.mtime).toBe(changed.getTime());
         expect(walked.tree.find((entry) => entry.name === `src`)?.mtime).toBeUndefined();
     });
 
     it(`marks a link that leads out, and one that leads nowhere`, async () => {
-        const walked = await walkTree(root);
+        const walked = await walkTree({ root });
         expect(walked.tree.find((entry) => entry.name === `outside.txt`)?.link).toEqual({ to: join(base, `outside.txt`), state: `outside` });
         expect(walked.tree.find((entry) => entry.name === `broken`)?.link).toEqual({ to: join(root, `missing`), state: `broken` });
     });
 
     // A folder too big for what is left of the budget is left unopened whole, not half listed.
     it(`defers a folder the budget cannot hold, and counts what the root itself cut`, async () => {
-        const walked = await walkTree(root, 4);
+        const walked = await walkTree({ root }, 4);
         expect(walked.tree).toHaveLength(4);
         expect(walked.hidden).toBe(2);
     });
@@ -60,13 +60,13 @@ describe(`walkTree`, () => {
 
 describe(`listChildren`, () => {
     it(`opens an ignored folder on request, its entries ignored too`, async () => {
-        expect(await listChildren(root, `node_modules`)).toEqual({
+        expect(await listChildren({ root }, `node_modules`)).toEqual({
             entries: [{ name: `left-pad`, path: `node_modules/left-pad`, type: `dir`, ignored: true }],
             hidden: 0,
         });
     });
 
     it(`lists nothing for a path that leaves the folder`, async () => {
-        expect(await listChildren(root, `../`)).toEqual({ entries: [], hidden: 0 });
+        expect(await listChildren({ root }, `../`)).toEqual({ entries: [], hidden: 0 });
     });
 });

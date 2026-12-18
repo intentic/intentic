@@ -13,6 +13,13 @@ import { testTurnMounts } from "../../agent/tools/turn-mounts.testing.js";
 import * as browserToolsOriginal from "../../browser/tools/browser-tools.js";
 import * as cursorSdkOriginal from "./cursor-sdk.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
+import { mkdtempSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CURSOR_HOOKS_HELD_NOTE } from "../../guard/hooks/cursor-project-hooks.js";
+import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
+import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors, which also say whether the turn is a spawned child owing a result.
 const actors = memoryFleet();
@@ -268,4 +275,25 @@ test("a sealed request is planned with nothing mounted, on the account and model
     expect(request.credential).toEqual({ kind: "cursor-key", apiKey: "key" });
     expect(request.spec.model).toBe("composer-2.5");
     expect(browserServers).not.toHaveBeenCalled();
+});
+
+// A project's own hooks run inside Cursor's loop, past every gate here, so they load only once the owner approves them,
+// as Claude Code's do: until then the turn is planned to open without the project's settings, and says so.
+test("a project whose hooks the owner has not approved is planned without its project settings, with the note that says why", async () => {
+    const project = mkdtempSync(join(tmpdir(), "cursor-plan-hooks-"));
+    await mkdir(join(project, ".cursor"));
+    await writeFile(join(project, ".cursor", "hooks.json"), JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: "./audit.sh" }] } }));
+    const inProject: TurnContext = { ...context, base: { ...context.base, spec: { ...context.base.spec, cwd: project } } };
+    // Secure, as a fresh sandbox's guardrails stand: nothing approves a set unasked.
+    const guardrails = createGuardrailsService({ store: memoryGuardrails({ posture: "secure" }) });
+
+    const config = { ...testConfig, historyRoot: mkdtempSync(join(tmpdir(), "cursor-plan-history-")) };
+
+    const plan = await planCursorTurn(services({ guardrails, config }), turn({ conversationId: "conv-hooks" }), inProject, []);
+    if (!plan.ok) {
+        throw new Error(`planning refused the turn: ${plan.message}`);
+    }
+
+    expect(plan.request.policy.settingsHooks).toEqual({ held: true });
+    expect(plan.request.spec.notes).toEqual([CURSOR_HOOKS_HELD_NOTE]);
 });

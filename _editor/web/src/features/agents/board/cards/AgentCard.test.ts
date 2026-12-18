@@ -670,6 +670,23 @@ it(`shows the command a permission holds to a pointer resting on the card`, asyn
     expect(peek()).toBeNull();
 });
 
+it(`shows the folder and environment in the board peek when the held command names them`, async () => {
+    jest.useFakeTimers();
+    const program: ProgramAsk = { text: `rm -rf build`, language: `bash`, truncated: false, spans: [], cwd: `/home/me/project`, in: `wsl:archlinux` };
+    const card = mount({ ...ready(`awaiting`), attention: { ...NO_ATTENTION, permission: true }, permissionAsk: { requestId: `p1`, ask: `Run this on rog?`, program } });
+    const root = card.querySelector<HTMLElement>(`.session-card`)!;
+    root.getBoundingClientRect = () => DOMRect.fromRect({ x: 100, y: 100, width: 480, height: 160 });
+    // The card listens for the pointer once it has rendered.
+    await nextTick();
+
+    root.dispatchEvent(new PointerEvent(`pointerenter`, { pointerType: `mouse` }));
+    await advanceTimersByTimeAsync(1_000);
+    const peek = document.body.querySelector(`[data-command-peek]`);
+    expect(peek?.querySelector(`[data-command-environment]`)?.textContent).toBe(`In the WSL distro archlinux`);
+    expect(peek?.querySelector(`[data-command-folder]`)?.textContent?.trim()).toBe(`In the folder /home/me/project`);
+    expect(peek?.textContent).toContain(program.text);
+});
+
 // A request about no program has nothing to show, and raises nothing however long the pointer stays.
 it(`raises nothing over a permission that holds no program`, async () => {
     jest.useFakeTimers();

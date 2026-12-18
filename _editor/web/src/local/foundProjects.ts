@@ -45,6 +45,7 @@ const TOOL_NAMES = new Map([
     [`opencode`, `opencode`],
     [`hermes`, `Hermes`],
     [`openclaw`, `OpenClaw`],
+    [`devin`, `Devin CLI`],
     [`vscode`, `VS Code`],
     [`cursor`, `Cursor`],
     [`vscodium`, `VSCodium`],
@@ -216,6 +217,7 @@ const SUBSCRIPTION_NAMES = new Map([
     [`grok`, `Grok`],
     [`kimi`, `Kimi`],
     [`cursor`, `Cursor`],
+    [`devin`, `Devin`],
 ]);
 
 /** "Claude (Max)", "ChatGPT (Plus)": the subscription and its plan, as the tool recorded it. */

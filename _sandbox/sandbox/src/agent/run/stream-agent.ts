@@ -57,9 +57,9 @@ import { withSwitchTold } from "./turn/turn-switch.js";
 import type { HeldTurn } from "./turn/holds/held-turn.js";
 import { keepableOf, keptWarmOf, noteKeepable } from "./turn/cache-keepwarm.js";
 import { beginPulse, endPulse, pulseFrame } from "./turn/turn-pulse.js";
-import { dispatchSettled } from "./settle/runner-settlement.js";
 import { unbooked } from "../../runners/held-turns/remote-failure.js";
 import { mirrorOpensOnParent } from "./placement/runner-child-note.js";
+import { dispatchAccountRouted } from "./placement/runner-account.js";
 import { editorContextNote } from "./turn/turn-interactions.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
 import { handoffStateNote } from "../prompt/handoff-state.js";
@@ -71,8 +71,8 @@ import { withProfileLoop } from "./decide/turn-loop.js";
 import { continuationInput, continuationOf, continuationTrim, type HomeContinuation, homeContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
-import { codedFailure } from "./frames/error-frames.js";
-import { privacyTurnRefusal, type TurnRefusal } from "../providers/adapter.js";
+import { codedFailure, refusalFrame } from "./frames/error-frames.js";
+import { privacyTurnRefusal } from "../providers/adapter.js";
 import { abortSuppresses, type Attribution, decorateFrame, silenceOf, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
 import { performFailureWrites, recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
 import { recordQueries } from "./frames/failure-queries.js";
@@ -213,8 +213,9 @@ const placementOf = (
                 // its turn there; any other runner would rebase it onto its own main line (runner-child-note.ts).
                 compose: () =>
                     ensureComposedWorktree(services, input, id, input.worktreeBase, entersNamespace(input), { mirror: true, fromParent: mirrorOpensOnParent(services, id, runner) }),
-                // A failed turn is carried on by this sandbox, never the runner, and the turn is settled here too (runner-settlement.ts).
-                dispatch: (worktree) => dispatchSettled(services, { ...input, conversationId: id }, runner, worktree, signal),
+                // On the account its route lands on (runner-account.ts). A failed turn is carried on by this sandbox, never the
+                // runner, and the turn is settled here too (runner-settlement.ts).
+                dispatch: (worktree) => dispatchAccountRouted(services, { ...input, conversationId: id }, runner, worktree, signal),
             },
         );
     }
@@ -614,20 +615,6 @@ const preflight = async (
         repaired: sink.repaired,
     };
 };
-
-// A refusal that ran nothing, as the frame the chat draws, in the sandbox's own words (`own`). `unattended` rides with it
-// because the row it becomes offers to send the message again (failure-rows.ts), which is only true where somebody typed
-// one: an automation, a loop or a watch wake has no composer holding anything. `memory` lets that row offer the raise.
-const refusalFrame = (refusal: Omit<TurnRefusal, "ok">, unattended: boolean): ErrorFrame => ({
-    kind: "error",
-    message: refusal.message,
-    own: true,
-    ...opt("code", refusal.code),
-    ...opt("unattended", unattended ? true : undefined),
-    ...opt("memory", refusal.memory),
-    ...opt("account", refusal.account),
-    ...opt("privacyRoute", refusal.privacyRoute),
-});
 
 // What the message grew before reaching the model, and what the model's window would not let it grow. Both, together,
 // because they are one disclosure asked from two sides: an empty note list is not one, and a shed note has no message

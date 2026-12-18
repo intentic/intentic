@@ -25,9 +25,9 @@ import { turnRole } from "../../roles/roles.js";
 import type { AcpConnections } from "../acp/acp-connection.js";
 import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
 import { type DevinAccountDeps, devinAccountDoor } from "./accounts/devin-accounts.js";
-import { type DevinStore, fileDevinStore, liveDevinAccounts, readDevinCredentials } from "./accounts/devin-credentials.js";
+import { type DevinStore, fileDevinStore, liveDevinAccounts, readDevinCredentials, type StoredDevinAccount } from "./accounts/devin-credentials.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
-import { unnamedPlacement } from "../../agent/providers/accounts/placement.js";
+import { notePlaced, unnamedPlacement } from "../../agent/providers/accounts/placement.js";
 import { DEVIN_CLI_MISSING, devinAgentId, devinCli, devinLaunch } from "./devin-cli.js";
 import { createDevinCatalog, DEVIN_OWN_PICK, type DevinCatalog } from "./models/devin-catalog.js";
 
@@ -106,6 +106,24 @@ export type DevinPlanDeps = TurnToolsDeps &
     ServiceabilityDeps &
     Pick<Services, "acpAgent" | "capabilities" | "config" | "devinModels" | "devinSessionsDir" | "devinStore" | "files" | "workspace" | "sandboxSettings">;
 
+// A pinned account while it can still serve, else the one the sandbox's rule picks for the turn's model
+// (placement.ts unnamedPlacement): on 2026-10-28 three SWE-1.6 subagents in a row went to the first connected account,
+// whose weekly quota was spent, with three others free. A conversation's turn counts on the account it lands on from the
+// moment it is placed (placement.ts notePlaced), so subagents started together spread over the accounts nothing has
+// refused rather than all taking the first; a sealed request runs no turn, and counts nowhere.
+const devinAccountOf = async (services: DevinPlanDeps, input: RoutedAgentTurn, sealed: boolean): Promise<StoredDevinAccount | undefined> => {
+    const accounts = await liveDevinAccounts(services.devinStore);
+    const placing = input.conversationId === undefined || sealed ? undefined : { conversationId: input.conversationId };
+    if (input.account === undefined) {
+        return unnamedPlacement(services, "devin", accounts, input.model, placing);
+    }
+    const account = accounts.find((entry) => entry.id === input.account);
+    if (account !== undefined && placing !== undefined) {
+        notePlaced(services, { ...placing, provider: "devin", model: input.model, account: account.id });
+    }
+    return account;
+};
+
 export const planDevinTurn = async (
     services: DevinPlanDeps,
     input: RoutedAgentTurn,
@@ -116,12 +134,7 @@ export const planDevinTurn = async (
     if (!readiness.ok) {
         return { ok: false, ...(readiness.code !== undefined ? { code: readiness.code } : {}), message: readiness.detail };
     }
-    // A pinned account while it can still serve, else the one the sandbox's rule picks for the turn's model
-    // (placement.ts unnamedPlacement): on 2026-10-28 three SWE-1.6 subagents in a row went to the first connected
-    // account, whose weekly quota was spent, with three others free.
-    const accounts = await liveDevinAccounts(services.devinStore);
-    const account =
-        input.account === undefined ? await unnamedPlacement(services, "devin", accounts, input.model) : accounts.find((entry) => entry.id === input.account);
+    const account = await devinAccountOf(services, input, context.base.policy.sealed === true);
     if (account === undefined) {
         return { ok: false, message: "That Devin account is no longer connected. Pick another one, or connect it again in Sandbox ▸ Models." };
     }

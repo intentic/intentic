@@ -116,6 +116,8 @@ it(`names tools and subscriptions as people know them`, () => {
     const provider = (id: string, plan: string | null): LocalFoundProvider => ({ provider: id, tools: [`claude-code`], email: null, plan, wsl: null });
     expect(subscriptionName(provider(`claude`, `max`))).toBe(`Claude (Max)`);
     expect(subscriptionName(provider(`codex`, null))).toBe(`ChatGPT`);
+    expect(subscriptionName(provider(`devin`, null))).toBe(`Devin`);
+    expect(toolName(`devin`)).toBe(`Devin CLI`);
     expect(subscriptionName(provider(`zed`, ` `))).toBe(`zed`);
     expect(foundSubscriptions([provider(`claude`, null), provider(`codex`, null), provider(`claude`, `max`)]).map((p) => p.provider)).toEqual([`claude`, `codex`]);
 });

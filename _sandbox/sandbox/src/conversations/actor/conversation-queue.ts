@@ -295,11 +295,21 @@ export const released = (queue: TurnQueue, ids?: readonly string[]): TurnQueue =
     );
 };
 
+/* A PERSON'S PICK OF THE ACCOUNT GOES WITH THE WORDS IT WAS MADE FOR. A press on held words names the account the person
+   picked by hand (`accountPicked`), which their turn then runs on whatever the records say of it (turn-facts.ts
+   accountRouteOf). Dropped here, the words named only the account the pick had already pinned to the conversation, which
+   reads as nothing new, so a Resume on words held behind a spent account moved them to another account: the move the
+   pick was made to stop. Fixed for a send on 2026-11-12, for the queue's moves on 2026-12-17. A pick rides only onto the
+   account it picked: the one the press names, or the words' own where the move keeps them on it. */
+const pickedOn = (turn: QueuedItem["turn"], routing: ResumeRouting): true | undefined =>
+    routing.account !== undefined && (routing.accountPicked === true || (turn.account === routing.account && turn.accountPicked === true)) ? true : undefined;
+
 /**
  * Points each person's waiting message the press names (every one, when it names none) at who it names to serve it: the
  * usual answer to a refusal that held them, and what a pick in the model picker does to words already waiting
  * (agent.queueReroute). No model named keeps each message's own, since an unloaded catalog has no pick to send; no
  * effort named keeps its own too, and a move onto another model names that model's (a tier may mean nothing there).
+ * A hand pick of the account rides along (pickedOn).
  */
 export const rerouted = (queue: TurnQueue, routing: ResumeRouting, ids?: readonly string[]): TurnQueue => {
     const these = named(queue, ids);
@@ -308,6 +318,7 @@ export const rerouted = (queue: TurnQueue, routing: ResumeRouting, ids?: readonl
         turn.agent === routing.agent &&
         turn.harness === routing.harness &&
         turn.account === routing.account &&
+        (routing.accountPicked !== true || turn.accountPicked === true) &&
         (routing.model === undefined || turn.model === routing.model) &&
         (routing.effort === undefined || turn.effort === routing.effort);
     const moving = (item: QueuedItem): boolean => item.voice === "person" && these.has(item.id) && !servedSo(item.turn);
@@ -322,13 +333,14 @@ export const rerouted = (queue: TurnQueue, routing: ResumeRouting, ids?: readonl
             return item;
         }
         const kept = withoutTrialRetry(item);
-        const { agent: _agent, harness: _harness, account: _account, model, effort, ...turn } = kept.turn;
+        const { agent: _agent, harness: _harness, account: _account, accountPicked: _picked, model, effort, ...turn } = kept.turn;
         const pick = routing.model ?? model;
         const routed = {
             ...turn,
             agent: routing.agent,
             harness: routing.harness,
             ...opt("account", routing.account),
+            ...opt("accountPicked", pickedOn(kept.turn, routing)),
             ...opt("model", pick),
             ...opt("effort", routing.effort ?? effort),
         };

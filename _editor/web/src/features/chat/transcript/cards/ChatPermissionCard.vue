@@ -10,6 +10,7 @@ import { here, page } from "../../../../lib/routes/links";
 import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
 import { type CardAnswer, SKIP_CALL } from "../../../../models/conversations/session/cardReplies";
 import ChatCommandBlock from "../../../../components/ChatCommandBlock.vue";
+import CommandPlace from "../../../../components/card/CommandPlace.vue";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import ChatCard, { CARD_ANSWERS_WITHHELD } from "../../../../components/ChatCard.vue";
 import ChatChildAgentAsk from "./ChatChildAgentAsk.vue";
@@ -203,6 +204,8 @@ const allowItems = computed<MenuItem[]>(() => [
                     <Icon :name="commandOpen ? 'chevron-up' : 'chevron-down'" class="shrink-0 text-2xs" />
                 </button>
             </div>
+            <!-- Shown on the card before the command is opened, since the owner's yes is kept for this folder and environment. -->
+            <CommandPlace v-if="card.program" :cwd="card.program.cwd" :environment="card.program.in" />
             <ChatCommandBlock v-if="card.program && commandOpen" :program="card.program" />
 
             <span v-if="card.path" class="font-mono text-2xs leading-snug text-subtle">{{ card.path }}</span>

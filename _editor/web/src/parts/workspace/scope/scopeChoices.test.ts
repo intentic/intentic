@@ -1,7 +1,17 @@
 // The scope switcher once listed every conversation that ever had a branch, flat, in roster order, each under the same
 // robot: forty rows of near-identical names with nothing to tell them apart. These pin what replaced it.
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
-import { BRANCH_WINDOW, branchChoices, branchGroups, copyMatches, SCOPE_WINDOW, scopeGroups, switchableCopies } from "./scopeChoices";
+import {
+    BRANCH_WINDOW,
+    branchChoices,
+    branchGroups,
+    copyMatches,
+    FAMILY_WINDOW,
+    SCOPE_WINDOW,
+    type ScopeGroup,
+    scopeGroups,
+    switchableCopies,
+} from "./scopeChoices";
 
 const NONE = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 
@@ -25,6 +35,12 @@ const many = (count: number, over: Partial<FleetAgent> = {}): FleetAgent[] =>
     Array.from({ length: count }, (_, i) => copy(`f${i}`, { updatedAt: 10_000 - i, ...over })).toReversed();
 
 const ids = (agents: readonly FleetAgent[] | undefined): string[] => (agents ?? []).map((agent) => agent.id);
+// The copies a lane lists, in drawing order, without the presses that unfold a family.
+const listed = (group: ScopeGroup | undefined): string[] => (group?.rows ?? []).flatMap((row) => (row.kind === `copy` ? [row.agent.id] : []));
+// Each copy with the steps it is nested, a family's own "Show more" as `+hidden`.
+const drawn = (group: ScopeGroup | undefined): string[] =>
+    (group?.rows ?? []).map((row) => (row.kind === `copy` ? `${`  `.repeat(row.depth)}${row.agent.id}` : `+${row.hidden}`));
+const child = (id: string, parent: string, over: Partial<FleetAgent> = {}): FleetAgent => copy(id, { startedBy: `agent:${parent}`, ...over });
 
 describe(`which copies the switcher offers`, () => {
     it(`keeps conversations with a checkout of their own in this sandbox`, () => {
@@ -38,7 +54,7 @@ describe(`the switcher's groups`, () => {
     it(`files copies under the board's lanes`, () => {
         const groups = scopeGroups([copy(`done`), copy(`asks`, { status: `awaiting` }), copy(`runs`, { status: `running` })], { current: undefined });
 
-        expect(groups.map((group) => [group.lane, ids(group.agents)])).toEqual([
+        expect(groups.map((group) => [group.lane, listed(group)])).toEqual([
             [`attention`, [`asks`]],
             [`active`, [`runs`]],
             [`finished`, [`done`]],
@@ -55,7 +71,7 @@ describe(`the switcher's groups`, () => {
             { current: undefined },
         );
 
-        expect(ids(group?.agents)).toEqual([`started-later`, `started-first`]);
+        expect(listed(group)).toEqual([`started-later`, `started-first`]);
     });
 
     it(`leaves out a lane with nothing in it`, () => {
@@ -65,9 +81,10 @@ describe(`the switcher's groups`, () => {
     it(`folds a long lane to its latest few and counts the rest`, () => {
         const [group] = scopeGroups(many(SCOPE_WINDOW + 30), { current: undefined });
 
-        expect(group?.agents).toHaveLength(SCOPE_WINDOW);
-        expect(group?.agents[0]?.id).toBe(`f0`);
+        expect(listed(group)).toHaveLength(SCOPE_WINDOW);
+        expect(listed(group)[0]).toBe(`f0`);
         expect(group?.hidden).toBe(30);
+        expect(group?.total).toBe(SCOPE_WINDOW + 30);
     });
 
     // A failed fan-out drops a dozen children into Attention at once: that lane folds as Finished does.
@@ -81,7 +98,7 @@ describe(`the switcher's groups`, () => {
     it(`keeps the copy on screen listed even past the fold`, () => {
         const [group] = scopeGroups(many(SCOPE_WINDOW + 30), { current: `f20` });
 
-        expect(ids(group?.agents)).toContain(`f20`);
+        expect(listed(group)).toContain(`f20`);
         expect(group?.hidden).toBe(29);
     });
 
@@ -105,12 +122,69 @@ describe(`the switcher's groups`, () => {
 
         const [group] = scopeGroups(copies, { current: undefined, query: `CHANGES  workspace` });
 
-        expect(ids(group?.agents)).toEqual([`old`]);
+        expect(listed(group)).toEqual([`old`]);
         expect(group?.hidden).toBe(0);
     });
 
     it(`says nothing when no copy matches`, () => {
         expect(scopeGroups(many(3), { current: undefined, query: `nothing like it` })).toEqual([]);
+    });
+});
+
+describe(`the switcher's families`, () => {
+    it(`lists a child's copy under the card it rides on the board, a step in, and a grandchild a step further`, () => {
+        const copies = [
+            copy(`p`, { updatedAt: 1 }),
+            child(`c`, `p`, { updatedAt: 3 }),
+            child(`g`, `c`, { updatedAt: 2 }),
+            copy(`q`, { updatedAt: 2 }),
+        ];
+        const [group] = scopeGroups(copies, { current: undefined });
+
+        expect(drawn(group)).toEqual([`p`, `  c`, `    g`, `q`]);
+        expect(group?.total).toBe(4);
+    });
+
+    // The board lifts a family to the lane its children ask for; the switcher files the card where the board draws it.
+    it(`files a family under the lane its card stands in, whatever lane a child would take alone`, () => {
+        const groups = scopeGroups([copy(`p`, { status: `running` }), child(`done`, `p`)], { current: undefined });
+
+        expect(groups.map((group) => [group.lane, drawn(group)])).toEqual([[`active`, [`p`, `  done`]]]);
+    });
+
+    it(`lists a child whose parent has no copy here as a card of its own`, () => {
+        const [group] = scopeGroups([child(`orphan`, `gone`)], { current: undefined });
+
+        expect(drawn(group)).toEqual([`orphan`]);
+    });
+
+    // A fan-out of dozens under one card was the long list again: the family folds as the lane does, on its own press.
+    it(`folds a big family to its latest few, keeps the copy on screen, and opens on its own press`, () => {
+        const riders = Array.from({ length: FAMILY_WINDOW + 10 }, (_, i) => child(`c${i}`, `p`, { updatedAt: 100 - i }));
+        const copies = [copy(`p`), ...riders];
+
+        expect(drawn(scopeGroups(copies, { current: undefined })[0])).toEqual([`p`, `  c0`, `  c1`, `  c2`, `+10`]);
+        expect(listed(scopeGroups(copies, { current: `c12` })[0])).toEqual([`p`, `c0`, `c1`, `c2`, `c12`]);
+        expect(listed(scopeGroups(copies, { current: undefined, opened: new Set([`p`]) })[0])).toHaveLength(FAMILY_WINDOW + 11);
+    });
+
+    it(`dates a family by its latest member, and counts a lane's fold in cards`, () => {
+        const cards = many(SCOPE_WINDOW + 2);
+        const [group] = scopeGroups([...cards, child(`late`, `f7`, { updatedAt: 99_999 })], { current: undefined });
+
+        expect(listed(group).slice(0, 2)).toEqual([`f7`, `late`]);
+        expect(group?.hidden).toBe(2);
+    });
+
+    it(`nests a search's matches under a card that matched too, and lists the rest as cards`, () => {
+        const copies = [
+            copy(`p`, { title: `Login parent`, updatedAt: 3 }),
+            child(`c`, `p`, { title: `Login child`, updatedAt: 2 }),
+            child(`d`, `p`, { title: `Other`, updatedAt: 2 }),
+            child(`e`, `d`, { title: `Login grandchild`, updatedAt: 1 }),
+        ];
+
+        expect(drawn(scopeGroups(copies, { current: undefined, query: `login` })[0])).toEqual([`p`, `  c`, `e`]);
     });
 });
 

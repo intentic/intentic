@@ -49,11 +49,11 @@ const CURSOR = /^[\w-]+\.\d+$/;
 
 // The asks every case makes, of one engine; `root` is read when they run, after beforeEach has made it.
 const asksOf = (rg: Ripgrep | undefined) => {
-    const search = (query: SearchQuery, options: SearchOptions = {}) => searchFolder(root, query, { rg, ...options });
+    const search = (query: SearchQuery, options: SearchOptions = {}) => searchFolder({ root }, query, { rg, ...options });
     const find = (query: string, options: Omit<SearchQuery, `query`> = {}) => search({ query, mode: `find`, ...options });
     const paths = async (query: string, options: Omit<SearchQuery, `query`> = {}): Promise<string[]> =>
         (await find(query, options)).groups.map((group) => group.path);
-    const resolve = (reference: string, options: SearchOptions = {}) => resolveIn(root, reference, { rg, ...options });
+    const resolve = (reference: string, options: SearchOptions = {}) => resolveIn({ root }, reference, { rg, ...options });
     return { search, find, paths, resolve };
 };
 
@@ -220,18 +220,22 @@ describe(`read here`, () => {
         mkdirSync(join(root, `long`));
         writeFileSync(join(root, `long`, `log.txt`), `${`x\n`.repeat(1_000)}needle\n`);
         let tick = 0;
-        const found = await searchFolder(root, { query: `needle`, dir: `long` }, { bounds: { ...SEARCH_BOUNDS, budgetMs: 50, now: () => tick++ } });
+        const found = await searchFolder(
+            { root },
+            { query: `needle`, dir: `long` },
+            { bounds: { ...SEARCH_BOUNDS, budgetMs: 50, now: () => tick++ } },
+        );
         expect(found).toMatchObject({
             files: 0,
             truncated: true,
             partial: true,
             note: `Stopped after 0 seconds: the folder is slow to read from here. Narrow it to a folder or a file pattern.`,
         });
-        expect((await searchFolder(root, { query: `needle`, dir: `long` })).groups.map((group) => group.path)).toEqual([`long/log.txt`]);
+        expect((await searchFolder({ root }, { query: `needle`, dir: `long` })).groups.map((group) => group.path)).toEqual([`long/log.txt`]);
     });
 
     it(`says when the folder held more files than one search reads`, async () => {
-        const found = await searchFolder(root, { query: `hello` }, { bounds: { ...SEARCH_BOUNDS, scanned: 2 } });
+        const found = await searchFolder({ root }, { query: `hello` }, { bounds: { ...SEARCH_BOUNDS, scanned: 2 } });
         // The first two files the walk meets are the top level's own, neither of which says hello.
         expect(found).toMatchObject({
             files: 0,
@@ -244,7 +248,7 @@ describe(`read here`, () => {
     // An rg that is not there (an app that shipped none, a distro's route refused) is the folder read here instead.
     it(`answers when the ripgrep it was handed cannot run`, async () => {
         const missing = ripgrepWith({ native: join(base, `no-rg-here`) });
-        expect((await searchFolder(root, { query: `hello` }, { rg: missing })).files).toBe(3);
-        expect(await resolveIn(root, `strings.ts`, { rg: missing })).toEqual({ path: `src/util/strings.ts` });
+        expect((await searchFolder({ root }, { query: `hello` }, { rg: missing })).files).toBe(3);
+        expect(await resolveIn({ root }, `strings.ts`, { rg: missing })).toEqual({ path: `src/util/strings.ts` });
     });
 });

@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { CLEAR_STATE_PLAN, type FakeFlyExecAnswer, type FakeFlyMachine } from "@intentic/testing/fly-fake";
 import { DAEMON_HEALTH_COMMAND, DAEMON_VITALS_COMMAND, DAEMON_VITALS_FILE_COMMAND } from "./sandbox/hosted/gate/daemon-health.js";
@@ -8,11 +9,9 @@ import type { CodeAllowanceRow, CodeAllowances } from "./sign-in.js";
 
 const hostedAppLocks = new Map<string, Promise<void>>();
 
-export const fakeHostedAppLock: typeof withHostedAppLock = async (_config, appName, wait, work) => {
+// Queues behind whoever holds the app's lock, then holds it for `work`.
+const takeHostedAppLock = async <T>(appName: string, work: () => Promise<T>): Promise<T> => {
     const held = hostedAppLocks.get(appName);
-    if (held && !wait) {
-        return undefined;
-    }
     const done = Promise.withResolvers<void>();
     const queued = (held ?? Promise.resolve()).then(() => done.promise);
     hostedAppLocks.set(appName, queued);
@@ -25,6 +24,21 @@ export const fakeHostedAppLock: typeof withHostedAppLock = async (_config, appNa
             hostedAppLocks.delete(appName);
         }
     }
+};
+
+export const fakeHostedAppLock: typeof withHostedAppLock = async (_config, appName, wait, work) => {
+    const held = hostedAppLocks.get(appName);
+    if (held && !wait) {
+        return undefined;
+    }
+    // A bounded wait: the holder letting go wins over the timer, which a suite may stub to fire at once or never.
+    if (held && typeof wait === `object`) {
+        const freed = await Promise.race([held.then(() => true), delay(wait.withinMs).then(() => false)]);
+        if (!freed) {
+            return undefined;
+        }
+    }
+    return takeHostedAppLock(appName, work);
 };
 
 // Shared fixtures for the platform api's suites, one per seam. The ingress keypair is real, not faked: a grant is

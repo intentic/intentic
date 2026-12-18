@@ -7,6 +7,7 @@ import type { HistoryState, LocationQuery } from "vue-router";
 import { z } from "zod";
 import { ADD_SANDBOX_QUERY, ADD_SANDBOX_VALUE, newSandboxAsked } from "../../../models/sandbox/addSandbox";
 import { FINISH_QUERY } from "../../../models/sandbox/finishOnHome";
+import { unfinishedSandboxes } from "../../../models/sandbox/live/roster";
 import { toTop } from "../../../lib/routes/links";
 import type { AddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { gaugePercent, type NewSandboxGauge } from "./newSandboxGauge";
@@ -117,6 +118,27 @@ export const newSandboxGeneration = ref(0);
 
 // allow(module-state): sandboxes that became ready while their reader was elsewhere, marked on their tiles until opened
 export const readySandboxes = ref<ReadonlySet<string>>(new Set());
+
+// allow(module-state): the rows a run in this window has followed, made or finished; one let go is not taken up again
+export const followedSetups = ref<ReadonlySet<string>>(new Set());
+
+/** A run of this window's ended on this row: it is not taken up again by itself (`setupToTakeUp`). */
+export const followedSetup = (sandboxId: string): void => {
+    if (!followedSetups.value.has(sandboxId)) {
+        followedSetups.value = new Set([...followedSetups.value, sandboxId]);
+    }
+};
+
+/**
+ * A SETUP STILL UNDER WAY AS THE PAGE LOADS (2026-12-17). Its run lived in the page that pressed it, so a reload left
+ * the sandbox nowhere but the checklist's "Finish setting up". A machine of ours coming up for a row of the reader's own
+ * is the platform's to say (`hosted.state`, read live from the provider), and waiting on it starts nothing, so its run
+ * is taken up again as Finish would take it up. Asleep, down or unread, nothing is coming up, and the row stays a
+ * setup to finish. No other lane is taken up: finishing one mints a fresh code, which would cut off a run still going on
+ * its machine (the app's own runs are its process tiles already). Pure.
+ */
+export const setupToTakeUp = (rows: readonly SandboxSummary[], followed: ReadonlySet<string>): SandboxSummary | undefined =>
+    unfinishedSandboxes(rows).find((row) => !followed.has(row.id) && (row.hosted?.state === `starting` || row.hosted?.state === `awake`));
 
 /** A sandbox made ready while nobody watched: its tile says so until it is opened. */
 export const markReady = (sandboxId: string): void => {

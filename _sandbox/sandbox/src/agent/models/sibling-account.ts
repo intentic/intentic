@@ -1,11 +1,13 @@
-import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
 import { moveDestinationFor, type PlaceDeps } from "../providers/accounts/placement.js";
 import { breakPolicyFor } from "../run/turn/break-policy.js";
 import { ACCOUNTS_ALL, accountReachAllows } from "../../secrets/credential-reach.js";
 
-// Every provider whose accounts a turn can name (Claude, Cursor, Devin, the minted keys, a vendor CLI's sign-ins); a
-// routed provider's gateway tries every account before refusing, so a refusal there already means nothing is left.
+// Every loop whose turns name an account (Claude, Cursor, Devin, the minted keys, a vendor CLI's sign-ins), among the
+// accounts serving that loop (placement.ts judgedOnLoop: Grok Build's and Kimi CLI's own sign-ins, never the translator's
+// credentials); a routed subscription's gateway tries every account before refusing, so a refusal there already means
+// nothing is left.
 // Where the turn goes is the one move every subsystem makes (placement.ts moveDestinationFor): a revoked, seatless,
 // benched, refused or spent account is never a move's destination, however idle its meter looks, and an unmeasured one
 // only where the provider publishes no allowance to measure (Devin's refused turns were held with two unrefused accounts
@@ -17,11 +19,12 @@ export const siblingWithRoom = (
     services: PlaceDeps,
     params: {
         readonly provider: AgentProvider;
+        readonly harness: AgentHarness;
         readonly model: string | undefined;
         readonly refused: string | undefined;
         readonly allows?: ((account: string) => boolean) | undefined;
     },
-): Promise<string | undefined> => moveDestinationFor(services, params.provider, params.model, { from: params.refused, allows: params.allows });
+): Promise<string | undefined> => moveDestinationFor(services, params.provider, params.model, { from: params.refused, harness: params.harness, allows: params.allows });
 
 /** What a limit move reads: the verdicts, the planner where given, and who the conversation works for. */
 export type LimitMoveDeps = PlaceDeps & Partial<Pick<Services, "accountReach">>;
@@ -33,7 +36,13 @@ export type LimitMoveDeps = PlaceDeps & Partial<Pick<Services, "accountReach">>;
  */
 export const moveDestinationOf = async (
     services: LimitMoveDeps,
-    params: { readonly conversationId: string; readonly provider: AgentProvider; readonly model: string | undefined; readonly refused: string | undefined },
+    params: {
+        readonly conversationId: string;
+        readonly provider: AgentProvider;
+        readonly harness: AgentHarness;
+        readonly model: string | undefined;
+        readonly refused: string | undefined;
+    },
 ): Promise<string | undefined> => {
     const reach = (await services.accountReach?.(params.conversationId)) ?? ACCOUNTS_ALL;
     return siblingWithRoom(services, { ...params, allows: (id) => accountReachAllows(reach, params.provider, id) });
@@ -49,6 +58,7 @@ export const bookLimitMove = async (
     params: {
         readonly conversationId: string;
         readonly provider: AgentProvider;
+        readonly harness: AgentHarness;
         readonly model: string | undefined;
         readonly refused: string | undefined;
         readonly ran: boolean;

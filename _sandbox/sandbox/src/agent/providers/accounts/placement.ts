@@ -1,6 +1,6 @@
 import { isModelPlaced, type ModelPlacedProvider, providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { AgentHarnessSchema, type AgentHarness, type AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { accountServesLoop, loopDoor, loopOf, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
+import { accountServesLoop, loopDoor, loopDoors, loopOf, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
 import { bestWithRoom, type ModelRef, preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -8,21 +8,23 @@ import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contr
 import type { Services } from "../../../composition.js";
 import type { PlacementNarrowing } from "../../../usage/serviceability/capacity-feed.js";
 import { type JudgedAccount, judgedAccounts, serviceabilities, type ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
-import { pickAccount, type PlanAccount, type PlannerDeps } from "../../run/spend/budget-planner.js";
+import { notePlaced as noteTurnPlaced, pickAccount, type PlanAccount, type PlannerDeps, turnsByAccount } from "../../run/spend/budget-planner.js";
 
 /* WHICH ACCOUNT A TURN RUNS ON, decided here and nowhere else, for every question that asks it. Whether an account CAN
    serve is serviceability.ts's (the verdicts); which of the ones that can a turn goes on is this module's, over those
    verdicts, in four variants, because the four questions genuinely differ:
    - a turn naming no account (unnamedPlacement, unnamedAmong): the account the sandbox's rule prefers (plan-pools.ts
      preferredAccount: room, the allowance that renews first unless nearly out, then unmeasured, then spent), where the
-     fan-out planner carries the provider (LOAD_AWARE_PLACEMENT) the one it places the turn on once what already runs on
-     each account is counted. Every runtime that holds its accounts' credentials asks it (Claude, Cursor, Devin, the
+     fan-out planner carries the provider (PLANNED_PLACEMENT) the one it places the turn on once what already runs on
+     each account is counted, and between accounts the rule ranks alike, the one fewer turns run on (leastBusyFirst).
+     Every runtime that holds its accounts' credentials asks it (Claude, Cursor, Devin, the
      minted keys, a vendor CLI's sign-ins), as do the reach's pin (account-reach.ts), the capacity every window draws
      (placementFor) and usage.placement;
    - a move off an account that cannot serve (moveTarget, moveDestinationFor): the limit move (sibling-account.ts), the
      move off a blocked account (blocked-account.ts) and off one the records call spent (account-placement.ts
      offSpentAccount). Only proven room, or where the provider publishes no allowance an account nothing has refused
-     (account-moves.ts moveDestination), the planner's pick first where it carries the provider;
+     (account-moves.ts moveDestination), the planner's pick first where it carries the provider, fewer turns first
+     between alike;
    - a cold conversation's re-placement (coldTarget): proven room only, by the same order, which account-placement.ts
      then weighs against staying;
    - a routed request's pin order (pinOrder): the gateway (translator-gateway.ts) asks every account that can serve the
@@ -42,21 +44,39 @@ export type PlaceDeps = ServiceabilityDeps & Partial<PlannerDeps>;
 /** What `placementFor` reads beyond a placement: the catalogs a turn naming no model resolves its default from. */
 export type PlacementDeps = PlaceDeps & Pick<Services, "providerCatalogs">;
 
-/* THE PROVIDERS WHOSE PLACEMENT COUNTS WHAT ALREADY RUNS ON EACH ACCOUNT, so a turn starting or ending moves it
-   (boot-schedulers.ts nudges their capacity). Claude alone, for two reasons that hold for every other provider. The
-   planner projects an account's readings (budget-planner.ts planAccounts places only an account the rule calls ready
-   with room, which needs a reading), and every other provider whose accounts a turn names publishes none: Cursor, Devin,
-   the minted keys and a vendor CLI's sign-ins are judged on their refusals alone. The other metered providers (Codex,
-   Gemini, Kimi's subscriptions) are routed: the gateway pins each request on its own, under a session signed for the
-   provider alone (translator-gateway-session.ts), and a routed turn carries no account (stream-agent.ts TurnState), so
-   there is neither a load to count per account nor a turn that stays where it was placed. */
-export const LOAD_AWARE_PLACEMENT: readonly AgentProvider[] = ["claude"];
+/* THE PROVIDERS THE FAN-OUT PLANNER PLACES, counting what already runs on each account against what each has left. Claude
+   alone, for two reasons that hold for every other provider. The planner projects an account's readings
+   (budget-planner.ts planAccounts places only an account the rule calls ready with room, which needs a reading), and
+   every other provider whose accounts a turn names publishes none: Cursor, Devin, the minted keys and a vendor CLI's
+   sign-ins are judged on their refusals alone. The other metered providers (Codex, Gemini, Kimi's subscriptions) are
+   routed: the gateway pins each request on its own, under a session signed for the provider alone
+   (translator-gateway-session.ts), and a routed turn carries no account (stream-agent.ts TurnState), so there is neither
+   a load to count per account nor a turn that stays where it was placed. */
+const PLANNED_PLACEMENT: ReadonlySet<AgentProvider> = new Set(["claude"]);
+
+/* WHERE THE RULE CANNOT TELL TWO ACCOUNTS APART, THE ONE WITH FEWER OF THIS SANDBOX'S TURNS ON IT. An account that
+   publishes no allowance is never read as room, so to the rule every unrefused Devin, Cursor or vendor CLI account is
+   the same, and ties kept the provider's own order: ten Devin subagents started at once all went onto the first account
+   nothing had refused, and stayed there until it refused one of them (2026-10-29). What this sandbox runs on each
+   account it does know: every turn whose runtime is running, and every turn placed in the seconds before its runtime
+   starts (budget-planner.ts turnsByAccount, notePlaced). That count orders the accounts the rule ranks alike, before the
+   provider's order does; it never lifts an account over one the rule ranks above it (more room, an earlier renewal, a
+   steadier organisation), which only the planner weighs against load. */
+
+/** The providers whose placement moves as turns start and end, so boot-schedulers.ts says their capacity again: every
+ *  provider some loop of which runs a turn on one of its own accounts rather than each request pinned by the gateway. */
+export const LOAD_AWARE_PLACEMENT: readonly AgentProvider[] = NATIVE_PROVIDERS.filter(
+    (provider) => !KeyedProviderSchema.safeParse(provider).success || loopDoors(provider).length > 0 || providerTraits(provider)?.ownSignInLoop !== undefined,
+);
+
+// The rows in the order a pick breaks its ties by: the fewest of this sandbox's turns on the account first, the
+// provider's own order between equals (toSorted is stable).
+const leastBusyFirst = <R extends { readonly id: string }>(provider: AgentProvider, rows: readonly R[]): readonly R[] => {
+    const turns = turnsByAccount(provider);
+    return turns.size === 0 ? rows : rows.toSorted((one, other) => (turns.get(one.id) ?? 0) - (turns.get(other.id) ?? 0));
+};
 
 const modelRef = (model: string | undefined): ModelRef | undefined => (model === undefined || model === "" ? undefined : { id: model });
-
-// Whether the provider's conversations are bound to no account of their own: a routed provider's requests are each
-// placed by the gateway (pinOrder), so no move or cold re-placement asks about one.
-const routedProvider = (provider: AgentProvider): boolean => KeyedProviderSchema.safeParse(provider).success;
 
 // The planner's pick among `rows`, for a provider it places and with what it projects from given: an account with proven
 // room only, with what already runs on each counted (budget-planner.ts pickAccount). Undefined where it cannot say
@@ -64,7 +84,7 @@ const routedProvider = (provider: AgentProvider): boolean => KeyedProviderSchema
 // own order to answer.
 const planned = async <R extends PlanAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, rows: readonly R[]): Promise<R | undefined> => {
     const { burnRates, runOuts, sandboxSettings } = services;
-    if (!LOAD_AWARE_PLACEMENT.includes(provider) || model === undefined || model === "" || rows.length === 0) {
+    if (!PLANNED_PLACEMENT.has(provider) || model === undefined || model === "" || rows.length === 0) {
         return undefined;
     }
     if (burnRates === undefined || runOuts === undefined || sandboxSettings === undefined) {
@@ -79,30 +99,53 @@ const planned = async <R extends PlanAccount>(services: PlaceDeps, provider: Age
 
 /* ---- a turn naming no account ------------------------------------------------------------------------------- */
 
+/** A turn placed on an account it names (a person's pick, a move) counts there too, as an unnamed one does (unnamedAmong). */
+export const notePlaced = (services: PlaceDeps, turn: Parameters<typeof noteTurnPlaced>[1]): void => noteTurnPlaced(services, turn);
+
+/** The turn a placement is made for, so the account it lands on counts its turn from that moment (notePlaced). */
+export interface Placing {
+    readonly conversationId: string;
+}
+
 /**
  * Where a turn naming no account runs among `rows`, already judged for its model (serviceability.ts judgedAccounts): the
- * planner's pick where it carries the provider, else the rule's preferred account. A single row is not a choice.
+ * planner's pick where it carries the provider, else the rule's preferred account, fewer turns first between alike. A
+ * single row is not a choice. With `placing`, the account picked counts that turn from now, before anything else is
+ * placed: ten placed in the same moment each see the ones before.
  */
-export const unnamedAmong = async <R extends JudgedAccount>(services: PlaceDeps, provider: AgentProvider, rows: readonly R[], model: string | undefined): Promise<R | undefined> =>
-    rows.length < 2 ? rows[0] : ((await planned(services, provider, model, rows)) ?? preferredAccount(rows));
+export const unnamedAmong = async <R extends JudgedAccount>(
+    services: PlaceDeps,
+    provider: AgentProvider,
+    rows: readonly R[],
+    model: string | undefined,
+    placing?: Placing,
+): Promise<R | undefined> => {
+    const picked = rows.length < 2 ? rows[0] : ((await planned(services, provider, model, rows)) ?? preferredAccount(leastBusyFirst(provider, rows)));
+    if (picked !== undefined && placing !== undefined) {
+        noteTurnPlaced(services, { conversationId: placing.conversationId, provider, model, account: picked.id });
+    }
+    return picked;
+};
 
 /**
  * The account a turn naming none runs on, among `accounts` (those its loop can serve, in the provider's own order),
  * judged for `model` where it names one. A single account is not a choice; verdicts that cannot be read keep the first,
- * as before, and say so.
+ * as before, and say so. `placing` names the turn being placed, as unnamedAmong takes it; a caller asking where a turn
+ * would go (placementFor) names none.
  */
 export const unnamedPlacement = async <T extends { readonly id: string }>(
     services: PlaceDeps,
     provider: AgentProvider,
     accounts: readonly T[],
     model: string | undefined,
+    placing?: Placing,
 ): Promise<T | undefined> => {
     if (accounts.length < 2) {
         return accounts[0];
     }
     try {
         const rows = (await judgedAccounts(services, provider, modelRef(model))).filter((row) => accounts.some((account) => account.id === row.id));
-        const picked = await unnamedAmong(services, provider, rows, model);
+        const picked = await unnamedAmong(services, provider, rows, model, placing);
         return accounts.find((account) => account.id === picked?.id) ?? accounts[0];
     } catch (error) {
         services.logger?.warn({ err: error, provider }, "placement: the accounts' verdicts could not be read, the turn runs on the first connected");
@@ -158,6 +201,43 @@ const accountsOnLoop = async (services: ServiceabilityDeps, provider: AgentProvi
     return native === undefined ? [] : (await services.providerAccounts(native)).filter((account) => accountServesLoop(provider, harness, account));
 };
 
+/* A MOVE STAYS ON THE KIND OF ACCOUNT THE TURN'S LOOP SPENDS. Grok and Kimi Code are routed providers on most loops (the
+   gateway pins each request to one of the translator's credentials), but Grok Build and Kimi CLI run on sign-ins of
+   their own, held at the provider's door, which a turn names as it names a Claude or a Devin account. Every move asked
+   whether the PROVIDER was routed, so a Grok Build or Kimi CLI turn refused for a spent sign-in was never moved, and a
+   chat already on one was sent to it to be refused again, with another of that CLI's sign-ins free beside it
+   (2026-10-29). Asking it of the provider was the guard against a worse move: the provider's verdicts list the
+   translator's credentials and every loop's sign-ins together, and a turn moved onto any but its own loop's cannot run. So
+   the question is the loop's, and the candidates are the accounts that serve it. */
+
+// Whether the accounts a turn on some loop of the provider is bound to can be fewer than the provider's verdicts list:
+// translator credentials beside its door's sign-ins, or a sign-in per loop.
+const listsOtherLoops = (provider: AgentProvider): boolean => KeyedProviderSchema.safeParse(provider).success || loopDoors(provider).length > 0;
+
+/**
+ * The provider's accounts a turn on this loop is bound to, each judged for `model` with every other account of the
+ * provider (serviceability.ts judgedAccounts), in the provider's own order: those serving the loop (accountsOnLoop).
+ * Undefined where the gateway pins each of the loop's requests (a routed subscription): its conversation is bound to no
+ * account, and its gateway already tried every one before a refusal reached the turn, so no move or cold re-placement
+ * asks about it. What every move off an account reads (blocked-account.ts, account-placement.ts, moveDestinationFor).
+ */
+export const judgedOnLoop = async (
+    services: ServiceabilityDeps,
+    provider: AgentProvider,
+    harness: AgentHarness,
+    model: string | undefined,
+): Promise<readonly JudgedAccount[] | undefined> => {
+    if (pinnedPerRequest(provider, harness) !== undefined) {
+        return undefined;
+    }
+    const rows = await judgedAccounts(services, provider, modelRef(model));
+    if (!listsOtherLoops(provider)) {
+        return rows;
+    }
+    const serving = new Set((await accountsOnLoop(services, provider, harness)).map((account) => account.id));
+    return rows.filter((row) => serving.has(row.id));
+};
+
 /**
  * The account a turn naming no account would run on now, for `provider` and `model` (absent: the turn names none): the
  * very pick the turn makes, on the loop `narrow` names (an AgentHarness; absent, or one this daemon does not know, the
@@ -184,28 +264,26 @@ export const placementFor = async (services: PlacementDeps, provider: AgentProvi
  * Where a turn goes off an account that cannot serve it, among `others` (judged for its model, the account it leaves
  * left out): the planner's pick where it carries the provider, else the move rule's (account-moves.ts moveDestination:
  * proven room, else, where the provider publishes no allowance or every account with a reading is refused, an account
- * nothing has refused). Undefined: nowhere to go.
+ * nothing has refused), fewer turns first between alike. Undefined: nowhere to go.
  */
 export const moveTarget = async <R extends JudgedAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, others: readonly R[]): Promise<R | undefined> =>
-    (await planned(services, provider, model, others)) ?? moveDestination(others, reportsPlanLimits(provider));
+    (await planned(services, provider, model, others)) ?? moveDestination(leastBusyFirst(provider, others), reportsPlanLimits(provider));
 
 /**
- * Where a turn moves off `from` (moveTarget), reading the verdicts itself, among the accounts `allows` admits. A routed
- * provider answers nothing: its gateway already tried every account before a refusal reached the turn.
+ * Where a turn on `narrow.harness` moves off `from` (moveTarget), reading the verdicts itself, among the accounts serving
+ * its loop (judgedOnLoop) that `allows` admits. A loop whose requests the gateway pins answers nothing: it already tried
+ * every account before a refusal reached the turn.
  */
 export const moveDestinationFor = async (
     services: PlaceDeps,
     provider: AgentProvider,
     model: string | undefined,
-    narrow: { readonly from: string | undefined; readonly allows?: ((account: string) => boolean) | undefined },
+    narrow: { readonly from: string | undefined; readonly harness: AgentHarness; readonly allows?: ((account: string) => boolean) | undefined },
 ): Promise<string | undefined> => {
-    if (routedProvider(provider)) {
-        return undefined;
-    }
     const allows = narrow.allows ?? (() => true);
     // allow(silent-catch): verdicts that cannot be read move nothing; the turn stays held where it was refused.
-    const rows = await judgedAccounts(services, provider, modelRef(model)).catch((): readonly JudgedAccount[] => []);
-    return (await moveTarget(services, provider, model, rows.filter((row) => row.id !== narrow.from && allows(row.id))))?.id;
+    const rows = await judgedOnLoop(services, provider, narrow.harness, model).catch((): readonly JudgedAccount[] => []);
+    return rows === undefined ? undefined : (await moveTarget(services, provider, model, rows.filter((row) => row.id !== narrow.from && allows(row.id))))?.id;
 };
 
 /* ---- a cold conversation's re-placement ------------------------------------------------------------------------- */

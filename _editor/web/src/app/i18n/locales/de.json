@@ -11488,6 +11488,9 @@
             "daemonDidntKeep": "Der Daemon dieser Sandbox hat {fields} nicht übernommen. {remedy}",
             "updateToNewerImage": "Aktualisieren Sie die Sandbox auf ein neueres Image, um es zu nutzen."
         },
+        "useSkills": {
+            "couldntSwitch": "{name} konnte nicht umgeschaltet werden"
+        },
         "diagnosis": {
             "chainLabel": "Wo die Verbindung abbricht",
             "linkDevice": "Dieses Gerät",
@@ -13194,6 +13197,11 @@
             "browser": "Browser",
             "delegate": "Unteragenten",
             "sandbox": "Sandbox-Einstellungen",
+            "extensions": "Erweiterungen",
+            "extensionsSome": "Nur diese",
+            "extensionsSearch": "Erweiterung suchen",
+            "extensionsNoneOffered": "Keine aktivierte Erweiterung gibt Agenten Werkzeuge oder Skills.",
+            "extensionAbsent": "Nicht aktiviert",
             "tools": "Werkzeuggrenze",
             "assistants": "Assistenten",
             "allAssistants": "Alle Assistenten in diesen Bereichen",
@@ -13443,6 +13451,8 @@
             "noProfile": "Kein eigenes Profil",
             "readOnly": "Nur wer Personen und Zugriff verwaltet, setzt eine Rolle auf ein anderes Profil.",
             "editProfiles": "Ändern, was ein Profil erlaubt",
+            "extensions": "Erweiterungen: {names}",
+            "noExtensions": "Keine Erweiterungen",
             "moveFailed": "Die Rolle konnte nicht auf dieses Profil gesetzt werden",
             "explainer": {
                 "title": "Ihre Grenzen liegen im Zugriff, nicht auf der Karte",

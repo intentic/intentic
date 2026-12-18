@@ -2,6 +2,7 @@ import { oneLine } from "@intentic/base/one-line";
 import { markdownTable } from "@intentic/webq/markdown";
 import type { Row } from "read-excel-file/node";
 import type { DerivedDoc, Deriver } from "./deriver.js";
+import { trimWorkbook } from "./xlsx-trim.js";
 
 /* Spreadsheets: one markdown table per sheet, capped, with the cap announced. */
 
@@ -12,6 +13,9 @@ import type { DerivedDoc, Deriver } from "./deriver.js";
 // What it reads is each cell's saved value, as a person sees the rendered sheet: a formula's last result, rich text and a
 // hyperlink's label as their text. A cell whose saved value is an error (#REF!, #DIV/0!) reads as empty, by the library's
 // own choice and with no option to keep it; `fileq check` reads those off the sheet XML itself (check/check-xlsx.ts).
+//
+// It reads the whole of every sheet before returning any, so it is handed the workbook cut down to the rows shown
+// (xlsx-trim.ts), and the rows and columns past the cut come back as counts for the notes.
 
 const MAX_ROWS_PER_SHEET = 200;
 const MAX_COLUMNS = 30;
@@ -39,15 +43,20 @@ export const xlsxDeriver: Deriver = {
     version: 2,
     derive: async (absPath): Promise<DerivedDoc> => {
         const { default: readXlsxFile } = await import("read-excel-file/node");
-        const sheets = await readXlsxFile(absPath);
+        const trimmed = await trimWorkbook(absPath, MAX_ROWS_PER_SHEET);
+        const sheets = await readXlsxFile(trimmed === undefined ? absPath : Buffer.from(trimmed.bytes));
         const notes: string[] = [];
         const sections: string[] = [];
         for (const { sheet: sheetName, data } of sheets) {
+            const tail = trimmed?.tails.get(sheetName) ?? { rows: 0, width: 0 };
             const filled = data.filter((row) => !isBlank(row));
-            const columnCap = filled.reduce((width, row) => Math.max(width, row.length), 0);
-            const kept = filled.slice(0, MAX_ROWS_PER_SHEET).map((row) => row.slice(0, MAX_COLUMNS).map(cellText));
-            if (filled.length > MAX_ROWS_PER_SHEET) {
-                notes.push(`sheet "${sheetName}": showing ${MAX_ROWS_PER_SHEET} of ${filled.length} rows`);
+            // The reader pads each row to the sheet's last filled column; the cut-off rows can reach further.
+            const columnCap = filled.reduce((width, row) => Math.max(width, row.length), tail.width);
+            const shown = Math.min(columnCap, MAX_COLUMNS);
+            const kept = filled.slice(0, MAX_ROWS_PER_SHEET).map((row) => Array.from({ length: shown }, (_, column) => cellText(row[column] ?? null)));
+            const rowCount = filled.length + tail.rows;
+            if (rowCount > kept.length) {
+                notes.push(`sheet "${sheetName}": showing ${kept.length} of ${rowCount} rows`);
             }
             if (columnCap > MAX_COLUMNS) {
                 notes.push(`sheet "${sheetName}": showing ${MAX_COLUMNS} of ${columnCap} columns`);

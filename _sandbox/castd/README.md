@@ -257,7 +257,7 @@ carry, crop clipping, MP4, STUN routing, chunking, a local viewer's clips and co
 no X ([rtc.rs](crates/cast-core/tests/rtc.rs): a str0m viewer against castd's peer port, ICE, DTLS, SCTP and the three
 channels over loopback UDP, and [rtc_track.rs](crates/cast-core/tests/rtc_track.rs) the pictures on a video track and
 the ends that do not ask for one; the pipeline on a painted in-memory screen; the router on an in-memory stream), cast-x11's
-capture against an Xvfb of its own in each of its three read paths (and its pointer messages), and [tests/integration.rs](tests/integration.rs),
+capture against an Xvfb of its own in each of its three read paths (with no pointer in the picture read in place, and its pointer messages), and [tests/integration.rs](tests/integration.rs),
 which also moves a viewer's stream onto a peer connection and back and holds a local viewer's exact copy against the
 screen: Xvfb `-shmem`, Chromium in kiosk mode on
 [tests/fixtures/page.html](tests/fixtures/page.html), and castd, driven as a viewer over the Unix socket. It stands

@@ -8,7 +8,7 @@ import type { DerivedTexts } from "./derived.js";
 import { type Grant, isHandoff } from "./grants.js";
 import { readWindow } from "./files.js";
 import type { MediaTickets } from "./media.js";
-import { resolveExisting, within } from "./paths.js";
+import { hides, hidesReal, resolveExisting, within } from "./paths.js";
 import { placeOf, type Ripgrep } from "./ripgrep.js";
 import { resolveIn, searchFolder } from "./search.js";
 import { type Ask, treeVerbsFor } from "./tree-verbs.js";
@@ -97,7 +97,8 @@ const advertisedOf = (grant: Grant, routes: readonly string[]): Advertised => {
     return { routes: routes.filter((route) => !refused.has(route)).toSorted(), surface: `folder` };
 };
 
-// The event stream a window holds open: its liveness, and what moved on disk under its folder.
+// The event stream a window holds open: its liveness, and what moved on disk under its folder, but for what is hidden
+// from a document's own window (paths.ts, Reach).
 const eventsFor = (grant: Grant, context: ProcedureContext, advertised: Advertised): Frames<SystemEvent> =>
     new Frames<SystemEvent>((sink) => {
         sink.emit({
@@ -110,12 +111,18 @@ const eventsFor = (grant: Grant, context: ProcedureContext, advertised: Advertis
         // allow(product-polling): the event stream's keepalive the editor reads as this server's liveness, as a
         // daemon's; runs only while a window holds the stream open
         const beat = setInterval(() => sink.emit({ kind: `heartbeat`, rev: 0 }), HEARTBEAT_MS);
-        const unsubscribe = context.watches.subscribe(grant.root, (paths) => sink.emit({ kind: `workspaceChanged`, paths: [...paths] }));
+        const unsubscribe = context.watches.subscribe(grant.root, (paths) => {
+            const told = paths.filter((path) => !hides(grant, path));
+            // A batch of nothing but hidden paths is not told at all: an empty one means "everything moved".
+            if (paths.length === 0 || told.length > 0) {
+                sink.emit({ kind: `workspaceChanged`, paths: told });
+            }
+        });
         // This folder's conversations, as a daemon says its roster: whole, each time one of them moves.
         const unfollow = mayHostAgents(grant) ? context.agents?.subscribe(grant.root, (event) => sink.emit(event)) : undefined;
         // A document's text landing, as a daemon says it (`derivedChanged`): the text view that read `deriving` reloads.
         const unheard = context.derived.onLanded((abs) => {
-            if (abs !== grant.root && within(grant.root, abs)) {
+            if (abs !== grant.root && within(grant.root, abs) && !hidesReal(grant, abs)) {
                 sink.emit({ kind: `derivedChanged`, paths: [toRelPath(grant.root, abs)] });
             }
         });
@@ -148,36 +155,36 @@ const answersFor = (grant: Grant, context: ProcedureContext, tickets: MediaTicke
         },
         workspace: {
             // A conversation's own copy exists only in a sandbox; asking for one here is asking for nothing.
-            tree: ({ agent }) => (agent === undefined ? walkTree(grant.root) : refuse(NO_CONVERSATIONS, 404)),
-            children: ({ path, depth, agent }) => (agent === undefined ? listChildren(grant.root, path, depth) : refuse(NO_CONVERSATIONS, 404)),
+            tree: ({ agent }) => (agent === undefined ? walkTree(grant) : refuse(NO_CONVERSATIONS, 404)),
+            children: ({ path, depth, agent }) => (agent === undefined ? listChildren(grant, path, depth) : refuse(NO_CONVERSATIONS, 404)),
             file: async ({ path, offset, limit, agent }) => {
                 if (agent !== undefined) {
                     return refuse(NO_CONVERSATIONS, 404);
                 }
-                const resolved = await resolveExisting(grant.root, path);
+                const resolved = await resolveExisting(grant, path);
                 if (resolved.kind === `refused`) {
                     return refuse(resolved.why, 400);
                 }
                 const window = resolved.kind === `found` ? await readWindow(resolved.abs, offset, limit) : undefined;
                 return window === undefined ? { present: false as const, path } : { present: true as const, path, shared: true, ...window };
             },
-            search: (query, { signal }) => searchFolder(grant.root, query, { rg: context.rg, signal }),
+            search: (query, { signal }) => searchFolder(grant, query, { rg: context.rg, signal }),
             resolve: ({ path, agent }, { signal }) =>
-                agent === undefined ? resolveIn(grant.root, path, { rg: context.rg, signal }) : refuse(NO_CONVERSATIONS, 404),
+                agent === undefined ? resolveIn(grant, path, { rg: context.rg, signal }) : refuse(NO_CONVERSATIONS, 404),
             // The pass an element streaming one of the folder's recordings carries (media.ts): minted for the file as it
             // resolves now, so a ticket never names a path outside the folder.
             mediaTicket: async ({ path, agent }) => {
                 if (agent !== undefined) {
                     return refuse(NO_CONVERSATIONS, 404);
                 }
-                const resolved = await resolveExisting(grant.root, path);
+                const resolved = await resolveExisting(grant, path);
                 if (resolved.kind === `refused`) {
                     return refuse(resolved.why, 400);
                 }
                 return resolved.kind === `found` ? tickets.mint(grant, resolved.abs) : refuse(`not found`, 404);
             },
-            derived: ({ path }) => context.derived.read(grant.root, path),
-            derive: ({ path }) => context.derived.derive(grant.root, path),
+            derived: ({ path }) => context.derived.read(grant, path),
+            derive: ({ path }) => context.derived.derive(grant, path),
             ...treeVerbsFor(grant, context.ask),
         },
         extensions: {

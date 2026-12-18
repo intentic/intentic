@@ -107,8 +107,11 @@ describe(`a turn left to the conversation's own account`, () => {
         expect(servingAccount(MINTED, minted, { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
     });
 
-    it(`never moves a routed provider's sign-in, which the translator balances itself`, () => {
-        expect(servingAccount(`kimi`, [row(`mine`, SPENT), row(`other`, ready(80))], { account: `mine`, named: false })).toEqual({ id: `mine`, byAllowance: false });
+    // The rows are a vendor CLI's own sign-ins (runServing.ts reads a routed subscription as a pool before this): Kimi CLI's
+    // and Grok Build's chats move off a spent one as the daemon's move does (placement.ts judgedOnLoop).
+    it(`moves a vendor CLI's chat off a spent sign-in onto another of its own, as the daemon does`, () => {
+        expect(servingAccount(`kimi`, [row(`mine`, SPENT), row(`other`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
+        expect(servingAccount(`grok`, [row(`mine`, SPENT), row(`other`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
     });
 });
 

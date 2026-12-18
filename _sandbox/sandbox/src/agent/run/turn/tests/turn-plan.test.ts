@@ -18,6 +18,7 @@ import { experimentArm } from "@intentic/agent-context/experiments";
 import { ruleCommandIn } from "../../harness/harness-hooks.js";
 import { RECORD_READ_ROOTS } from "../../../../execution/js-runtime.js";
 import { planTurn } from "../turn-plan.js";
+import { type ChildSupervisor, supervisorFor } from "../../../subagents/children.js";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { type LiveRun, RUNS } from "../../../../conversations/actor/conversation-holdings.js";
@@ -830,6 +831,19 @@ describe("a conversation working for someone held to some AI accounts", () => {
         expect(credentials).not.toHaveBeenCalled();
     });
 
+    test("a turn refused before it runs leaves the arming an earlier turn on the conversation left", async () => {
+        const services = fleet(["claude:team"]);
+        const withChildren: TurnContext = { ...context, children: unstubbed<ChildSupervisor>("children", {}) };
+
+        const planned = await planTurn(services, turn({ conversationId: "conv-kept", account: "team" }), withChildren);
+        expect(planned.ok).toBe(true);
+        expect(supervisorFor(services.conversations, "conv-kept")).toBe(withChildren.children);
+
+        const refused = await planTurn(services, turn({ conversationId: "conv-kept", account: "owners" }), withChildren);
+        expect(refused).toMatchObject({ ok: false, code: "account-not-allowed" });
+        expect(supervisorFor(services.conversations, "conv-kept")).toBe(withChildren.children);
+    });
+
     test("moves a conversation remembering another account onto theirs", async () => {
         const services = fleet(["claude:team"], "owners");
 
@@ -927,6 +941,25 @@ test("the Claude Code loop keeps every mode: it is the runtime that honours them
     const plan = await planTurn(harnessServices(), turn(), asking({ policy: { permissionMode: "default" } }));
 
     expect((plan as { request: AgentRequest }).request.policy.permissionMode).toBe("default");
+});
+
+// the shell door's arming: the supervisor a turn may spawn and hand work on through, read by `agents spawn`, `agents
+// delegate` and every link card's `delegate`; one turn's arming must not outlive it into a turn that may not.
+
+test("a turn whose role may not delegate takes back the arming an earlier turn on the conversation left", async () => {
+    const lean: Role = { id: "lean", capabilities: [] };
+    const services = harnessServices({
+        roles: unstubbed<Services["roles"]>("roles", { list: async () => [lean] }),
+        toolCeiling: async (_conversation, _people, _services, role) => (role?.id === "lean" ? { delegate: false } : undefined),
+        agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
+    });
+    const withChildren: TurnContext = { ...context, children: unstubbed<ChildSupervisor>("children", {}) };
+
+    await planTurn(services, turn({ conversationId: "c-arm" }), withChildren);
+    expect(supervisorFor(services.conversations, "c-arm")).toBe(withChildren.children);
+
+    await planTurn(services, turn({ conversationId: "c-arm", actsAs: "lean" }), withChildren);
+    expect(supervisorFor(services.conversations, "c-arm")).toBeUndefined();
 });
 
 // the JS execution backend: planned with the request, only where the runtime hosts it

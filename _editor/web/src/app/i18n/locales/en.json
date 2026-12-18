@@ -11488,6 +11488,9 @@
             "daemonDidntKeep": "This sandbox's daemon didn't keep {fields}. {remedy}",
             "updateToNewerImage": "Update the sandbox to a newer image to use it."
         },
+        "useSkills": {
+            "couldntSwitch": "Couldn't switch {name}"
+        },
         "diagnosis": {
             "chainLabel": "Where the connection breaks",
             "linkDevice": "This device",
@@ -13194,6 +13197,11 @@
             "browser": "Browser",
             "delegate": "Subagents",
             "sandbox": "Sandbox settings",
+            "extensions": "Extensions",
+            "extensionsSome": "Only these",
+            "extensionsSearch": "Find an extension",
+            "extensionsNoneOffered": "No enabled extension gives agents tools or skills.",
+            "extensionAbsent": "Not enabled",
             "tools": "Tool ceiling",
             "assistants": "Assistants",
             "allAssistants": "Every assistant in these areas",
@@ -13443,6 +13451,8 @@
             "noProfile": "No profile of its own",
             "readOnly": "Only someone who runs people and access moves a role onto another profile.",
             "editProfiles": "Change what a profile allows",
+            "extensions": "Extensions: {names}",
+            "noExtensions": "No extensions",
             "moveFailed": "Couldn’t move the role to that profile",
             "explainer": {
                 "title": "Its limits live in access, not on the card",
