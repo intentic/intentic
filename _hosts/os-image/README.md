@@ -407,7 +407,8 @@ switch. A lost private key leaves machines unable to update from `ghcr.io/intent
 ## Verified boot and attestation
 
 The [separate pilot](verified/README.md) seals a trusted server image for a restricted boot and checks TPM
-evidence on a second boot. It does not replace the installer or change a machine's existing boot entries.
+evidence on a second boot. Its [integrity API and SDK](verified/integrity-api.md) let a backend verify
+a short-lived session proof. The pilot leaves the installer and existing boot entries unchanged.
 
 ## NVIDIA and the machine owner key
 

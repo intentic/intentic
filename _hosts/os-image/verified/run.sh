@@ -15,12 +15,19 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
+# The standalone SDK archive includes the compiled files. A source checkout always builds its own.
+sdk="$here/sdk"
+if [[ -f "$here/build-sdk.sh" ]]; then
+    sdk="$work/sdk"
+    bash "$here/build-sdk.sh" "$sdk"
+fi
+test -s "$sdk/integrity.test.mjs"
 tools=$(docker build --quiet -f "$here/Containerfile.verified" "$here")
 container=$(docker create --network none "$source_id" /bin/true)
 docker export "$container" > "$work/source.tar"
 docker run --rm --network none -i -v "$work:/out" --entrypoint bash "$source_id" -s < "$here/initrd.sh"
 # Keep the host-side directory removable even on rootful Docker. Only scratch files cross between containers.
-docker run --rm --network none --device /dev/kvm -v "$work:/out" "$tools" bash -euc '
+docker run --rm --network none --device /dev/kvm -v "$sdk:/pilot/sdk:ro" -v "$work:/out" "$tools" bash -euc '
     mkdir root
     trap "rm -rf root disk" EXIT
     tar -xf source.tar -C root

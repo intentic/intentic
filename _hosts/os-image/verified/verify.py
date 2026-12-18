@@ -122,19 +122,20 @@ def build_measurement(path):
 
 def validate(line, nonce, pin, *, expected=None):
     require((pin is None) != (expected is None), "provide either a trusted build or a saved enrollment")
-    require(len(line) <= LIMIT and len(nonce) == 32, "invalid input size")
+    require(len(line) <= LIMIT and (len(nonce) == 32 or (len(nonce) == 33 and nonce[0] == 1)), "invalid input size")
     fields = line.strip().split()
     require(len(fields) == 7 and fields[0] == b"EVIDENCE", "invalid response")
     public, values, quote, signature, boot, ima = [base64.b64decode(v, validate=True) for v in fields[1:]]
     require(len(public) < 1024 and len(signature) <= 128 and len(values) == 32 * len(PCRS), "malformed quote")
     if pin is not None:
         require(public.hex() == pin["key"], "unknown attestation key")
-    # TPMS_ATTEST, SHA-256 qualified signer, 32-byte extraData, clockInfo, firmwareVersion,
+    # TPMS_ATTEST, SHA-256 qualified signer, length-prefixed extraData, clockInfo, firmwareVersion,
     # one exact SHA-256 PCR selection, and the digest of the selected PCR values.
     require(quote[:10] == bytes.fromhex("ff54434780180022000b"), "wrong TPM quote type")
-    require(quote[42:76] == b"\x00\x20" + nonce, "stale or unrelated response")
+    end = 44 + len(nonce)
+    require(quote[42:end] == len(nonce).to_bytes(2, "big") + nonce, "stale or unrelated response")
     mask = sum(1 << p for p in PCRS).to_bytes(3, "little")
-    require(quote[101:] == bytes.fromhex("00000001000b03") + mask + b"\x00\x20" + digest(values),
+    require(quote[end + 25:] == bytes.fromhex("00000001000b03") + mask + b"\x00\x20" + digest(values),
             "wrong PCR selection or values")
     with tempfile.TemporaryDirectory() as folder:
         for name, value in (("public", public), ("message", quote), ("signature", signature), ("values", values)):
@@ -161,10 +162,10 @@ def validate(line, nonce, pin, *, expected=None):
     return observed
 
 
-def response(fd, deadline, serial=False):
+def response(fd, deadline, serial=False, *, prefix=b"EVIDENCE ", limit=LIMIT):
     # A partial line must never keep the challenge alive. Bound console noise as well.
     pending = bytearray()
-    remaining = LIMIT
+    remaining = limit
     while remaining:
         timeout = deadline - time.monotonic()
         require(timeout > 0 and select.select([fd], [], [], timeout)[0], "expired challenge")
@@ -174,7 +175,7 @@ def response(fd, deadline, serial=False):
         pending.extend(block)
         while b"\n" in pending:
             line, _, pending = pending.partition(b"\n")
-            if not serial or line.startswith(b"EVIDENCE "):
+            if not serial or line.startswith(prefix):
                 require(time.monotonic() < deadline, "expired challenge")
                 return bytes(line)
     raise ValueError("oversized response")
@@ -185,6 +186,10 @@ def challenge(nonce, serial):
     if serial is None:
         print(nonce.hex(), flush=True)
         return response(sys.stdin.fileno(), deadline)
+    return exchange(serial, nonce.hex(), b"EVIDENCE ", deadline)
+
+
+def exchange(serial, command, prefix, deadline):
     # A quote with its logs exceeds the canonical tty line limit. Use a raw 115200 8N1 link.
     fd = os.open(serial, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     try:
@@ -195,9 +200,9 @@ def challenge(nonce, serial):
             settings[2] &= ~(termios.CSTOPB | termios.CRTSCTS)
             settings[4] = settings[5] = termios.B115200
             termios.tcsetattr(fd, termios.TCSAFLUSH, settings)
-            packet = nonce.hex().encode() + b"\n"
+            packet = command.encode("ascii") + b"\n"
             require(os.write(fd, packet) == len(packet), "incomplete challenge")
-            return response(fd, deadline, serial=True)
+            return response(fd, deadline, serial=True, prefix=prefix)
         finally:
             termios.tcsetattr(fd, termios.TCSANOW, previous)
     finally:

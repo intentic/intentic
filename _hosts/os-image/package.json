@@ -2,6 +2,10 @@
     "name": "@intentic/os-image",
     "version": "0.0.0",
     "private": true,
+    "scripts": {
+        "typecheck": "bun check",
+        "test:integrity": "bun --conditions=@intentic/src verified/integrity.test.mts"
+    },
     "files": [
         "Containerfile",
         "Containerfile.desktop",
@@ -31,5 +35,12 @@
         "sign-download-test.sh",
         "verify-download.sh",
         "publish-download.sh"
-    ]
+    ],
+    "devDependencies": {
+        "@intentic/sandbox-contract": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/node": "catalog:",
+        "typescript": "catalog:",
+        "zod": "catalog:"
+    }
 }

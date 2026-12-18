@@ -3,6 +3,7 @@ FROM quay.io/fedora/fedora:44
 RUN dnf -y --setopt=install_weak_deps=False --disablerepo=fedora-cisco-openh264 install \
     edk2-ovmf qemu-system-x86-core qemu-img swtpm swtpm-tools tpm2-tools python3-virt-firmware \
     erofs-utils veritysetup gdisk dosfstools mtools tar systemd-ukify systemd-udev systemd-boot-unsigned \
-    openssl sbsigntools binutils python3-cryptography && dnf clean all
-COPY . /pilot
+    openssl sbsigntools binutils python3-cryptography nodejs && dnf clean all
+COPY boot-test.sh seal.sh intentic-attest intentic-attest.service intentic-verified.target \
+    verify.py test.py integrity.py /pilot/
 WORKDIR /out

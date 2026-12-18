@@ -10,7 +10,8 @@ It does not run this service.
 
 Use an x86-64 Linux host with Docker, access to `/dev/kvm`, space for a server image and temporary copies,
 and 4 GiB of RAM available to each VM. The VMs run one at a time. The Docker daemon must see the same
-temporary directory as the shell. Run from the repository root.
+temporary directory as the shell. Install the workspace dependencies with pnpm so the test can
+bundle the SDK from the shared cryptography package. Run from the repository root.
 
 ```bash
 OS_ENGINE=docker bash _hosts/os-image/build.sh --edition server --tag localhost/intentic-pilot:dev
@@ -81,7 +82,14 @@ Use pipes for long lines. A terminal in canonical mode can truncate the logs. Ac
 against edits. Investigate changes to the firmware, disk, image or modules before enrolling a new baseline.
 
 Evidence contains a stable public key and raw boot and module logs, which can identify a device or
-disclose paths. Keep them on the verifier. There is no network endpoint or game SDK.
+disclose paths. Keep them on the verifier.
+
+## Application integrity checks
+
+The [local integrity API and TypeScript SDK](integrity-api.md) let a backend check one action
+without receiving the TPM key or event logs. The verifier signs a 60-second verdict after checking
+the enrolled boot. The guest uses a fresh TPM key to answer a second challenge bound to the
+application's TLS connection. Only the separate verifier computer hosts the local API.
 
 ## Test coverage and limits
 
@@ -89,13 +97,16 @@ disclose paths. Keep them on the verifier. There is no network endpoint or game 
 Each configuration must pass a repeat boot. Tests reject a missing or wrong build measurement during
 enrollment, a reused response, a different key or baseline,
 and changes to the PCR values, quote, signature or either log. Separate boots must reject an altered UKI,
-a corrupted root block and storage without IOMMU translation.
+a corrupted root block and storage without IOMMU translation. The SDK test exercises admission and
+renewal over TLS, including rejection of a different connection, a swapped session key, a forged proof
+and withdrawal of the enrollment while a request is pending.
 
 No physical PC has qualified yet. Start with a dedicated x86-64 test machine with UEFI Secure Boot,
 TPM 2.0, a serial console and translated PCI storage. Record its model, firmware version and boot policy.
 Repeat the tests across cold boots, check recovery after firmware and OS updates and measure boot time,
 storage latency and application frame times against the normal installation. The VM test reports verifier
-time for one response. It excludes quote generation and transfer. There is no per-frame hook or continuous
+time for one response, excluding generation and transfer. It also times the full SDK exchange after
+boot and TLS setup, including the software TPM and virtual serial link. There is no per-frame hook or continuous
 memory scan. Encryption, block verification and microVMs can still cost CPU time, memory and I/O.
 
 [GrapheneOS requires rollback protection for firmware and the OS](https://grapheneos.org/faq)

@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from verify import LIMIT, require, response, validate
 HERE = Path(__file__).resolve().parent
 
 
-def boot(folder, cert, disk, nonce, rejection=(), extra=()):
+def boot(folder, cert, disk, nonce, rejection=(), extra=(), *, on_ready=None):
     vm = subprocess.Popen([HERE / "boot-test.sh", cert, disk, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, cwd=folder, start_new_session=True)
     log = b""
@@ -37,6 +38,8 @@ def boot(folder, cert, disk, nonce, rejection=(), extra=()):
             if any(marker in log.lower() for marker in rejection):
                 return
             if not sent and b"Intentic verified boot ready" in log:
+                if on_ready:
+                    return on_ready(vm)
                 vm.stdin.write(nonce.hex().encode() + b"\n")
                 vm.stdin.flush()
                 sent = True
@@ -116,6 +119,69 @@ def request(folder, cert, disk, action, measurements=None):
                 os.close(slave)
 
 
+def sessions(vm, folder, measurements):
+    key, public, endpoint = folder / "test.key", folder / "test.pub", folder / "api.sock"
+    with public.open("xb") as output:
+        subprocess.run([sys.executable, HERE / "integrity.py", "keygen", key], stdout=output, check=True)
+    require(public.stat().st_size == 2624 and key.stat().st_mode & 0o777 == 0o600, "invalid issuer credentials")
+    cert, tls_key = folder / "tls.crt", folder / "tls.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                    "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", tls_key, "-out", cert], check=True)
+    master, slave = pty.openpty()
+    try:
+        command = [sys.executable, HERE / "integrity.py", "serve", "--socket", endpoint, "--key", key, "--serial", os.ttyname(slave),
+                   "--audience", "games.example", "--pin", folder / "baseline.json", "--measurements", measurements]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as verifier:
+            try:
+                require(response(verifier.stdout.fileno(), time.monotonic() + 10) == b"Integrity verifier ready", "API startup")
+                require(endpoint.stat().st_mode & 0o777 == 0o660, "socket permissions")
+                for invalid in (b'{"v":1,"v":1}', b"x" * 1024, b'{"prove":"no session"}'):
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.connect(str(endpoint))
+                        client.sendall(invalid + b"\n")
+                        error = response(client.fileno(), time.monotonic() + 5)
+                        require(json.loads(error) == {"error": "invalid_request"}, "unexpected API error")
+                with subprocess.Popen(["node", HERE / "sdk/integrity.test.mjs", endpoint, public, cert, tls_key]) as app:
+                    try:
+                        relay(master, vm, folder / "baseline.json")
+                        require(app.wait(timeout=10) == 0, "SDK failed")
+                    finally:
+                        if app.poll() is None:
+                            app.kill()
+            finally:
+                verifier.terminate()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def relay(master, vm, pin):
+    # The verifier sees a serial cable. Relay both rounds and tamper only with the last four sessions.
+    saved = None
+    for attempt in ("first", "renew", "channel", "replay", "key", "proof", "revoke"):
+        for command, prefix in ((b"SESSION ", b"ATTESTED "), (b"PROVE ", b"PROOF ")):
+            deadline = time.monotonic() + 15
+            prompt = response(master, deadline)
+            require(prompt.startswith(command), f"unexpected command during {attempt}")
+            vm.stdin.write(prompt + b"\n")
+            vm.stdin.flush()
+            line = response(vm.stdout.fileno(), deadline, serial=True, prefix=prefix).strip()
+            if attempt == "first" and command == b"SESSION ":
+                saved = line
+            if attempt == "replay":
+                line = saved
+            if attempt == "key":
+                line = line.replace(line.split()[1], saved.split()[1], 1)
+            if attempt == "proof" and command == b"PROVE ":
+                line = b"PROOF " + base64.b64encode(b"forged")
+            if attempt == "revoke" and command == b"PROVE ":
+                pin.write_text("{}")
+            os.write(master, prompt + b"\r\n" + line + b"\n")
+            if attempt in ("replay", "key"):
+                break
+
+
 def exercise(folder, cert, disk, measurements):
     start = time.monotonic()
     first, original = request(folder, cert, disk, "enroll-local", measurements)
@@ -145,6 +211,7 @@ def exercise(folder, cert, disk, measurements):
         tokens[i] = base64.b64encode(raw)
         reject(b" ".join(tokens), second, baseline, reason)
     print("PASS second boot, replay, key, policy, PCR, signature and log checks", flush=True)
+    boot(folder, cert, disk, None, on_ready=lambda vm: sessions(vm, folder, measurements))
     tamper(folder, cert, disk)
     boot(folder, cert, disk, None, (b"policy check failed: no storage iommu",), ("--without-iommu",))
     print("PASS refused a boot with no storage IOMMU", flush=True)

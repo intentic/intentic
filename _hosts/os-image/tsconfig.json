@@ -1,0 +1,11 @@
+{
+    "extends": "@intentic/tsconfig/tsconfig.base.json",
+    "compilerOptions": {
+        "allowImportingTsExtensions": true,
+        "composite": false,
+        "noEmit": true,
+        "types": ["node"],
+        "tsBuildInfoFile": "./.cache/tsbuildinfo"
+    },
+    "include": ["verified/*.mts"]
+}
