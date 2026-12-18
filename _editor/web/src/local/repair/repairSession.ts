@@ -226,6 +226,11 @@ const tools = (session: LocalRepairSession): LocalRepairTool[] =>
 export const repairWorking = (session: LocalRepairSession): boolean =>
     session.state === `thinking` || tools(session).some((tool) => tool.state === `running`);
 
+/** The summary's rows: a tool still running is the headline's (its name and the one spinner on the page), and gets its
+ *  card once it has something to show. The raw log keeps every row as it came. */
+export const summaryMessages = (session: LocalRepairSession): LocalRepairMessage[] =>
+    session.messages.filter((message) => message.tool?.state !== `running`);
+
 /** Changes waiting for the reader's Allow. */
 const pendingApprovals = (session: LocalRepairSession): number =>
     tools(session).filter((tool) => tool.state === `needsApproval` && tool.approvalId !== undefined).length;

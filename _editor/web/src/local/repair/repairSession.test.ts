@@ -1,5 +1,5 @@
 import type { LocalRepairMessage, LocalRepairSession, LocalRepairTool } from "../../app/environments/localHost";
-import { doctorReports, engineReport, rawLog, readTool, repairBadgeOf, repairHoldsRail, repairVerdict, toolLook } from "./repairSession";
+import { doctorReports, engineReport, rawLog, readTool, repairBadgeOf, repairHoldsRail, repairVerdict, summaryMessages, toolLook } from "./repairSession";
 
 // Repair's page reads what `ic` printed into rows, and sums the session into one headline and the rail tile's corner.
 // Every shape here is one `ic` prints (sandbox/fix/report.rs `result_line`, engine/commands.rs `status_json`).
@@ -101,6 +101,13 @@ describe(`repairVerdict`, () => {
         expect(repairVerdict(session(`idle`, [])).tone).toBe(`neutral`);
         expect(repairVerdict(session(`idle`, [toolMessage(`d`, tool(`doctor`, `done`, BROKEN))])).tone).toBe(`danger`);
         expect(repairVerdict(session(`idle`, [toolMessage(`d`, tool(`doctor`, `done`, HEALTHY))])).tone).toBe(`success`);
+    });
+
+    it(`names the running tool itself, so its card does not repeat it under a second spinner`, () => {
+        const running = session(`thinking`, [toolMessage(`d`, tool(`doctor`, `done`, HEALTHY)), toolMessage(`r`, tool(`engine_status`, `running`))]);
+        expect(repairVerdict(running)).toMatchObject({ title: `engine_status summary`, busy: true });
+        expect(summaryMessages(running).map((message) => message.id)).toEqual([`d`]);
+        expect(rawLog(running)).toContain(`[engine_status · running]`);
     });
 
     it(`counts a check that could not finish as a problem`, () => {

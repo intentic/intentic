@@ -8,7 +8,7 @@ import { useRoute } from "vue-router";
 import type { LocalRepairContext, LocalRepairHost, LocalRepairSession } from "../../app/environments/localHost";
 import { localHost } from "../../app/environments/localHost";
 import RepairToolCard from "./RepairToolCard.vue";
-import { rawLog, repairVerdict, repairWorking } from "./repairSession";
+import { rawLog, repairVerdict, repairWorking, summaryMessages } from "./repairSession";
 
 // REPAIR'S PAGE: an agent on this computer, outside every sandbox, for when one is down. One headline over the whole
 // session (what it found, or what it waits for), then what it did as cards that read `ic`'s output into rows, and the
@@ -38,6 +38,7 @@ const waiting = computed(() => session.value.state === `waiting`);
 const busy = computed(() => working.value || waiting.value);
 const verdict = computed(() => repairVerdict(session.value));
 const empty = computed(() => session.value.messages.length === 0);
+const shown = computed(() => summaryMessages(session.value));
 const log = computed(() => rawLog(session.value));
 // The first change waiting on the reader, which the headline's press brings into view.
 const firstAsk = computed(
@@ -206,7 +207,7 @@ const modes = computed(() => [
                     <span v-if="context.reason" class="text-content">{{ context.reason }}</span>
                 </p>
 
-                <!-- THE HEADLINE: one sentence over everything below, and the first press when there is nothing yet. -->
+                <!-- THE HEADLINE: one sentence over everything below, the one spinner while Repair works, and the first press when there is nothing yet. -->
                 <section
                     class="flex items-center gap-4 rounded-xl border bg-card p-4 md:p-5"
                     :class="toneRim(verdict.tone, `soft`)"
@@ -229,8 +230,8 @@ const modes = computed(() => [
                 <Notice v-else-if="allowanceNote" tone="info" class="text-xs">{{ allowanceNote }}</Notice>
 
                 <!-- WHAT HAPPENED, read: the reader's words on the right, Repair's on the left, its tools as cards. -->
-                <ol v-if="mode === `summary` && !empty" class="flex flex-col gap-3">
-                    <li v-for="message in session.messages" :id="`repair-${message.id}`" :key="message.id" class="flex scroll-mt-4 flex-col">
+                <ol v-if="mode === `summary` && shown.length > 0" class="flex flex-col gap-3">
+                    <li v-for="message in shown" :id="`repair-${message.id}`" :key="message.id" class="flex scroll-mt-4 flex-col">
                         <RepairToolCard v-if="message.tool" :tool="message.tool" :answer="(allow) => answer(message.tool?.approvalId, allow)" />
                         <p
                             v-else-if="message.role === `user`"
@@ -245,12 +246,6 @@ const modes = computed(() => [
                             </span>
                             <Markdown :source="message.text" class="min-w-0 flex-1 text-sm leading-relaxed text-content" />
                         </div>
-                    </li>
-                    <li v-if="session.state === `thinking`" class="flex items-center gap-3 text-xs text-muted">
-                        <span class="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-card">
-                            <span class="repair-dots flex gap-0.5" aria-hidden="true"><span /><span /><span /></span>
-                        </span>
-                        {{ t(`local.repair.thinking`) }}
                     </li>
                 </ol>
 
@@ -299,7 +294,7 @@ const modes = computed(() => [
                         @keydown.meta.enter="onEnter"
                     />
                     <div class="flex items-center gap-2 px-3 pb-2">
-                        <Icon v-if="busy" :name="waiting ? `shield` : `spinner`" :spin="!waiting" class="text-2xs text-subtle" aria-hidden="true" />
+                        <Icon v-if="waiting" name="shield" class="text-2xs text-subtle" aria-hidden="true" />
                         <span class="min-w-0 flex-1 truncate text-2xs text-subtle" aria-live="polite">{{ composerHint }}</span>
                         <Button size="small" tier="accent" :label="t(`local.repair.send`)" :disabled="!canSend" @click.stop="send">
                             <template #icon><Icon name="send" aria-hidden="true" /></template>
@@ -310,34 +305,3 @@ const modes = computed(() => [
         </footer>
     </div>
 </template>
-
-<style scoped>
-/* Three dots taking turns: Repair is writing. A keyframe, not a utility: Tailwind has no staggered pulse. */
-.repair-dots > span {
-    width: 3px;
-    height: 3px;
-    border-radius: 9999px;
-    background: currentColor;
-    animation: repair-dot 1.2s ease-in-out infinite;
-}
-.repair-dots > span:nth-child(2) {
-    animation-delay: 0.15s;
-}
-.repair-dots > span:nth-child(3) {
-    animation-delay: 0.3s;
-}
-@keyframes repair-dot {
-    0%,
-    80%,
-    100% {
-        opacity: 0.25;
-    }
-    40% {
-        opacity: 1;
-    }
-}
-:root[data-motion="reduced"] .repair-dots > span {
-    animation: none;
-    opacity: 0.6;
-}
-</style>
