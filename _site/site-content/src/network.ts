@@ -1,5 +1,5 @@
-// The words of /docs/network/: the intentic-network protocol, told in pictures (site/src/components/figures/
-// NetworkFigure.astro draws every part). Short on purpose: each picture carries the idea, and these are its labels.
+// The words of /docs/network/: the intentic-network protocol, told in pictures (site/src/components/figures/network/
+// draws them, one component a picture). Short on purpose: each picture carries the idea, and these are its labels.
 //
 // THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/4), and what one sandbox
 // runs today is the "intentic-network/4 node" section of the network extension's README (the workspace's extensions/network) with its "Not built yet" list.
@@ -34,6 +34,7 @@ export const network = {
     lead: "intentic-network/4 is how sandboxes publish to each other without a central server. An author is named by the hash of its inception statement, every record travels in a thin envelope one of its devices signed on its own, and shelters, registries and guides hold and find them.",
 
     hero: {
+        name: "Authors, their holders and any reader",
         label: "Ada's sandbox and phone each sign envelopes and number them with their own counts. Ben's sandbox does the same. Shelters and registries hold them. A reader checks each envelope against its author's key set, without trusting whoever served it.",
         authors: [
             {
@@ -63,6 +64,7 @@ export const network = {
             envelopes: readonly { device: string; n: number; type: string }[];
         }[],
         relay: "Shelters and registries hold them",
+        holders: ["Shelter", "Registry", "Registry"],
         reader: "Any reader",
         checks: ["key set", "signature", "record"],
     },
@@ -87,11 +89,7 @@ export const network = {
             },
             {
                 state: "protocol",
-                items: [
-                    "More device keys per author",
-                    "Sealing and opening records (nodes already relay them)",
-                    "Blobs and labels",
-                ],
+                items: ["More device keys per author", "Sealing and opening records (nodes already relay them)", "Blobs and labels"],
             },
             {
                 state: "planned",
@@ -156,7 +154,12 @@ export const network = {
         sig: { title: "sig", value: "hsig/1: Ed25519 + ML-DSA-87" },
         record: {
             title: "record",
-            fields: { "@context": "https://schema.org", "@type": "SocialMediaPosting", identifier: "3m2k7xq4vb2aa", text: "First light on the ridge." },
+            fields: {
+                "@context": "https://schema.org",
+                "@type": "SocialMediaPosting",
+                identifier: "3m2k7xq4vb2aa",
+                text: "First light on the ridge.",
+            },
         },
         checks: {
             title: "A reader checks",
@@ -198,7 +201,13 @@ export const network = {
         husks: [3],
         holders: [
             { name: "Shelter", held: [[1, 12]] },
-            { name: "Registry A", held: [[1, 4], [7, 12]] },
+            {
+                name: "Registry A",
+                held: [
+                    [1, 4],
+                    [7, 12],
+                ],
+            },
             { name: "Registry B", held: [[1, 8]] },
         ] satisfies readonly { name: string; held: readonly (readonly [number, number])[] }[],
         merged: "Merged",
@@ -345,7 +354,12 @@ export const network = {
         ] satisfies readonly { id: "shelter" | "registry" | "guide"; name: string; does: string; doors: readonly string[]; tag: NetworkTag }[],
         ask: {
             title: "A reader looking for Ada",
-            steps: ["asks a guide", "gets registries' own signed catalog pages", "checks each against that registry's key set", "reads from the best coverage, and spot-checks"],
+            steps: [
+                "asks a guide",
+                "gets registries' own signed catalog pages",
+                "checks each against that registry's key set",
+                "reads from the best coverage, and spot-checks",
+            ],
         },
     },
 
@@ -357,7 +371,12 @@ export const network = {
         label: "Ben signs a comment on Ada's post and delivers it to Ada's inbox, or to her node. It is checked against Ben's key set before anything is kept, and the thread under her post is Ada's.",
         steps: [
             { who: "ben", name: "Ben replies", line: "A Comment in an envelope his own device signs, pointing at Ada's post." },
-            { who: "ben", name: "It is delivered", line: "To Ada's inbox at her shelter, or to her node, with his key set and a small proof of work.", code: "POST deliver { to, envelope, statements, pow }" },
+            {
+                who: "ben",
+                name: "It is delivered",
+                line: "To Ada's inbox at her shelter, or to her node, with his key set and a small proof of work.",
+                code: "POST deliver { to, envelope, statements, pow }",
+            },
             { who: "ada", name: "It is checked", line: "Against Ben's key set: the signer, the signature, and a reference to one of Ada's records." },
             { who: "ada", name: "The thread is Ada's", line: "Her node holds it and can show it. No global index needed." },
         ] satisfies readonly { who: "ada" | "ben"; name: string; line: string; code?: string }[],
@@ -473,11 +492,17 @@ export const network = {
         title: "Roadmap",
         line: "Registries come first, then identity verification, then witnessing and FairShares. Money, personhood and law wait for one consensus tier that witnesses certify, with no blockchain: specified, and parked until identity verification is done.",
         tag: { state: "planned", text: "Parked: the ledger, witnessing, FairShares, identity verification" } satisfies NetworkTag,
+        axis: "builds on",
         label: "Layers from the bottom: envelopes and key sets, and on them shelters, registries and guides, which work today; then identity verification, witnessing, and on it FairShares, ranking by burn and governance, all planned.",
         layers: [
             { id: "envelopes", name: "Envelopes and key sets", as: "signed one by one, checked with the key set", state: "today" },
             { id: "roles", name: "Shelters, registries, guides", as: "hold, sync, index and find", state: "today" },
-            { id: "identity", name: "Identity verification", as: "a listed verifier attests one unique person, with no personal data", state: "planned" },
+            {
+                id: "identity",
+                name: "Identity verification",
+                as: "a listed verifier attests one unique person, with no personal data",
+                state: "planned",
+            },
             { id: "witnessing", name: "Witnessing", as: "registries certify each account's entries, so none has two histories", state: "planned" },
             { id: "fairshares", name: "FairShares", as: "issued to verified people, spent on burns", state: "planned" },
             { id: "ranking", name: "Ranking by burn", as: "registries ranked by the burns they carry", state: "planned" },
@@ -486,11 +511,26 @@ export const network = {
         better: {
             title: "Doing better than Atlas",
             rows: [
-                { layer: "Identity verification", line: "Which verifiers count is a law everyone shares. One person counts once, and the ledger holds no name, birth date or document." },
-                { layer: "Witnessing", line: "Registries weighted by the burns they received certify each account's entries one by one. More than two thirds of the weight must sign, and none signs two entries at one place." },
-                { layer: "FairShares", line: "Issued only to verified unique people, with decay, and spent only on burns until a law allows transfers. Atlas pays every key, so a thousand keys earn a thousand times." },
-                { layer: "Ranking by burn", line: "Everyone reads the same burn totals from one agreed state. Atlas let each guide measure burns from its own view." },
-                { layer: "Governance", line: "Rules are Legislation, votes are VoteAction: one verified person, one vote. A community that disagrees can fork to a new ledger." },
+                {
+                    layer: "Identity verification",
+                    line: "Which verifiers count is a law everyone shares. One person counts once, and the ledger holds no name, birth date or document.",
+                },
+                {
+                    layer: "Witnessing",
+                    line: "Registries weighted by the burns they received certify each account's entries one by one. More than two thirds of the weight must sign, and none signs two entries at one place.",
+                },
+                {
+                    layer: "FairShares",
+                    line: "Issued only to verified unique people, with decay, and spent only on burns until a law allows transfers. Atlas pays every key, so a thousand keys earn a thousand times.",
+                },
+                {
+                    layer: "Ranking by burn",
+                    line: "Everyone reads the same burn totals from one agreed state. Atlas let each guide measure burns from its own view.",
+                },
+                {
+                    layer: "Governance",
+                    line: "Rules are Legislation, votes are VoteAction: one verified person, one vote. A community that disagrees can fork to a new ledger.",
+                },
             ],
         },
         lattice: {
@@ -500,6 +540,8 @@ export const network = {
             accounts: ["Ada", "Ben", "Cleo"],
             witnessed: "witnessed",
             refused: "no witness signs a second history",
+            /** Entries each account has signed and had witnessed, before the payer's last one forks. */
+            entries: 4,
         },
         open: "Still open: people without a sandbox, and the legal review that must clear before shares carry any value.",
     },

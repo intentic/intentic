@@ -1,0 +1,36 @@
+---
+/* An author on /docs/network/: the kit's face for a person (Avatar.astro, the app's <Avatar>) beside the name, the same
+   face in every picture so Ada, Ben and Cleo are recognised from one to the next. The slot follows the name (an id). */
+import Avatar from "../../Avatar.astro";
+
+/* Each author's identity hue, as the app gives each address its own. */
+const HUES = { Ada: 214, Ben: 152, Cleo: 28 } as const;
+
+interface Props {
+    name: keyof typeof HUES;
+    size?: number;
+    class?: string;
+}
+
+const { name, size = 20, class: className } = Astro.props;
+---
+
+<span class:list={["author", className]}>
+    <span class="mark"><Avatar name={name} hue={HUES[name]} size={size} /></span>
+    <span class="author-name">{name}</span>
+    <slot />
+</span>
+
+<style>
+    .author {
+        display: flex;
+        min-width: 0;
+        max-width: 100%;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        column-gap: 0.45rem;
+    }
+    .author-name {
+        font-weight: var(--font-weight-medium);
+    }
+</style>

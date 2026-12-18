@@ -1,0 +1,130 @@
+---
+/* THREE WAYS TO CARRY A SEALED RECORD (docs/network): one route per lane from Ada to Ben, drawn on the same two ends so
+   the stops between them compare at a glance: the public lane passes a shelter and registries, the inbox one shelter,
+   the direct lane nothing. Each lane names its state, how it travels and what it suits. */
+import { network } from "@intentic/site-content/network";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureWire from "../FigureWire.astro";
+import NetworkTag from "./NetworkTag.astro";
+import Author from "./Author.astro";
+
+const planes = network.planes;
+const [shelter, registry] = network.hero.holders;
+/** The holders a sealed record passes on each lane, in order. */
+const STOPS = {
+    public: [
+        { glyph: "home", name: shelter },
+        { glyph: "database", name: registry },
+    ],
+    inbox: [{ glyph: "home", name: shelter }],
+    direct: [],
+} as const;
+---
+
+<DocsFigure name={planes.title} text={planes.label}>
+    <ol class="bare np">
+        {
+            planes.lanes.map((lane) => (
+                <li class="np-lane">
+                    <div class="np-name">
+                        <span class="np-title">{lane.name}</span>
+                        <NetworkTag tags={[lane.tag]} />
+                    </div>
+                    <div class="np-route">
+                        <Author name={planes.from} size={18} />
+                        {STOPS[lane.id].map((stop) => (
+                            <>
+                                <FigureWire axis="x" />
+                                <FigureBox glyph={stop.glyph}>{stop.name}</FigureBox>
+                            </>
+                        ))}
+                        <FigureWire axis="x" />
+                        <Author name={planes.to} size={18} />
+                    </div>
+                    <p class="np-how">{lane.how}</p>
+                    <p class="np-uses">{lane.uses.join(", ")}</p>
+                </li>
+            ))
+        }
+    </ol>
+</DocsFigure>
+
+<style>
+    .np {
+        display: grid;
+        grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.6fr) minmax(0, 1fr);
+        column-gap: 1.25rem;
+    }
+    .np-lane {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        grid-template-rows: auto auto;
+        align-items: start;
+        row-gap: 0.25rem;
+        border-top: 1px solid var(--role-node-line);
+        padding: 0.875rem 0;
+    }
+    .np-lane:first-child {
+        border-top: 0;
+        padding-top: 0;
+    }
+    .np-name {
+        grid-row: 1 / 3;
+        min-width: 0;
+    }
+    .np-title {
+        font-weight: var(--font-weight-medium);
+    }
+    .np-name :global(.nwt-row) {
+        margin: 0.25rem 0 0;
+    }
+    .np-route {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .np-route :global(.figure-wire) {
+        --wire-length: 1.25rem;
+    }
+    .np-route :global(.author),
+    .np-route :global(.figure-box) {
+        flex: none;
+        white-space: nowrap;
+    }
+    .np-how {
+        grid-column: 2;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .np-uses {
+        grid-column: 3;
+        grid-row: 1 / 3;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+
+    @container figure-flow (max-width: 46rem) {
+        .np {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .np-lane {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .np-route {
+            flex-wrap: wrap;
+            gap: 0.375rem 0.25rem;
+        }
+        .np-route :global(.figure-wire) {
+            --wire-length: 0.875rem;
+        }
+    }
+</style>

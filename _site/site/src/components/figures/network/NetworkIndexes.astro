@@ -1,0 +1,155 @@
+---
+/* INDEXES FIND AND COUNT (docs/network): three authors' envelopes feed an index, the index answers through three
+   doors, and every answer is envelopes a reader checks one by one. Read left to right (top to bottom on a phone),
+   ending in what the check makes of a real record, one left out and one made up. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+import Author from "./Author.astro";
+
+const indexes = network.indexes;
+const DOOR_GLYPHS = ["link", "sort-desc", "search"] as const;
+const VERDICT = {
+    ok: { glyph: "check", tone: "ok" },
+    missing: { glyph: "skip", tone: "" },
+    forged: { glyph: "times", tone: "no" },
+} as const;
+---
+
+<DocsFigure name={indexes.title} text={indexes.label}>
+    <div class="nx">
+        <ul class="bare nx-authors">
+            {
+                indexes.authors.map((name) => (
+                    <li>
+                        <Author name={name} />
+                    </li>
+                ))
+            }
+        </ul>
+        <FigureWire />
+        <FigureNode class="nx-index" glyph="search" title={indexes.index}>
+            <p class="nx-catalog">{indexes.catalog}</p>
+            <ul class="bare nx-doors">
+                {
+                    indexes.doors.map((door, index) => (
+                        <li class="line">
+                            <span class="mark">
+                                <DiagramGlyph name={DOOR_GLYPHS[index] ?? "link"} />
+                            </span>
+                            <span class="nx-door-words">
+                                <code class="nx-door">
+                                    {door.door}
+                                    <span class="nx-query">{door.query}</span>
+                                </code>
+                                <span>{door.gives}</span>
+                            </span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </FigureNode>
+        <FigureWire />
+        <div class="nx-answer">
+            <p class="lane">{indexes.answer.title}</p>
+            <span class="nx-bundle">
+                {indexes.answer.parts.map((part) => <FigureBox mono>{part}</FigureBox>)}
+            </span>
+            <p class="nx-note">{indexes.answer.line}</p>
+            <ul class="bare nx-verdicts">
+                {
+                    indexes.verdicts.map((verdict) => (
+                        <li class:list={["line", VERDICT[verdict.kind].tone]}>
+                            <span class="mark">
+                                <DiagramGlyph name={VERDICT[verdict.kind].glyph} />
+                            </span>
+                            <span class="nx-verdict-words">
+                                <span class="nx-verdict-name">{verdict.name}</span>
+                                <span class="nx-note">{verdict.verdict}</span>
+                            </span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+    </div>
+</DocsFigure>
+
+<style>
+    .nx {
+        display: grid;
+        grid-template-columns: minmax(0, 0.55fr) 2rem minmax(0, 1.25fr) 2rem minmax(0, 1fr);
+        align-items: center;
+    }
+    .nx-authors {
+        display: grid;
+        gap: 0.5rem;
+    }
+    .nx :global(.nx-index) {
+        --node-title-size: var(--text-note);
+    }
+    .nx-catalog,
+    .nx-note {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .nx-doors {
+        display: grid;
+        gap: 0.375rem;
+        margin-top: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nx-door-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .nx-door {
+        color: var(--color-content);
+    }
+    .nx-query {
+        color: var(--color-subtle);
+    }
+    .nx-answer {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.375rem;
+    }
+    .nx-bundle {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    .nx-verdicts {
+        display: grid;
+        gap: 0.375rem;
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nx-verdict-words {
+        display: flex;
+        flex-direction: column;
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nx {
+            --wire-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .nx-authors {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 1rem;
+        }
+    }
+</style>

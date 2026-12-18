@@ -7,6 +7,10 @@ import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import ProductFigure from "../../components/figures/ProductFigure.astro";
 import ProductShotFigure from "../../components/figures/ProductShotFigure.astro";
+import Point from "../../components/Point.astro";
+import PageHero from "../../components/content/PageHero.astro";
+import PageNext from "../../components/content/PageNext.astro";
+import Band from "../../components/kit/Band.astro";
 import { COLUMN_SIZES, HALF_COLUMN_SIZES, shotAsset } from "../../lib/shots";
 
 /* One template, six pages. */
@@ -33,50 +37,43 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
     <Nav />
     <main class="flex-1">
         <!-- Hero: the claim, then the screen it is about -->
-        <section class="page-hero">
-            <div class="below-bar relative mx-auto max-w-7xl px-6 pb-16 lg:pb-20">
-                <div class="max-w-3xl">
-                    <div class="eyebrow">{page.navLabel}</div>
-                    <h1 class="display mt-3 text-3xl leading-tight font-semibold sm:text-4xl">{page.heading}</h1>
-                    <p class="mt-4 max-w-copy text-base leading-relaxed text-muted">{page.sub}</p>
-                    <div class="mt-7 flex flex-wrap gap-3">
-                        <a class="btn btn-primary" href={APP_URL}>{HOSTED_START_LABEL}</a>
-                        <a class="btn btn-secondary" href={DEMO_PATH}>Open the live workspace</a>
-                    </div>
-                </div>
+        <PageHero eyebrow={page.navLabel} heading={page.heading} sub={page.sub} class="lg:pb-16">
+            <div class="mt-7 flex flex-wrap gap-3">
+                <a class="btn btn-primary" href={APP_URL}>{HOSTED_START_LABEL}</a>
+                <a class="btn btn-secondary" href={DEMO_PATH}>Open the live workspace</a>
+            </div>
 
-                <div class:list={["mt-12", { "mx-auto max-w-sm": portraitHero, "mx-auto max-w-5xl": heroShot === undefined }]}>
-                    {
-                        heroShot ? (
-                            <ProductShotFigure
-                                shot={heroShot}
-                                priority
-                                sizes={portraitHero ? "(min-width: 27rem) 384px, calc(100vw - 3rem)" : COLUMN_SIZES}
-                            />
-                        ) : (
-                            page.heroFigure && <ProductFigure figure={page.heroFigure} />
-                        )
-                    }
-                </div>
-
+            <div class:list={["mt-12", { "mx-auto max-w-sm": portraitHero, "mx-auto max-w-5xl": heroShot === undefined }]}>
                 {
-                    page.facts.length > 0 && (
-                        <ul class="mt-8 grid gap-x-8 gap-y-4 border-t border-line pt-6 sm:grid-cols-3">
-                            {page.facts.map((fact) => (
-                                <li>
-                                    <div class="text-lg font-semibold tracking-tight text-link">{fact.value}</div>
-                                    <div class="mt-1 text-sm leading-relaxed text-muted">{fact.label}</div>
-                                </li>
-                            ))}
-                        </ul>
+                    heroShot ? (
+                        <ProductShotFigure
+                            shot={heroShot}
+                            priority
+                            sizes={portraitHero ? "(min-width: 27rem) 384px, calc(100vw - 3rem)" : COLUMN_SIZES}
+                        />
+                    ) : (
+                        page.heroFigure && <ProductFigure figure={page.heroFigure} />
                     )
                 }
             </div>
-        </section>
 
-<!-- The blocks. -->
-        <section>
-            <div class="mx-auto max-w-7xl space-y-20 px-6 py-20 lg:space-y-28 lg:py-24">
+            {
+                page.facts.length > 0 && (
+                    <ul class="mt-8 grid gap-x-8 gap-y-4 border-t border-line pt-6 sm:grid-cols-3">
+                        {page.facts.map((fact) => (
+                            <li>
+                                <div class="text-lg font-semibold tracking-tight text-link">{fact.value}</div>
+                                <div class="mt-1 text-sm leading-relaxed text-muted">{fact.label}</div>
+                            </li>
+                        ))}
+                    </ul>
+                )
+            }
+        </PageHero>
+
+        <!-- The blocks. -->
+        <Band ground="plain" label={page.navLabel} reveal={false}>
+            <div class="space-y-20 lg:space-y-28">
                 {
                     page.blocks.map((block, i) => {
                         // Landscape ⇒ the wide treatment. Held as the shot itself so the branch below is typed.
@@ -90,10 +87,9 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
                         const bullets = block.bullets && (
                             <ul class:list={["mt-4", sideVisual ? "space-y-2" : "grid gap-2 sm:grid-cols-2"]}>
                                 {block.bullets.map((bullet) => (
-                                    <li class="flex items-start gap-2.5 text-sm leading-relaxed text-subtle">
-                                        <span class="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-primary-500" />
+                                    <Point mark="lozenge" class="text-sm leading-relaxed text-subtle">
                                         {bullet}
-                                    </li>
+                                    </Point>
                                 ))}
                             </ul>
                         );
@@ -128,11 +124,11 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
                     })
                 }
             </div>
-        </section>
+        </Band>
 
-<!-- The question underneath the surface. -->
+        <!-- The question underneath the surface. -->
         <section class="border-t band-rule">
-            <div class="mx-auto max-w-7xl px-6 py-12">
+            <div class="mx-auto max-w-(--shell-max) px-(--shell-gutter) py-12">
                 <a href={guidesHref(page.guide.slug)} class="group card block max-w-3xl p-6 transition-colors hover:border-primary-600/40">
                     <div class="eyebrow">Guide</div>
                     <div class="mt-2 text-lg font-medium tracking-tight text-content group-hover:text-link">{page.guide.question}</div>
@@ -143,20 +139,14 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
             </div>
         </section>
 
-        <!-- Next surface + CTA -->
-        <section class="border-t band-rule">
-            <div class="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-14 sm:flex-row sm:items-center sm:justify-between">
-                <a href={productHref(next.slug)} class="group">
-                    <div class="eyebrow">Next</div>
-                    <div class="mt-1 text-lg font-semibold tracking-tight text-content group-hover:text-link">{next.navLabel} →</div>
-                    <p class="mt-1 max-w-sm text-sm text-muted">{next.menuBlurb}</p>
-                </a>
-                <div class="flex flex-wrap gap-3">
-                    <a class="btn btn-primary" href={APP_URL}>{HOSTED_START_LABEL}</a>
-                    <a class="btn btn-secondary" href="/docs/quickstart/">Read the quickstart</a>
-                </div>
-            </div>
-        </section>
+        <PageNext
+            label="Next"
+            href={productHref(next.slug)}
+            title={next.navLabel}
+            blurb={next.menuBlurb}
+            primary={{ label: HOSTED_START_LABEL, href: APP_URL }}
+            secondary={{ label: "Read the quickstart", href: "/docs/quickstart/" }}
+        />
     </main>
 
     <Footer />

@@ -1,39 +1,92 @@
 ---
+/* AN INNER PAGE'S HEAD (DESIGN.md, "Band compositions"): the first screen of every page but the home page, on the
+   plate PageBackdrop draws behind it. The heading block is the kit's SectionHead at level 1 (eyebrow, display-2 h1, one
+   lede), in the shell every band shares (`--shell-max`, `--shell-gutter`), so the head's edges and type are the bands'.
+   Slots:
+     eyebrow    replaces the eyebrow line: a back link with a chip beside it.
+     (default)  what follows the head: the page's actions, a short answer, a quoted summary.
+     aside      a picture beside the head on wide screens and under it on narrow ones: a portrait in a narrow column
+                (/about/), or with `split="even"` an exhibit as wide as the head (/download/'s setup path).
+   `jumpLinks` lists the page's siblings under a hairline, before the default slot. `prose` marks a long-form page (a
+   guide, a comparison) whose question and summary are its own words: SectionHead sets them to a wider measure and does
+   not hold them to the kit's copy budgets. Every other page's heading, eyebrow and sub are held to them. */
+import SectionHead from "../kit/SectionHead.astro";
+
 interface Props {
     heading: string;
     eyebrow?: string;
+    /** The eyebrow as a link back to the page's index. */
     eyebrowHref?: string;
+    /** The lede: one sentence under the heading. */
     sub?: string;
+    prose?: boolean;
+    /** On the shell: a page's own bottom padding (`lg:pb-16`). */
     class?: string;
     jumpLinks?: { label: string; links: { href: string; label: string }[] };
+    /** How wide the aside stands beside the head: a portrait's narrow column, or an even half. */
+    split?: "portrait" | "even";
 }
 
-const { heading, eyebrow, eyebrowHref, sub, class: className, jumpLinks } = Astro.props;
+const { heading, eyebrow, eyebrowHref, sub, prose = false, class: className, jumpLinks, split = "portrait" } = Astro.props;
+const head = { level: 1 as const, eyebrow, eyebrowHref, heading, lede: sub, prose };
+const hasAside = Astro.slots.has("aside");
 ---
 
-<section class="page-hero">
-    <div class:list={["below-bar relative mx-auto max-w-7xl px-6 pb-14", className]}>
-        <slot name="eyebrow">
-            {eyebrowHref ? (
-                <a href={eyebrowHref} class="eyebrow transition-colors hover:text-link">{eyebrow}</a>
-            ) : (
-                <div class="eyebrow">{eyebrow}</div>
-            )}
-        </slot>
-        <h1 class="display mt-3 max-w-3xl text-3xl leading-tight font-semibold sm:text-4xl">{heading}</h1>
-        {sub && <p class="mt-4 max-w-copy text-base leading-relaxed text-muted">{sub}</p>}
-        {jumpLinks && (
-            <div class="mt-8 border-t border-line pt-6">
-                <div class="eyebrow">{jumpLinks.label}</div>
-                <div class="mt-3 flex flex-wrap gap-2">
-                    {jumpLinks.links.map((link) => (
-                        <a href={link.href} class="border border-line px-3 py-1.5 text-sm text-muted transition-colors hover:border-primary-600/40 hover:text-link">
-                            {link.label}
-                        </a>
-                    ))}
-                </div>
+<section class="page-hero page-hero-clip">
+    <div class:list={["below-bar relative mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-14", className]}>
+        <div class:list={[hasAside && "page-hero-split"]} data-split={hasAside ? split : undefined}>
+            <div>
+                {/* Two branches: Astro counts a forwarded slot as filled even when the caller left it empty. */}
+                {
+                    Astro.slots.has("eyebrow") ? (
+                        <SectionHead {...head}>
+                            <slot name="eyebrow" slot="eyebrow" />
+                        </SectionHead>
+                    ) : (
+                        <SectionHead {...head} />
+                    )
+                }
+                {
+                    jumpLinks && (
+                        <nav class="mt-8 border-t border-line pt-6" aria-label={jumpLinks.label}>
+                            <p class="eyebrow">{jumpLinks.label}</p>
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                {jumpLinks.links.map((link) => (
+                                    <a
+                                        href={link.href}
+                                        class="border border-line px-3 py-1.5 text-sm text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                                    >
+                                        {link.label}
+                                    </a>
+                                ))}
+                            </div>
+                        </nav>
+                    )
+                }
+                <slot />
             </div>
-        )}
-        <slot />
+            {hasAside && <slot name="aside" />}
+        </div>
     </div>
 </section>
+
+<style>
+    /* A picture's glow may run past the gutter; it must not widen the page on a phone. */
+    .page-hero-clip {
+        overflow-x: clip;
+    }
+    .page-hero-split {
+        display: grid;
+        align-items: center;
+        gap: 2.5rem;
+    }
+    @media (min-width: 64rem) {
+        .page-hero-split {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+            gap: 4rem;
+        }
+        .page-hero-split[data-split="even"] {
+            grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+        }
+    }
+</style>

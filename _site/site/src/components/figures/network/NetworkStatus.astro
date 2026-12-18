@@ -1,0 +1,54 @@
+---
+/* WHAT RUNS TODAY (docs/network): the three states every part of the page is marked with, side by side, each headed by
+   its own mark. A labelled comparison; its lists are its own text equivalent. */
+import { network } from "@intentic/site-content/network";
+import DocsFigure from "../DocsFigure.astro";
+import NetworkTag from "./NetworkTag.astro";
+
+const status = network.status;
+---
+
+<DocsFigure name={status.title} text={status.label}>
+    <div class="ns">
+        {
+            status.columns.map((column) => (
+                <section class="ns-column" data-state={column.state}>
+                    <NetworkTag tags={[{ state: column.state }]} />
+                    <ul class="bare ns-items">
+                        {column.items.map((item) => (
+                            <li>{item}</li>
+                        ))}
+                    </ul>
+                </section>
+            ))
+        }
+    </div>
+</DocsFigure>
+
+<style>
+    .ns {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1.5rem;
+    }
+    .ns-column {
+        border-top: 1px solid var(--role-node-line);
+        padding-top: 0.5rem;
+    }
+    .ns-items {
+        display: grid;
+        gap: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .ns-column[data-state="planned"] .ns-items {
+        color: var(--color-subtle);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .ns {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

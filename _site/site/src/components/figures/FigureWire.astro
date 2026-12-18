@@ -1,0 +1,110 @@
+---
+/* A WIRE between two parts of a docs figure, the editor's explainer ARROW drawn in CSS. At rest it is 1px of
+   `--role-edge`; `lit`, the one path being traced, 1.5px of `--role-edge-lit`; `quiet` is dashed, only where the
+   scene's words say what a dash means. `axis="turn"` runs across and turns down where the nearest `figure-flow`
+   container (DocsFigure) is under 40rem, the width at which the scene's own layout stacks too. A scene places a
+   vertical wire with `--wire-align` and sizes either with `--wire-length`. Decorative: the words beside it say what
+   moves, so it is hidden from a screen reader and from the Markdown mirror. */
+interface Props {
+    axis?: "x" | "y" | "turn";
+    tone?: "rest" | "lit" | "quiet";
+    /** An arrowhead at the far end. */
+    head?: boolean;
+    class?: string;
+}
+
+const { axis = "turn", tone = "rest", head = true, class: className } = Astro.props;
+---
+
+<span class:list={["figure-wire", className]} data-axis={axis} data-tone={tone} data-head={head ? "" : undefined} aria-hidden="true"></span>
+
+<style>
+    .figure-wire {
+        --wire-ink: var(--role-edge);
+        --wire-weight: 1px;
+        --wire-style: solid;
+        position: relative;
+        display: block;
+        flex: 1 1 var(--wire-length, 1.5rem);
+        align-self: center;
+        min-inline-size: var(--wire-length, 1.5rem);
+        block-size: 0.75rem;
+    }
+    .figure-wire::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 0;
+        left: 0;
+        border-top: var(--wire-weight) var(--wire-style) var(--wire-ink);
+        transform: translateY(-50%);
+    }
+    .figure-wire[data-head]::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 1px;
+        width: 6px;
+        height: 6px;
+        border-right: var(--wire-weight) solid var(--wire-ink);
+        border-bottom: var(--wire-weight) solid var(--wire-ink);
+        transform: translateY(-50%) rotate(-45deg);
+    }
+    .figure-wire[data-tone="lit"] {
+        --wire-ink: var(--role-edge-lit);
+        --wire-weight: 1.5px;
+    }
+    .figure-wire[data-tone="quiet"] {
+        --wire-style: dashed;
+    }
+
+    /* Down: the same wire stood on end. */
+    .figure-wire[data-axis="y"] {
+        flex: none;
+        align-self: var(--wire-align, center);
+        min-inline-size: 0.75rem;
+        inline-size: 0.75rem;
+        block-size: var(--wire-length, 1.5rem);
+    }
+    .figure-wire[data-axis="y"]::before {
+        top: 0;
+        right: auto;
+        bottom: 0;
+        left: 50%;
+        border-top: 0;
+        border-left: var(--wire-weight) var(--wire-style) var(--wire-ink);
+        transform: translateX(-50%);
+    }
+    .figure-wire[data-axis="y"][data-head]::after {
+        top: auto;
+        right: auto;
+        bottom: 1px;
+        left: 50%;
+        transform: translateX(-50%) rotate(45deg);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .figure-wire[data-axis="turn"] {
+            flex: none;
+            align-self: var(--wire-align, center);
+            min-inline-size: 0.75rem;
+            inline-size: 0.75rem;
+            block-size: var(--wire-length, 1.5rem);
+        }
+        .figure-wire[data-axis="turn"]::before {
+            top: 0;
+            right: auto;
+            bottom: 0;
+            left: 50%;
+            border-top: 0;
+            border-left: var(--wire-weight) var(--wire-style) var(--wire-ink);
+            transform: translateX(-50%);
+        }
+        .figure-wire[data-axis="turn"][data-head]::after {
+            top: auto;
+            right: auto;
+            bottom: 1px;
+            left: 50%;
+            transform: translateX(-50%) rotate(45deg);
+        }
+    }
+</style>

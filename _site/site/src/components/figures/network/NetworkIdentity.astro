@@ -1,0 +1,271 @@
+---
+/* THE INCEPTION NAMES THE AUTHOR (docs/network): two pictures. Ada's key set: her author id over the signed
+   statements it holds (each its operation, the key it is about and who signed it), with the key in force now and the
+   hosts that are only where to find her. Then a removed key, cut off by count: the counts it signed, those that stand
+   and those that are void. */
+import { network } from "@intentic/site-content/network";
+import { cutoffCells } from "../../../lib/network/network-figures";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import Author from "./Author.astro";
+
+const identity = network.identity;
+const cutoff = identity.cutoff;
+const cells = cutoffCells(cutoff.upTo, cutoff.signed);
+const LOCATOR_GLYPHS = ["globe", "home", "database"] as const;
+---
+
+<div class="ni">
+    <DocsFigure name={identity.setTitle} text={identity.label}>
+        <div class="ni-keys">
+            <div class="ni-set">
+                <Author name={identity.author}>
+                    <code class="ni-id">{identity.id}</code>
+                </Author>
+                <p class="ni-id-note">{identity.idNote}</p>
+                <p class="lane ni-set-name">{identity.setTitle}</p>
+                <ol class="bare surface ni-statements">
+                    {
+                        identity.statements.map((statement) => (
+                            <li class="ni-statement">
+                                <FigureBox mono tone={statement.op === "remove" ? "quiet" : "default"} class="ni-op">
+                                    {statement.op}
+                                </FigureBox>
+                                <span class="ni-statement-words">
+                                    <span class="line ni-statement-key">
+                                        <span class="mark">
+                                            <DiagramGlyph name={statement.key.startsWith("phone") ? "mobile" : "sandbox"} />
+                                        </span>
+                                        <span>{statement.key}</span>
+                                    </span>
+                                    <span class="ni-by">
+                                        {statement.by}
+                                        {"bound" in statement && <span class="ni-bound">{statement.bound}</span>}
+                                    </span>
+                                </span>
+                            </li>
+                        ))
+                    }
+                </ol>
+            </div>
+            <div class="ni-side">
+                <section>
+                    <p class="lane">{identity.inForce.title}</p>
+                    <ul class="bare ni-chips">
+                        {
+                            identity.inForce.keys.map((key) => (
+                                <li>
+                                    <FigureBox glyph="key" tone="success">
+                                        {key}
+                                    </FigureBox>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </section>
+                <section>
+                    <p class="lane">{identity.locators.title}</p>
+                    <ul class="bare ni-locators">
+                        {
+                            identity.locators.rows.map((row, index) => (
+                                <li class="line">
+                                    <span class="mark">
+                                        <DiagramGlyph name={LOCATOR_GLYPHS[index] ?? "globe"} />
+                                    </span>
+                                    <span>{row}</span>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                    <p class="ni-note">{identity.locators.line}</p>
+                </section>
+            </div>
+        </div>
+    </DocsFigure>
+
+    <DocsFigure name={cutoff.title}>
+        <div class="ni-cutoff">
+            <div class="ni-cutoff-art">
+                <span class="line ni-cutoff-key">
+                    <span class="mark"><DiagramGlyph name="mobile" /></span>
+                    <span>{cutoff.key}</span>
+                </span>
+                <ol class="bare ni-cells" aria-hidden="true" style={`--cells: ${cells.length}`}>
+                    {
+                        cells.map((cell, index) => (
+                            <li class="ni-cell" data-cell={cell}>
+                                {(index === 0 || index + 1 === cutoff.upTo || index + 1 === cutoff.upTo + 1 || index + 1 === cells.length) && (
+                                    <span class="ni-cell-n">{index + 1}</span>
+                                )}
+                            </li>
+                        ))
+                    }
+                </ol>
+                <ul class="bare ni-verdicts">
+                    <li class="line ok">
+                        <span class="mark"><DiagramGlyph name="check" /></span>
+                        <span>{cutoff.kept}</span>
+                    </li>
+                    <li class="line no">
+                        <span class="mark"><DiagramGlyph name="times" /></span>
+                        <span>{cutoff.void}</span>
+                    </li>
+                </ul>
+            </div>
+            <div class="ni-cutoff-words">
+                <p class="ni-title">{cutoff.title}</p>
+                <p class="ni-note">{cutoff.line}</p>
+                <p class="ni-note">{identity.conflict}</p>
+            </div>
+        </div>
+    </DocsFigure>
+</div>
+
+<style>
+    .ni {
+        display: grid;
+        gap: 2rem;
+    }
+    .ni-keys {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: 1.75rem;
+    }
+    .ni-set {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .ni-id {
+        color: var(--color-subtle);
+    }
+    .ni-id-note {
+        margin: 0.125rem 0 0.875rem;
+        padding-left: 1.7rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ni-set-name {
+        margin-bottom: 0.375rem;
+    }
+    .ni-statement {
+        display: grid;
+        grid-template-columns: 5.75rem minmax(0, 1fr);
+        align-items: start;
+        gap: 0.625rem;
+        padding: 0.5rem 0.75rem;
+    }
+    .ni-statement + .ni-statement {
+        border-top: 1px solid var(--role-node-line);
+    }
+    .ni-statement :global(.ni-op) {
+        justify-self: start;
+    }
+    .ni-statement-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .ni-by {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ni-bound {
+        display: block;
+        color: var(--color-muted);
+    }
+    .ni-side {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 1.25rem;
+        padding-top: 0.25rem;
+    }
+    .ni-side .lane {
+        margin-bottom: 0.375rem;
+    }
+    .ni-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+    }
+    .ni-locators {
+        display: grid;
+        gap: 0.25rem;
+        color: var(--color-muted);
+    }
+    .ni-note {
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    /* The cut-off: one cell per count the removed key signed, kept or void, numbered at the ends and at the line. */
+    .ni-cutoff {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-items: start;
+        gap: 1.75rem;
+    }
+    .ni-cutoff-art {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .ni-cutoff-key {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .ni-cells {
+        display: grid;
+        grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+        gap: 2px;
+        padding-bottom: 1rem;
+    }
+    .ni-cell {
+        position: relative;
+        height: 0.875rem;
+        border-radius: 2px;
+        background: var(--role-node-success-line);
+    }
+    .ni-cell[data-cell="void"] {
+        border: 1px dashed var(--color-danger);
+        background: color-mix(in oklab, var(--color-danger) 14%, transparent);
+    }
+    .ni-cell-n {
+        position: absolute;
+        top: 100%;
+        left: 50%;
+        padding-top: 0.125rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        line-height: 1.2;
+        color: var(--color-subtle);
+        transform: translateX(-50%);
+    }
+    .ni-verdicts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .ni-title {
+        font-weight: var(--font-weight-medium);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .ni-keys,
+        .ni-cutoff {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1.25rem;
+        }
+    }
+</style>

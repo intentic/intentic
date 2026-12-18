@@ -1,0 +1,78 @@
+---
+/* A BOX: a thing named inside a diagram (a key, a field, a door, a step's button), the editor's explainer BOX
+   (`_editor/web/src/components/explainerAtoms.ts`). `quiet` is BOX_FADED, a thing that is missing, dropped or only an
+   alternative; `success` is BOX_GOOD, the outcome a reader wants; `danger` a thing that fails a check; `lit` the one on
+   the path being traced. The words carry the meaning, the tone only repeats it. */
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+import DiagramGlyph from "./DiagramGlyph.astro";
+
+interface Props {
+    glyph?: DiagramGlyphName;
+    tone?: "default" | "quiet" | "success" | "danger" | "lit";
+    /** Literal data: a command, a field, an id. */
+    mono?: boolean;
+    class?: string;
+}
+
+const { glyph, tone = "default", mono = false, class: className } = Astro.props;
+---
+
+<span class:list={["figure-box", className]} data-tone={tone} data-mono={mono ? "" : undefined}>
+    {
+        glyph && (
+            <span class="mark">
+                <DiagramGlyph name={glyph} />
+            </span>
+        )
+    }
+    <span class="figure-box-words"><slot /></span>
+</span>
+
+<style>
+    .figure-box {
+        --node-glyph-size: 0.875rem;
+        --box-ink: var(--color-muted);
+        display: inline-flex;
+        max-width: 100%;
+        align-items: flex-start;
+        gap: 0.3rem;
+        border: 1px solid var(--color-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+        padding: 0.125rem 0.45rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-content);
+    }
+    .figure-box .mark {
+        color: var(--box-ink);
+    }
+    .figure-box-words {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .figure-box[data-mono] {
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+    }
+    .figure-box[data-tone="quiet"] {
+        border-style: dashed;
+        background: transparent;
+        color: var(--color-subtle);
+    }
+    .figure-box[data-tone="success"] {
+        --box-ink: var(--color-success);
+        border-color: var(--role-node-success-line);
+        background: var(--role-node-success-fill);
+    }
+    .figure-box[data-tone="danger"] {
+        --box-ink: var(--color-danger);
+        border-color: color-mix(in oklab, var(--color-danger) 40%, var(--color-line));
+        background: color-mix(in oklab, var(--color-danger) 8%, var(--color-card));
+    }
+    .figure-box[data-tone="lit"] {
+        --box-ink: var(--role-node-active-ink);
+        border-color: var(--role-node-rim-lit);
+        background: var(--role-node-active-fill);
+    }
+</style>

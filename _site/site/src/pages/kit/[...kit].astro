@@ -26,6 +26,7 @@ import {
     kitPage,
     longFlowSample,
     sections,
+    specialDrawings,
     statSamples,
     tileSamples,
     tipSamples,
@@ -286,6 +287,22 @@ const budgets = Object.entries(COPY_BUDGETS);
                 <a class="btn btn-sm" href="#kit-glyphs"><Glyph name="arrow" rendering="line" />{kitPage.sample}</a>
                 <span class="chip"><Glyph name="info" rendering="line" />{kitPage.sample}</span>
             </div>
+        </Band>
+
+        {/* ── Drawings ─────────────────────────────────────────────────────────────────────────────────────── */}
+        <Band ground="plain" labelledby="kit-drawings">
+            <SectionHead slot="head" id="kit-drawings" {...sections.drawings} />
+            <dl class="grid gap-x-10 gap-y-5 md:grid-cols-2" data-kit-drawings>
+                {
+                    specialDrawings.map((drawing) => (
+                        <div class="border-t border-line pt-3">
+                            <dt class="text-sm font-semibold text-content">{drawing.name}</dt>
+                            <dd class="mt-1 font-mono text-2xs text-subtle">{drawing.where}</dd>
+                            <dd class="mt-1.5 max-w-copy text-sm text-muted">{drawing.why}</dd>
+                        </div>
+                    ))
+                }
+            </dl>
         </Band>
 
         {/* ── Tip ───────────────────────────────────────────────────────────────────────────────────────────── */}

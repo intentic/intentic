@@ -19,8 +19,9 @@ const { product, heading, hasCode, noCode, openLabel, downloadLabel, scheme } = 
 <BaseLayout breadcrumbs={[product, { name: "Pair", path: `${product.path}pair/` }]} noindex>
     <Nav />
     <main class="flex-1">
-        <section class="below-bar mx-auto max-w-3xl px-6 pb-24">
-            <h1 class="display text-3xl font-semibold">{heading}</h1>
+        <section class="below-bar mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24">
+            <div class="max-w-3xl">
+            <h1 class="display text-display-2">{heading}</h1>
             <p id="pair-has-code" class="mt-4 hidden max-w-copy text-lg text-muted">{hasCode}</p>
             <p id="pair-no-code" class="mt-4 max-w-copy text-lg text-muted">{noCode}</p>
             <div class="mt-8 flex flex-wrap items-center gap-4">
@@ -30,6 +31,7 @@ const { product, heading, hasCode, noCode, openLabel, downloadLabel, scheme } = 
                 <a href="/phone/apk" data-download-cta class="btn btn-secondary">{downloadLabel}</a>
             </div>
             <p class="mt-6 max-w-copy text-xs text-subtle"><slot /></p>
+            </div>
         </section>
     </main>
     <Footer />

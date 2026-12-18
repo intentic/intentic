@@ -1,0 +1,164 @@
+---
+/* ANY CONTENT (docs/network): six records of six types, one a type of the author's own, and a file too big for a
+   record, named by the hash of its bytes. The records are a grid of small nodes, each its type, one field and its
+   value; the blob is the record that names it, a wire, and the file with what holders and readers do with it. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureWire from "../FigureWire.astro";
+import NetworkTag from "./NetworkTag.astro";
+
+const content = network.content;
+const blob = content.blob;
+---
+
+<DocsFigure name={content.title} text={content.label}>
+    <ul class="bare nco-records">
+        {
+            content.records.map((record) => (
+                <li class:list={["nco-record", { surface: !("own" in record) }]} data-own={"own" in record ? "" : undefined}>
+                    <code class="nco-type">{record.type}</code>
+                    <span class="nco-value">
+                        <code class="nco-field">{record.field}</code> {record.value}
+                    </span>
+                    {"own" in record && <FigureBox tone="lit">{content.own}</FigureBox>}
+                </li>
+            ))
+        }
+    </ul>
+    <p class="nco-note">{content.open}</p>
+    <div class="nco-blob">
+        <pre class="surface nco-json">{`"@type": "${blob.record}"\n"contentUrl": "${blob.uri}"\n"contentSize": "${blob.size}"`}</pre>
+        <FigureWire />
+        <div class="surface nco-file">
+            <span class="line nco-file-name">
+                <span class="mark"><DiagramGlyph name="file-pdf" /></span>
+                <span>{blob.file}</span>
+            </span>
+            <span class="nco-size">{blob.size}</span>
+        </div>
+        <ul class="bare nco-facts">
+            <li class="line">
+                <span class="mark"><DiagramGlyph name="database" /></span>
+                <span>{blob.serve}</span>
+            </li>
+            <li class="line ok">
+                <span class="mark"><DiagramGlyph name="check" /></span>
+                <span>{blob.check}</span>
+            </li>
+            <li>
+                <NetworkTag tags={[content.blobTag]} />
+            </li>
+        </ul>
+    </div>
+    <p class="line nco-note">
+        <span class="mark"><DiagramGlyph name="lock" /></span>
+        <span>{blob.private}</span>
+    </p>
+</DocsFigure>
+
+<style>
+    .nco-records {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+        gap: 0.5rem;
+    }
+    .nco-record {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.125rem;
+        padding: 0.5rem 0.75rem;
+    }
+    .nco-record[data-own] {
+        border: 1px dashed var(--color-line-strong);
+        border-radius: var(--role-node-radius);
+    }
+    .nco-type {
+        font-size: var(--text-xs);
+        color: var(--color-content);
+    }
+    .nco-value {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nco-field {
+        color: var(--color-subtle);
+    }
+    .nco-record :global(.figure-box) {
+        margin-top: 0.25rem;
+    }
+    .nco-note {
+        margin: 0.625rem 0 0;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    /* The blob: the record that names it, the file, and what holders and readers do. */
+    .nco-blob {
+        display: grid;
+        grid-template-columns: minmax(0, 1.3fr) 2rem minmax(0, 0.8fr) minmax(0, 1.1fr);
+        align-items: center;
+        gap: 0 0.5rem;
+        margin-top: 1.25rem;
+        border-top: 1px solid var(--role-node-line);
+        padding-top: 1.25rem;
+    }
+    .nco-json {
+        margin: 0;
+        padding: 0.5rem 0.75rem;
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        line-height: 1.6;
+        color: var(--color-muted);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .nco-file {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.125rem;
+        padding: 0.5rem 0.75rem;
+    }
+    .nco-file-name {
+        --node-glyph-size: 1.05rem;
+        font-weight: var(--font-weight-medium);
+        overflow-wrap: anywhere;
+    }
+    .nco-size {
+        font-size: var(--text-xs);
+        color: var(--color-subtle);
+    }
+    .nco-facts {
+        display: grid;
+        gap: 0.25rem;
+        padding-left: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nco-facts :global(.nwt-row) {
+        margin: 0.125rem 0 0;
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nco-blob {
+            --wire-align: flex-start;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .nco-blob :global(.figure-wire) {
+            margin-left: 1rem;
+        }
+        .nco-facts {
+            margin-top: 0.75rem;
+            padding-left: 0;
+        }
+    }
+</style>

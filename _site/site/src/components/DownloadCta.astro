@@ -1,7 +1,7 @@
 ---
 import { DESKTOP_DOWNLOADS_PAGE, DESKTOP_GENERIC_ICON, desktopPlatforms } from "../lib/desktop-downloads";
 import { downloadGroups, nextPickerId } from "./download/choices";
-import { glyph } from "./download/glyphs";
+import { glyphSvg } from "../lib/diagram-glyphs";
 
 /* THE THIRD DOOR: an installer, for the computer the visitor is reading this on. */
 
@@ -107,7 +107,7 @@ const pickerId = menu ? nextPickerId() : undefined;
                         ))}
                         <a class="picker-all" href={DESKTOP_DOWNLOADS_PAGE} data-picker-row>
                             All downloads and requirements
-                            <span class="picker-arrow" set:html={glyph("arrow", "")} />
+                            <span class="picker-arrow" set:html={glyphSvg("arrow", "")} />
                         </a>
                     </div>
                 </div>

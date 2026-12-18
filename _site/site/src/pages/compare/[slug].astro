@@ -1,11 +1,12 @@
 ---
 import { compareFamilies, compareHref, comparePages, type ComparePage } from "@intentic/site-content/compare";
-import ComparisonFaq from "../../components/compare/ComparisonFaq.astro";
 import { APP_URL, githubIssuesUrl, ORG_NAME } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
+import FaqList from "../../components/content/FaqList.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import PageNext from "../../components/content/PageNext.astro";
 import ResponsiveTable from "../../components/content/ResponsiveTable.astro";
 
 /* One template, one page per comparison: a new comparison is an entry in an array and its nav row, footer link, page meta. */
@@ -24,6 +25,8 @@ const index = comparePages.indexOf(page);
 const next = comparePages[(index + 1) % comparePages.length] ?? page;
 
 const theirRows = page.table.filter((row) => row.theirs).length;
+// The questions keep the anchors they have always had (`#faq-1`), which the FAQPage schema's answers stand beside.
+const faqItems = page.faq.map((entry, i) => ({ id: `faq-${i + 1}`, question: entry.question, answer: [entry.answer] }));
 const host = new URL(page.url).host;
 
 // Keep source-review dates separate from the page's publication and git modification dates.
@@ -40,7 +43,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
     <Nav />
     <main class="flex-1">
         <!-- Hero: the choice and a checked product summary -->
-        <PageHero heading={page.heading} sub={page.sub} class="lg:pb-16">
+        <PageHero prose heading={page.heading} sub={page.sub} class="lg:pb-16">
             <div slot="eyebrow" class="flex flex-wrap items-center gap-3">
                 <a href={compareHref("")} class="eyebrow transition-colors hover:text-link">Comparisons</a>
                 {family && <span class="chip bg-primary-500/12 text-primary-400">{family.label} · {family.verdict}</span>}
@@ -60,7 +63,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
             </div>
         </PageHero>
 
-        <div class="mx-auto max-w-7xl px-6">
+        <div class="mx-auto max-w-(--shell-max) px-(--shell-gutter)">
             <!-- The answer, in one or two lines, before anything that could read as a scorecard -->
             <section class="border-b band-rule py-14 lg:py-16">
                 <div class="eyebrow">The short answer</div>
@@ -110,10 +113,9 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                 <h2 class="text-xl font-semibold tracking-tight text-content">The main differences</h2>
                 <div class:list={["mt-6 grid gap-4", page.differences.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"]}>
                     {
-                        page.differences.map((section, i) => (
+                        page.differences.map((section) => (
                             <div class="card p-6">
-                                <div class="text-sm font-semibold text-link">{String(i + 1).padStart(2, "0")}</div>
-                                <h3 class="mt-2 text-base font-medium text-content">{section.title}</h3>
+                                <h3 class="font-mark text-title font-semibold text-content">{section.title}</h3>
                                 <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{section.body}</p>
                             </div>
                         ))
@@ -139,7 +141,12 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                 <p class="mt-4 max-w-copy text-lg leading-relaxed text-content">{page.pickThem}</p>
             </section>
 
-            <ComparisonFaq items={page.faq} heading={`${page.name}: common questions`} />
+            <section id="faq" class="border-t band-rule py-14 lg:py-16" aria-labelledby="faq-heading">
+                <h2 id="faq-heading" class="text-xl font-semibold tracking-tight text-content">{page.name}: common questions</h2>
+                <div class="mt-7 max-w-3xl">
+                    <FaqList items={faqItems} groupId="compare-faq" />
+                </div>
+            </section>
 
             <section class="border-t band-rule py-10">
                 <h2 class="text-sm font-semibold tracking-tight text-content">Sources and last checked date</h2>
@@ -177,20 +184,14 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
             </section>
         </div>
 
-        <!-- Next comparison + CTA -->
-        <section class="border-t band-rule">
-            <div class="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-14 sm:flex-row sm:items-center sm:justify-between">
-                <a href={compareHref(next.slug)} class="group">
-                    <div class="eyebrow">Next comparison</div>
-                    <div class="mt-1 text-lg font-semibold tracking-tight text-content group-hover:text-link">{next.navLabel} →</div>
-                    <p class="mt-1 max-w-sm text-sm text-muted">{next.menuBlurb}</p>
-                </a>
-                <div class="flex flex-wrap gap-3">
-                    <a class="btn btn-primary" href={APP_URL}>Try intentic free</a>
-                    <a class="btn btn-secondary" href={compareHref("")}>All comparisons</a>
-                </div>
-            </div>
-        </section>
+        <PageNext
+            label="Next comparison"
+            href={compareHref(next.slug)}
+            title={next.navLabel}
+            blurb={next.menuBlurb}
+            primary={{ label: "Try intentic free", href: APP_URL }}
+            secondary={{ label: "All comparisons", href: compareHref("") }}
+        />
     </main>
 
     <Footer />

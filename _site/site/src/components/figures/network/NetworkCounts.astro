@@ -1,0 +1,276 @@
+---
+/* GAPS SHOW, AND READERS PICK THE FULLEST HOLDER (docs/network): one device key's counts at three holders, cell by
+   cell, merged into what a reader ends up with, and the holders ranked by coverage. A table of cells with a key, and
+   labelled bars; every number is worked out from the sample's ranges (lib/network/network-figures.ts). The three
+   rules a reader holds holders to follow as lines. */
+import { network } from "@intentic/site-content/network";
+import { coverageOf, percent } from "../../../lib/network/network-figures";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+
+const counts = network.counts;
+const coverage = coverageOf(counts);
+const range = Array.from({ length: counts.max }, (_, index) => index + 1);
+const NOTE_GLYPHS = ["check", "search", "alert"] as const;
+---
+
+<div class="nc">
+    <DocsFigure name={counts.title} text={counts.label}>
+        <div class="nc-figure" style={`--n: ${counts.max}`}>
+            <div class="nc-grid">
+                <p class="lane">{counts.keyName}</p>
+                <div class="nc-row nc-scale" aria-hidden="true">
+                    <span />
+                    <span class="nc-cells">
+                        {range.map((n) => <span class="nc-n">{n}</span>)}
+                    </span>
+                </div>
+                {
+                    coverage.holders.map((holder) => (
+                        <div class="nc-row">
+                            <span class="nc-name">{holder.name}</span>
+                            <span class="nc-cells" aria-hidden="true">
+                                {holder.cells.map((cell) => (
+                                    <span class="nc-cell" data-cell={cell} />
+                                ))}
+                            </span>
+                        </div>
+                    ))
+                }
+                <div class="nc-row nc-merged">
+                    <span class="nc-name">
+                        {counts.merged}
+                        <span class="nc-sub">{counts.mergedNote}</span>
+                    </span>
+                    <span class="nc-cells" aria-hidden="true">
+                        {coverage.merged.map((cell) => (
+                            <span class="nc-cell" data-cell={cell} data-merged />
+                        ))}
+                    </span>
+                </div>
+                <ul class="bare nc-key">
+                    {
+                        (["held", "gap", "husk"] as const).map((kind) => (
+                            <li>
+                                <span class="nc-cell" data-cell={kind} aria-hidden="true" />
+                                {counts.legend[kind]}
+                            </li>
+                        ))
+                    }
+                </ul>
+            </div>
+            <div class="nc-rank">
+                <p class="lane">{counts.rank.title}</p>
+                <ol class="bare nc-ranked">
+                    {
+                        coverage.ranked.map((holder, index) => (
+                            <li class="nc-ranked-row" data-first={index === 0 ? "" : undefined}>
+                                <span class="nc-ranked-name">{holder.name}</span>
+                                <span class="nc-ranked-value">
+                                    {percent(holder.ratio)}
+                                    <span class="nc-sub">
+                                        {holder.held}/{counts.max}
+                                    </span>
+                                </span>
+                                <span class="nc-meter" style={`--ratio: ${holder.ratio}`} aria-hidden="true" />
+                            </li>
+                        ))
+                    }
+                </ol>
+                <p class="line nc-later">
+                    <span class="mark"><DiagramGlyph name="clock" /></span>
+                    <span>{counts.rank.later}</span>
+                </p>
+            </div>
+        </div>
+    </DocsFigure>
+    <ul class="nc-notes">
+        {
+            counts.notes.map((note, index) => (
+                <li class="nc-note">
+                    <span class="mark">
+                        <DiagramGlyph name={NOTE_GLYPHS[index] ?? "check"} />
+                    </span>
+                    <span>{note}</span>
+                </li>
+            ))
+        }
+    </ul>
+</div>
+
+<style>
+    .nc {
+        display: grid;
+        gap: 1.5rem;
+    }
+    .nc-figure {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: 2rem;
+    }
+    .nc-grid {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.3rem;
+    }
+    .nc-grid .lane {
+        margin-bottom: 0.25rem;
+    }
+    .nc-row {
+        display: grid;
+        grid-template-columns: 6.5rem minmax(0, 1fr);
+        align-items: center;
+        gap: 0.625rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nc-cells {
+        display: grid;
+        grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+        gap: 2px;
+    }
+    .nc-n {
+        font-family: var(--font-mono);
+        font-size: var(--text-2xs);
+        text-align: center;
+        color: var(--color-subtle);
+    }
+    .nc-name {
+        display: flex;
+        flex-direction: column;
+        color: var(--color-muted);
+    }
+    .nc-sub {
+        font-size: var(--text-2xs);
+        line-height: 1.3;
+        color: var(--color-subtle);
+    }
+    .nc-merged {
+        margin-top: 0.375rem;
+        border-top: 1px solid var(--role-node-line);
+        padding-top: 0.5rem;
+    }
+    .nc-merged .nc-name {
+        color: var(--color-content);
+    }
+
+    /* A cell: held is filled, a gap only outlined, a husk (content dropped, its signed head kept) hatched. What the
+       reader ends up with is the traced line's ink. */
+    .nc-cell {
+        display: block;
+        height: 0.875rem;
+        border-radius: 2px;
+        background: var(--series-4);
+    }
+    .nc-cell[data-cell="gap"] {
+        border: 1px dashed var(--color-line-strong);
+        background: transparent;
+    }
+    .nc-cell[data-cell="husk"] {
+        border: 1px solid var(--series-4);
+        background: repeating-linear-gradient(135deg, var(--series-4) 0 1.5px, transparent 1.5px 4px);
+    }
+    .nc-cell[data-merged][data-cell="held"] {
+        background: var(--role-edge-lit);
+    }
+    .nc-cell[data-merged][data-cell="husk"] {
+        border-color: var(--role-edge-lit);
+        background: repeating-linear-gradient(135deg, var(--role-edge-lit) 0 1.5px, transparent 1.5px 4px);
+    }
+    .nc-key {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+        margin-top: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .nc-key li {
+        display: flex;
+        align-items: center;
+        gap: 0.375rem;
+    }
+    .nc-key .nc-cell {
+        width: 0.875rem;
+    }
+
+    /* Ranked: a meter per holder, the first lit. */
+    .nc-rank {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .nc-ranked {
+        display: grid;
+        gap: 0.625rem;
+    }
+    .nc-ranked-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.25rem 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nc-ranked-name {
+        color: var(--color-muted);
+    }
+    .nc-ranked-value {
+        display: flex;
+        align-items: baseline;
+        gap: 0.375rem;
+        font-variant-numeric: tabular-nums;
+        font-weight: var(--font-weight-medium);
+    }
+    .nc-meter {
+        grid-column: 1 / -1;
+        height: 0.375rem;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--series-4) calc(var(--ratio) * 100%), var(--role-track) 0);
+    }
+    .nc-ranked-row[data-first] .nc-ranked-name {
+        color: var(--color-content);
+    }
+    .nc-ranked-row[data-first] .nc-meter {
+        background: linear-gradient(90deg, var(--role-edge-lit) calc(var(--ratio) * 100%), var(--role-track) 0);
+    }
+    .nc-later {
+        margin-top: 0.25rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    .nc-notes {
+        display: grid;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        gap: 1rem 1.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nc-note {
+        --node-glyph-size: 0.95rem;
+        display: flex;
+        margin: 0;
+        align-items: flex-start;
+        gap: 0.5rem;
+    }
+    .nc-note .mark {
+        color: var(--color-subtle);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nc-figure {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nc-row {
+            grid-template-columns: 5rem minmax(0, 1fr);
+        }
+    }
+</style>

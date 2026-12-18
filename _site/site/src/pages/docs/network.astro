@@ -2,8 +2,22 @@
 import { NETWORK_SPEC_URL, network } from "@intentic/site-content/network";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
-import Figure from "../../components/figures/NetworkFigure.astro";
-import NetworkTag from "../../components/figures/NetworkTag.astro";
+import NetworkContent from "../../components/figures/network/NetworkContent.astro";
+import NetworkCounts from "../../components/figures/network/NetworkCounts.astro";
+import NetworkEnvelope from "../../components/figures/network/NetworkEnvelope.astro";
+import NetworkHero from "../../components/figures/network/NetworkHero.astro";
+import NetworkIdentity from "../../components/figures/network/NetworkIdentity.astro";
+import NetworkIndexes from "../../components/figures/network/NetworkIndexes.astro";
+import NetworkLattice from "../../components/figures/network/NetworkLattice.astro";
+import NetworkOrigins from "../../components/figures/network/NetworkOrigins.astro";
+import NetworkPlanes from "../../components/figures/network/NetworkPlanes.astro";
+import NetworkRelations from "../../components/figures/network/NetworkRelations.astro";
+import NetworkRoadmap from "../../components/figures/network/NetworkRoadmap.astro";
+import NetworkRoles from "../../components/figures/network/NetworkRoles.astro";
+import NetworkSealed from "../../components/figures/network/NetworkSealed.astro";
+import NetworkStatus from "../../components/figures/network/NetworkStatus.astro";
+import NetworkTag from "../../components/figures/network/NetworkTag.astro";
+import NetworkThreads from "../../components/figures/network/NetworkThreads.astro";
 
 /* THE INTENTIC NETWORK, in pictures: each section is one drawing and one line under its heading, and a mark saying
    whether it works in a sandbox's node today, is defined by the protocol but not done by nodes yet, or is planned.
@@ -15,69 +29,69 @@ const words = network;
 
 <DocsLayout pageId="network" heading="The intentic network" lead={words.lead}>
     <div class="docs-embed my-8">
-        <Figure part="hero" />
+        <NetworkHero />
     </div>
 
     <h2>{words.status.title}</h2>
     <p>{words.status.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="status" />
+        <NetworkStatus />
     </div>
 
     <h2>{words.identity.title}</h2>
     <NetworkTag tags={[words.identity.tag, words.identity.tagLater]} />
     <p>{words.identity.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="identity" />
+        <NetworkIdentity />
     </div>
 
     <h2>{words.envelope.title}</h2>
     <NetworkTag tags={[words.envelope.tag]} />
     <p>{words.envelope.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="envelope" />
+        <NetworkEnvelope />
     </div>
 
     <h2>{words.counts.title}</h2>
     <NetworkTag tags={[words.counts.tag, words.counts.tagLater]} />
     <p>{words.counts.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="counts" />
+        <NetworkCounts />
     </div>
 
     <h2>{words.roles.title}</h2>
     <NetworkTag tags={[words.roles.tag, words.roles.tagLater]} />
     <p>{words.roles.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="roles" />
+        <NetworkRoles />
     </div>
 
     <h2>{words.content.title}</h2>
     <NetworkTag tags={[words.content.tag, words.content.blobTag]} />
     <p>{words.content.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="content" />
+        <NetworkContent />
     </div>
 
     <h2>{words.relations.title}</h2>
     <NetworkTag tags={[words.relations.tag]} />
     <p>{words.relations.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="relations" />
+        <NetworkRelations />
     </div>
 
     <h2>{words.threads.title}</h2>
     <NetworkTag tags={[words.threads.tag, words.threads.tagLater]} />
     <p>{words.threads.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="threads" />
+        <NetworkThreads />
     </div>
 
     <h2>{words.indexes.title}</h2>
     <NetworkTag tags={[words.indexes.tag]} />
     <p>{words.indexes.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="indexes" />
+        <NetworkIndexes />
     </div>
     <p>{words.indexes.counts}</p>
 
@@ -85,7 +99,7 @@ const words = network;
     <NetworkTag tags={[words.sealed.tag]} />
     <p>{words.sealed.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="sealed" />
+        <NetworkSealed />
     </div>
     <p>{words.sealed.groups}</p>
     <p>{words.sealed.lane}</p>
@@ -93,20 +107,20 @@ const words = network;
     <h2>{words.planes.title}</h2>
     <p>{words.planes.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="planes" />
+        <NetworkPlanes />
     </div>
 
     <h2>{words.origins.title}</h2>
     <p>{words.origins.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="origins" />
+        <NetworkOrigins />
     </div>
 
     <h2>{words.roadmap.title}</h2>
     <NetworkTag tags={[words.roadmap.tag]} />
     <p>{words.roadmap.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="roadmap" />
+        <NetworkRoadmap />
     </div>
     <table>
         <thead>
@@ -126,7 +140,7 @@ const words = network;
         </tbody>
     </table>
     <div class="docs-embed my-6">
-        <Figure part="lattice" />
+        <NetworkLattice />
     </div>
     <p>{words.roadmap.open}</p>
 

@@ -1,6 +1,6 @@
 ---
 import { APP_URL } from "@intentic/site-content/site";
-import { glyph, type GlyphName } from "./glyphs";
+import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 const isOsPage = Astro.url.pathname === "/os" || Astro.url.pathname === "/os/";
 
@@ -16,8 +16,8 @@ const steps: { title: string; body: string }[] = [
     { title: "Pair it with your account", body: "Type the setup code from your account on its screen, or on the page it serves to your network." },
 ];
 
-const traits: { glyph: GlyphName; text: string }[] = [
-    { glyph: "cube", text: "Docker and the sandbox runtime built in, nothing to set up" },
+const traits: { glyph: DiagramGlyphName; text: string }[] = [
+    { glyph: "sandbox", text: "Docker and the sandbox runtime built in, nothing to set up" },
     { glyph: "update", text: "Updates download in the background; a bad one rolls back by itself" },
     { glyph: "shield", text: "With a TPM 2.0 chip, the disk is encrypted and unlocks by itself" },
 ];
@@ -37,7 +37,7 @@ const traits: { glyph: GlyphName; text: string }[] = [
             {
                 traits.map((trait) => (
                     <li class="flex items-start gap-3">
-                        <span set:html={glyph(trait.glyph, "mt-0.5 h-4 w-4 shrink-0 text-gold")} />
+                        <span set:html={glyphSvg(trait.glyph, "mt-0.5 h-4 w-4 shrink-0 text-gold")} />
                         {trait.text}
                     </li>
                 ))
@@ -46,7 +46,7 @@ const traits: { glyph: GlyphName; text: string }[] = [
 
         <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3" data-os>
             <a href="/os/iso" class="btn btn-primary" data-os-cta>
-                <span set:html={glyph("download", "btn-icon")} />
+                <span set:html={glyphSvg("download", "btn-icon")} />
                 <span data-os-label>Download the ISO</span>
             </a>
             <a href="/os/qcow2" class="text-sm text-link hover:underline" data-os-vm>Or a VM disk (qcow2)</a>
@@ -70,7 +70,7 @@ const traits: { glyph: GlyphName; text: string }[] = [
             }
         </ol>
         <p class="mt-4 flex gap-2.5 text-xs leading-relaxed text-subtle">
-            <span class="shrink-0" set:html={glyph("caution", "h-4 w-4 text-warning")} />
+            <span class="shrink-0" set:html={glyphSvg("warning", "h-4 w-4 text-warning")} />
             <span>
                 Installing <strong class="font-medium text-muted">erases the machine's internal disk</strong>, everything on it. It never touches the USB stick it
                 booted from or a second disk.

@@ -13,7 +13,7 @@ The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and re
 
 ## Words
 
-[Copy budgets](src/lib/design/copy-budgets.ts) apply to the marketing kit. Each component checks its slots during rendering. A long string fails the render in development and the build for public pages. Shorten it or move secondary details into the linked page. Docs prose keeps its own reading measure.
+[Copy budgets](src/lib/design/copy-budgets.ts) apply to the marketing kit. Each component checks its slots during rendering. A long string fails the render in development and the build for public pages. Shorten it or move secondary details into the linked page. Docs prose keeps its own reading measure, and so does a long-form page's head: a guide's question or a comparison's summary passes `prose` to `PageHero`, which sets it wider and does not count its words.
 
 | Slot | Ceiling (aim) | What it is |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ Use `--role-display-ink` for display headings. `SectionHead` owns the measure (2
 
 Use the editor's [icon set](../../_editor/ui/src/icons/iconSets.ts) and [SVG paths](../../_editor/ui/src/icons/glyph.ts) as the reference for product subjects. Automations is the clock with a returning arrow. Preserve the path, including any circles. Use line icons for diagrams and controls, sized to the text beside them. A repeated icon should help someone recognise the same thing elsewhere.
 
-The site's [registry](src/lib/navIcons.ts) currently supplies both `Glyph` renderings. Its line version uses `currentColor`. The decorated version adds a plane, gilt, spark and jewel for navigation or a featured marketing illustration. Avoid introducing a local icon table for a diagram. Keep provider marks from `PROVIDER_BRAND_PATHS` and system marks from `desktop-downloads.ts` intact. Use `Point` for a list marker and reserve the lotus for the brand.
+The site's [registry](src/lib/navIcons.ts) currently supplies both `Glyph` renderings. Its line version uses `currentColor`. The decorated version adds a plane, gilt, spark and jewel for navigation or a featured marketing illustration. Avoid introducing a local icon table for a diagram. Keep provider marks from `PROVIDER_BRAND_PATHS` and system marks from `desktop-downloads.ts` and `download/glyphs.ts` (`BRAND`) intact. Every other download and setup glyph is the editor's, named in the same map as the diagrams' ([diagram-glyphs.ts](src/lib/diagram-glyphs.ts)). Chrome (search, a menu button, GitHub and its star, Discord, a link that leaves the site) is the editor's icon by its own name through `AppIcon.astro`; markup a component cannot hold takes a subject's glyph from `glyphSvg`. Use `Point` for a list marker and reserve the lotus for the brand.
 
 ## Detail on demand
 
@@ -139,13 +139,17 @@ Under reduced motion `system.css` sets movement durations to zero and `--motion-
 | What happens next? | `Flow` for a sequence. Label each exit of a decision next to its cause. In Automations, exit 0 starts a session and a nonzero exit skips it. State that the check is optional. |
 | Who has access? | Compare the homepage map with [MapStage](../../_editor/web/src/features/sandbox/map/MapStage.vue). Show who gets in, the workspace and what it reaches. Keep direct access distinct from access through a role. |
 | How much? | Labelled bars or a table. Retain the source, method and date on benchmark figures with `Signature` and the shareable `ResultPoster`. |
-| Where does each part belong? | Use named groups for containment. Keep a custom scene such as Worksite when position makes the concept clearer. |
+| Where does each part belong? | Use named groups for containment: `FigureGroup` draws the editor's ground, a wall or a lane, each headed by its glyph and name, as on Architecture and Sandboxing. Keep a custom scene such as Worksite when position makes the concept clearer. |
 
 Follow the editor's [explainer parts](../../_editor/web/src/components/explainerAtoms.ts). A node is a named thing, an arrow shows direction, a lane groups related items and a subdued alternative stays legible. Use `--role-node-fill` and `--role-node-line` for a node that needs separation. The resting wire uses `--role-edge` at 1px. A traced wire uses `--role-edge-lit` at 1.5px with an optional `--role-pulse`. On the access map a dashed wire means indirect access. Use words for optional steps.
 
+A docs page draws each picture as its own component, in a folder named for the page (`src/components/figures/network/`). It is built from `DocsFigure` (the frame, its name, and its text equivalent as a screen-reader caption the Markdown mirror keeps), `FigureNode`, `FigureBox` (the explainer's box, with quiet, success, danger and lit tones) and `FigureWire` (the arrow, drawn in CSS, turning down when the figure narrows). Any number a picture shows is worked out in a tested module under `src/lib/`, such as `src/lib/network/`.
+
 - Give a figure a short name and a complete equivalent in HTML. A list works for steps. For a map, explain who can reach what. Preserve that information in the Markdown mirror.
 - `Flow` takes two to seven nodes. It turns vertical when its container narrows. Keep its caption within 14 words. A compact Flow inside a link has no Tips or buttons. Its caption can remain available to screen readers alone.
+- Draw a sandbox as its name beside `SandboxMark`: the tile the app's rail gives a logo, with the sandbox's initial. Give no sandbox a colour of its own.
 - Stack in reading order on phones. Keep names legible when wires disappear. If a reader can trace a path, support focus and touch as well as pointing. A press can hold the selection while the reader follows it.
+- A docs, API or developer table follows the editor's [prose tables](../../_editor/ui/src/styles/opt-in/prose.css): as wide as its words, each cell wrapping on words within 34em. It scrolls inside itself only when a column holds a token that cannot wrap. The page never scrolls sideways at 320px.
 
 ## Band compositions
 
@@ -160,7 +164,7 @@ Choose the composition that best answers the question.
 | Ledger | The head and collapsible FAQ or comparison rows. | Plain |
 | Close | A display-2 heading and one action. | Plate |
 
-Use `--band-pad` above and below and `--band-gap` between the head and the exhibit. Align sections to `--shell-max`, including gutters. `PageHero` still uses `max-w-7xl`. Keep one primary action per band. It can repeat in the hero, setup instructions and close.
+Use `--band-pad` above and below and `--band-gap` between the head and the exhibit. Align sections to `--shell-max`, including gutters: `Band` does it for a band, `PageHero` for a page's head, and a hand-built section uses `max-w-(--shell-max)` with the `--shell-gutter` padding, as the nav and footer do. Keep one primary action per band. It can repeat in the hero, setup instructions and close.
 
 On phones, stack the head, exhibit and action in reading order. Tiles drop to two columns below 64rem and one below 40rem. An odd last tile spans the row. A strip of stats keeps two columns.
 
@@ -171,19 +175,24 @@ On phones, stack the head, exhibit and action in reading order. Tiles drop to tw
 | Component | What it is | What it replaces |
 | --- | --- | --- |
 | `Band` | Section ground, spacing and separator. | `landing/IntroBand.astro`, and hand-made `<section class="band">` blocks with a `.wall`. |
-| `SectionHead` | Eyebrow, heading, lede, the (i) Tip, one action. | Band intros, the heading block of `PageHero`, the tour's stage heads. |
+| `SectionHead` | Eyebrow (a back link with `eyebrowHref`, or an `eyebrow` slot), heading, lede, the (i) Tip, one action. | Band intros, the tour's stage heads. |
+| `PageHero` (`content/`) | An inner page's head: `SectionHead` at level 1 in the band shell, then jump links and the default slot (actions, a short answer). An `aside` slot stands a picture beside it, or with `split="even"` an exhibit as wide as the head. | Hand-built `page-hero` sections. |
+| `PageNext` (`content/`) | The foot of a page in a set: the next feature, comparison or guide, the loud conversion and the boring alternative. | Three hand-built "Next" sections. |
+| `FaqList` (`content/`) | The Ledger's rows: questions as native disclosures, one open at a time, anchors kept. | `ComparisonFaq`, pricing's open grid of answers. |
 | `Glyph` | A line icon or a decorated marketing glyph. | `NavNiche` outside the nav, inline SVG icons, lotus bullets. |
 | `Tip` | The hover card. | Paragraphs under cards, small-print notes. |
-| `FeatureTile` | Glyph, title, line, optional Tip and link. | `TrustCards`, `Station`, the download page's tiles, `/about/`'s trust cards. |
+| `FeatureTile` | Glyph, title, line, optional Tip and link. A measured figure (a `Stat`) goes in its slot, under the line. | `Station`, the download page's tiles. |
 | `TileGrid` | Lays out tiles (2, 3 or 4 columns) or a strip of stats. | Hand-written grids with their own breakpoints. |
 | `Stat` | A number that counts up, its label, an optional meter. | `/about/`'s stat strip, "It builds itself", the pricing figures. |
 | `Flow` | Ordered steps joined by wires, with an optional pulse. | "Three steps", the features index's automation card, setup steps. |
+
+The kit's Drawings section lists every drawing the site still makes itself (the temple, the ornaments, brand marks, charts, bent lines and the rest) with the reason the editor's parts do not draw it. [diagram-glyphs.test.ts](src/lib/diagram-glyphs.test.ts) fails on a file that draws shapes and is not on that list: compose the new example from the editor's parts, or review it against the nearest drawing there and add it with its reason.
 
 Run `pnpm -C _site/site dev` from the repository root and open `/kit/`. The section links jump to examples, tokens and copy budgets. Compare the compact Automations flow with the paired editor capture and the full diagram below. Compare the homepage access map with the editor map. The editor kit is at `/demo/kit`. Switch the system colour scheme for the other look.
 
 The route exists only during development. `pnpm -C _site/site test` renders it with [check-kit.mjs](scripts/check-kit.mjs) and verifies each section, both editor captures and the last Flow. The same check looks for the shared figures on the homepage and feature index. The production build gets no paths for the kit.
 
-About uses the stat strip and trust tiles. The features index uses the compact Flow. Benchmarks and the homepage measurement section share Band, SectionHead and Stat. Homepage trust still uses `TrustCards` and the long copy from `site-content/src/about.ts`.
+The trust claims are `trustClaims` in `site-content/src/about.ts`, one wording each with its evidence link. The homepage lists them as a ledger of rows beside the creator's name; `/about/` sets them as tiles with the detail behind a Tip and the commit count in its tile. [trust-claims.test.ts](src/lib/design/trust-claims.test.ts) fails on a second wording, and `check-kit.mjs` checks that both pages link the same evidence without corners. The features index uses the compact Flow. Benchmarks and the homepage measurement section share Band, SectionHead and Stat.
 
 ## Before a band ships
 

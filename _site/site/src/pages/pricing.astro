@@ -1,13 +1,17 @@
 ---
-/* /pricing. */
+/* /pricing: the two places agents can run, side by side; the three sizes of our machine; the AI plans either one runs
+   on; the questions. Every condition on a price stays on the page, never behind a Tip. */
 import { pricingContent } from "@intentic/site-content/pricing";
-import { PROVIDER_BRAND_PATHS, providerFillRule } from "@intentic/constants";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import Bullet from "../components/Bullet.astro";
-import Corners from "../components/Corners.astro";
 import Footer from "../components/Footer.astro";
 import Nav from "../components/Nav.astro";
 import Point from "../components/Point.astro";
+import FaqList from "../components/content/FaqList.astro";
+import PageHero from "../components/content/PageHero.astro";
+import PlanAccounts from "../components/content/PlanAccounts.astro";
+import Band from "../components/kit/Band.astro";
+import SectionHead from "../components/kit/SectionHead.astro";
+import TileGrid from "../components/kit/TileGrid.astro";
 
 const content = pricingContent;
 const faq = content.faq.map((item) => ({ question: item.question, answer: item.answer.join(" ") }));
@@ -16,27 +20,21 @@ const faq = content.faq.map((item) => ({ question: item.question, answer: item.a
 <BaseLayout faq={faq}>
     <Nav />
     <main class="flex-1">
-        <section class="page-hero">
-            <div class="below-bar relative mx-auto max-w-6xl px-6 pb-12">
-                <div class="eyebrow">{content.eyebrow}</div>
-                <h1 class="display mt-3 text-4xl font-semibold max-sm:text-3xl">{content.heading}</h1>
-                <p class="mt-4 max-w-copy text-lg text-muted">{content.sub}</p>
-            </div>
-        </section>
+        <PageHero eyebrow={content.eyebrow} heading={content.heading} sub={content.sub} />
 
-        <section class="mx-auto max-w-6xl px-6 pb-16">
-            <div class="grid items-stretch gap-5 lg:grid-cols-2">
+        {/* Whose machine is the first question and the only one money answers: the two columns are the page's exhibit. */}
+        <Band ground="plain" label="Plans" reveal={false}>
+            <div class="grid items-stretch gap-(--tile-gap) lg:grid-cols-2">
                 {
                     content.columns.map((column) => (
-                        <article class="card relative flex flex-col gap-6 p-7 sm:p-8">
-                            <Corners set="diag" />
-                            <header>
-                                <div class="eyebrow eyebrow-bare">{column.eyebrow}</div>
-                                <h2 class="mt-3 text-xl font-semibold tracking-tight text-content">{column.name}</h2>
-                                <div class="mt-5 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-y border-line py-4">
-                                    <span class="text-4xl font-semibold tracking-tight text-content">{column.price}</span>
+                        <article class="card flex flex-col gap-6 p-7 sm:p-8">
+                            <header class="flex flex-col gap-3">
+                                <p class="eyebrow eyebrow-bare">{column.eyebrow}</p>
+                                <h2 class="font-mark text-title font-semibold text-content">{column.name}</h2>
+                                <p class="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-y border-line py-4">
+                                    <span class="display text-display-3 tabular-nums">{column.price}</span>
                                     <span class="text-sm text-muted">{column.priceNote}</span>
-                                </div>
+                                </p>
                             </header>
                             <ul class="flex flex-col gap-3">
                                 {column.includes.map((item) => (
@@ -44,7 +42,7 @@ const faq = content.faq.map((item) => ({ question: item.question, answer: item.a
                                 ))}
                             </ul>
                             <div class="mt-auto">
-                                <a class:list={["btn", "btn-sm", { "btn-primary": column.cta.primary }]} href={column.cta.href}>
+                                <a class:list={["btn", column.cta.primary ? "btn-primary" : "btn-secondary"]} href={column.cta.href}>
                                     {column.cta.label}
                                 </a>
                                 <p class="mt-3.5 max-w-copy text-2xs leading-relaxed text-subtle">{column.note}</p>
@@ -53,91 +51,50 @@ const faq = content.faq.map((item) => ({ question: item.question, answer: item.a
                     ))
                 }
             </div>
-        </section>
+        </Band>
 
-        <section class="border-t band-rule" aria-labelledby="machines-heading">
-            <div class="mx-auto max-w-6xl px-6 py-16">
-                <h2 id="machines-heading" class="display text-2xl font-semibold sm:text-3xl">{content.machines.heading}</h2>
-                <p class="mt-3 max-w-copy text-sm text-muted">{content.machines.sub}</p>
-                <div class="mt-8 grid gap-5 lg:grid-cols-3">
-                    {
-                        content.machines.rows.map((machine) => (
-                            <article class="card relative flex flex-col gap-4 p-6">
-                                <Corners set="diag" />
-                                <header>
-                                    <h3 class="text-base font-semibold tracking-tight text-content">{machine.name}</h3>
-                                    <div class="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                                        <span class="text-3xl font-semibold tracking-tight text-content">{machine.price}</span>
-                                        <span class="text-sm text-muted">{machine.priceNote}</span>
-                                    </div>
-                                </header>
-                                <dl class="flex flex-col gap-2 border-t border-line pt-4 text-sm">
-                                    <div class="flex flex-col gap-0.5">
-                                        <dt class="text-2xs text-subtle">Machine</dt>
-                                        <dd class="text-muted">{machine.shape}</dd>
-                                    </div>
-                                    <div class="flex flex-col gap-0.5">
-                                        <dt class="text-2xs text-subtle">Hours</dt>
-                                        <dd class="text-muted">{machine.hours}</dd>
-                                    </div>
-                                </dl>
-                                <p class="mt-auto max-w-copy text-2xs leading-relaxed text-subtle">{machine.note}</p>
-                            </article>
-                        ))
-                    }
-                </div>
-            </div>
-        </section>
+        <Band ground="plain" labelledby="machines-heading">
+            <SectionHead slot="head" id="machines-heading" heading={content.machines.heading} lede={content.machines.sub} />
+            <TileGrid cols={3}>
+                {
+                    content.machines.rows.map((machine) => (
+                        <li class="card flex flex-col gap-4 p-6">
+                            <header>
+                                <h3 class="font-mark text-title font-semibold text-content">{machine.name}</h3>
+                                <p class="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                    <span class="display text-display-3 tabular-nums">{machine.price}</span>
+                                    <span class="text-sm text-muted">{machine.priceNote}</span>
+                                </p>
+                            </header>
+                            <dl class="flex flex-col gap-2 border-t border-line pt-4 text-sm">
+                                <div class="flex flex-col gap-0.5">
+                                    <dt class="text-2xs text-subtle">Machine</dt>
+                                    <dd class="text-muted">{machine.shape}</dd>
+                                </div>
+                                <div class="flex flex-col gap-0.5">
+                                    <dt class="text-2xs text-subtle">Hours</dt>
+                                    <dd class="text-muted">{machine.hours}</dd>
+                                </div>
+                            </dl>
+                            <p class="mt-auto max-w-copy text-2xs leading-relaxed text-subtle">{machine.note}</p>
+                        </li>
+                    ))
+                }
+            </TileGrid>
+        </Band>
 
-        <section class="band border-t band-rule" aria-labelledby="providers-heading">
-            <div class="wall" aria-hidden="true"></div>
-            <div class="relative mx-auto max-w-6xl px-6 py-16">
-                <h2 id="providers-heading" class="display text-2xl font-semibold sm:text-3xl">{content.providers.heading}</h2>
-                <ul class="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {
-                        content.providers.accounts.map((account) => (
-                            <li class="card flex flex-col gap-1.5 p-4">
-                                <span class="flex items-center gap-2 text-sm font-semibold text-content">
-                                    <Bullet>
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                                            <path d={PROVIDER_BRAND_PATHS[account.logo]} fill-rule={providerFillRule(account.logo)} />
-                                        </svg>
-                                    </Bullet>
-                                    {account.name}
-                                </span>
-                                <span class="text-2xs leading-relaxed text-subtle">{account.detail}</span>
-                            </li>
-                        ))
-                    }
-                </ul>
-                <ul class="mt-8 flex flex-col gap-2.5">
-                    {content.providers.points.map((point) => <Point class="text-sm text-muted">{point}</Point>)}
-                </ul>
-            </div>
-        </section>
+        <Band ground="wall" labelledby="providers-heading">
+            <SectionHead slot="head" id="providers-heading" heading={content.providers.heading} />
+            <PlanAccounts accountsLabel="Your agent accounts" flatLabel="Flat, not metered" />
+        </Band>
 
-        <section class="border-t band-rule" aria-labelledby="faq-heading">
-            <div class="mx-auto max-w-6xl px-6 py-16 pb-24">
-                <h2 id="faq-heading" class="display text-2xl font-semibold sm:text-3xl">Questions</h2>
-                <div class="mt-8 grid gap-x-12 gap-y-9 lg:grid-cols-2">
-                    {
-                        content.faq.map((item) => (
-                            <div id={item.id} class="scroll-mt-28">
-                                <h3 class="text-base font-semibold text-content">{item.question}</h3>
-                                {item.answer.map((paragraph) => (
-                                    <p class="mt-2.5 max-w-copy text-sm leading-relaxed text-muted">{paragraph}</p>
-                                ))}
-                                {item.more && (
-                                    <a href={item.more.href} class="mt-3 inline-block text-sm text-link hover:underline">
-                                        {item.more.label} →
-                                    </a>
-                                )}
-                            </div>
-                        ))
-                    }
-                </div>
+        <Band ground="plain" labelledby="faq-heading">
+            <SectionHead slot="head" id="faq-heading" heading="Questions" />
+            <div class="max-w-3xl">
+                <FaqList items={content.faq} groupId="pricing-faq" />
             </div>
-        </section>
+        </Band>
     </main>
     <Footer />
 </BaseLayout>
+

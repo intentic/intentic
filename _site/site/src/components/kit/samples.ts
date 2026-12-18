@@ -16,13 +16,38 @@ export const kitPage = {
 export const sections = {
     automations: { eyebrow: "Automations", heading: "From a trigger to a session" },
     access: { eyebrow: "Access map", heading: "Who can reach each resource?" },
-    tokens: { eyebrow: "Tokens", heading: "What every component reads.", lede: "Type, inks, metals, series, materials, grounds, rhythm and motion, from system.css and global.css." },
-    budgets: { eyebrow: "Words", heading: "The copy budgets, as code.", lede: "Copy that exceeds a slot’s word limit in COPY_BUDGETS fails the render." },
-    glyphs: { eyebrow: "Glyph", heading: "The registry, in both renderings.", lede: "Use a line icon for product UI and reserve gilt for featured artwork." },
+    tokens: {
+        eyebrow: "Tokens",
+        heading: "What every component reads.",
+        lede: "Type, inks, metals, series, materials, grounds, rhythm and motion, from system.css and global.css.",
+    },
+    budgets: {
+        eyebrow: "Words",
+        heading: "The copy budgets, as code.",
+        lede: "Copy that exceeds a slot’s word limit in COPY_BUDGETS fails the render.",
+    },
+    glyphs: {
+        eyebrow: "Glyph",
+        heading: "The registry, in both renderings.",
+        lede: "Use a line icon for product UI and reserve gilt for featured artwork.",
+    },
+    drawings: {
+        eyebrow: "Drawings",
+        heading: "Every drawing that is not the editor's.",
+        lede: "Each has a reason. Review a new one against these before adding it.",
+    },
     tips: { eyebrow: "Tip", heading: "Detail on demand.", lede: "Hover, focus or tap a term, a tile or an info button." },
     heads: { eyebrow: "SectionHead", heading: "Heads, start and centre.", lede: "Eyebrow, display-2 heading, one sentence, the (i), one action." },
-    grounds: { eyebrow: "Band", heading: "The four grounds a band may choose.", lede: "The plate stays with a page's first screen and the closing band." },
-    tiles: { eyebrow: "FeatureTile", heading: "Tiles in a grid of two, three or four.", lede: "Each tile has a glyph, a title, one line and optional detail." },
+    grounds: {
+        eyebrow: "Band",
+        heading: "The four grounds a band may choose.",
+        lede: "The plate stays with a page's first screen and the closing band.",
+    },
+    tiles: {
+        eyebrow: "FeatureTile",
+        heading: "Tiles in a grid of two, three or four.",
+        lede: "Each tile has a glyph, a title, one line and optional detail.",
+    },
     stats: { eyebrow: "Stat", heading: "Numbers that arrive.", lede: "The HTML holds the final value before the count starts on screen." },
     flows: { eyebrow: "Flow", heading: "Work moving from step to step.", lede: "A pulse follows the path between steps and pauses off screen." },
 };
@@ -39,7 +64,13 @@ const sampleTip: TipContent = {
 
 export const tipSamples = {
     sentence: "A sandbox is a machine your agents work on",
-    term: { term: "sandbox", tip: { title: "A sandbox", body: "A machine you own, or one we host, where agents run with only the access you grant them." } satisfies TipContent },
+    term: {
+        term: "sandbox",
+        tip: {
+            title: "A sandbox",
+            body: "A machine you own, or one we host, where agents run with only the access you grant them.",
+        } satisfies TipContent,
+    },
     info: sampleTip,
     short: { title: "Plain", body: "A Tip with a title and a body, nothing else." } satisfies TipContent,
 };
@@ -63,7 +94,11 @@ export const headSamples = {
 
 export const groundSamples = {
     wall: { eyebrow: "Wall", heading: "A light grid behind a short section.", lede: "An 84px gold hairline grid fading from the top." },
-    lamp: { eyebrow: "Lamp", heading: "A band whose exhibit is the point.", lede: "A warm pool of light behind the exhibit, never two bands running." },
+    lamp: {
+        eyebrow: "Lamp",
+        heading: "A band whose exhibit is the point.",
+        lede: "A warm pool of light behind the exhibit, never two bands running.",
+    },
     plinth: { label: "A strip on the plinth" },
     plain: { eyebrow: "Plain", heading: "Text-dense bands stand on the canvas.", lede: "An FAQ, a ledger, a legal page." },
 };
@@ -81,7 +116,11 @@ export const tileSamples = [
         glyph: "integrations",
         title: "Integrations",
         line: "Wire in outside systems with keys that stay yours.",
-        tip: { title: "Your keys", body: "Credentials are stored in your sandbox, and an agent reaches a system only through the access you grant.", link: { label: "Read about access", href: "/docs/" } },
+        tip: {
+            title: "Your keys",
+            body: "Credentials are stored in your sandbox, and an agent reaches a system only through the access you grant.",
+            link: { label: "Read about access", href: "/docs/" },
+        },
         href: "/features/connect/",
         action: "See integrations",
     },
@@ -101,7 +140,16 @@ export const tileSamples = [
 ] as const;
 
 export const statSamples = {
-    meter: { value: 5869, of: 6120, label: "commits by agents", tip: { title: "Counted at build", body: "Read from git when the page is built, never typed by hand.", rows: [{ label: "Since", value: "2026-07-12" }] } satisfies TipContent },
+    meter: {
+        value: 5869,
+        of: 6120,
+        label: "commits by agents",
+        tip: {
+            title: "Counted at build",
+            body: "Read from git when the page is built, never typed by hand.",
+            rows: [{ label: "Since", value: "2026-07-12" }],
+        } satisfies TipContent,
+    },
     prefix: { value: 20, prefix: "$", label: "a month, hosted" },
     suffix: { value: 99.9, suffix: "%", label: "uptime last quarter" },
     word: { word: "MIT", label: "the whole engine" },
@@ -129,3 +177,43 @@ export const longFlowSample = {
         { glyph: "branch", title: "It lands", label: "main" },
     ] satisfies FlowNode[],
 };
+
+/** The drawings the site still makes itself (DESIGN.md, "Icons" and "Figures and diagrams"): where each lives and why
+    the editor's parts do not draw it. Everything else is the editor's glyphs, FigureNode, FigureGroup, FigureBox,
+    FigureWire, Flow and the access map. */
+export const specialDrawings: readonly { name: string; where: string; why: string }[] = [
+    {
+        name: "The temple",
+        where: "TempleFigure, the home page's hero",
+        why: "The entrance and the analogy that teaches the model. Its claims use the editor's glyphs.",
+    },
+    { name: "The worksite", where: "WorksiteFigure", why: "An analogy where place matters, kept with the temple." },
+    { name: "The shared agent", where: "SharedAgentEmblem, the headline", why: "Brand art at the headline's cap height, not a product subject." },
+    {
+        name: "Lotus, lozenge, corners",
+        where: "ornaments.ts",
+        why: "The brand's mark, a list row's mark, and the frame of a page's one featured exhibit.",
+    },
+    {
+        name: "Gilt menu glyphs",
+        where: "navIcons.ts, through NavNiche and Glyph",
+        why: "The menu's layered rendering of the app's own lines, at twice the rail's size.",
+    },
+    {
+        name: "Brand marks",
+        where: "PROVIDER_BRAND_PATHS, desktop-downloads.ts, download/glyphs.ts, CreatorLinks",
+        why: "Owners' marks, kept intact. Each names a provider or a system.",
+    },
+    { name: "Charts", where: "benchmarks, ResultPoster", why: "Drawn from measured values, units and series." },
+    { name: "Bent lines", where: "AccessMapFigure, SameSandbox", why: "Connectors that bend between HTML cards. FigureWire only runs straight." },
+    {
+        name: "Developer diagrams",
+        where: "/extensions/, /developers/, /developers/publish/",
+        why: "Hand-placed SVG, not moved yet. The extensions figure already uses the editor's glyphs.",
+    },
+    {
+        name: "Chrome strokes",
+        where: "Nav and MobileNav chevrons and arrows, DownloadCta, /about/'s quote mark",
+        why: "Single strokes tied to their own control's motion. No subject to name.",
+    },
+];

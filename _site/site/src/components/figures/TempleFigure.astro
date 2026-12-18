@@ -7,6 +7,7 @@ import { PROVIDER_BRAND_PATHS, providerFillRule } from "@intentic/constants";
 import { landingContent } from "@intentic/site-content/landing";
 import { templeScene, type TempleControl } from "@intentic/site-content/temple";
 import { LOTUS_PETALS } from "../ornaments";
+import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 const scene = templeScene;
 
@@ -132,14 +133,12 @@ const FIG = 1.5;
 const HEAD = { cy: -49, r: 7, box: 11 };
 const MARK_AT = `translate(${-HEAD.box / 2} ${HEAD.cy - HEAD.box / 2}) scale(${n(HEAD.box / 24)})`;
 
-const CONTROL_ICONS: Record<TempleControl["icon"], string> = {
-    tokens: '<path d="M4 15l4-5 3 3 5-7"/><path d="M4 19h16"/>',
-    safety: '<path d="M12 3L4.5 6.5V12c0 4.6 3.2 8.9 7.5 10 4.3-1.1 7.5-5.4 7.5-10V6.5L12 3z"/>',
-    aligned: '<circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 12h2M14 12h2"/>',
-};
-
-const glyph = (paths: string) =>
-    `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+// The three claims by the editor's own glyphs: what agents spend, what keeps them safe, what keeps them together.
+const CONTROL_ICONS = {
+    tokens: "benchmarks",
+    safety: "shield",
+    aligned: "orchestration",
+} as const satisfies Record<TempleControl["icon"], DiagramGlyphName>;
 ---
 
 {/* Screen readers receive the temple's summary label. */}
@@ -336,7 +335,7 @@ const glyph = (paths: string) =>
                 {
                     scene.site.controls.map((control) => (
                         <li class="tp-keep">
-                            <span class="tp-keep-icon" set:html={glyph(CONTROL_ICONS[control.icon])} />
+                            <span class="tp-keep-icon" set:html={glyphSvg(CONTROL_ICONS[control.icon], "", 17)} />
                             <span>{control.label}</span>
                         </li>
                     ))

@@ -90,7 +90,7 @@ export interface LandingContent {
     verbs: Omit<LandingSectionIntro, "sub" | "heading"> & { heading?: string; items: VerbTourItem[]; cta: string };
     workspace: LandingSectionIntro & { comparison: WorkspaceComparison };
     economics: LandingSectionIntro & { accounts: { name: string; logo: ProviderBrand; detail: string }[]; points: string[] };
-    // Cards live in about.ts, shared with /about/; counts come from git at build and must never render zero.
+    // The claims live in about.ts (`trustClaims`), shared with /about/; counts come from git at build and must never render zero.
     trust: { eyebrow: string; cta: string };
     // The app is the primary path; `alternatives` are labelled as such (the one-command route and the hosted workspace).
     connect: LandingSectionIntro & {
@@ -257,7 +257,7 @@ export const landingContent: LandingContent = {
     // Name, bio, links and cards live in about.ts, shared with /about/; only this band's framing is here.
     trust: {
         eyebrow: "About the creator",
-        cta: "More about who builds this",
+        cta: "More about the creator",
     },
     connect: {
         eyebrow: "Getting started",

@@ -1,4 +1,5 @@
 ---
+import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { developersHref } from "@intentic/site-content/developers";
 import { referenceHref } from "@intentic/site-content/reference";
@@ -7,7 +8,6 @@ import { docsDestinations } from "@intentic/site-content/docs";
 import { guidePages, guidesHref } from "@intentic/site-content/guides";
 import { productHref, productPages } from "@intentic/site-content/product";
 import { APP_URL, discordUrl, githubIssuesUrl, githubReleasesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
-import { GITHUB_MARK, STAR_MARK } from "../lib/marks";
 import { formatStars, starsPhrase } from "../lib/stars";
 import DiscordIcon from "./DiscordIcon.astro";
 import ExternalIcon from "./ExternalIcon.astro";
@@ -112,7 +112,7 @@ const legalLinks = [
     <div class="wall" aria-hidden="true"></div>
 
     {/* Use six columns only at xl; split them below xl to keep labels readable. */}
-    <div class="relative mx-auto grid max-w-7xl grid-cols-2 gap-10 px-6 sm:grid-cols-3 xl:grid-cols-6 xl:gap-8">
+    <div class="relative mx-auto grid max-w-(--shell-max) grid-cols-2 gap-10 px-6 sm:grid-cols-3 xl:grid-cols-6 xl:gap-8">
         <div class="col-span-2 sm:col-span-1">
             {/* Keep wordmark spacing in `.lockup` and `--wordmark-size`. */}
             <div class="lockup">
@@ -128,11 +128,11 @@ const legalLinks = [
                     class="inline-flex items-center gap-1.5 text-muted transition-colors hover:text-primary-400"
                     aria-label={stars === null ? "GitHub repository" : `GitHub repository, ${starsPhrase(stars)}`}
                 >
-                    <svg viewBox="0 0 24 24" fill="currentColor" width="17" height="17" aria-hidden="true"><path d={GITHUB_MARK}></path></svg>
+                    <AppIcon name="github" size={17} />
                     {
                         stars !== null && (
                             <span class="inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" width="11" height="11" class="fill-primary-500"><path d={STAR_MARK} /></svg>
+                                <AppIcon name="star-fill" size={11} class="text-primary-500" />
                                 {formatStars(stars)}
                             </span>
                         )
@@ -169,7 +169,7 @@ const legalLinks = [
     </div>
 
     {/* Keep comparison families grouped by heading and responsive columns. */}
-    <div class="relative mx-auto mt-12 max-w-7xl px-6">
+    <div class="relative mx-auto mt-12 max-w-(--shell-max) px-6">
         <div class="h-px bg-[linear-gradient(90deg,transparent,var(--color-line-strong)_20%,var(--color-line-strong)_80%,transparent)]" aria-hidden="true"></div>
         <div class="flex flex-col gap-5 pt-7 lg:flex-row lg:gap-8">
             {/* Keep the Compare label and hub link aligned at the start of the rail. */}
@@ -203,7 +203,7 @@ const legalLinks = [
     </div>
 
     {/* Keep legal links in 24px hit boxes even when their text is 12px. */}
-    <div class="relative mx-auto mt-10 flex max-w-7xl flex-col items-center justify-between gap-2 px-6 text-xs text-subtle sm:flex-row">
+    <div class="relative mx-auto mt-10 flex max-w-(--shell-max) flex-col items-center justify-between gap-2 px-6 text-xs text-subtle sm:flex-row">
         <span>© {year} {ORG_NAME}. Engine MIT licensed.</span>
         <span class="flex flex-wrap items-center justify-center gap-4">
             {

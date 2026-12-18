@@ -1,0 +1,83 @@
+---
+/* A DOCS FIGURE: one scene on a docs page, drawn with the editor's explainer parts (`_editor/web/src/components/
+   explainerAtoms.ts`): nodes (FigureNode), boxes (FigureBox), wires (FigureWire) and the lane names below. `name` is
+   the figure's accessible name; `text` is its complete equivalent in words, read by a screen reader and kept in the
+   page's Markdown mirror as the figure's caption, so every relationship the drawing shows is also written down. A
+   scene whose visible words already say everything leaves `text` out.
+   The scene lays itself out. This frame gives it the parts every scene shares, so they are styled once:
+   - `.lane`: the name of a group or a lane, above or before what it holds (the editor's LANE).
+   - `.line`: a glyph beside words, the glyph in a `.mark` (global.css), so it sits on the first line at any wrap.
+     `.ok` and `.no` colour its glyph for a result that holds or fails; the words say which.
+   - `.bare`: a list without the docs' bullets and indents.
+   - `.surface`: a plain node surface for a group that is not a FigureNode (the editor's raised surface).
+   - The named container `figure-flow`: sequences turn vertical below 40rem, and so does `<FigureWire axis="turn">`. */
+interface Props {
+    name: string;
+    text?: string;
+    class?: string;
+}
+
+// The rest carries the calling scene's style scope, so its own rules reach this root.
+const { name, text, class: className, ...scope } = Astro.props;
+---
+
+<figure class:list={["docs-figure", className]} aria-label={name} {...scope}>
+    {text !== undefined && <figcaption class="sr-only">{text}</figcaption>}
+    <slot />
+</figure>
+
+<style>
+    /* The shared parts weigh one class (`:where` adds nothing), so a scene's own rule for the same element wins. */
+    .docs-figure {
+        container: figure-flow / inline-size;
+        margin: 0;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+        color: var(--color-content);
+    }
+    :global(:where(.docs-figure) .lane) {
+        margin: 0;
+        font-size: var(--text-xs);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    :global(:where(.docs-figure) .bare) {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    :global(:where(.docs-figure) .bare > li) {
+        margin: 0;
+    }
+    :global(:where(.docs-figure) .line) {
+        --node-glyph-size: 0.95em;
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.45rem;
+    }
+    :global(:where(.docs-figure) .line > .mark) {
+        color: var(--line-ink, var(--color-subtle));
+    }
+    :global(:where(.docs-figure) .ok) {
+        --line-ink: var(--color-success);
+    }
+    :global(:where(.docs-figure) .no) {
+        --line-ink: var(--color-danger);
+    }
+    :global(:where(.docs-figure) .surface) {
+        border: 1px solid var(--role-node-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+    }
+    /* Inside a drawing a command, a field or an id is literal data in mono, not the prose's inline-code chip. */
+    :global(:where(.docs-figure) code) {
+        background: none;
+        padding: 0;
+        font-family: var(--font-mono);
+        font-size: 0.9em;
+        color: inherit;
+        overflow-wrap: anywhere;
+    }
+</style>

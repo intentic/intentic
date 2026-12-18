@@ -323,96 +323,7 @@
 
 /* ── 5 · What it costs ───────────────────────────────── */
 .home .econ {
-    display: grid;
-    align-items: start;
-    gap: 1.4rem;
     margin-top: 3rem;
-}
-@media (min-width: 60rem) {
-    .home .econ {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-.home .accounts-head {
-    border-bottom: 1px solid var(--color-line);
-    padding: 0.9rem 1.3rem;
-}
-.home .accounts ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-/* HUNG FROM THE ROW'S FIRST LINE, not centred in it. */
-.home .accounts li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 0.85rem;
-    border-bottom: 1px solid var(--color-line);
-    padding: 0.95rem 1.3rem;
-    color: var(--color-content);
-}
-.home .accounts li:last-child {
-    border-bottom: 0;
-}
-.home .account-name {
-    font-family: var(--font-mark);
-    font-size: 1rem;
-    font-weight: var(--font-weight-semibold);
-}
-.home .account-detail {
-    flex: 1;
-    min-width: 10rem;
-    font-size: 0.75rem;
-    color: var(--color-subtle);
-}
-/* Centre the caps in the bordered box. */
-.home .account-tag {
-    display: inline-flex;
-    align-items: center;
-    align-self: center;
-    line-height: 1;
-    border: 1px solid var(--color-line-strong);
-    padding: 0.28rem 0.6rem;
-    font-size: 0.6875rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--color-gold);
-}
-.home .flat {
-    padding: 1.5rem;
-}
-.home .flat ul {
-    display: grid;
-    gap: 0.9rem;
-    margin: 1.2rem 0 0;
-    padding: 0;
-    list-style: none;
-}
-.home .flat li {
-    --point-gap: 0.75rem;
-    font-size: 0.9375rem;
-    line-height: 1.6;
-    color: var(--color-muted);
-}
-
-/* ── 6 · Who builds it ───────────────────────────────── */
-.home .trust {
-    display: grid;
-    gap: 3rem;
-}
-@media (min-width: 64rem) {
-    .home .trust {
-        grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
-        gap: 3.5rem;
-    }
-}
-.home .trust-bio {
-    margin: 0.9rem 0 0;
-    max-width: 52ch;
-    font-size: 0.9375rem;
-    line-height: 1.7;
-    color: var(--color-subtle);
 }
 
 /* Getting started spans the browser and machine stages. */
@@ -549,49 +460,6 @@
     font-size: 0.8125rem;
     color: var(--color-subtle);
 }
-/* Flush with its rubric, no spine down the left: the heading above and the rules between questions already hold the
-   register together. */
-.home .faq-list {
-    border-bottom: 1px solid var(--color-line);
-}
-.home .faq details {
-    border-top: 1px solid var(--color-line);
-}
-.home .faq summary {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.85rem;
-    cursor: pointer;
-    list-style: none;
-    padding: 0.7rem 0;
-    font-size: 0.9375rem;
-    line-height: 1.45;
-    color: var(--color-content);
-    transition: color 0.2s ease;
-}
-.home .faq summary:hover {
-    color: var(--color-primary-400);
-}
-/* The answer hangs under its question rather than under the mark: indented by the mark's width plus its gap. */
-.home .faq-answer {
-    padding: 0 0 1rem 1.45rem;
-}
-.home .faq-answer p {
-    margin: 0 0 0.7rem;
-    max-width: 60ch;
-    font-size: 0.9375rem;
-    line-height: 1.7;
-    color: var(--color-muted);
-}
-.home .faq-answer p:last-of-type {
-    margin-bottom: 0;
-}
-.home .faq-answer a {
-    display: inline-block;
-    margin-top: 0.8rem;
-    font-size: 0.875rem;
-}
-
 /* The closing cartouche returns the plate at the artwork's foot. */
 .home .final {
     border-top: 1px solid var(--color-line);

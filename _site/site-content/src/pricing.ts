@@ -115,8 +115,9 @@ const faq: FaqItem[] = [
 
 export const pricingContent = {
     eyebrow: "Pricing",
-    heading: "intentic is free. A machine of ours is the one thing we sell.",
-    sub: "Every feature, capability and shared workspace is included on any number of sandboxes on your own hardware. Agents run on the AI plans you already pay for; we never meter tokens or add a markup.",
+    heading: "intentic is free. We sell one thing: a machine.",
+    // No metering or markup is the providers band's first point, under the plans it is about.
+    sub: "Every feature, on as many sandboxes as your hardware runs, using AI plans you already pay for.",
     columns,
     machines: {
         heading: "Three sizes of our machine. Same product on every one.",
@@ -125,7 +126,7 @@ export const pricingContent = {
     },
     // The economics band's own provider list, so the two cannot disagree about which plans work.
     providers: {
-        heading: "What you do pay for, on either machine: your own AI plans.",
+        heading: "What you do pay for: your own AI plans.",
         accounts: landingContent.economics.accounts,
         points: landingContent.economics.points,
     },

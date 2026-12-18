@@ -380,15 +380,24 @@ function renderNodes(nodes, ctx) {
  * @param {{ origin: string }} ctx site origin, so root-relative links survive being read out of context
  */
 export function htmlToMarkdown(html, ctx) {
-    return renderNodes(parseHtml(html), ctx)
-        // Every blank run is matched and the next character checked: `/[ \t]+\n/` rescans a run that ends mid-line.
-        .replace(/[ \t]+/g, (run, at, text) => (text[at + run.length] === "\n" ? "" : run))
-        .replace(/\n{3,}/g, "\n\n")
-        .replace(/[ \t]{2,}/g, " ")
-        .trim();
+    return (
+        renderNodes(parseHtml(html), ctx)
+            // Every blank run is matched and the next character checked: `/[ \t]+\n/` rescans a run that ends mid-line.
+            .replace(/[ \t]+/g, (run, at, text) => (text[at + run.length] === "\n" ? "" : run))
+            .replace(/\n{3,}/g, "\n\n")
+            .replace(/[ \t]{2,}/g, " ")
+            .trim()
+    );
 }
 
-/** The readable region of a full page: the docs article if there is one, otherwise the main element. */
+/** The readable region of a full page: the page's one article (a docs page, a legal page) if it has exactly one,
+    otherwise the main element. Several articles are cards in a list (plans, platforms, guides, changelog entries), and
+    the page around them is content too: taking the span from the first to the last would drop its head and the rest. */
 export function extractContent(html) {
-    return html.match(/<article\b[^>]*>([\s\S]*)<\/article>/i)?.[1] ?? html.match(/<main\b[^>]*>([\s\S]*)<\/main>/i)?.[1] ?? "";
+    const main = html.match(/<main\b[^>]*>([\s\S]*)<\/main>/i)?.[1];
+    const region = main ?? html;
+    if ((region.match(/<article\b/gi) ?? []).length === 1) {
+        return region.match(/<article\b[^>]*>([\s\S]*)<\/article>/i)?.[1] ?? "";
+    }
+    return main ?? "";
 }

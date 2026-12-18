@@ -1,0 +1,204 @@
+---
+/* REPLIES REACH THE AUTHOR (docs/network): what happens to Ben's reply to Ada's post. A sequence down the page, each
+   step by whoever acts in it, then a labelled fork at the check: the reply that verifies joins Ada's thread, the one
+   that does not leaves nothing behind. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureWire from "../FigureWire.astro";
+import Author from "./Author.astro";
+
+const threads = network.threads;
+const steps = threads.steps.slice(0, -1);
+const outcome = threads.steps.at(-1);
+const WHO = { ada: "Ada", ben: "Ben" } as const;
+const STEP_GLYPHS = ["message", "send", "shield"] as const;
+---
+
+<DocsFigure name={threads.title} text={threads.label}>
+    <ol class="bare nt">
+        {
+            steps.map((step, index) => (
+                <li class="nt-step">
+                    <div class="surface nt-node">
+                        <p class="nt-head">
+                            <span class="line nt-name">
+                                <span class="mark">
+                                    <DiagramGlyph name={STEP_GLYPHS[index] ?? "message"} />
+                                </span>
+                                <span>{step.name}</span>
+                            </span>
+                            <Author name={WHO[step.who]} size={18} class="nt-who" />
+                        </p>
+                        <p class="nt-line">{step.line}</p>
+                        {"code" in step && <code class="nt-code">{step.code}</code>}
+                        {index === steps.length - 1 && (
+                            <ul class="bare nt-checks">
+                                {threads.checks.map((check) => (
+                                    <li>
+                                        <FigureBox glyph="check">{check}</FigureBox>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                    {index < steps.length - 1 && <FigureWire axis="y" />}
+                </li>
+            ))
+        }
+        {
+            outcome !== undefined && (
+                <li class="nt-fork">
+                    <div class="nt-branch">
+                        <FigureWire axis="y" tone="lit" />
+                        <div class="nt-outcome nt-outcome-good">
+                            <p class="line nt-name">
+                                <span class="mark">
+                                    <DiagramGlyph name="message" />
+                                </span>
+                                <span>{outcome.name}</span>
+                            </p>
+                            <p class="nt-line">{outcome.line}</p>
+                            <ul class="bare nt-thread" aria-hidden="true">
+                                <li class="nt-post">
+                                    <Author name="Ada" size={16} />
+                                </li>
+                                <li>
+                                    <Author name="Ben" size={16} />
+                                </li>
+                                <li>
+                                    <Author name="Cleo" size={16} />
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="nt-branch">
+                        <FigureWire axis="y" tone="quiet" />
+                        <div class="nt-outcome nt-outcome-refused">
+                            <p class="line no">
+                                <span class="mark">
+                                    <DiagramGlyph name="times" />
+                                </span>
+                                <span>{threads.refused}</span>
+                            </p>
+                        </div>
+                    </div>
+                </li>
+            )
+        }
+    </ol>
+</DocsFigure>
+
+<style>
+    .nt {
+        display: flex;
+        flex-direction: column;
+    }
+    .nt-step {
+        --wire-align: flex-start;
+        display: flex;
+        flex-direction: column;
+    }
+    .nt-step :global(.figure-wire) {
+        margin-left: 0.875rem;
+    }
+    .nt-node {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 0.625rem 0.875rem;
+    }
+    .nt-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.25rem 1rem;
+    }
+    .nt-name {
+        font-weight: var(--font-weight-medium);
+    }
+    .nt-step :global(.nt-who) {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nt-line {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nt-code {
+        align-self: flex-start;
+        margin-top: 0.125rem;
+        border: 1px solid var(--color-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-code-fill);
+        padding: 0.125rem 0.5rem;
+        font-size: var(--text-2xs);
+        color: var(--color-content);
+    }
+    .nt-checks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+        margin-top: 0.25rem;
+    }
+
+    /* The fork at the check: both exits leave the same node, the one that verifies on the lit wire. */
+    .nt-fork {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 1rem;
+    }
+    .nt-branch {
+        --wire-align: flex-start;
+        display: flex;
+        flex-direction: column;
+    }
+    .nt-branch :global(.figure-wire) {
+        margin-left: 0.875rem;
+    }
+    .nt-outcome {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 0.25rem;
+        border: 1px solid var(--role-node-line);
+        border-radius: var(--role-node-radius);
+        padding: 0.625rem 0.875rem;
+    }
+    .nt-outcome-good {
+        border-color: var(--role-node-success-line);
+        background: var(--role-node-success-fill);
+    }
+    .nt-outcome-good .mark {
+        color: var(--color-success);
+    }
+    .nt-outcome-refused {
+        border-style: dashed;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nt-thread {
+        display: grid;
+        gap: 0.25rem;
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nt-thread li:not(.nt-post) {
+        margin-left: 0.875rem;
+        border-left: 1px solid var(--role-node-success-line);
+        padding-left: 0.625rem;
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nt-fork {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0;
+        }
+    }
+</style>

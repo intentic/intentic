@@ -3,6 +3,7 @@
    detail the line left out behind a Tip that opens from anywhere on the tile. No corners (they mark a band's exhibit,
    and a tile is one of several) and no box inside it. A pressable tile answers the pointer as a nav row does: its edge
    goes from line to line-strong and its niche lights; it does not lift.
+   The default slot holds a measured figure (a Stat) under the line, for a claim a number proves.
    It is a list item: TileGrid lays tiles out as a list. */
 import { held } from "../../lib/design/copy-budgets";
 import type { GlyphName } from "../../lib/navIcons";
@@ -41,6 +42,13 @@ const Heading = level === 3 ? "h3" : "h4";
         {href && action === undefined ? <a class="kit-tile-link" {...linkAttrs}>{title}</a> : title}
     </Heading>
     <p class="kit-tile-line">{line}</p>
+    {
+        Astro.slots.has("default") && (
+            <div class="kit-tile-figure">
+                <slot />
+            </div>
+        )
+    }
     {
         href && action && (
             <a class="kit-tile-link kit-tile-action" {...linkAttrs}>
@@ -98,6 +106,9 @@ const Heading = level === 3 ? "h3" : "h4";
         line-height: var(--text-title--line-height);
         font-weight: var(--font-weight-semibold);
         color: var(--color-content);
+    }
+    .kit-tile-figure {
+        margin-top: 1rem;
     }
     .kit-tile-line {
         margin: 0.4rem 0 0;

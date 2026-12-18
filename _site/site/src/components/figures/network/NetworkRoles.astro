@@ -1,0 +1,149 @@
+---
+/* SHELTERS, REGISTRIES AND GUIDES (docs/network): the three roles side by side in the order records move between
+   them (a registry pulls from shelters, a guide indexes registries' catalogs), each with what it does, its doors and
+   its state. Under them, a different shape for a different question: the four steps a reader takes to find Ada. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+import NetworkTag from "./NetworkTag.astro";
+
+const roles = network.roles;
+const ROLE_GLYPHS = { shelter: "home", registry: "database", guide: "globe" } as const;
+const ASK_GLYPHS = ["globe", "file", "key", "database"] as const;
+---
+
+<DocsFigure name={roles.title} text={roles.label}>
+    <ol class="bare nr-roles">
+        {
+            roles.cards.map((card, index) => (
+                <li class="nr-role">
+                    {index > 0 && <FigureWire />}
+                    <FigureNode class="nr-node" glyph={ROLE_GLYPHS[card.id]} title={card.name}>
+                        <span class="nr-does">{card.does}</span>
+                        <span class="nr-doors">
+                            {card.doors.map((door) => (
+                                <code class="nr-door">{door}</code>
+                            ))}
+                        </span>
+                        <NetworkTag tags={[card.tag]} />
+                    </FigureNode>
+                </li>
+            ))
+        }
+    </ol>
+    <div class="nr-ask">
+        <p class="lane">{roles.ask.title}</p>
+        <ol class="bare nr-steps">
+            {
+                roles.ask.steps.map((step, index) => (
+                    <li class="nr-step">
+                        {index > 0 && <FigureWire />}
+                        <span class="line nr-step-words">
+                            <span class="mark">
+                                <DiagramGlyph name={ASK_GLYPHS[index] ?? "check"} />
+                            </span>
+                            <span>{step}</span>
+                        </span>
+                    </li>
+                ))
+            }
+        </ol>
+    </div>
+</DocsFigure>
+
+<style>
+    .nr-roles {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0;
+    }
+    .nr-role {
+        display: flex;
+        min-width: 0;
+        align-items: stretch;
+    }
+    .nr-role :global(.figure-wire) {
+        --wire-length: 1.75rem;
+        flex: none;
+    }
+    .nr-role :global(.nr-node) {
+        --node-title-size: var(--text-note);
+        --node-pad: 0.75rem;
+        flex: 1;
+    }
+    .nr-does {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nr-doors {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+        margin-top: 0.125rem;
+    }
+    .nr-door {
+        border-radius: 0.25rem;
+        background: var(--role-code-fill);
+        padding: 0 0.35rem;
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-muted);
+    }
+    .nr-role :global(.nwt-row) {
+        margin: 0.25rem 0 0;
+    }
+
+    .nr-ask {
+        margin-top: 1.5rem;
+    }
+    .nr-steps {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        margin-top: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nr-step {
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+    }
+    .nr-step :global(.figure-wire) {
+        --wire-length: 1.25rem;
+        flex: none;
+        align-self: flex-start;
+        block-size: 1lh;
+        margin: 0 0.5rem;
+    }
+    .nr-step-words {
+        min-width: 0;
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nr-roles {
+            --wire-align: flex-start;
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nr-role {
+            flex-direction: column;
+        }
+        .nr-role :global(.figure-wire) {
+            margin-left: 1.25rem;
+        }
+        .nr-steps {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nr-step {
+            flex-direction: column;
+        }
+        .nr-step :global(.figure-wire) {
+            --wire-length: 1rem;
+            block-size: var(--wire-length);
+            margin: 0.125rem 0 0.125rem 0.25rem;
+        }
+    }
+</style>

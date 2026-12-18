@@ -1,7 +1,8 @@
 ---
 import Corners from "../Corners.astro";
 import { desktopPlatforms } from "../../lib/desktop-downloads";
-import { glyph, mark, type GlyphName } from "./glyphs";
+import { mark } from "./glyphs";
+import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 
 /* FROM DOWNLOAD TO WORKSPACE, as the four things that happen in order. It sits beside the download button on purpose:
    setup changes a PC more than an installer usually does, so what it costs is drawn before anybody presses.
@@ -10,14 +11,14 @@ import { glyph, mark, type GlyphName } from "./glyphs";
    own Docker, with no VM between (`ic prepare` reports `engine: native` there). */
 
 interface Step {
-    glyph: GlyphName;
+    glyph: DiagramGlyphName;
     title: string;
     sub: string;
 }
 
 const steps: Step[] = [
     { glyph: "download", title: "Install the app", sub: "Windows or Linux, from below" },
-    { glyph: "signIn", title: "Sign in", sub: "Google, or a code sent to your email" },
+    { glyph: "sign-in", title: "Sign in", sub: "Google, or a code sent to your email" },
     { glyph: "play", title: "Press Run on this computer", sub: "The app sets up the engine your sandbox runs on" },
 ];
 ---
@@ -28,7 +29,7 @@ const steps: Step[] = [
         {
             steps.map((step, at) => (
                 <li class="setup-step">
-                    <span class="setup-node" set:html={glyph(step.glyph, "h-[1.15rem] w-[1.15rem]")} />
+                    <span class="setup-node" set:html={glyphSvg(step.glyph, "h-[1.15rem] w-[1.15rem]")} />
                     <div class="min-w-0 pb-7">
                         <p class="flex items-baseline gap-2.5 font-mark text-[1.0625rem] leading-snug text-content">
                             <span class="text-xs text-gold tabular-nums">{at + 1}</span>
@@ -40,13 +41,13 @@ const steps: Step[] = [
                                 <div class="mt-3 pl-[1.15rem]" data-engine-disclosure>
                                     <ul class="flex flex-wrap gap-2" aria-label="What the first setup takes">
                                         <li class="setup-cost">
-                                            <span set:html={glyph("disk", "h-4 w-4")} />
+                                            <span set:html={glyphSvg("disk", "h-4 w-4")} />
                                             <span>
                                                 <strong class="font-semibold text-content">1.9 GB</strong> download
                                             </span>
                                         </li>
                                         <li class="setup-cost">
-                                            <span set:html={glyph("clock", "h-4 w-4")} />
+                                            <span set:html={glyphSvg("clock", "h-4 w-4")} />
                                             <span>
                                                 about <strong class="font-semibold text-content">15 min</strong>
                                             </span>
@@ -74,7 +75,7 @@ const steps: Step[] = [
             ))
         }
         <li class="setup-step setup-done">
-            <span class="setup-node" set:html={glyph("check", "h-[1.15rem] w-[1.15rem]")} />
+            <span class="setup-node" set:html={glyphSvg("check", "h-[1.15rem] w-[1.15rem]")} />
             <div class="min-w-0">
                 <p class="font-mark text-[1.0625rem] leading-snug text-content">Your workspace opens</p>
                 <p class="mt-0.5 text-sm text-muted">The sandbox runs on this computer</p>

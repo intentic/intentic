@@ -266,7 +266,7 @@ export const productPages: ProductPage[] = [
         navLabel: "Approvals",
         menuBlurb: "Approve every change first",
         icon: "approvals",
-        heading: "It proposes. You approve. Nothing is merged until you read the diff.",
+        heading: "It proposes. You approve. Nothing merges unread.",
         sub: "Every agent plans first, then waits. Review each file before you accept the change.",
         menuShot: {
             name: "menu-review",
@@ -336,7 +336,7 @@ export const productPages: ProductPage[] = [
         menuBlurb: "Self-hosted",
         icon: "self-hosting",
         heading: "Host the work. Keep control.",
-        sub: "A sandbox is a Docker container on your laptop, desktop or server. Move it to a server so agents can keep working when your laptop is off.",
+        sub: "A sandbox is a Docker container on any machine; on a server, agents work while your laptop is off.",
         menuShot: {
             name: "menu-host",
             alt: "The Devices page: a Windows desktop, an Ubuntu build server and a Mac, each live, with the sandboxes they run.",

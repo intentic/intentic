@@ -1,13 +1,10 @@
 ---
-import { landingContent, type LandingSectionIntro } from "@intentic/site-content/landing";
+import type { LandingSectionIntro } from "@intentic/site-content/landing";
 import IntroBand from "./IntroBand.astro";
-import Bullet from "../Bullet.astro";
-import Corners from "../Corners.astro";
-import Point from "../Point.astro";
-import ProviderMark from "../ProviderMark.astro";
+import PlanAccounts from "../content/PlanAccounts.astro";
 
 interface Props {
-    content: LandingSectionIntro & { points: string[] };
+    content: LandingSectionIntro;
     accountsLabel: string;
     flatLabel: string;
 }
@@ -16,34 +13,5 @@ const { content, accountsLabel, flatLabel } = Astro.props;
 ---
 
 <IntroBand id="economics" intro={content}>
-    <div class="econ">
-        <div class="card accounts">
-            <Corners set="diag" />
-            <div class="accounts-head"><span class="eyebrow">{accountsLabel}</span></div>
-            <ul>
-                {
-                    landingContent.economics.accounts.map((account) => (
-                        <li>
-                            <Bullet>
-                                <ProviderMark brand={account.logo} size={18} />
-                            </Bullet>
-                            <span class="account-name">{account.name}</span>
-                            <span class="account-detail">{account.detail}</span>
-                            <span class="account-tag">subscription</span>
-                        </li>
-                    ))
-                }
-            </ul>
-        </div>
-
-        <div class="card flat">
-            <Corners set="diag" />
-            <div class="eyebrow">{flatLabel}</div>
-            <ul>
-                {
-                    content.points.map((point) => <Point>{point}</Point>)
-                }
-            </ul>
-        </div>
-    </div>
+    <PlanAccounts accountsLabel={accountsLabel} flatLabel={flatLabel} />
 </IntroBand>

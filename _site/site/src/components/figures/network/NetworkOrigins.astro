@@ -1,0 +1,214 @@
+---
+/* WHERE IT COMES FROM (docs/network): three sources side by side, each with what intentic-network/4 took from it
+   and what it left for later, merging into the protocol. Under it, what the protocol dropped, grouped by source. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureWire from "../FigureWire.astro";
+
+const origins = network.origins;
+/** What was dropped, one group a source, in the order the items come. */
+const dropped = origins.dropped.items.reduce<{ from: string; items: string[] }[]>((groups, item) => {
+    const last = groups.at(-1);
+    if (last?.from === item.from) {
+        last.items.push(item.what);
+    } else {
+        groups.push({ from: item.from, items: [item.what] });
+    }
+    return groups;
+}, []);
+---
+
+<DocsFigure name={origins.title} text={origins.label}>
+    <div class="no-top" style={`--no-count: ${origins.sources.length}`}>
+        <ul class="bare no-sources">
+            {
+                origins.sources.map((source) => (
+                    <li class="no-source">
+                        <p class="no-name">{source.name}</p>
+                        <p class="lane">{origins.took}</p>
+                        <ul class="bare no-list">
+                            {source.took.map((item) => (
+                                <li class="line ok">
+                                    <span class="mark">
+                                        <DiagramGlyph name="check" />
+                                    </span>
+                                    <span class="no-item">{item}</span>
+                                </li>
+                            ))}
+                        </ul>
+                        {source.later !== undefined && (
+                            <>
+                                <p class="lane">{origins.later}</p>
+                                <p class="line no-later">
+                                    <span class="mark">
+                                        <DiagramGlyph name="clock" />
+                                    </span>
+                                    <span>{source.later}</span>
+                                </p>
+                            </>
+                        )}
+                    </li>
+                ))
+            }
+        </ul>
+        <div class="no-merge" aria-hidden="true">
+            {origins.sources.map(() => <span class="no-drop" />)}
+        </div>
+    </div>
+    <div class="no-result">
+        <FigureWire axis="y" tone="lit" />
+        <p class="no-protocol">{origins.name}</p>
+    </div>
+    <div class="no-dropped">
+        <p class="lane">{origins.dropped.title}</p>
+        <dl class="no-dropped-list">
+            {
+                dropped.map((group) => (
+                    <div class="no-dropped-row">
+                        <dt class="no-from">{group.from}</dt>
+                        {group.items.map((what) => (
+                            <dd>{what}</dd>
+                        ))}
+                    </div>
+                ))
+            }
+        </dl>
+    </div>
+</DocsFigure>
+
+<style>
+    .no-sources {
+        display: grid;
+        grid-template-columns: repeat(var(--no-count), minmax(0, 1fr));
+        gap: 1.5rem;
+    }
+    .no-source {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.375rem;
+    }
+    .no-name {
+        font-weight: var(--font-weight-medium);
+    }
+    .no-source .lane {
+        margin-top: 0.25rem;
+    }
+    .no-list {
+        display: grid;
+        gap: 0.25rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .no-item {
+        color: var(--color-muted);
+    }
+    .no-later {
+        --line-ink: var(--color-subtle);
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    /* The three sources meet: a drop from the middle of each column onto one rail, and one wire from the rail's middle
+       down to the protocol. Drawn by the cells' borders, so the drops sit under their columns at any width. */
+    .no-merge {
+        display: grid;
+        grid-template-columns: repeat(var(--no-count), minmax(0, 1fr));
+        column-gap: 1.5rem;
+        block-size: 1.25rem;
+        margin-top: 0.75rem;
+    }
+    .no-drop {
+        position: relative;
+    }
+    .no-drop::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        border-left: 1.5px solid var(--role-edge-lit);
+    }
+    .no-drop::after {
+        content: "";
+        position: absolute;
+        right: -0.75rem;
+        bottom: 0;
+        left: -0.75rem;
+        border-bottom: 1.5px solid var(--role-edge-lit);
+    }
+    .no-drop:first-child::after {
+        left: 50%;
+    }
+    .no-drop:last-child::after {
+        right: 50%;
+    }
+    .no-result {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    .no-result :global(.figure-wire) {
+        --wire-length: 1rem;
+    }
+    .no-protocol {
+        border: 1px solid var(--role-node-rim-lit);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-active-fill);
+        padding: 0.375rem 0.875rem;
+        font-weight: var(--font-weight-medium);
+        color: var(--role-node-active-ink);
+    }
+
+    .no-dropped {
+        margin-top: 1.5rem;
+        border-top: 1px solid var(--role-node-line);
+        padding-top: 1rem;
+    }
+    .no-dropped-list {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 0.5rem 1.25rem;
+        margin: 0.5rem 0 0;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .no-dropped-row {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        row-gap: 0.125rem;
+    }
+    .no-from {
+        color: var(--color-subtle);
+    }
+    .no-dropped-row dd {
+        grid-column: 2;
+        margin: 0;
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .no-sources {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .no-source + .no-source {
+            border-top: 1px solid var(--role-node-line);
+            padding-top: 1rem;
+        }
+        .no-merge {
+            display: none;
+        }
+        .no-result :global(.figure-wire) {
+            --wire-length: 1.5rem;
+        }
+        .no-dropped-list {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .no-dropped-row dd {
+            grid-column: 1;
+        }
+    }
+</style>

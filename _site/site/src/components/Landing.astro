@@ -4,7 +4,6 @@ import { faqGroups } from "@intentic/site-content/faq";
 import { landingContent } from "@intentic/site-content/landing";
 import { templeScene } from "@intentic/site-content/temple";
 import { DEMO_PATH, HOSTED_START_LABEL, HOSTED_START_URL } from "@intentic/site-content/site";
-import { PROVIDER_BRAND_PATHS, providerFillRule } from "@intentic/constants";
 import { buildSoftwareAppSchema } from "@intentic/site-content/structured-data";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { DESKTOP_DOWNLOADS_PAGE, desktopPlatforms } from "../lib/desktop-downloads";
@@ -17,7 +16,9 @@ import Nav from "./Nav.astro";
 import AccessBand from "./landing/AccessBand.astro";
 import IntroBand from "./landing/IntroBand.astro";
 import Economics from "./landing/Economics.astro";
-import FaqList from "./landing/FaqList.astro";
+import FaqList from "./content/FaqList.astro";
+import AppIcon from "./AppIcon.astro";
+import ProviderMark from "./ProviderMark.astro";
 import Final from "./landing/Final.astro";
 import Headline from "./landing/Headline.astro";
 import MeasuredBand from "./landing/MeasuredBand.astro";
@@ -99,10 +100,7 @@ const { steps: appSteps, alternatives } = content.connect;
                                             {index > 0 && <Bullet mark="lozenge" markClass="hero-chip-sep" />}
                                             <span class="hero-chip-platform">
                                                 {platform.mark === "browser" ? (
-                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                                        <circle cx="12" cy="12" r="9.2" />
-                                                        <path d="M2.8 12h18.4M12 2.8c2.6 2.6 3.9 5.7 3.9 9.2s-1.3 6.6-3.9 9.2c-2.6-2.6-3.9-5.7-3.9-9.2S9.4 5.4 12 2.8Z" />
-                                                    </svg>
+                                                    <AppIcon name="globe" size={24} />
                                                 ) : (
                                                     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                                         <path d={platformMarks[platform.mark]} />
@@ -114,9 +112,7 @@ const { steps: appSteps, alternatives } = content.connect;
                                     ))
                                 }
                             </span>
-                            <svg class="hero-chip-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <path d="m9 6 6 6-6 6" />
-                            </svg>
+                            <AppIcon name="chevron-right" size={24} class="hero-chip-go" />
                         </a>
 
                         <Headline lines={content.hero.headlineLines} shared />
@@ -131,9 +127,7 @@ const { steps: appSteps, alternatives } = content.connect;
                                         <>
                                             <span class="hero-provider-run">
                                                 <span class="hero-provider">
-                                                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                                        <path d={PROVIDER_BRAND_PATHS[provider.logo]} fill-rule={providerFillRule(provider.logo)} />
-                                                    </svg>
+                                                    <ProviderMark brand={provider.logo} />
                                                     {provider.name}
                                                 </span>
                                                 {index < pitch.providers.length - 2 && ","}
@@ -195,7 +189,7 @@ const { steps: appSteps, alternatives } = content.connect;
                                 {/* Until the app has drawn: the press that starts it here, or on a phone opens it over the page. */}
                                 <div class="play live-start" data-live-start hidden>
                                     <button type="button" class="btn btn-sm">
-                                        <svg viewBox="0 0 24 24" class="btn-icon" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>
+                                        <AppIcon name="play" size={16} class="btn-icon" />
                                         <span class="live-start-idle">{demo.startLabel}</span>
                                         <span class="live-start-busy">Starting…</span>
                                     </button>

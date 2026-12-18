@@ -2,23 +2,27 @@
 import { compareFamilies, compareHref, compareIndex, comparePages, familyPages } from "@intentic/site-content/compare";
 import { APP_URL, DEMO_PATH, githubIssuesUrl } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import ComparisonFaq from "../../components/compare/ComparisonFaq.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
+import FaqList from "../../components/content/FaqList.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import Band from "../../components/kit/Band.astro";
+import SectionHead from "../../components/kit/SectionHead.astro";
 
 /* The comparison hub resolves the question of how Intentic compares to another tool. */
 
 // A name only links where we have written a page about it; the rest stay plain text. An outbound link per
 // competitor from the hub would be a link farm, and the per-comparison page already carries the real one.
 const pageByName = new Map(comparePages.map((page) => [page.name, page]));
+// The questions keep the anchors they have always had (`#faq-1`).
+const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, question: entry.question, answer: [entry.answer] }));
 ---
 
 <BaseLayout faq={compareIndex.faq} breadcrumbs={[{ name: "AI coding tool comparisons", path: compareHref("") }]}>
     <Nav />
     <main class="flex-1">
         <!-- Hero + the jump strip: find your tool without reading anything -->
-        <PageHero eyebrow={compareIndex.eyebrow} heading={compareIndex.heading} sub={compareIndex.sub}
+        <PageHero prose eyebrow={compareIndex.eyebrow} heading={compareIndex.heading} sub={compareIndex.sub}
             jumpLinks={{ label: "Find your tool", links: comparePages.map((page) => ({ href: compareHref(page.slug), label: page.navLabel })) }}>
             <div class="mt-8 flex flex-wrap gap-3">
                 <a class="btn btn-primary" href={APP_URL}>Try intentic free</a>
@@ -27,33 +31,29 @@ const pageByName = new Map(comparePages.map((page) => [page.name, page]));
         </PageHero>
 
         <!-- The frame. Two factual axes, not a quadrant: they are the same two the landing page argues. -->
-        <section class="border-b band-rule">
-            <div class="mx-auto max-w-7xl px-6 py-16 lg:py-20">
-                <h2 class="display max-w-2xl text-2xl font-semibold">{compareIndex.axes.heading}</h2>
-                <div class="mt-8 grid gap-6 lg:grid-cols-2">
-                    {
-                        compareIndex.axes.items.map((item, i) => (
-                            <div class="card p-7">
-                                <div class="text-lg font-semibold tracking-tight text-link">{i + 1}</div>
-                                <h3 class="mt-2 text-base font-medium text-content">{item.title}</h3>
-                                <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">{item.body}</p>
-                            </div>
-                        ))
-                    }
-                </div>
+        <Band ground="plain" labelledby="axes-heading" reveal={false}>
+            <SectionHead slot="head" id="axes-heading" heading={compareIndex.axes.heading} />
+            <div class="grid gap-(--tile-gap) lg:grid-cols-2">
+                {
+                    compareIndex.axes.items.map((item) => (
+                        <div class="card p-7">
+                            <h3 class="font-mark text-title font-semibold text-content">{item.title}</h3>
+                            <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">{item.body}</p>
+                        </div>
+                    ))
+                }
             </div>
-        </section>
+        </Band>
 
         <!-- The families: the answer for every tool, including the ones without a page -->
-        <section>
-            <div class="mx-auto max-w-7xl px-6 py-16 lg:py-20">
-                                {/* Family bands keep their description and cards visually separated. */}
+        <Band ground="plain" label="Tool families">
+                {/* Family bands keep their description and cards visually separated. */}
                 {
                     compareFamilies.map((family, i) => (
                         <div
                             class:list={[
                                 "fade-in grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-14",
-                                i === 0 ? "pb-14" : "border-t border-line py-14",
+                                i === 0 ? "pb-14 last:pb-0" : "border-t border-line py-14 last:pb-0",
                             ]}
                         >
                             <div>
@@ -92,16 +92,18 @@ const pageByName = new Map(comparePages.map((page) => [page.name, page]));
                         </div>
                     ))
                 }
-            </div>
-        </section>
+        </Band>
 
-        <div class="mx-auto max-w-7xl px-6">
-            <ComparisonFaq items={compareIndex.faq} heading="AI coding tools: common questions" />
-        </div>
+        <Band ground="plain" labelledby="faq-heading">
+            <SectionHead slot="head" id="faq-heading" heading="AI coding tools: common questions" />
+            <div id="faq" class="max-w-3xl">
+                <FaqList items={faqItems} groupId="compare-faq" />
+            </div>
+        </Band>
 
         <!-- Corrections. -->
         <section class="border-t band-rule">
-            <div class="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-14 sm:flex-row sm:items-center sm:justify-between">
+            <div class="mx-auto flex max-w-(--shell-max) flex-col gap-6 px-(--shell-gutter) py-14 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h2 class="text-base font-medium text-content">{compareIndex.correction.title}</h2>
                     <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{compareIndex.correction.body}</p>

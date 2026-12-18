@@ -1,7 +1,10 @@
 ---
-/* A BAND'S HEAD (DESIGN.md, "Words", "Type"): the eyebrow that names its subject, the heading that makes its claim at
-   display-2, one sentence of lede, the (i) at the lede's end for the section's how-it-works, and at most one action.
-   Every string passes its budget here, so a head that wants to say more has to say it in its Tip. */
+/* A BAND'S HEAD, OR A PAGE'S (DESIGN.md, "Words", "Type"): the eyebrow that names its subject, the heading that makes
+   its claim at display-2, one sentence of lede, the (i) at the lede's end for the section's how-it-works, and at most
+   one action. Every string passes its budget here, so a head that wants to say more has to say it in its Tip.
+   An `eyebrow` slot replaces the eyebrow line (a back link with a chip beside it). `prose` is for a long-form page's
+   own head, a guide's question or a comparison's summary: its heading runs to a wider measure and its words are not
+   held to the budgets, which are for marketing bands ("Docs prose keeps its own reading measure"). */
 import { held } from "../../lib/design/copy-budgets";
 import Glyph from "./Glyph.astro";
 import { isExternal, type KitAction, splitTerms, type TipContent } from "./kit";
@@ -9,6 +12,8 @@ import Tip from "./Tip.astro";
 
 interface Props {
     eyebrow?: string;
+    /** The eyebrow as a link: back to the page's index. */
+    eyebrowHref?: string;
     heading: string;
     /** An inner page's h1, or a band's h2. */
     level?: 1 | 2;
@@ -22,15 +27,20 @@ interface Props {
     align?: "start" | "center";
     /** The heading's id, for the band's `aria-labelledby`. */
     id?: string;
+    /** A long-form page's own head: wider heading measure, words not held to the kit's budgets. */
+    prose?: boolean;
     class?: string;
 }
 
-const { eyebrow, heading, level = 2, lede, terms = {}, tip, action, align = "start", id, class: className } = Astro.props;
+const { eyebrow, eyebrowHref, heading, level = 2, lede, terms = {}, tip, action, align = "start", id, prose = false, class: className } =
+    Astro.props;
 const where = `SectionHead "${heading.slice(0, 40)}"`;
 
-held("eyebrow", eyebrow, where);
-held("heading", heading, where);
-held("lede", lede, where);
+if (!prose) {
+    held("eyebrow", eyebrow, where);
+    held("heading", heading, where);
+    held("lede", lede, where);
+}
 if (action !== undefined) {
     held("action", action.label, where);
 }
@@ -44,8 +54,20 @@ const Heading = level === 1 ? "h1" : "h2";
 const external = action !== undefined && isExternal(action.href);
 ---
 
-<header class:list={["kit-head", className]} data-align={align}>
-    {eyebrow && <p class="eyebrow kit-head-eyebrow">{eyebrow}</p>}
+<header class:list={["kit-head", className]} data-align={align} data-prose={prose ? "" : undefined}>
+    {
+        Astro.slots.has("eyebrow") ? (
+            <div class="kit-head-eyebrow">
+                <slot name="eyebrow" />
+            </div>
+        ) : (
+            eyebrow && (
+                <p class="eyebrow kit-head-eyebrow">
+                    {eyebrowHref === undefined ? eyebrow : <a href={eyebrowHref} class="kit-head-back">{eyebrow}</a>}
+                </p>
+            )
+        )
+    }
     <Heading class="display kit-head-heading" id={id}>{heading}</Heading>
     {
         parts.length > 0 && (
@@ -102,11 +124,24 @@ const external = action !== undefined && isExternal(action.href);
     .kit-head-eyebrow {
         margin: 0;
     }
+    .kit-head-back {
+        color: inherit;
+        text-decoration: none;
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .kit-head-back:hover,
+    .kit-head-back:focus-visible {
+        color: var(--color-link);
+    }
     .kit-head-heading {
         max-width: 24ch;
         margin: 0.9rem 0 0;
         font-size: var(--text-display-2);
         line-height: var(--text-display-2--line-height);
+    }
+    /* A guide's question runs past the kit's ten words; at 24ch it would stand four lines tall. */
+    .kit-head[data-prose] .kit-head-heading {
+        max-width: 34ch;
     }
     .kit-head-lede {
         max-width: var(--container-copy);

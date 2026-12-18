@@ -159,7 +159,7 @@ const NAV_GLYPHS = {
 export type GlyphName = keyof typeof NAV_GLYPHS;
 
 /** Narrows a key the data layer wrote as an open string. */
-export const isGlyphName = (key: string): key is GlyphName => Object.hasOwn(NAV_GLYPHS, key);
+const isGlyphName = (key: string): key is GlyphName => Object.hasOwn(NAV_GLYPHS, key);
 
 /** Every subject the registry draws, in the order it is written: the kit page's specimen sheet. */
 export const GLYPH_NAMES: GlyphName[] = Object.keys(NAV_GLYPHS).filter(isGlyphName);

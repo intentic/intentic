@@ -1,0 +1,145 @@
+---
+/* ROADMAP (docs/network): the layers as a stack read from the ground up, each standing on the one below; the three
+   things witnessing carries share the top row. What works today is drawn as a node, what is planned as a dashed
+   outline, and each says which in words. */
+import { network, networkStates, type NetworkLayerId } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+
+const roadmap = network.roadmap;
+/** Where each layer stands in a three-column stack, counted from the ground up, and its glyph. */
+const PLACE = {
+    envelopes: { row: 1, glyph: "file" },
+    roles: { row: 2, glyph: "database" },
+    identity: { row: 3, glyph: "user" },
+    witnessing: { row: 4, glyph: "shield" },
+    fairshares: { row: 5, glyph: "payment" },
+    ranking: { row: 5, glyph: "sort-desc" },
+    governance: { row: 5, glyph: "list-check" },
+} as const satisfies Record<NetworkLayerId, { row: number; glyph: string }>;
+const rows = [...new Set(roadmap.layers.map((layer) => PLACE[layer.id].row))].sort((a, b) => b - a);
+---
+
+<DocsFigure name={roadmap.title} text={roadmap.label}>
+    <div class="nrm">
+        <p class="nrm-axis" aria-hidden="true">
+            <span class="nrm-axis-line"></span>
+            <span class="nrm-axis-words">{roadmap.axis}</span>
+        </p>
+        <ol class="bare nrm-stack">
+            {
+                rows.map((row) => (
+                    <li class="nrm-row">
+                        {roadmap.layers
+                            .filter((layer) => PLACE[layer.id].row === row)
+                            .map((layer) => (
+                                <div class="nrm-layer" data-state={layer.state}>
+                                    <span class="mark">
+                                        <DiagramGlyph name={PLACE[layer.id].glyph} />
+                                    </span>
+                                    <span class="nrm-words">
+                                        <span class="nrm-name">{layer.name}</span>
+                                        <span class="nrm-as">{layer.as}</span>
+                                        <span class="nrm-state">{networkStates[layer.state].label}</span>
+                                    </span>
+                                </div>
+                            ))}
+                    </li>
+                ))
+            }
+        </ol>
+    </div>
+</DocsFigure>
+
+<style>
+    .nrm {
+        display: grid;
+        grid-template-columns: 1.5rem minmax(0, 1fr);
+        gap: 0.75rem;
+    }
+
+    /* The axis: one line rising beside the stack, its words at its foot. */
+    .nrm-axis {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.375rem;
+    }
+    .nrm-axis-line {
+        position: relative;
+        flex: 1;
+        border-left: 1px solid var(--role-edge);
+    }
+    .nrm-axis-line::after {
+        content: "";
+        position: absolute;
+        top: 1px;
+        left: -0.5px;
+        width: 6px;
+        height: 6px;
+        border-top: 1px solid var(--role-edge);
+        border-left: 1px solid var(--role-edge);
+        transform: translateX(-50%) rotate(45deg);
+    }
+    .nrm-axis-words {
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+    }
+
+    .nrm-stack {
+        display: grid;
+        gap: 0.375rem;
+    }
+    .nrm-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+        gap: 0.375rem;
+    }
+    .nrm-layer {
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.5rem;
+        border: 1px solid var(--role-node-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+        padding: 0.5rem 0.75rem;
+    }
+    .nrm-layer[data-state="today"] {
+        --line-ink: var(--color-success);
+        border-color: var(--role-node-success-line);
+        background: var(--role-node-success-fill);
+    }
+    .nrm-layer[data-state="planned"] {
+        border-style: dashed;
+        background: transparent;
+    }
+    .nrm-layer .mark {
+        color: var(--line-ink, var(--color-subtle));
+    }
+    .nrm-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .nrm-name {
+        font-weight: var(--font-weight-medium);
+    }
+    .nrm-as {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nrm-state {
+        margin-top: 0.125rem;
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+    .nrm-layer[data-state="today"] .nrm-state {
+        color: var(--color-success);
+    }
+</style>

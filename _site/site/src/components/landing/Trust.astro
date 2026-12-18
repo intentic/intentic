@@ -1,21 +1,185 @@
 ---
-import { CREATOR_NAME, creatorBio, creatorRole } from "@intentic/site-content/about";
+/* WHO BUILDS IT (DESIGN.md, "Band compositions": Split). The person on one side; on the other, the three claims a
+   reader can check as a ledger of quiet rows, the way the app lists things: the subject's glyph, the claim in its one
+   line, the measured count where there is one, and the link to where it is checked. The admission closes the ledger.
+   /about/ sets the same claims (`trustClaims`, the only copy of their words) as tiles with their detail behind a Tip;
+   both draw a claim's glyph from the registry, so the nav menu, this band and /about/ show one mark per subject. */
+import { CREATOR_NAME, commitsSince, creatorRole, trustAdmission, trustClaims } from "@intentic/site-content/about";
 import { landingContent } from "@intentic/site-content/landing";
-import IntroBand from "./IntroBand.astro";
-import TrustCards from "../TrustCards.astro";
+import { gitStats } from "@intentic/astro-integrations";
+import Band from "../kit/Band.astro";
+import Glyph from "../kit/Glyph.astro";
+import SectionHead from "../kit/SectionHead.astro";
+import Stat from "../kit/Stat.astro";
+import { isExternal } from "../kit/kit";
+
+const stats = gitStats();
 ---
 
-<IntroBand id="trust">
+<Band ground="wall" id="trust" labelledby="trust-heading">
     <div class="trust">
-        <div>
-            <div class="eyebrow">{landingContent.trust.eyebrow}</div>
-            <h2 class="h2 display">{CREATOR_NAME}</h2>
-            <p class="lede">{creatorRole}</p>
-            <p class="trust-bio">{creatorBio}</p>
-            <a href="/about/" class="link band-cta">{landingContent.trust.cta} →</a>
-        </div>
+        <SectionHead
+            id="trust-heading"
+            eyebrow={landingContent.trust.eyebrow}
+            heading={CREATOR_NAME}
+            lede={creatorRole}
+            action={{ label: landingContent.trust.cta, href: "/about/" }}
+        />
 
-        {/* Trust claims share the about module and build-time commit count. */}
-        <TrustCards />
+        <div>
+            <ul class="trust-claims" role="list">
+                {
+                    trustClaims.map((claim) => {
+                        const external = isExternal(claim.evidence.href);
+                        return (
+                            <li class="trust-claim">
+                                <h3 class="trust-title">
+                                    <span class="mark">
+                                        <Glyph name={claim.glyph} rendering="line" />
+                                    </span>
+                                    {claim.title}
+                                </h3>
+                                <div class="trust-body">
+                                    <p class="trust-line">{claim.line}</p>
+                                    {claim.stat === "commits" && stats !== null && (
+                                        <div class="trust-stat">
+                                            <Stat value={stats.agent} of={stats.total} label={commitsSince(stats.since)} />
+                                        </div>
+                                    )}
+                                </div>
+                                <a
+                                    class="trust-evidence"
+                                    href={claim.evidence.href}
+                                    target={external ? "_blank" : undefined}
+                                    rel={external ? "noopener" : undefined}
+                                >
+                                    {claim.evidence.label}
+                                    <Glyph name="arrow" rendering="line" />
+                                </a>
+                            </li>
+                        );
+                    })
+                }
+            </ul>
+            <p class="trust-admission">{trustAdmission}</p>
+        </div>
     </div>
-</IntroBand>
+</Band>
+
+<style>
+    .trust {
+        --trust-glyph: 1.125rem;
+        --trust-indent: calc(var(--trust-glyph) + 0.8rem);
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: var(--band-gap) clamp(2rem, 5vw, 4.5rem);
+        align-items: start;
+    }
+
+    .trust-claims {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    /* A row per claim, parted by hairlines: the claim and its count on the left, where to check it on the right. */
+    .trust-claim {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "title evidence"
+            "body evidence";
+        column-gap: 2rem;
+        padding: 1.4rem 0;
+        border-top: 1px solid var(--color-line);
+    }
+    .trust-claim:last-child {
+        border-bottom: 1px solid var(--color-line);
+    }
+
+    .trust-title {
+        grid-area: title;
+        display: flex;
+        align-items: flex-start;
+        gap: calc(var(--trust-indent) - var(--trust-glyph));
+        margin: 0;
+        font-family: var(--font-mark);
+        font-size: var(--text-title);
+        line-height: var(--text-title--line-height);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .trust-title .mark {
+        color: var(--color-gold);
+    }
+    .trust-title .mark :global(svg) {
+        width: var(--trust-glyph);
+        height: var(--trust-glyph);
+    }
+
+    .trust-body {
+        grid-area: body;
+        padding-left: var(--trust-indent);
+    }
+    .trust-line {
+        margin: 0.35rem 0 0;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+        color: var(--color-muted);
+    }
+    .trust-stat {
+        margin-top: 1rem;
+        max-width: 20rem;
+    }
+
+    .trust-evidence {
+        grid-area: evidence;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45em;
+        align-self: start;
+        font-size: var(--text-note);
+        line-height: var(--text-title--line-height);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-gold-bright);
+        text-decoration: none;
+        transition: color var(--motion-quick) var(--ease-smooth);
+    }
+    .trust-evidence:hover,
+    .trust-evidence:focus-visible {
+        color: var(--color-primary-400);
+    }
+    .trust-evidence :global(svg) {
+        transition: transform var(--motion-base) var(--ease-settle);
+    }
+    .trust-evidence:hover :global(svg) {
+        transform: translateX(3px);
+    }
+
+    .trust-admission {
+        margin: 1.25rem 0 0;
+        padding-left: var(--trust-indent);
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+        color: var(--color-subtle);
+    }
+
+    @media (max-width: 64rem) {
+        .trust {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    /* On a phone the link drops under its claim, flush with the words. */
+    @media (max-width: 40rem) {
+        .trust-claim {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas:
+                "title"
+                "body"
+                "evidence";
+        }
+        .trust-evidence {
+            margin: 0.9rem 0 0 var(--trust-indent);
+            justify-self: start;
+        }
+    }
+</style>

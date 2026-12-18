@@ -1,4 +1,5 @@
 ---
+import AppIcon from "../AppIcon.astro";
 /* The documentation search dialog: mounted ONCE per page, at layout level, and covering BOTH books. */
 ---
 
@@ -9,10 +10,7 @@
 >
     <div class="flex h-full flex-col overflow-hidden border-line bg-card sm:h-auto sm:sm:border sm:shadow-2xl">
         <div class="flex items-center gap-3 border-b border-line px-4 py-3">
-            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" class="shrink-0 text-subtle">
-                <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.5"></circle>
-                <path d="M13.5 13.5 17 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-            </svg>
+            <AppIcon name="search" size={16} class="shrink-0 text-subtle" />
             <input
                 type="search"
                 class="min-w-0 flex-1 bg-transparent text-base text-content outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden"

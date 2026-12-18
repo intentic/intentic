@@ -1,20 +1,14 @@
 ---
-/* The arrow leaving a box: this link leaves the site. */
+/* The editor's arrow leaving a box: this link leaves the site. */
+import AppIcon from "./AppIcon.astro";
 ---
 
-<svg class="external-icon" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-    <path
-        d="M3.5 1.5H10.5V8.5M10.5 1.5L1.5 10.5"
-        stroke="currentColor"
-        stroke-width="1.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"></path>
-</svg>
+<AppIcon name="external-link" size={12} class="external-icon" />
 <span class="sr-only">(opens in a new tab)</span>
 
 <style>
-/* `inline-block` against Tailwind's preflight, which makes every svg a block: as a block it takes a line of its own in any non-flex parent. */
-    .external-icon {
+    /* `inline-block` against Tailwind's preflight, which makes every svg a block: as a block it takes a line of its own in any non-flex parent. */
+    :global(.external-icon) {
         display: inline-block;
         vertical-align: middle;
         opacity: 0.4;

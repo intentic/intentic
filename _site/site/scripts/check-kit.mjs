@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { dev } from "astro";
 
 // Only dev renders /kit/. Astro can stream a 200 before a later component rejects its copy.
-const sections = ["automations", "access", "tokens", "budgets", "glyphs", "tips", "heads", "grounds", "tiles", "stats", "flows"];
+const sections = ["automations", "access", "tokens", "budgets", "glyphs", "drawings", "tips", "heads", "grounds", "tiles", "stats", "flows"];
 const host = "127.0.0.1";
 const server = await dev({ root: resolve(import.meta.dirname, ".."), logLevel: "error", server: { host, port: 0 } });
 const render = async (path) => {
@@ -13,7 +13,9 @@ const render = async (path) => {
 };
 
 try {
-    const [html, features, home] = await Promise.all([render("/kit/"), render("/features/"), render("/")]);
+    const [html, features, home, about, docs, architecture, sandboxing] = await Promise.all(
+        ["/kit/", "/features/", "/", "/about/", "/docs/", "/docs/architecture/", "/docs/sandboxing/"].map(render),
+    );
     for (const section of sections) {
         assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
     }
@@ -30,7 +32,13 @@ try {
     for (const source of ["GitHub · GitLab", "Sentry", "Stripe", "any IMAP inbox", "Discord · Slack", "cron"]) {
         assert.ok(examples.includes(source), `Automations lost its ${source} source`);
     }
-    for (const explanation of ["No check? The event starts a session directly.", "exit 0", "anything else", "Run skipped", "No agent turn, nothing spent."]) {
+    for (const explanation of [
+        "No check? The event starts a session directly.",
+        "exit 0",
+        "anything else",
+        "Run skipped",
+        "No agent turn, nothing spent.",
+    ]) {
         assert.ok(examples.includes(explanation), `Automations lost the explanation: ${explanation}`);
     }
     assert.ok(!examples.includes("@keyframes am-"), "The full Automation figure must use the complete still view, not a private motion loop");
@@ -38,14 +46,108 @@ try {
     const resting = /<figure\b[^>]*\bdata-rest="(who:[^"]+)"/.exec(home)?.[1];
     assert.ok(resting !== undefined, "The access map lost its resting focus");
     assert.match(home, new RegExp(`data-map-cap="${resting}" data-on="true"`), "The access map's resting caption is not shown without the script");
-    assert.match(home, new RegExp(`data-map-focus="${resting}"[^>]*data-shown="true"`), "The access map's resting way in is not lit without the script");
+    assert.match(
+        home,
+        new RegExp(`data-map-focus="${resting}"[^>]*data-shown="true"`),
+        "The access map's resting way in is not lit without the script",
+    );
     assert.match(home, /data-lit="through"/, "The access map no longer marks reach only through a role");
     assert.match(examples, /<img\b[^>]*shot-dark/);
     assert.match(examples, /<img\b[^>]*shot-light/);
+    // The trust claims have one source: the home page's ledger and /about/'s tiles link to the same evidence, in order,
+    // and neither repeats the corner treatment on its rows or tiles.
+    const band = (page, marker) => page.slice(page.indexOf(marker), page.indexOf("</section>", page.indexOf(marker)));
+    const hrefs = (part, className) =>
+        [...part.matchAll(new RegExp(`<a\\b[^>]*class="${className}"[^>]*>`, "g"))].map((tag) => /href="([^"]+)"/.exec(tag[0])?.[1]);
+    const homeTrust = band(home, 'id="trust"');
+    const aboutTrust = band(about, 'id="claims-heading"');
+    const homeEvidence = hrefs(homeTrust, "trust-evidence");
+    assert.equal(homeEvidence.length, 3, "The home page's trust band lost a claim or its evidence link");
+    assert.deepEqual(
+        hrefs(aboutTrust, "kit-tile-link kit-tile-action"),
+        homeEvidence,
+        "/about/ and the home page link the trust claims to different evidence",
+    );
+    for (const [name, part] of [
+        ["home trust band", homeTrust],
+        ["/about/ claims", aboutTrust],
+    ]) {
+        assert.ok(!part.includes('class="corner'), `The ${name} repeats the corner treatment on its rows or tiles`);
+    }
+    // PageHero's head is SectionHead: its eyebrow and h1 render on the pages that use it.
+    for (const [name, page] of [
+        ["/about/", about],
+        ["/features/", features],
+    ]) {
+        const hero = band(page, 'class="page-hero');
+        assert.match(hero, /class="eyebrow kit-head-eyebrow"[^>]*>[^<]+</, `${name} lost its page head's eyebrow`);
+        assert.match(hero, /<h1 class="display kit-head-heading"/, `${name} lost its page head's h1`);
+    }
+    // The page families on the kit's parts (DESIGN.md, "Actions" and "Materials and depth"): every head a PageHero, no
+    // corners on a repeated tile, the download button still narrowed by the page's script, every set ending on PageNext.
+    const [pricing, download, compareIndex, guidesIndex] = await Promise.all(["/pricing/", "/download/", "/compare/", "/guides/"].map(render));
+    const firstOf = (page, prefix) => new RegExp(`href="(${prefix}[a-z0-9-]+/)"`).exec(page)?.[1];
+    const [comparison, guide, feature] = await Promise.all(
+        [firstOf(compareIndex, "/compare/"), firstOf(guidesIndex, "/guides/"), firstOf(features, "/features/")].map((path) => {
+            assert.ok(path !== undefined, "An index lost the links to its pages");
+            return render(path);
+        }),
+    );
+    for (const [name, page] of [
+        ["/pricing/", pricing],
+        ["/download/", download],
+        ["a comparison", comparison],
+        ["a guide", guide],
+        ["a feature", feature],
+    ]) {
+        assert.match(band(page, 'class="page-hero'), /<h1 class="display kit-head-heading"/, `${name} no longer opens on PageHero`);
+    }
+    const main = (page) => page.slice(page.indexOf("<main"), page.indexOf("</main>"));
+    assert.ok(!main(pricing).includes('class="corner'), "/pricing/ repeats the corner treatment on its tiles");
+    assert.match(main(pricing), /class="faq-item/, "/pricing/'s questions are no longer the FAQ ledger");
+    for (const condition of ["no card", "awake hours a month", "removed after"]) {
+        assert.ok(pricing.includes(condition), `/pricing/ lost a visible condition: ${condition}`);
+    }
+    assert.match(download, /data-hero-cta[^>]*data-targets="[^"]*windows[^"]*linux[^"]*macos/, "/download/'s button lost its per-system targets");
+    for (const [name, page, label] of [
+        ["a comparison", comparison, "Next comparison"],
+        ["a guide", guide, "Next guide"],
+        ["a feature", feature, "Next"],
+    ]) {
+        assert.ok(page.includes(`aria-label="${label}"`), `${name} no longer ends on PageNext`);
+    }
     const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));
     assert.match(lastSection, /<figure\b[^>]*\bdata-kit-flow\b/, "/kit/ is missing its final Flow examples");
     assert.ok(html.includes("</main>") && html.includes("</html>"), "/kit/ stopped before the end of the page");
-    console.log(`Design kit rendered all ${sections.length} sections.`);
+    // The docs' maps: drawn complete in the HTML, their sentence beside them for readers and the Markdown mirror.
+    const architectureMap = /<figure\b[^>]*class="arch"[\s\S]*?<\/figure>/;
+    for (const page of [docs, architecture]) {
+        const map = architectureMap.exec(page)?.[0] ?? "";
+        for (const label of ["Your browser", "private tunnel", "sign in", "announces its URL", "intentic platform", "Automations"]) {
+            assert.ok(map.includes(label), `The architecture map lost its label: ${label}`);
+        }
+        assert.match(map, /<figcaption class="sr-only"[^>]*>[^<]*private tunnel/u, "The architecture map lost its text alternative");
+    }
+    const boxes = /<figure\b[^>]*class="sb"[\s\S]*?<\/figure>/.exec(sandboxing)?.[0] ?? "";
+    for (const label of ["acme-shop", "ffmpeg", "support/", "its own branch", "Nothing crosses"]) {
+        assert.ok(boxes.includes(label), `The four boxes lost their label: ${label}`);
+    }
+    assert.match(boxes, /<figcaption class="sr-only"/u, "The four boxes lost their text alternative");
+    // The docs pages drawn scene by scene: every picture renders, named, and none of the drawing it replaced is left.
+    for (const [path, pictures] of [
+        ["/docs/between-sandboxes/", 7],
+        ["/docs/network/", 23],
+    ]) {
+        const page = await render(path);
+        const figures = page.match(/<figure\b[^>]*class="docs-figure\b[^>]*>/g) ?? [];
+        assert.equal(figures.length, pictures, `${path} drew ${figures.length} of its ${pictures} pictures`);
+        assert.ok(
+            figures.every((figure) => /\baria-label="[^"]+"/.test(figure)),
+            `${path} has a picture without a name`,
+        );
+        assert.ok(!/\bclass="(?:nw|bs)[ -]/.test(page), `${path} still renders the drawing it replaced`);
+    }
+    console.log(`Design kit rendered all ${sections.length} sections; the docs' maps and scenes rendered whole.`);
 } finally {
     await server.stop();
 }

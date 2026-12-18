@@ -147,13 +147,7 @@
     --role-code-fill: rgba(8, 6, 4, 0.72);
 
     /* The chat figure's surfaces, reused by the product shots. */
-    --role-chat-fill: rgba(31, 23, 16, 0.55);
-    --role-chat-line: rgba(224, 123, 39, 0.28);
-    --role-chat-assistant-fill: rgba(31, 23, 16, 0.35);
     --role-decision-fill: rgba(224, 123, 39, 0.1);
-    --role-decision-line: rgba(224, 123, 39, 0.32);
-    --role-decision-quiet-fill: rgba(239, 227, 205, 0.06);
-    --role-composer-fill: rgba(245, 155, 63, 0.16);
 
     /* The drawn figures — the temple, the automation diagram — and the API playground under /api. */
     --role-figure-panel: rgba(31, 23, 16, 0.5);
@@ -816,59 +810,6 @@
         text-decoration: underline;
     }
 
-    /* Product chat surfaces are reused by the site chat figure. */
-    .chat-surface {
-        background: var(--role-chat-fill);
-        border: 1px solid var(--role-chat-line);
-    }
-    .chat-surface-assistant {
-        background: var(--role-chat-assistant-fill);
-        border: 1px solid var(--color-line);
-    }
-
-/* Decision buttons use tone for action weight, not agreement. */
-    .chat-decision {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.5rem 0.75rem;
-        font-size: 0.875rem;
-        line-height: 1.25rem;
-        font-weight: var(--font-weight-semibold);
-        white-space: nowrap;
-        border: 1px solid var(--color-line);
-    }
-    .chat-decision-primary {
-        background: var(--role-decision-fill);
-        border-color: var(--role-decision-line);
-        color: var(--color-primary-400);
-    }
-    .chat-decision-secondary {
-        background: var(--role-decision-quiet-fill);
-        border-color: var(--color-line-strong);
-        color: var(--color-content);
-    }
-
-/* The composer's two round controls. */
-    .composer-send {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        height: 2rem;
-        width: 2rem;
-        border-radius: 9999px;
-        background: var(--role-composer-fill);
-        color: var(--color-primary-400);
-    }
-    .composer-send-off {
-        background: var(--color-overlay);
-        color: var(--color-subtle);
-    }
-    .composer-stop {
-        background: var(--color-overlay);
-        color: var(--color-content);
-    }
-
     /* Navigation hover treatment is shared by desktop and mobile rows. */
     .nav-wash {
         position: relative;
@@ -1031,36 +972,72 @@
         font-size: 0.85em;
         color: var(--color-primary-400);
     }
-    .docs-body table {
-        width: 100%;
+    /* Prose tables are the editor's (_editor/ui/src/styles/opt-in/prose.css): no box, a heading row in the text's own
+       ink over a stronger rule, quiet rules between rows, edges flush with the prose. A table is never wider than the
+       column: the fit is bought in the cells (words wrap, a code token stays whole), and the rare table that still
+       cannot fit scrolls inside itself rather than widening the page. Tables with a class of their own (the API's
+       field tables, ResponsiveTable) keep their own rules. */
+    .docs-body table:not([class]) {
+        display: block;
+        width: fit-content;
+        max-width: 100%;
         margin: 1.25rem 0;
+        overflow-x: auto;
         border-collapse: collapse;
         font-size: 0.875rem;
-        border: 1px solid var(--color-line);
-        overflow: hidden;
+        font-variant-numeric: tabular-nums;
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--color-content) 18%, transparent) transparent;
     }
-    .docs-body th {
+    .docs-body table:not([class]) :is(th, td) {
+        max-width: 34em;
         border-bottom: 1px solid var(--color-line);
-        background: var(--color-card);
-        padding: 0.625rem 0.875rem;
+        padding: 0.5rem 0.875rem;
+        line-height: 1.55;
         text-align: left;
-        font-size: 0.75rem;
-        font-weight: var(--font-weight-semibold);
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--color-gold);
-    }
-    .docs-body td {
-        border-bottom: 1px solid var(--color-line);
-        padding: 0.625rem 0.875rem;
-        color: var(--color-muted);
         vertical-align: top;
+        overflow-wrap: break-word;
     }
-    .docs-body tr:last-child td {
+    @media (max-width: 30rem) {
+        .docs-body table:not([class]) :is(th, td) {
+            padding-inline: 0.5rem;
+        }
+    }
+    .docs-body table:not([class]) :is(th, td):first-child {
+        padding-left: 0;
+    }
+    .docs-body table:not([class]) :is(th, td):last-child {
+        padding-right: 0;
+    }
+    .docs-body table:not([class]) th {
+        border-bottom-color: var(--color-line-strong);
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .docs-body table:not([class]) td {
+        color: var(--color-muted);
+    }
+    .docs-body table:not([class]) tr:last-child td {
         border-bottom: 0;
     }
-    .docs-body td code {
-        white-space: nowrap;
+    /* A bare <pre> in prose is a literal to copy: a well that scrolls on its own, like a code window. */
+    .docs-body > pre {
+        max-width: 100%;
+        margin: 1.25rem 0;
+        overflow-x: auto;
+        border: 1px solid var(--color-line);
+        background: var(--role-code-fill);
+        padding: 0.75rem 1rem;
+        font-family: var(--font-mono);
+        font-size: 0.8125rem;
+        line-height: 1.6;
+        color: var(--color-content);
+    }
+    .docs-body > pre > code {
+        background: transparent;
+        padding: 0;
+        font-size: inherit;
+        color: inherit;
     }
 
 /* Native details supplies FAQ disclosure; CSS supplies the marker. */
@@ -1264,16 +1241,7 @@
     transform: translateY(0);
 }
 
-/* Every screen a frame can show is stacked in the same box; exactly one carries `is-on`. */
-.screen[data-screen] {
-    opacity: 0;
-    transition: opacity 0.7s ease;
-}
-.screen[data-screen].is-on {
-    opacity: 1;
-}
-
-/* Under reduced motion the frames keep TURNING and only the fade becomes a cut — that is the whole of what the preference costs the hero. */
+/* Under reduced motion every reveal is already in place and the buttons stop easing. */
 @media (prefers-reduced-motion: reduce) {
     html {
         scroll-behavior: auto;
@@ -1281,9 +1249,6 @@
     .fade-in {
         opacity: 1;
         transform: none;
-        transition: none;
-    }
-    .screen[data-screen] {
         transition: none;
     }
     .btn,

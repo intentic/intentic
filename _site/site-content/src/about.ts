@@ -20,21 +20,21 @@ export interface KitTip {
     link?: { label: string; href: string };
 }
 
-/** One checkable claim as a card; `stat` is filled at build time, never authored. */
-export interface TrustCard {
+/** One checkable claim, in the only words the site has for it. The home page's trust band lists `title`, `line` and
+ *  the evidence link; /about/ sets the same claim as a tile with `tip` behind it. `glyph` names the subject in the
+ *  site's glyph registry (site/src/lib/navIcons.ts), the mark its nav menu entry carries. */
+export interface TrustClaim {
+    glyph: "self-hosting" | "code" | "branch";
+    /** Four words at most. */
     title: string;
-    body: string;
-    /** For a page built from the site's kit (/about/): the registry glyph, the one line `body` comes down to, the
-     *  rest of `body` as the tile's Tip, and `linkLabel` cut to an action's four words. The landing band reads
-     *  `body` and `linkLabel` as they are. */
-    kit?: { icon: string; line: string; tip: KitTip; action: string };
-    /** Which build-time number this card wants, if any. */
+    /** The claim, twelve words at most. */
+    line: string;
+    /** What the line left out. */
+    tip: KitTip;
+    /** Where a reader checks it: an action of four words at most. */
+    evidence: { label: string; href: string };
+    /** The build-time number that proves it, if any; measured, never authored. */
     stat?: "commits";
-    /** Where the reader goes to check it. */
-    href?: string;
-    linkLabel?: string;
-    /** A second link beside the first, for a card whose claim has a caveat the reader should be able to open. */
-    secondary?: { href: string; label: string };
 }
 
 /** A line of the background list: the lead is bolded, the rest is context. */
@@ -43,22 +43,6 @@ export interface BackgroundItem {
     body: string;
     /** What the timeline prints in the margin beside it: a span, a year, or a discipline. */
     marker: string;
-}
-
-/** One headline figure in the strip under the hero. `stat` is filled at build time, never authored. */
-export interface AboutFigure {
-    /** The figure itself, when it is a number this file may honestly assert. */
-    value?: number;
-    /** A figure that is a word, set rather than counted. */
-    word?: string;
-    /** Set after the figure, at its size. */
-    suffix?: string;
-    /** Which build-time number this slot wants instead. */
-    stat?: "commits";
-    /** Four words at most: what the figure counts. */
-    label: string;
-    /** What the label left out. */
-    tip?: KitTip;
 }
 
 /** An open-source library that shipped and got used, independently of intentic. */
@@ -88,59 +72,52 @@ export const creatorBio = "Developer's job has changed. We're now AI operators. 
 export const aboutHero = {
     eyebrow: "About the creator",
     headline: "Built in the open, by one engineer and his agents.",
-    lede: "intentic has no investors, growth team or usage data to sell. One engineer with fifteen years of production experience builds it with a fleet of agents. The public commit log shows their work.",
+    lede: "intentic has no investors, growth team or usage data to sell. One engineer builds it with a fleet of agents.",
     portraitAlt: `${CREATOR_NAME}, the creator of intentic`,
 };
 
-// Fourth card admits the product is new; a trust section with no admission reads as marketing.
-export const trustCards: TrustCard[] = [
+// The three claims a reader can check, each linked to where they check it. One version of each: the landing band and
+// /about/ both read these, and neither keeps a longer or shorter copy of its own.
+export const trustClaims: TrustClaim[] = [
     {
-        title: "Why trust intentic?",
-        body: "Self-hosted. The platform holds only your identity and sandbox URL, never your code or keys.",
-        href: productHref("host"),
-        linkLabel: "What the platform actually holds",
-        kit: {
-            icon: "self-hosting",
-            line: "Self-hosted. The platform never holds your code or keys.",
-            tip: { title: "What it holds", body: "The platform holds only your identity and your sandbox URL." },
-            action: "See what it holds",
-        },
+        glyph: "self-hosting",
+        title: "Self-hosted",
+        line: "The platform never holds your code or keys.",
+        tip: { title: "What it holds", body: "The platform holds only your identity and your sandbox URL." },
+        evidence: { label: "See what it holds", href: productHref("host") },
     },
     {
+        glyph: "code",
         title: "Open source first",
-        body: "All of intentic is MIT on GitHub, with no hidden binaries. A sandbox you run sends us nothing. The app and desktop app have optional product analytics: a masked replay that leaves your workspace text out, and a switch under Settings, Data. intentic.dev/privacy lists what is recorded.",
-        href: githubUrl,
-        linkLabel: "Read the source",
-        secondary: { href: "/privacy/", label: "What analytics records" },
-        kit: {
-            icon: "code",
-            line: "All of intentic is MIT on GitHub, with no hidden binaries.",
-            tip: {
-                title: "Optional analytics",
-                body: "A sandbox you run sends us nothing. The app and desktop app have optional product analytics: a masked replay that leaves your workspace text out, and a switch under Settings, Data.",
-                link: { label: "See what it records", href: "/privacy/" },
-            },
-            action: "Read the source",
+        line: "All of intentic is MIT on GitHub, with no hidden binaries.",
+        tip: {
+            title: "Optional analytics",
+            body: "A sandbox you run sends us nothing. The app and desktop app have optional product analytics: a masked replay that leaves your workspace text out, and a switch under Settings, Data.",
+            link: { label: "See what it records", href: "/privacy/" },
         },
+        evidence: { label: "Read the source", href: githubUrl },
     },
     {
+        glyph: "branch",
         title: "It builds itself",
-        body: "Agents wrote most of intentic in public, and every commit they made sits in the log.",
+        line: "Agents wrote most of intentic in public.",
+        tip: { title: "Every commit logged", body: "Every commit they made sits in the public log, and this page counts them when it is built." },
+        evidence: { label: "Read the commit log", href: `${githubUrl}/commits/main` },
         stat: "commits",
-        href: `${githubUrl}/commits/main`,
-        linkLabel: "Read the commit log",
-        kit: {
-            icon: "branch",
-            line: "Agents wrote most of intentic in public.",
-            tip: { title: "Every commit logged", body: "Every commit they made sits in the public log, and this page counts them when it is built." },
-            action: "Read the commit log",
-        },
-    },
-    {
-        title: "It is new",
-        body: "There are no customer counts, testimonials or maturity claims yet.",
     },
 ];
+
+/** What the claims cannot show yet. A trust section with no admission reads as marketing. */
+export const trustAdmission = "It is new: there are no customer counts, testimonials or maturity claims yet.";
+
+/** The label under the build-time commit count, wherever a claim prints it. */
+export const commitsSince = (since: string): string => `commits since ${since}`;
+
+/** /about/'s head over the claims; its lede is `trustAdmission`. */
+export const trustHead = {
+    eyebrow: "Why trust it",
+    heading: "Three things you can check without asking me.",
+};
 
 // Ordered as a career runs, not as a ranked list; `marker` is the timeline's margin span.
 export const background: BackgroundItem[] = [
@@ -155,42 +132,22 @@ export const background: BackgroundItem[] = [
     { marker: "Specialties", lead: "Backend to bare metal", body: "TypeScript, NestJS, P2P protocols, CI/CD, and clean architecture." },
 ];
 
-// Only the commit figure is measured at build time; it simply doesn't render if git can't answer.
-export const aboutFigures: AboutFigure[] = [
-    {
-        stat: "commits",
-        label: "commits by agents",
-        tip: {
-            title: "Written in public",
-            body: "Commits written by agents, in public, counted from the repository's history when this page was built.",
-            link: { label: "Read the commit log", href: `${githubUrl}/commits/main` },
-        },
+/** The heads of /about/'s later bands, in the kit's budgets (site/DESIGN.md, "Words"). */
+export const aboutBands = {
+    background: { eyebrow: "Background", heading: "Fifteen years before the first line of this." },
+    why: "Why intentic exists",
+    openSource: {
+        eyebrow: "Before intentic",
+        heading: "Libraries that shipped and got used on their own.",
+        /** `installs` is npm's monthly total for all of them, rounded to thousands; absent when npm did not answer for every one. */
+        lede: (installs?: string): string =>
+            installs === undefined
+                ? "They predate intentic, and people who have never heard of it still install them."
+                : `The easiest thing here to check: roughly ${installs} installs a month, counted by npm rather than by me.`,
+        perMonth: "downloads a month",
     },
-    { value: 15, suffix: "+", label: "years shipping production systems" },
-    {
-        word: "MIT",
-        label: "the whole engine's licence",
-        tip: { title: "No hidden binaries", body: "The whole engine is MIT, with no hidden binaries.", link: { label: "Read the source", href: githubUrl } },
-    },
-];
-
-/** What a screen reader calls the strip of figures, which has no heading of its own. */
-export const aboutStripLabel = "Checkable figures";
-
-/** The labels of the build-time commit counts, wherever they are printed as label/value rows. */
-export const commitRows = { agents: "By agents", total: "All commits", since: "Since" };
-
-// The trust band's head on /about/. The fourth card's admission is its lede, and the line that used to follow the
-// cards (every claim is a link out) is the band's how-it-works, behind its (i).
-export const aboutClaims = {
-    eyebrow: "Why trust it",
-    heading: "Three things you can check without asking me.",
-    lede: "It is new: there are no customer counts, testimonials or maturity claims yet.",
-    tip: {
-        title: "Links, not claims",
-        body: "Everything here is a link out to something you can read without taking my word for any of it.",
-    },
-} satisfies { eyebrow: string; heading: string; lede: string; tip: KitTip };
+    close: { heading: "Run it on your own machine.", action: "Download the app" },
+};
 
 export const openSource: OpenSourceProject[] = [
     {

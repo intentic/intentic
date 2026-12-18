@@ -1,442 +1,448 @@
 ---
-/* Architecture figure shows browser, tunnel, machine, and platform boundaries. */
+/* WHERE INTENTIC RUNS, as a grouped map (DESIGN.md, "Figures and diagrams"): your browser, the intentic platform, and
+   your machine with the sandbox on it, joined by the three lines between them. The command path, browser to sandbox
+   through the private tunnel, is the one traced; signing in and the sandbox announcing its URL stay at rest. A line
+   always ends on the sandbox itself, crossing the machine's ground to reach it, because the tunnel is the sandbox's.
 
-interface Box {
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly h: number;
-}
+   Side by side, the browser and the platform stand to the left of the machine, level with the sandbox, and the lines
+   cross the gutter between. Stacked, the order is the command path's (browser, sandbox, platform), both straight
+   lines run down one side and signing in takes the rail down the other. The wires are drawn in CSS, so the figure
+   reads complete with no script and no motion. The drawing is hidden from screen readers; its words are the
+   figcaption, which the Markdown mirror keeps. */
+import { architectureScene as scene, type ArchitectureContent } from "@intentic/site-content/sandboxing";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+import DiagramGlyph from "./DiagramGlyph.astro";
+import FigureGroup from "./FigureGroup.astro";
+import FigureNode from "./FigureNode.astro";
 
-type Point = readonly [number, number];
-
-/** Curve stores four control points between boxes. */
-interface Curve {
-    readonly from: Point;
-    readonly c1: Point;
-    readonly c2: Point;
-    readonly to: Point;
-}
-
-interface Variant {
-    readonly id: string;
-    // Variant selects the responsive layout.
-    readonly cls: string;
-    readonly w: number;
-    readonly h: number;
-    readonly pad: number;
-    readonly browser: Box;
-    // Chip labels the tunnel spine.
-    readonly chip: Box;
-    readonly chipText: string;
-    readonly machine: Box;
-    readonly sandbox: Box;
-    // Tile defines sandbox grid size and columns.
-    readonly tile: Box & { readonly cols: number; readonly gapX: number; readonly gapY: number };
-    readonly platform: Box;
-    // Platform rows store offsets from the card's top edge.
-    readonly platformRows: { readonly eyebrow: number; readonly body: number; readonly rule: number; readonly punch: number };
-    readonly platformBody: readonly string[];
-    readonly signIn: Curve;
-    readonly announce: Curve;
-/* Narrow variants omit connection captions. */
-    readonly captions: boolean;
-    readonly font: { title: number; sub: number; eyebrow: number; chip: number; item: number; itemSub: number; note: number };
-}
-
-const VARIANTS: readonly Variant[] = [
-    {
-        id: `wide`,
-        cls: `hidden sm:block`,
-        w: 640,
-        h: 392,
-        pad: 16,
-        browser: { x: 58, y: 10, w: 300, h: 56 },
-        chip: { x: 110, y: 84, w: 196, h: 26 },
-        chipText: `private tunnel · no open ports`,
-        machine: { x: 12, y: 140, w: 392, h: 240 },
-        sandbox: { x: 26, y: 178, w: 364, h: 188 },
-        tile: { x: 42, y: 212, w: 160, h: 64, cols: 2, gapX: 12, gapY: 12 },
-        platform: { x: 436, y: 96, w: 192, h: 112 },
-        platformRows: { eyebrow: 20, body: 44, rule: 74, punch: 90 },
-        platformBody: [`Stores your identity`, `and your sandbox's URL.`],
-        signIn: { from: [362, 38], c1: [402, 38], c2: [436, 102], to: [432, 130] },
-        announce: { from: [408, 250], c1: [454, 250], c2: [532, 232], to: [532, 212] },
-        captions: true,
-        font: { title: 13.5, sub: 10.5, eyebrow: 9.5, chip: 10.5, item: 11, itemSub: 9, note: 9.5 },
-    },
-    {
-        id: `tall`,
-        cls: `sm:hidden`,
-        w: 342,
-        h: 366,
-        pad: 12,
-        browser: { x: 6, y: 8, w: 150, h: 48 },
-        chip: { x: 16, y: 76, w: 130, h: 24 },
-        chipText: `private tunnel`,
-        machine: { x: 6, y: 140, w: 330, h: 218 },
-        sandbox: { x: 18, y: 176, w: 306, h: 170 },
-        tile: { x: 30, y: 212, w: 136, h: 56, cols: 2, gapX: 10, gapY: 10 },
-        platform: { x: 196, y: 8, w: 140, h: 92 },
-        platformRows: { eyebrow: 20, body: 42, rule: 60, punch: 76 },
-        platformBody: [`identity + sandbox URL`],
-        signIn: { from: [160, 32], c1: [170, 32], c2: [182, 32], to: [192, 32] },
-        announce: { from: [250, 138], c1: [250, 128], c2: [250, 114], to: [250, 104] },
-        captions: false,
-        font: { title: 12.5, sub: 9.5, eyebrow: 9, chip: 10, item: 11, itemSub: 8.5, note: 9 },
-    },
-];
-
-/* Sandbox contents are rendered as tiles. */
-const CONTENTS = [
-    {
-        label: `Agent`,
-        sub: `Claude · Codex · Grok`,
-        subTight: `Claude · Codex · Grok`,
-        d: '<path d="m12 3 1.7 4.8 4.8 1.7-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7z"/><path d="M18 16.5v3"/><path d="M16.5 18h3"/>',
-    },
-    {
-        label: `Workspace`,
-        sub: `repos · editor · terminals`,
-        subTight: `repos · editor · terminals`,
-        d: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h3.2l2 2.2h7.8A1.5 1.5 0 0 1 20 9.7v7.8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/>',
-    },
-    {
-        label: `Capabilities`,
-        sub: `GitHub · databases · SSH · MCP`,
-        subTight: `GitHub · DBs · SSH · MCP`,
-        d: '<path d="M9 3v5"/><path d="M15 3v5"/><path d="M6.5 8h11v2.5a5.5 5.5 0 0 1-11 0z"/><path d="M12 16v5"/>',
-    },
-    {
-        label: `Automations`,
-        sub: `schedules · webhooks · events`,
-        subTight: `schedules · webhooks`,
-        d: '<path d="M13.5 2.5 5 13.5h5.5L10 21.5 19 10.5h-6z"/>',
-    },
-];
-
-const ICON = {
-    browser: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18"/>',
-    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
-    machine:
-        '<rect x="3" y="5" width="18" height="5.5" rx="1.5"/><rect x="3" y="13.5" width="18" height="5.5" rx="1.5"/><path d="M6.5 7.75h.01"/><path d="M6.5 16.25h.01"/>',
-};
-
-const glyph = (paths: string, x: number, y: number, size: number) =>
-    `<svg x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
-
-const curve = (c: Curve) => `M ${c.from[0]} ${c.from[1]} C ${c.c1[0]} ${c.c1[1]} ${c.c2[0]} ${c.c2[1]} ${c.to[0]} ${c.to[1]}`;
-
-/** Tile position is derived from its index and grid. */
-const tileBox = (v: Variant, i: number): Box => ({
-    x: v.tile.x + (i % v.tile.cols) * (v.tile.w + v.tile.gapX),
-    y: v.tile.y + Math.floor(i / v.tile.cols) * (v.tile.h + v.tile.gapY),
-    w: v.tile.w,
-    h: v.tile.h,
-});
-
-const label =
-    `intentic has two parts. Your browser connects directly to your sandbox through a private tunnel, with no ports to open. ` +
-    `The sandbox runs on hardware you choose and stores the agent, code, tools, credentials and automations. ` +
-    `The intentic platform stores only your identity and the sandbox address. It does not receive your code, commands or credentials. ` +
-    `If you use a hosted starter sandbox, its container and files run on a machine intentic rents instead of hardware you provide.`;
+// The editor's glyph for each thing a sandbox holds: its rail's Agents, Workspace, Capabilities and Automations.
+const CONTENT_GLYPHS = {
+    agent: "agents",
+    workspace: "folder",
+    capabilities: "capabilities",
+    automations: "automations",
+} as const satisfies Record<ArchitectureContent, DiagramGlyphName>;
 ---
 
-{
-    VARIANTS.map((v) => {
-        const spine = v.browser.x + v.browser.w / 2;
-        const machineRight = v.machine.x + v.machine.w;
-        const rows = v.platformRows;
+<figure class="arch" aria-label={scene.name}>
+    <figcaption class="sr-only">{scene.label}</figcaption>
+    <div class="arch-grid" aria-hidden="true">
+        <FigureNode class="arch-browser" glyph="browser" title={scene.browser.title}>
+            <span class="arch-detail">{scene.browser.detail}</span>
+        </FigureNode>
 
-        /* Both variants expose the same accessible description. */
-        return (
-            <svg viewBox={`0 0 ${v.w} ${v.h}`} class={`mx-auto h-auto w-full text-link ${v.cls}`} role="img" aria-label={label}>
-                <defs>
-                    {/* Arrowheads distinguish spine and connector lines. */}
-                    <marker id={`arch-lead-${v.id}`} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-                        <path d="M0 0 L10 5 L0 10 z" fill="currentColor" />
-                    </marker>
-                    <marker
-                        id={`arch-tick-${v.id}`}
-                        viewBox="0 0 10 10"
-                        refX="7"
-                        refY="5"
-                        markerWidth="5"
-                        markerHeight="5"
-                        orient="auto-start-reverse"
-                    >
-                        <path d="M0 0 L10 5 L0 10 z" fill="var(--color-line-strong)" />
-                    </marker>
-                </defs>
+        <div class="arch-link arch-tunnel">
+            <span class="arch-wire"></span>
+            <span class="arch-label arch-tunnel-label">
+                <span class="arch-label-line">
+                    <span class="mark arch-label-glyph"><DiagramGlyph name="lock" /></span>
+                    <span>{scene.tunnel.title}</span>
+                </span>
+                <span class="arch-label-note">{scene.tunnel.note}</span>
+            </span>
+            <span class="arch-label arch-sign-in-label">{scene.signIn}</span>
+        </div>
 
-                {/* Platform is drawn first so the spine wins overlaps. */}
-                <rect
-                    x={v.platform.x}
-                    y={v.platform.y}
-                    width={v.platform.w}
-                    height={v.platform.h}
-                    rx="14"
-                    fill="transparent"
-                    stroke="var(--color-line-strong)"
-                    stroke-width="1.5"
-                    stroke-dasharray="5 4"
-                />
-                <text
-                    x={v.platform.x + v.pad}
-                    y={v.platform.y + rows.eyebrow}
-                    font-size={v.font.eyebrow}
-                    font-weight="600"
-                    letter-spacing="0.05em"
-                    style="fill: var(--color-subtle)"
-                    dominant-baseline="central"
-                >
-                    INTENTIC PLATFORM
-                </text>
-                {v.platformBody.map((line, i) => (
-                    <text
-                        x={v.platform.x + v.pad}
-                        y={v.platform.y + rows.body + i * 14}
-                        font-size={v.font.note}
-                        style="fill: var(--color-muted)"
-                        dominant-baseline="central"
-                    >
-                        {line}
-                    </text>
-                ))}
-                <path
-                    d={`M ${v.platform.x + v.pad} ${v.platform.y + rows.rule} H ${v.platform.x + v.platform.w - v.pad}`}
-                    stroke="var(--color-line)"
-                    stroke-width="1"
-                />
-                <text
-                    x={v.platform.x + v.pad}
-                    y={v.platform.y + rows.punch}
-                    font-size={v.font.note}
-                    font-weight="600"
-                    style="fill: var(--color-content)"
-                    dominant-baseline="central"
-                >
-                    No code or commands
-                </text>
+        <div class="arch-link arch-sign-in">
+            <span class="arch-wire"></span>
+            <span class="arch-label">{scene.signIn}</span>
+        </div>
 
-                {/* Only the declared connection crosses this boundary. */}
-                <path
-                    d={curve(v.signIn)}
-                    fill="none"
-                    stroke="var(--color-line-strong)"
-                    stroke-width="1.5"
-                    stroke-dasharray="4 3"
-                    marker-start={`url(#arch-tick-${v.id})`}
-                    marker-end={`url(#arch-tick-${v.id})`}
-                />
-                <path
-                    d={curve(v.announce)}
-                    fill="none"
-                    stroke="var(--color-line-strong)"
-                    stroke-width="1.5"
-                    stroke-dasharray="4 3"
-                    marker-end={`url(#arch-tick-${v.id})`}
-                />
-                {/* Connection captions stay in the gutter rather than on the paths. */}
-                {v.captions && (
-                    <Fragment>
-                        <text
-                            x={v.signIn.from[0] + 34}
-                            y={v.browser.y + 12}
-                            text-anchor="middle"
-                            font-size={v.font.itemSub}
-                            style="fill: var(--color-subtle)"
-                            dominant-baseline="central"
-                        >
-                            sign in
-                        </text>
-                        <text
-                            x={v.announce.from[0] + 64}
-                            y={v.announce.from[1] + 20}
-                            text-anchor="middle"
-                            font-size={v.font.itemSub}
-                            style="fill: var(--color-subtle)"
-                            dominant-baseline="central"
-                        >
-                            announces its URL
-                        </text>
-                    </Fragment>
-                )}
+        <FigureGroup class="arch-machine" ground="zone" glyph="desktop" title={scene.machine.title} detail={scene.machine.detail}>
+            <FigureGroup class="arch-sandbox" ground="wall" glyph="sandbox" title={scene.sandbox.title} detail={scene.sandbox.detail}>
+                <ul class="arch-contents">
+                    {
+                        scene.contents.map((item) => (
+                            <li class="arch-item">
+                                <span class="mark arch-item-glyph">
+                                    <DiagramGlyph name={CONTENT_GLYPHS[item.id]} />
+                                </span>
+                                <span class="arch-item-words">
+                                    <span class="arch-item-title">{item.title}</span>
+                                    <span class="arch-detail">{item.detail}</span>
+                                </span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureGroup>
+        </FigureGroup>
 
-                {/* The user's browser. */}
-                <rect
-                    x={v.browser.x}
-                    y={v.browser.y}
-                    width={v.browser.w}
-                    height={v.browser.h}
-                    rx="14"
-                    fill="var(--color-card)"
-                    stroke="var(--color-line-strong)"
-                    stroke-width="1.5"
-                />
-                <g style="color: var(--color-link)">
-                    <Fragment set:html={glyph(ICON.browser, v.browser.x + 24, v.browser.y + v.browser.h / 2, 18)} />
-                </g>
-                <text
-                    x={v.browser.x + 42}
-                    y={v.browser.y + v.browser.h / 2 - 8}
-                    font-size={v.font.title}
-                    font-weight="600"
-                    style="fill: var(--color-content)"
-                    dominant-baseline="central"
-                >
-                    Your browser
-                </text>
-                <text
-                    x={v.browser.x + 42}
-                    y={v.browser.y + v.browser.h / 2 + 10}
-                    font-size={v.font.sub}
-                    style="fill: var(--color-muted)"
-                    dominant-baseline="central"
-                >
-                    {v.captions ? `chat · files · editor · terminals` : `chat · files · editor`}
-                </text>
+        <div class="arch-link arch-announce">
+            <span class="arch-wire"></span>
+            <span class="arch-label">{scene.announce}</span>
+        </div>
 
-                {/* The spine marks the protected path. */}
-                <path
-                    d={`M ${spine} ${v.browser.y + v.browser.h} L ${spine} ${v.machine.y - 3}`}
-                    stroke="currentColor"
-                    stroke-width="2.5"
-                    marker-end={`url(#arch-lead-${v.id})`}
-                />
-                <rect
-                    x={v.chip.x}
-                    y={v.chip.y}
-                    width={v.chip.w}
-                    height={v.chip.h}
-                    rx={v.chip.h / 2}
-                    fill="var(--color-canvas)"
-                    stroke="color-mix(in srgb, var(--color-primary-500) 48%, transparent)"
-                    stroke-width="1.5"
-                />
-                <g style="color: var(--color-link)">
-                    <Fragment set:html={glyph(ICON.lock, v.chip.x + 20, v.chip.y + v.chip.h / 2, 13)} />
-                </g>
-                <text
-                    x={v.chip.x + 32}
-                    y={v.chip.y + v.chip.h / 2}
-                    font-size={v.font.chip}
-                    font-weight="600"
-                    style="fill: var(--color-content)"
-                    dominant-baseline="central"
-                >
-                    {v.chipText}
-                </text>
+        <FigureNode class="arch-platform" glyph="platform" title={scene.platform.title} tone="quiet">
+            <span class="arch-detail">{scene.platform.holds}</span>
+            <span class="arch-never">{scene.platform.never}</span>
+        </FigureNode>
+    </div>
+</figure>
 
-                {/* Machine and sandbox share the hardware boundary. */}
-                <rect
-                    x={v.machine.x}
-                    y={v.machine.y}
-                    width={v.machine.w}
-                    height={v.machine.h}
-                    rx="18"
-                    fill="color-mix(in srgb, var(--color-primary-500) 6%, transparent)"
-                    stroke="color-mix(in srgb, var(--color-primary-500) 34%, transparent)"
-                    stroke-width="1.5"
-                />
-                <g style="color: var(--color-link)">
-                    <Fragment set:html={glyph(ICON.machine, v.machine.x + v.pad + 7, v.machine.y + 22, 14)} />
-                </g>
-                <text
-                    x={v.machine.x + v.pad + 20}
-                    y={v.machine.y + 22}
-                    font-size={v.font.eyebrow}
-                    font-weight="600"
-                    letter-spacing="0.05em"
-                    style="fill: var(--color-content)"
-                    dominant-baseline="central"
-                >
-                    YOUR MACHINE
-                </text>
-                {v.captions && (
-                    <text
-                        x={machineRight - v.pad}
-                        y={v.machine.y + 22}
-                        text-anchor="end"
-                        font-size={v.font.note}
-                        style="fill: var(--color-muted)"
-                        dominant-baseline="central"
-                    >
-                        your PC, or your server
-                    </text>
-                )}
+<style>
+    .arch {
+        /* Stacked: the rail signing in runs down the left; the two straight lines run down the right, this far in. */
+        --arch-rail: 1.75rem;
+        --arch-rail-x: 0.625rem;
+        --arch-pass: 1.5rem;
+        /* The machine's ground around the sandbox: a line ending on the sandbox crosses exactly this much of it. */
+        --arch-ground: 0.75rem;
+        --arch-arrow: 6px;
+        /* Named: the sandbox is a container too, and a pseudo-element on it would otherwise ask the sandbox. */
+        container: arch / inline-size;
+        margin: 0;
+        color: var(--color-content);
+    }
 
-                <rect
-                    x={v.sandbox.x}
-                    y={v.sandbox.y}
-                    width={v.sandbox.w}
-                    height={v.sandbox.h}
-                    rx="14"
-                    fill="var(--color-card)"
-                    stroke="var(--color-line)"
-                    stroke-width="1.5"
-                />
-                <text
-                    x={v.sandbox.x + v.pad}
-                    y={v.sandbox.y + 18}
-                    font-size={v.font.title}
-                    font-weight="600"
-                    style="fill: var(--color-content)"
-                    dominant-baseline="central"
-                >
-                    Sandbox
-                </text>
-                <text
-                    x={v.sandbox.x + v.sandbox.w - v.pad}
-                    y={v.sandbox.y + 18}
-                    text-anchor="end"
-                    font-size={v.font.note}
-                    style="fill: var(--color-muted)"
-                    dominant-baseline="central"
-                >
-                    one container · many agents
-                </text>
+    /* ── Stacked: browser, the tunnel down into the sandbox, the announcement down to the platform ─────────── */
+    .arch-grid {
+        display: grid;
+        grid-template-columns: var(--arch-rail) minmax(0, 1fr);
+        grid-template-areas:
+            "browser browser"
+            "sign-in tunnel"
+            "sign-in machine"
+            "sign-in announce"
+            "platform platform";
+    }
+    .arch :global(.arch-browser) {
+        grid-area: browser;
+        margin-left: var(--arch-rail);
+    }
+    .arch-tunnel {
+        grid-area: tunnel;
+    }
+    .arch-sign-in {
+        grid-area: sign-in;
+    }
+    .arch :global(.arch-machine) {
+        --group-pad: var(--arch-ground);
+        grid-area: machine;
+    }
+    .arch-announce {
+        grid-area: announce;
+    }
+    .arch :global(.arch-platform) {
+        grid-area: platform;
+    }
 
-                {CONTENTS.map((item, i) => {
-                    const box = tileBox(v, i);
-                    return (
-                        <Fragment>
-                            <rect
-                                x={box.x}
-                                y={box.y}
-                                width={box.w}
-                                height={box.h}
-                                rx="10"
-                                fill="color-mix(in srgb, var(--color-content) 4%, transparent)"
-                                stroke="var(--color-line)"
-                                stroke-width="1"
-                            />
-                            <g style="color: var(--color-link)">
-                                <Fragment set:html={glyph(item.d, box.x + 18, box.y + 22, 15)} />
-                            </g>
-                            <text
-                                x={box.x + 32}
-                                y={box.y + 22}
-                                font-size={v.font.item}
-                                font-weight="600"
-                                style="fill: var(--color-content)"
-                                dominant-baseline="central"
-                            >
-                                {item.label}
-                            </text>
-                            <text
-                                x={box.x + 14}
-                                y={box.y + 44}
-                                font-size={v.font.itemSub}
-                                style="fill: var(--color-muted)"
-                                dominant-baseline="central"
-                            >
-                                {v.captions ? item.sub : item.subTight}
-                            </text>
-                        </Fragment>
-                    );
-                })}
-            </svg>
-        );
-    })
-}
+    /* Nodes: the shared node, its words in the page's sans; the platform says what it never holds in full ink. */
+    .arch :global(:is(.arch-browser, .arch-platform)) {
+        --node-pad: 0.75rem 0.875rem;
+        --node-title-size: var(--text-note);
+        --node-gap: 0.625rem;
+    }
+    .arch-detail {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .arch-never {
+        margin-top: 0.25rem;
+        font-size: var(--text-xs);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-content);
+    }
+
+    /* The sandbox's four things, quiet rows on its wall rather than cards in it. */
+    .arch :global(.arch-sandbox) {
+        container: arch-sandbox / inline-size;
+    }
+    .arch-contents {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.875rem 1.25rem;
+        margin: 0;
+        padding: 0.125rem 0 0;
+        list-style: none;
+    }
+    .arch-item {
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.625rem;
+        margin: 0;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+    .arch-item-glyph {
+        --node-glyph-size: 1rem;
+        color: var(--color-muted);
+    }
+    .arch-item-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .arch-item-title {
+        font-weight: var(--font-weight-medium);
+    }
+    @container arch-sandbox (min-width: 19rem) {
+        .arch-contents {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    /* ── Lines: 1px at rest, the traced command path 1.5px in the lit edge, each with its head where it arrives ── */
+    .arch-link {
+        position: relative;
+        display: flex;
+        min-width: 0;
+    }
+    .arch-wire {
+        position: absolute;
+        color: var(--role-edge);
+    }
+    .arch-wire::after {
+        content: "";
+        position: absolute;
+        width: var(--arch-arrow);
+        height: var(--arch-arrow);
+        border-right: 1px solid currentColor;
+        border-bottom: 1px solid currentColor;
+    }
+    .arch-tunnel .arch-wire {
+        color: var(--role-edge-lit);
+    }
+    .arch-tunnel .arch-wire::after {
+        border-width: 0 1.5px 1.5px 0;
+    }
+    .arch-label {
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+    .arch-tunnel-label {
+        display: flex;
+        flex-direction: column;
+        color: var(--role-node-active-ink);
+    }
+    .arch-label-line {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.3125rem;
+        font-weight: var(--font-weight-medium);
+    }
+    .arch-label-glyph {
+        --node-glyph-size: 0.75rem;
+    }
+    .arch-label-note {
+        color: var(--color-subtle);
+    }
+
+    /* Stacked: both straight lines run down at the same distance from the right, through the machine's ground. */
+    .arch-tunnel,
+    .arch-announce {
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        min-height: 3.25rem;
+        padding: 0.5rem calc(var(--arch-pass) + 0.625rem) 0.5rem 0.375rem;
+    }
+    .arch-announce {
+        justify-content: flex-end;
+        min-height: 2.75rem;
+        text-align: end;
+    }
+    .arch-tunnel-label {
+        order: 2;
+        align-items: flex-end;
+        text-align: end;
+    }
+    .arch-tunnel .arch-wire,
+    .arch-announce .arch-wire {
+        top: 0;
+        right: var(--arch-pass);
+        bottom: 0;
+        border-right: 1px solid currentColor;
+    }
+    .arch-tunnel .arch-wire {
+        border-right-width: 1.5px;
+    }
+    .arch-announce .arch-wire::after {
+        right: calc(var(--arch-arrow) / -2 - 0.5px);
+        bottom: 1px;
+        transform: rotate(45deg);
+    }
+    /* Stacked, the tunnel's head is drawn where it arrives, on the sandbox (below). */
+    .arch-tunnel .arch-wire::after {
+        display: none;
+    }
+    /* Where the tunnel enters the machine: on through the ground and past the machine's name to the sandbox's edge. */
+    .arch :global(.arch-machine > .figure-group-head) {
+        position: relative;
+        padding-right: calc(var(--arch-pass) - var(--arch-ground) + 0.75rem);
+    }
+    .arch :global(.arch-machine > .figure-group-head)::before,
+    .arch :global(.arch-machine > .figure-group-head)::after {
+        content: "";
+        position: absolute;
+        color: var(--role-edge-lit);
+    }
+    .arch :global(.arch-machine > .figure-group-head)::before {
+        top: calc(-1 * var(--arch-ground));
+        right: calc(var(--arch-pass) - var(--arch-ground));
+        bottom: calc(-1 * var(--group-gap));
+        border-right: 1.5px solid currentColor;
+    }
+    .arch :global(.arch-machine > .figure-group-head)::after {
+        right: calc(var(--arch-pass) - var(--arch-ground) + var(--arch-arrow) / -2 + 0.75px);
+        bottom: calc(-1 * var(--group-gap) + 1px);
+        width: var(--arch-arrow);
+        height: var(--arch-arrow);
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(45deg);
+    }
+    /* Where the announcement leaves: from the sandbox's foot across the ground below it. */
+    .arch :global(.arch-sandbox) {
+        position: relative;
+    }
+    .arch :global(.arch-sandbox)::after {
+        content: "";
+        position: absolute;
+        top: 100%;
+        right: calc(var(--arch-pass) - var(--arch-ground) - 1px);
+        height: calc(var(--arch-ground) + 1px);
+        border-right: 1px solid var(--role-edge);
+    }
+    /* The tunnel's own label stands beside it; the rail's label sits at its start, where it leaves the browser. */
+    .arch-sign-in > .arch-label {
+        display: none;
+    }
+    .arch-sign-in-label {
+        order: 1;
+    }
+
+    /* Stacked, signing in leaves the browser's side and runs down the rail onto the platform's top. */
+    .arch :global(.arch-browser)::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        right: 100%;
+        bottom: 0;
+        width: calc(var(--arch-rail) - var(--arch-rail-x));
+        border-top: 1px solid var(--role-edge);
+        border-left: 1px solid var(--role-edge);
+        border-top-left-radius: var(--role-node-radius);
+    }
+    .arch-sign-in .arch-wire {
+        top: 0;
+        bottom: 0;
+        left: var(--arch-rail-x);
+        border-left: 1px solid currentColor;
+    }
+    .arch-sign-in .arch-wire::after {
+        bottom: 1px;
+        left: calc(var(--arch-arrow) / -2 - 0.5px);
+        transform: rotate(45deg);
+    }
+
+    /* ── Side by side: browser and platform level with the sandbox, the lines across the gutter ─────────────── */
+    @container arch (min-width: 40rem) {
+        .arch-grid {
+            grid-template-columns: minmax(10.5rem, 1fr) minmax(8rem, 0.65fr) minmax(0, 1.6fr);
+            grid-template-rows: auto auto minmax(3.5rem, 1fr) auto;
+            grid-template-areas:
+                ".        .        machine"
+                "browser  tunnel   machine"
+                "sign-in  .        machine"
+                "platform announce machine";
+        }
+        .arch :global(.arch-browser) {
+            margin-left: 0;
+        }
+        .arch :global(.arch-browser)::before,
+        .arch :global(.arch-sandbox)::after,
+        .arch :global(.arch-machine > .figure-group-head)::before,
+        .arch :global(.arch-machine > .figure-group-head)::after,
+        .arch-sign-in-label {
+            display: none;
+        }
+        /* The machine shares the grid's rows, so the sandbox starts level with the browser and ends with the platform. */
+        .arch :global(.arch-machine) {
+            display: grid;
+            grid-row: 1 / -1;
+            grid-template-rows: subgrid;
+            row-gap: 0;
+        }
+        .arch :global(.arch-machine > .figure-group-head) {
+            padding-right: 0;
+            padding-bottom: var(--arch-ground);
+        }
+        .arch :global(.arch-sandbox) {
+            grid-row: 2 / -1;
+        }
+
+        /* Each line runs through the middle of its row; its name sits above it and the tunnel's note below. */
+        .arch-tunnel,
+        .arch-announce {
+            min-height: 0;
+            padding: 0;
+        }
+        .arch-tunnel-label {
+            display: contents;
+        }
+        .arch-tunnel-label > *,
+        .arch-announce > .arch-label {
+            position: absolute;
+            right: calc(0.5rem - var(--arch-ground));
+            left: 0.5rem;
+            justify-content: center;
+            text-align: center;
+        }
+        .arch-label-line,
+        .arch-announce > .arch-label {
+            bottom: calc(50% + 0.375rem);
+        }
+        .arch-label-note {
+            top: calc(50% + 0.375rem);
+        }
+        /* Across the gutter and the machine's ground: tunnel in, announcement out. */
+        .arch-tunnel .arch-wire,
+        .arch-announce .arch-wire {
+            top: 50%;
+            right: calc(-1 * var(--arch-ground));
+            bottom: auto;
+            left: 0;
+            border-right: 0;
+            border-top: 1px solid currentColor;
+        }
+        .arch-tunnel .arch-wire {
+            border-top-width: 1.5px;
+            margin-top: -0.75px;
+        }
+        .arch-tunnel .arch-wire::after {
+            display: block;
+            top: calc(var(--arch-arrow) / -2 - 0.75px);
+            right: 1px;
+            transform: rotate(-45deg);
+        }
+        .arch-announce .arch-wire {
+            margin-top: -0.5px;
+        }
+        .arch-announce .arch-wire::after {
+            top: calc(var(--arch-arrow) / -2 - 0.5px);
+            right: auto;
+            bottom: auto;
+            left: 1px;
+            transform: rotate(135deg);
+        }
+
+        .arch-sign-in {
+            align-items: center;
+            padding-left: calc(50% + 0.625rem);
+        }
+        .arch-sign-in .arch-wire {
+            left: 50%;
+        }
+        .arch-sign-in .arch-wire::after {
+            left: calc(var(--arch-arrow) / -2 - 0.5px);
+        }
+        .arch-sign-in > .arch-label {
+            display: block;
+        }
+    }
+</style>

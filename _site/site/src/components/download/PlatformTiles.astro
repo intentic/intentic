@@ -1,7 +1,8 @@
 ---
 import { desktopPlatforms } from "../../lib/desktop-downloads";
 import { MACOS_SETUP_URL } from "./choices";
-import { BRAND, glyph, mark } from "./glyphs";
+import { BRAND, mark } from "./glyphs";
+import { glyphSvg } from "../../lib/diagram-glyphs";
 
 /* ONE TILE PER SYSTEM, each answering "is this mine, will it run, which file". The reader's own system is lit by the
    page's script (data-here); without it every tile reads the same. Names and links come from the shared table, so this
@@ -21,7 +22,7 @@ const packages = [
 ];
 ---
 
-<div class="grid gap-5 lg:grid-cols-3">
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
     <article class="tile" data-platform="windows" aria-labelledby="tile-windows">
         <span class="tile-here">This computer</span>
         <header class="flex items-center gap-4">
@@ -32,11 +33,11 @@ const packages = [
             </div>
         </header>
         <ul class="tile-body flex flex-col gap-2.5 text-sm text-muted">
-            <li class="flex items-center gap-2.5"><span set:html={glyph("check", "h-4 w-4 shrink-0 text-success")} />One .exe installer</li>
-            <li class="flex items-center gap-2.5"><span set:html={glyph("check", "h-4 w-4 shrink-0 text-success")} />Installs for your user, no admin rights</li>
+            <li class="flex items-center gap-2.5"><span set:html={glyphSvg("check", "h-4 w-4 shrink-0 text-success")} />One .exe installer</li>
+            <li class="flex items-center gap-2.5"><span set:html={glyphSvg("check", "h-4 w-4 shrink-0 text-success")} />Installs for your user, no admin rights</li>
         </ul>
         <a href={desktopPlatforms.windows.href} class="btn btn-secondary w-full" data-tile-cta>
-            <span set:html={glyph("download", "btn-icon")} />
+            <span set:html={glyphSvg("download", "btn-icon")} />
             Download .exe
         </a>
     </article>
@@ -65,15 +66,16 @@ const packages = [
                 }
             </ul>
             <p class="mt-3.5 flex gap-2.5 text-xs leading-relaxed text-subtle">
-                <span class="mark" set:html={glyph("caution", "h-4 w-4 text-warning")} />
+                <span class="mark" set:html={glyphSvg("warning", "h-4 w-4 text-warning")} />
                 <span>
                     Ubuntu 22.04, Debian 12 or RHEL 9? Use the <a href="/docs/quickstart/" class="text-link hover:underline">one-line install</a>.
                 </span>
             </p>
         </div>
-        <div class="flex gap-2">
+        {/* Wraps on a phone: the AppImage keeps its row, the packages drop under it. */}
+        <div class="flex flex-wrap gap-2">
             <a href={desktopPlatforms.linux.href} class="btn btn-secondary flex-1" aria-label="Download the AppImage" data-tile-cta>
-                <span set:html={glyph("download", "btn-icon")} />
+                <span set:html={glyphSvg("download", "btn-icon")} />
                 AppImage
             </a>
             {
@@ -101,11 +103,11 @@ const packages = [
                 <span class="text-subtle select-none">$</span> curl -fsSL intentic.dev/connect | sh
             </div>
             <p class="mt-3.5 flex items-center gap-2.5 text-sm text-muted">
-                <span set:html={glyph("check", "h-4 w-4 shrink-0 text-success")} />The same sandbox the app sets up
+                <span set:html={glyphSvg("check", "h-4 w-4 shrink-0 text-success")} />The same sandbox the app sets up
             </p>
         </div>
         <a href={MACOS_SETUP_URL} class="btn btn-secondary w-full">
-            <span set:html={glyph("terminal", "btn-icon")} />
+            <span set:html={glyphSvg("command", "btn-icon")} />
             Get the command
         </a>
     </article>

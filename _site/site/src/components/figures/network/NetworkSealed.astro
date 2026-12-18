@@ -1,0 +1,240 @@
+---
+/* SEALED RECORDS (docs/network): Ada seals a record for Ben's two devices and Cleo's one. Read left to right (top to
+   bottom on a phone): her three steps and the sealed envelope with one slot per device, any holder relaying it, and
+   who opens it. Then what sealing hides and what stays public, side by side. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureWire from "../FigureWire.astro";
+import Author from "./Author.astro";
+
+const sealed = network.sealed;
+const holders = network.hero.holders.slice(0, 2);
+---
+
+<div class="nl">
+    <DocsFigure name={sealed.title} text={sealed.label}>
+        <div class="nl-flow">
+            <div class="nl-author">
+                <Author name={sealed.author} />
+                <ol class="bare nl-steps">
+                    {
+                        sealed.steps.map((step, index) => (
+                            <li class="nl-step">
+                                <span class="nl-n">{index + 1}</span>
+                                <span class="nl-step-words">
+                                    <span class="nl-step-name">{step.name}</span>
+                                    <span class="nl-sub">{step.line}</span>
+                                    {"how" in step && <code class="nl-how">{step.how}</code>}
+                                </span>
+                            </li>
+                        ))
+                    }
+                </ol>
+                <div class="surface nl-envelope">
+                    <span class="line nl-cipher">
+                        <span class="mark"><DiagramGlyph name="lock" /></span>
+                        <span>{sealed.ciphertext}</span>
+                    </span>
+                    <ul class="bare nl-slots">
+                        {
+                            sealed.slots.map((slot) => (
+                                <li>
+                                    <FigureBox glyph="key">
+                                        {slot.name}
+                                        <span class="nl-sub nl-device">{slot.device}</span>
+                                    </FigureBox>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </div>
+            </div>
+            <FigureWire />
+            <div class="nl-relay">
+                <p class="lane">{sealed.relay}</p>
+                <span class="nl-holders">
+                    {holders.map((holder, index) => <FigureBox glyph={index === 0 ? "home" : "database"}>{holder}</FigureBox>)}
+                </span>
+            </div>
+            <FigureWire />
+            <ul class="bare nl-readers">
+                {
+                    sealed.recipients.map((name) => (
+                        <li class="nl-reader nl-reader-opens">
+                            <Author name={name} />
+                            <span class="line ok">
+                                <span class="mark">
+                                    <DiagramGlyph name="unlock" />
+                                </span>
+                                <span>{sealed.opens}</span>
+                            </span>
+                        </li>
+                    ))
+                }
+                <li class="nl-reader nl-reader-out">
+                    <span class="line">
+                        <span class="mark">
+                            <DiagramGlyph name="eye-slash" />
+                        </span>
+                        <span>{sealed.others}</span>
+                    </span>
+                    <span class="line">
+                        <span class="mark">
+                            <DiagramGlyph name="lock" />
+                        </span>
+                        <span>{sealed.ciphertext}</span>
+                    </span>
+                </li>
+            </ul>
+        </div>
+    </DocsFigure>
+    <div class="nl-pair">
+        {
+            [
+                { ...sealed.hidden, glyph: "eye-slash" as const },
+                { ...sealed.public, glyph: "eye" as const },
+            ].map((side) => (
+                <DocsFigure name={side.title}>
+                    <p class="line nl-side-title">
+                        <span class="mark">
+                            <DiagramGlyph name={side.glyph} />
+                        </span>
+                        <span>{side.title}</span>
+                    </p>
+                    <ul class="bare nl-side">
+                        {side.items.map((item) => (
+                            <li>{item}</li>
+                        ))}
+                    </ul>
+                </DocsFigure>
+            ))
+        }
+    </div>
+</div>
+
+<style>
+    .nl {
+        display: grid;
+        gap: 2rem;
+    }
+    .nl-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) 2rem minmax(0, 0.75fr) 2rem minmax(0, 0.8fr);
+        align-items: center;
+    }
+    .nl-author {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.625rem;
+    }
+    .nl-steps {
+        display: grid;
+        gap: 0.375rem;
+    }
+    .nl-step {
+        display: grid;
+        grid-template-columns: 1.125rem minmax(0, 1fr);
+        gap: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nl-n {
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+        color: var(--color-subtle);
+    }
+    .nl-step-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .nl-step-name {
+        font-weight: var(--font-weight-medium);
+    }
+    .nl-sub {
+        color: var(--color-subtle);
+    }
+    .nl-device {
+        margin-left: 0.3em;
+    }
+    .nl-how {
+        color: var(--color-muted);
+    }
+    .nl-envelope {
+        display: flex;
+        flex-direction: column;
+        gap: 0.375rem;
+        padding: 0.5rem 0.75rem;
+    }
+    .nl-cipher {
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        color: var(--color-subtle);
+    }
+    .nl-slots {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    .nl-relay {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.375rem;
+    }
+    .nl-holders {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    .nl-readers {
+        display: grid;
+        gap: 0.5rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nl-reader {
+        display: flex;
+        flex-direction: column;
+        gap: 0.125rem;
+        border: 1px solid var(--role-node-success-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-success-fill);
+        padding: 0.375rem 0.625rem;
+    }
+    .nl-reader-out {
+        border: 1px dashed var(--role-node-line);
+        background: transparent;
+        color: var(--color-subtle);
+    }
+
+    .nl-pair {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+        gap: 2rem;
+    }
+    .nl-side-title {
+        margin-bottom: 0.375rem;
+        font-weight: var(--font-weight-medium);
+    }
+    .nl-side {
+        display: grid;
+        gap: 0.25rem;
+        padding-left: 1.45rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nl-flow {
+            --wire-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+    }
+</style>

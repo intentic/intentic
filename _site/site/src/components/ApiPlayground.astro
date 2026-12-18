@@ -300,11 +300,12 @@ const { payload } = Astro.props;
     /* Tables stack until both columns remain legible. */
     .api-split {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 0 2.5rem;
     }
     @media (min-width: 60rem) {
         .api-split {
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
     .api-table {
@@ -345,6 +346,23 @@ const { payload } = Astro.props;
         font-family: var(--font-mono);
         font-size: 0.8125rem;
         color: var(--color-content);
+        /* A long field name breaks where it must rather than holding its column open past a phone's edge. */
+        overflow-wrap: anywhere;
+    }
+    @media (max-width: 40rem) {
+        .api-table th,
+        .api-table td {
+            padding-inline: 0.5rem;
+        }
+        .api-table td[data-depth="1"] {
+            padding-left: 1.1rem;
+        }
+        .api-table td[data-depth="2"] {
+            padding-left: 1.7rem;
+        }
+        .api-table td[data-depth="3"] {
+            padding-left: 2.3rem;
+        }
     }
     .api-req {
         margin-left: 0.4rem;
@@ -365,6 +383,11 @@ const { payload } = Astro.props;
         font-family: var(--font-mono);
         font-size: 0.75rem;
         color: var(--color-subtle);
+    }
+    /* A type is a value to read, not a token to copy: a long union breaks where it must, so the field column keeps
+       its width on a phone. */
+    .api-type {
+        overflow-wrap: anywhere;
     }
     .api-empty {
         margin: 0;
@@ -525,14 +548,16 @@ const { payload } = Astro.props;
     }
 
     /* Snippets share a copyable layout. */
+    /* A track never takes a code window's longest line as its width: the window scrolls inside its column instead. */
     .api-snippets {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 1.25rem;
         margin-top: 1.5rem;
     }
     @media (min-width: 60rem) {
         .api-snippets {
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 1.5rem;
         }
     }

@@ -2,10 +2,17 @@
 import { betweenSandboxes } from "@intentic/site-content/between-sandboxes";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
-import Figure from "../../components/figures/BetweenSandboxesFigure.astro";
+import BetweenAllow from "../../components/figures/between-sandboxes/BetweenAllow.astro";
+import BetweenClaims from "../../components/figures/between-sandboxes/BetweenClaims.astro";
+import BetweenHero from "../../components/figures/between-sandboxes/BetweenHero.astro";
+import BetweenKeys from "../../components/figures/between-sandboxes/BetweenKeys.astro";
+import BetweenRule from "../../components/figures/between-sandboxes/BetweenRule.astro";
+import BetweenStays from "../../components/figures/between-sandboxes/BetweenStays.astro";
+import BetweenThings from "../../components/figures/between-sandboxes/BetweenThings.astro";
 
 /* WHAT PASSES BETWEEN YOUR SANDBOXES, in pictures: each section is one drawing and one line under its heading. The
-   drawings carry the idea; the words only name what they show. The rules behind it are
+   drawings carry the idea; the words only name what they show. Each drawing is its own component under
+   components/figures/between-sandboxes/, drawn with the editor's explainer parts. The rules behind it are
    docs/architecture/account-routing.md. */
 
 const words = betweenSandboxes;
@@ -17,41 +24,41 @@ const words = betweenSandboxes;
     lead="Your agents can carry things from one of your sandboxes to another: a report, some files, a look, a task."
 >
     <div class="docs-embed my-8">
-        <Figure part="hero" />
+        <BetweenHero />
     </div>
 
     <h2>{words.rule.title}</h2>
     <p>{words.rule.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="rule" />
+        <BetweenRule />
     </div>
 
     <h2>Five things that travel</h2>
     <div class="docs-embed my-6">
-        <Figure part="five" />
+        <BetweenThings />
     </div>
 
     <h2>{words.allow.title}</h2>
     <p>{words.allow.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="allow" />
+        <BetweenAllow />
     </div>
 
     <h2>{words.keys.title}</h2>
     <p>{words.keys.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="keys" />
+        <BetweenKeys />
     </div>
 
     <h2>{words.claims.title}</h2>
     <p>{words.claims.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="claims" />
+        <BetweenClaims />
     </div>
 
     <h2>Two promises</h2>
     <div class="docs-embed my-6">
-        <Figure part="stays" />
+        <BetweenStays />
     </div>
 
     <DocsRelated

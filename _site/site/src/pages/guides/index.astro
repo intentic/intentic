@@ -5,6 +5,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import Band from "../../components/kit/Band.astro";
 
 /* The guides hub. */
 
@@ -14,7 +15,7 @@ const faqEntries = guidePages.map((page) => ({ question: page.question, answer: 
 <BaseLayout breadcrumbs={[{ name: "Guides", path: guidesHref("") }]} faq={faqEntries}>
     <Nav />
     <main class="flex-1">
-        <PageHero eyebrow={guidesIndex.eyebrow} heading={guidesIndex.heading} sub={guidesIndex.sub}
+        <PageHero prose eyebrow={guidesIndex.eyebrow} heading={guidesIndex.heading} sub={guidesIndex.sub}
             jumpLinks={{ label: "Jump to one", links: guidePages.map((page) => ({ href: guidesHref(page.slug), label: page.navLabel })) }}>
             <div class="mt-8 flex flex-wrap gap-3">
                 <a class="btn btn-primary" href={APP_URL}>{HOSTED_START_LABEL}</a>
@@ -23,11 +24,10 @@ const faqEntries = guidePages.map((page) => ({ question: page.question, answer: 
         </PageHero>
 
         <!-- Question and answer per row. The hub carries the substance rather than pointing at it. -->
-        <section>
-            <div class="mx-auto max-w-7xl px-6 py-16 lg:py-20">
+        <Band ground="plain" label="Guides">
                 {
                     guidePages.map((page, i) => (
-                        <article class:list={["fade-in", i === 0 ? "pb-12" : "border-t border-line py-12"]}>
+                        <article class:list={["fade-in", i === 0 ? "pb-12 last:pb-0" : "border-t border-line py-12 last:pb-0"]}>
                             <div class="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:gap-14">
                                 <div>
                                     <h2 class="text-lg font-semibold tracking-tight text-content">
@@ -50,8 +50,7 @@ const faqEntries = guidePages.map((page) => ({ question: page.question, answer: 
                         </article>
                     ))
                 }
-            </div>
-        </section>
+        </Band>
     </main>
 
     <Footer />

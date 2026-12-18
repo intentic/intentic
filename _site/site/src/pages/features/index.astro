@@ -8,6 +8,7 @@ import PageHero from "../../components/content/PageHero.astro";
 import Window from "../../components/Window.astro";
 import { shotAsset } from "../../lib/shots";
 import ProductShot from "../../components/ProductShot.astro";
+import Band from "../../components/kit/Band.astro";
 import Flow from "../../components/kit/Flow.astro";
 import { automateCard } from "../../components/figures/automate-flow";
 
@@ -27,7 +28,7 @@ import { automateCard } from "../../components/figures/automate-flow";
             </div>
         </PageHero>
 
-        <div class="mx-auto max-w-7xl px-6 py-16 lg:py-20">
+        <Band ground="plain" label="Features" reveal={false}>
             {/* Feature shots use two columns to preserve readable scale. */}
             <div class="grid gap-6 sm:grid-cols-2">
                 {
@@ -54,7 +55,7 @@ import { automateCard } from "../../components/figures/automate-flow";
                                     </div>
                                 )}
                                 <div class="p-6">
-                                    <h3 class="text-[1.0625rem] text-content group-hover:text-primary-400">{page.navLabel}</h3>
+                                    <h3 class="font-mark text-title font-semibold text-content group-hover:text-primary-400">{page.navLabel}</h3>
                                     <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{page.menuBlurb}</p>
                                 </div>
                             </Window>
@@ -62,7 +63,7 @@ import { automateCard } from "../../components/figures/automate-flow";
                     })
                 }
             </div>
-        </div>
+        </Band>
     </main>
 
     <Footer />

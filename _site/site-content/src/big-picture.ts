@@ -62,7 +62,7 @@ export interface BigPicturePeeks {
 }
 
 export interface BigPictureSandbox {
-    /** The figure's key, and the world's colour. */
+    /** The figure's key. A sandbox is told apart by its name and mark, never by a colour of its own. */
     id: "home" | "game" | "work";
     /** Its name in the drawing, in words a reader recognises at once. */
     title: string;
@@ -79,6 +79,19 @@ export interface BigPictureSandbox {
     line: string;
 }
 
+/** The drawing's own few words: a lane's name, a count, a control's label. `{…}` is filled in by the figure. */
+interface BigPictureWords {
+    agents: string;
+    agentCount: string;
+    reaches: string;
+    reachesHeld: string;
+    outOfReach: string;
+    runsOn: string;
+    lookInside: string;
+    linked: string;
+    close: string;
+}
+
 export interface BigPictureScene {
     you: { name: string; screens: string };
     kiosks: readonly BigPictureKiosk[];
@@ -87,6 +100,7 @@ export interface BigPictureScene {
     platform: { name: string; tagline: readonly [string, string] };
     sandboxes: readonly BigPictureSandbox[];
     peeks: BigPicturePeeks;
+    words: BigPictureWords;
     /** Under the drawing while nothing is open. */
     hint: string;
     /** Spoken equivalent of the whole drawing, for a reader who never sees it. */
@@ -213,6 +227,17 @@ export const bigPictureScene: BigPictureScene = {
             report: "Report",
             stays: "Keys stay put",
         },
+    },
+    words: {
+        agents: "Agents",
+        agentCount: "{count} agents",
+        reaches: "Reaches",
+        reachesHeld: "Reaches, with what it holds",
+        outOfReach: "Out of reach",
+        runsOn: "Runs on {host}",
+        lookInside: "Look inside {name}",
+        linked: "Linked sandboxes",
+        close: "Close",
     },
     hint: "Select any part to look inside.",
     label: "You sign in once, from a browser, the desktop app on your laptop, your phone or Intentic OS. intentic.dev knows where each sandbox is, and its relay carries your screen's traffic to each one and keeps none of it. You are in three sandboxes. Home runs on your laptop and reaches your laptop, your phone and Home Assistant. Indie game runs on a machine intentic hosts and reaches a game server, GitHub and ElevenLabs. Acme portal is owned by your colleague Ola, runs on the office server, and reaches Acme's Google Drive and GitHub. Home and Indie game are linked. Ola signs in with her own account and reaches only the Acme portal. Agents work inside each sandbox.",

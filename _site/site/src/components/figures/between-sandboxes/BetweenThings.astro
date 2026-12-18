@@ -1,0 +1,98 @@
+---
+/* FIVE THINGS THAT TRAVEL (docs/between-sandboxes): a list, so it is drawn as one, the editor's group of rows. Each
+   row is the thing's glyph, its name and what happens, and what an agent types for it (or that it happens by
+   itself). Its HTML is its own text equivalent. */
+import { betweenSandboxes as words } from "@intentic/site-content/between-sandboxes";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import { THING_GLYPHS } from "./thing-glyphs";
+---
+
+<ul class="bt">
+    {
+        words.things.map((thing) => (
+            <li class="bt-row">
+                <span class="mark bt-glyph">
+                    <DiagramGlyph name={THING_GLYPHS[thing.id]} />
+                </span>
+                <span class="bt-words">
+                    <span class="bt-name">{thing.name}</span>
+                    <span class="bt-line">{thing.line}</span>
+                </span>
+                {thing.automatic === true ? <span class="bt-auto">{thing.how}</span> : <code class="bt-how">{thing.how}</code>}
+            </li>
+        ))
+    }
+</ul>
+
+<style>
+    .bt {
+        container-type: inline-size;
+        margin: 0;
+        border: 1px solid var(--role-node-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+        padding: 0;
+        list-style: none;
+    }
+    .bt-row {
+        --node-glyph-size: 1.05rem;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: start;
+        gap: 0.25rem 0.75rem;
+        margin: 0;
+        padding: 0.75rem 1rem;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+    .bt-row + .bt-row {
+        border-top: 1px solid var(--role-node-line);
+    }
+    .bt-glyph {
+        color: var(--color-muted);
+    }
+    .bt-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .bt-name {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+    .bt-line {
+        color: var(--color-muted);
+    }
+    .bt-how,
+    .bt-auto {
+        justify-self: end;
+        border-radius: var(--role-node-radius);
+        padding: 0.125rem 0.5rem;
+        font-size: var(--text-2xs);
+        line-height: var(--text-xs--line-height);
+        white-space: nowrap;
+    }
+    .bt .bt-how {
+        border: 1px solid var(--color-line);
+        background: var(--role-code-fill);
+        font-family: var(--font-mono);
+        color: var(--color-content);
+    }
+    .bt-auto {
+        border: 1px dashed var(--color-line);
+        color: var(--color-subtle);
+    }
+
+    /* Narrow: the command moves under the words it belongs to. */
+    @container (max-width: 34rem) {
+        .bt-row {
+            grid-template-columns: auto minmax(0, 1fr);
+        }
+        .bt-how,
+        .bt-auto {
+            grid-column: 2;
+            justify-self: start;
+            margin-top: 0.25rem;
+        }
+    }
+</style>

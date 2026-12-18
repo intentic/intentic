@@ -4,7 +4,9 @@ import { HOSTED_START_LABEL, HOSTED_START_URL, githubIssuesUrl } from "@intentic
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
+import Point from "../../components/Point.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import PageNext from "../../components/content/PageNext.astro";
 import ResponsiveTable from "../../components/content/ResponsiveTable.astro";
 
 /* Each guide renders from one question template. */
@@ -32,7 +34,7 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
     <Nav />
     <main class="flex-1">
         <!-- Guide question stays directly above its answer. -->
-        <PageHero heading={page.question} eyebrow="Guides" eyebrowHref={guidesHref("")} class="lg:pb-16">
+        <PageHero prose heading={page.question} eyebrow="Guides" eyebrowHref={guidesHref("")} class="lg:pb-16">
             {/* Flush with the question: its own eyebrow names it the answer, so no rule down its left. */}
             <div class="mt-7">
                 <div class="eyebrow text-primary-400">The short answer</div>
@@ -45,17 +47,16 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
             </div>
         </PageHero>
 
-        <div class="mx-auto max-w-7xl px-6">
+        <div class="mx-auto max-w-(--shell-max) px-(--shell-gutter)">
             <!-- Facts must be specific and falsifiable. -->
             <section class="border-b band-rule py-14 lg:py-16">
                 <h2 class="text-xl font-semibold tracking-tight text-content">What is true regardless of what you pick</h2>
                 <ul class="mt-6 grid gap-x-10 gap-y-4 md:grid-cols-2">
                     {
                         page.facts.map((fact) => (
-                            <li class="flex gap-3">
-                                <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary-500" aria-hidden="true" />
-                                <span class="max-w-copy text-sm leading-relaxed text-muted">{fact}</span>
-                            </li>
+                            <Point mark="lozenge" class="max-w-copy text-sm leading-relaxed text-muted">
+                                {fact}
+                            </Point>
                         ))
                     }
                 </ul>
@@ -111,10 +112,9 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                         {section.points && (
                             <ul class="mt-6 space-y-3">
                                 {section.points.map((point) => (
-                                    <li class="flex gap-3">
-                                        <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary-500" aria-hidden="true" />
-                                        <span class="max-w-copy text-sm leading-relaxed text-muted">{point}</span>
-                                    </li>
+                                    <Point mark="lozenge" class="max-w-copy text-sm leading-relaxed text-muted">
+                                        {point}
+                                    </Point>
                                 ))}
                             </ul>
                         )}
@@ -164,20 +164,13 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
             </section>
         </div>
 
-        <section class="border-t band-rule">
-            <div class="mx-auto flex max-w-7xl flex-col gap-6 px-6 py-14 sm:flex-row sm:items-center sm:justify-between">
-                <a href={guidesHref(next.slug)} class="group">
-                    <div class="eyebrow">Next guide</div>
-                    <div class="mt-1 max-w-lg text-lg font-semibold tracking-tight text-content group-hover:text-link">
-                        {next.question} →
-                    </div>
-                </a>
-                <div class="flex flex-wrap gap-3">
-                    <a class="btn btn-primary" href={HOSTED_START_URL}>{HOSTED_START_LABEL}</a>
-                    <a class="btn btn-secondary" href={guidesHref("")}>All guides</a>
-                </div>
-            </div>
-        </section>
+        <PageNext
+            label="Next guide"
+            href={guidesHref(next.slug)}
+            title={next.question}
+            primary={{ label: HOSTED_START_LABEL, href: HOSTED_START_URL }}
+            secondary={{ label: "All guides", href: guidesHref("") }}
+        />
     </main>
 
     <Footer />

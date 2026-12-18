@@ -1,0 +1,152 @@
+---
+/* AUTHORS, THEIR HOLDERS AND ANY READER (docs/network, the first picture). A grouped map read left to right: each
+   author with the key set that signs for it and its envelopes, numbered per device; the shelters and registries that
+   hold them; and any reader, who checks each envelope on its own. */
+import { network } from "@intentic/site-content/network";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+import Author from "./Author.astro";
+
+const hero = network.hero;
+---
+
+<DocsFigure name={hero.name} text={hero.label}>
+    <div class="nh">
+        <ul class="bare nh-authors">
+            {
+                hero.authors.map((author) => (
+                    <li class="surface nh-author">
+                        <Author name={author.name}>
+                            <code class="nh-id">{author.id}</code>
+                        </Author>
+                        <span class="line nh-keys">
+                            <span class="mark">
+                                <DiagramGlyph name="key" />
+                            </span>
+                            <span>{author.keys}</span>
+                        </span>
+                        <ol class="bare nh-envelopes">
+                            {author.envelopes.map((entry) => (
+                                <li>
+                                    <code class="nh-count">
+                                        {entry.device}·{entry.n}
+                                    </code>
+                                    <span>{entry.type}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </li>
+                ))
+            }
+        </ul>
+        <FigureWire />
+        <div class="nh-holders">
+            <p class="lane">{hero.relay}</p>
+            <ul class="bare nh-holder-list">
+                {
+                    hero.holders.map((holder, index) => (
+                        <li>
+                            <FigureBox glyph={index === 0 ? "home" : "database"}>{holder}</FigureBox>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+        <FigureWire />
+        <FigureNode class="nh-reader" glyph="eye" title={hero.reader}>
+            <ul class="bare nh-checks">
+                {
+                    hero.checks.map((check) => (
+                        <li class="line ok">
+                            <span class="mark">
+                                <DiagramGlyph name="check" />
+                            </span>
+                            <span>{check}</span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </FigureNode>
+    </div>
+</DocsFigure>
+
+<style>
+    .nh {
+        display: grid;
+        grid-template-columns: minmax(0, 1.45fr) 2rem minmax(0, 0.8fr) 2rem minmax(0, 0.8fr);
+        align-items: center;
+    }
+    .nh-authors {
+        display: grid;
+        gap: 0.625rem;
+    }
+    .nh-author {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.4rem;
+        padding: 0.75rem 0.875rem;
+    }
+    .nh-id {
+        color: var(--color-subtle);
+    }
+    .nh-keys {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .nh-envelopes {
+        display: grid;
+        gap: 0.125rem;
+        border-top: 1px solid var(--role-node-line);
+        padding-top: 0.4rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .nh-envelopes li {
+        display: grid;
+        grid-template-columns: 5.5rem minmax(0, 1fr);
+        gap: 0.5rem;
+    }
+    .nh-count {
+        color: var(--color-subtle);
+    }
+    .nh-holders {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .nh-holder-list {
+        display: grid;
+        gap: 0.375rem;
+    }
+    .nh :global(.nh-reader) {
+        --node-title-size: var(--text-note);
+    }
+    .nh-checks {
+        display: grid;
+        gap: 0.125rem;
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .nh {
+            --wire-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .nh-holder-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.375rem;
+        }
+    }
+</style>

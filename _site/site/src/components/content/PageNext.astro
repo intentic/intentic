@@ -1,0 +1,31 @@
+---
+/* THE FOOT OF A PAGE IN A SET (a feature, a comparison, a guide): the next page of its kind, and the page's two actions,
+   the conversion loud and the alternative boring (DESIGN.md, "Actions"). One shape for the three templates, on the
+   band shell's edges. */
+
+interface Props {
+    /** What the next page is: "Next guide". */
+    label: string;
+    href: string;
+    title: string;
+    blurb?: string;
+    primary: { label: string; href: string };
+    secondary: { label: string; href: string };
+}
+
+const { label, href, title, blurb, primary, secondary } = Astro.props;
+---
+
+<section class="border-t band-rule" aria-label={label}>
+    <div class="mx-auto flex max-w-(--shell-max) flex-col gap-6 px-(--shell-gutter) py-14 sm:flex-row sm:items-center sm:justify-between">
+        <a href={href} class="group">
+            <p class="eyebrow">{label}</p>
+            <p class="mt-1 max-w-lg text-lg font-semibold tracking-tight text-content group-hover:text-link">{title} →</p>
+            {blurb && <p class="mt-1 max-w-sm text-sm text-muted">{blurb}</p>}
+        </a>
+        <div class="flex flex-wrap gap-3">
+            <a class="btn btn-primary" href={primary.href}>{primary.label}</a>
+            <a class="btn btn-secondary" href={secondary.href}>{secondary.label}</a>
+        </div>
+    </div>
+</section>

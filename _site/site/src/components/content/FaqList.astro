@@ -1,0 +1,81 @@
+---
+/* THE FAQ LEDGER (DESIGN.md, "Band compositions": Ledger): each question a native disclosure, so keyboard, touch and a
+   screen reader open it without a script, and its answer stays in the HTML for search and the Markdown mirror. Rules
+   between questions hold the register together; the answer hangs under its question, not under the mark. `groupId`
+   names the group, so opening one question closes the others in it. The home page, /pricing/ and the comparisons. */
+import type { FaqItem } from "@intentic/site-content/faq";
+import Bullet from "../Bullet.astro";
+
+interface Props {
+    items: FaqItem[];
+    groupId: string;
+}
+
+const { items, groupId } = Astro.props;
+---
+
+<div class="faq-list">
+    {
+        items.map((item) => (
+            <details id={item.id} name={groupId} class="faq-item scroll-mt-28">
+                <summary>
+                    <Bullet mark="lozenge" markClass="faq-mark" />
+                    <span>{item.question}</span>
+                </summary>
+                <div class="faq-answer">
+                    {item.answer.map((paragraph) => (
+                        <p>{paragraph}</p>
+                    ))}
+                    {item.more && (
+                        <a href={item.more.href} class="link">
+                            {item.more.label} →
+                        </a>
+                    )}
+                </div>
+            </details>
+        ))
+    }
+</div>
+
+<style>
+    .faq-list {
+        border-bottom: 1px solid var(--color-line);
+    }
+    .faq-item {
+        border-top: 1px solid var(--color-line);
+    }
+    summary {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.85rem;
+        cursor: pointer;
+        list-style: none;
+        padding: 0.7rem 0;
+        font-size: 0.9375rem;
+        line-height: 1.45;
+        color: var(--color-content);
+        transition: color 0.2s ease;
+    }
+    summary:hover {
+        color: var(--color-primary-400);
+    }
+    /* Indented by the mark's width plus its gap. */
+    .faq-answer {
+        padding: 0 0 1rem 1.45rem;
+    }
+    .faq-answer p {
+        margin: 0 0 0.7rem;
+        max-width: 60ch;
+        font-size: 0.9375rem;
+        line-height: 1.7;
+        color: var(--color-muted);
+    }
+    .faq-answer p:last-of-type {
+        margin-bottom: 0;
+    }
+    .faq-answer a {
+        display: inline-block;
+        margin-top: 0.8rem;
+        font-size: 0.875rem;
+    }
+</style>

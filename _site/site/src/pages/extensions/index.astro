@@ -1,4 +1,6 @@
 ---
+import { glyphBody } from "@intentic/ui/glyph";
+import { diagramGlyph, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 import { REGISTRY_TOPIC } from "@intentic/registry";
 import { developersHref, extensionLifecycle } from "@intentic/site-content/developers";
 import { APP_URL } from "@intentic/site-content/site";
@@ -56,22 +58,22 @@ const publishSteps = [
 ];
 
 /* Lead figure shows extensions connecting to the core. */
-const gGlyph = (paths: string, x: number, y: number, size = 18) =>
-    `<svg x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
+const gGlyph = (glyph: DiagramGlyphName, x: number, y: number, size = 18) =>
+    `<svg x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${glyphBody(diagramGlyph(glyph))}</svg>`;
 
-const corePrimitives = [
-    { name: "Files", d: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>' },
-    { name: "Events", d: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>' },
-    { name: "Agents", d: '<rect x="5" y="8.5" width="14" height="10.5" rx="2"/><path d="M12 8.5V5M12 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/><path d="M9.5 13v1.5M14.5 13v1.5"/>' },
-    { name: "Secrets", d: '<circle cx="8" cy="16" r="4"/><path d="M10.8 13.2 20 4M17 7l2 2"/>' },
-    { name: "Processes", d: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>' },
+const corePrimitives: { name: string; glyph: DiagramGlyphName }[] = [
+    { name: "Files", glyph: "file" },
+    { name: "Events", glyph: "bell" },
+    { name: "Agents", glyph: "agents" },
+    { name: "Secrets", glyph: "key" },
+    { name: "Processes", glyph: "command" },
 ];
 
 const buildingBlocks = [
-    { name: "Capabilities", d: '<path d="M9 2v4M15 2v4"/><path d="M6 6h12v4a6 6 0 0 1-12 0z"/><path d="M12 16v5"/>' },
-    { name: "UI", d: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M6.5 6.5h.01"/>' },
-    { name: "Automations", d: '<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12z"/>' },
-    { name: "Backend", d: '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>' },
+    { name: "Capabilities", glyph: "capabilities" },
+    { name: "UI", glyph: "screen" },
+    { name: "Automations", glyph: "automations" },
+    { name: "Backend", glyph: "server" },
 ] as const;
 
 // Extensions connect their contributed surfaces to one core.
@@ -103,7 +105,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
             </div>
         </PageHero>
 
-        <div class="mx-auto max-w-7xl space-y-10 px-6 pt-8 pb-16 lg:pb-20">
+        <div class="mx-auto max-w-(--shell-max) space-y-10 px-6 pt-8 pb-16 lg:pb-20">
             {
                 groups.length === 0 && (
                     <section class="card px-6 py-12 text-center">
@@ -213,7 +215,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
                                 {
                                     coreChips.map((p) => (
                                         <Fragment>
-                                            <Fragment set:html={gGlyph(p.d, p.x, p.y, 16)} />
+                                            <Fragment set:html={gGlyph(p.glyph, p.x, p.y, 16)} />
                                             <text x={p.x} y={p.y + 16} text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="500" style="fill: var(--color-muted)">{p.name}</text>
                                         </Fragment>
                                     ))
@@ -240,7 +242,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
                                                     return (
                                                         <g>
                                                             <rect x={e.x + 10} y={chipY} width={EXT_W - 20} height="30" rx="8" fill="color-mix(in srgb, var(--color-primary-500) 13%, transparent)" stroke="color-mix(in srgb, var(--color-primary-500) 30%, transparent)" stroke-width="1.25" />
-                                                            <Fragment set:html={gGlyph(s.d, e.x + 26, chipY + 15, 16)} />
+                                                            <Fragment set:html={gGlyph(s.glyph, e.x + 26, chipY + 15, 16)} />
                                                             <text x={e.x + 44} y={chipY + 15} text-anchor="start" dominant-baseline="central" font-size="11" font-weight="600" style="fill: var(--color-content)">{s.name}</text>
                                                         </g>
                                                     );
@@ -286,7 +288,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
         </div>
 
         <section class="border-t band-rule">
-            <div class="mx-auto max-w-7xl px-6 py-14 text-center">
+            <div class="mx-auto max-w-(--shell-max) px-6 py-14 text-center">
                 <h2 class="text-xl font-semibold tracking-tight text-content">Extend it yourself.</h2>
                 <p class="mx-auto mt-3 max-w-copy text-sm leading-relaxed text-muted">
                     The first-party views ship against the same public API a third-party bundle uses. Nothing here is a privileged path you can't

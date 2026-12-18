@@ -1,0 +1,97 @@
+---
+/* TWO KEYS, ONE DOOR (docs/between-sandboxes): the three ways the two keys can be held, and what each opens. A
+   labelled comparison: each row is the keys held (a missing one dashed and faded, the editor's BOX_FADED) and its
+   result; only the row holding both reaches the open door, on the one lit wire. */
+import { betweenSandboxes as words } from "@intentic/site-content/between-sandboxes";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureWire from "../FigureWire.astro";
+
+const keys = words.keys;
+const cases = [
+    [true, false],
+    [false, true],
+    [true, true],
+].map((have) => ({ have, open: have.every(Boolean) }));
+---
+
+<DocsFigure name={keys.title} text={keys.label} class="bk">
+    <ul class="bare bk-cases">
+        {
+            cases.map((door) => (
+                <li class="bk-case" data-open={String(door.open)}>
+                    <span class="bk-keys">
+                        {keys.keys.map((key, index) => (
+                            <FigureBox glyph="key" tone={door.have[index] === true ? "default" : "quiet"} class="bk-key">
+                                <span class="bk-key-name">{key.name}</span>
+                                <span class="bk-key-from">{key.from}</span>
+                            </FigureBox>
+                        ))}
+                    </span>
+                    <FigureWire tone={door.open ? "lit" : "rest"} />
+                    <FigureBox glyph={door.open ? "unlock" : "lock"} tone={door.open ? "success" : "quiet"} class="bk-door">
+                        {door.open ? keys.opens : keys.shut}
+                    </FigureBox>
+                </li>
+            ))
+        }
+    </ul>
+    <p class="bk-alone">{keys.alone}</p>
+</DocsFigure>
+
+<style>
+    .bk-cases {
+        display: grid;
+        gap: 0.625rem;
+    }
+    .bk-case {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 4rem 7.5rem;
+        align-items: center;
+    }
+    .bk-keys {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.375rem;
+    }
+    .bk-case :global(.bk-key) {
+        padding-block: 0.3rem;
+    }
+    .bk-key-name {
+        margin-right: 0.375rem;
+    }
+    .bk-key-from {
+        display: inline-block;
+        color: var(--color-subtle);
+    }
+    .bk-case :global(.figure-wire) {
+        margin-inline: 0.375rem;
+    }
+    .bk-case :global(.bk-door) {
+        justify-self: start;
+        padding-block: 0.3rem;
+        font-size: var(--text-note);
+    }
+    .bk-alone {
+        margin-top: 0.75rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    @container figure-flow (max-width: 40rem) {
+        .bk-cases {
+            gap: 1.25rem;
+        }
+        .bk-case {
+            --wire-align: flex-start;
+            --wire-length: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .bk-case :global(.figure-wire) {
+            margin: 0 0 0 0.6rem;
+        }
+    }
+</style>

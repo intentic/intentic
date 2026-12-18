@@ -1,0 +1,108 @@
+---
+/* A NAMED BOUNDARY in a figure (DESIGN.md, "Figures and diagrams": a named group means containment). Its head says what
+   it is (the editor's glyph and a word), which one (a mono name) and one quiet detail; the slot is what it holds. The
+   ground says what its edge is, so the drawing can tell a wall from a lane without a word about it:
+   - `zone`: ground things stand on, such as a machine. A change of tone and no edge.
+   - `wall`: an edge nothing crosses, such as a sandbox or a turn's own box. A full hairline.
+   - `lane`: a division inside a wall, such as an area. A tint and a soft edge; `lit` when it is the one being traced.
+   A person's lane takes their face in the `mark` slot instead of a glyph. */
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+import DiagramGlyph from "./DiagramGlyph.astro";
+
+interface Props {
+    ground: "zone" | "wall" | "lane";
+    title: string;
+    glyph?: DiagramGlyphName;
+    name?: string;
+    detail?: string;
+    lit?: boolean;
+    class?: string;
+}
+
+const { ground, title, glyph, name, detail, lit = false, class: className } = Astro.props;
+---
+
+<div class:list={["figure-group", className]} data-ground={ground} data-lit={lit ? "" : undefined}>
+    <div class="figure-group-head">
+        <span class="mark figure-group-glyph">
+            <slot name="mark">{glyph && <DiagramGlyph name={glyph} />}</slot>
+        </span>
+        <span class="figure-group-words">
+            <span class="figure-group-title">{title}</span>
+            {name && <span class="figure-group-name">{name}</span>}
+            {detail && <span class="figure-group-detail">{detail}</span>}
+        </span>
+    </div>
+    <slot />
+</div>
+
+<style>
+    .figure-group {
+        --group-pad: 0.75rem;
+        --group-gap: 0.75rem;
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: var(--group-gap);
+        border-radius: calc(var(--role-node-radius) * 2);
+        padding: var(--group-pad);
+        color: var(--color-content);
+    }
+    .figure-group[data-ground="zone"] {
+        background: color-mix(in oklab, var(--color-overlay) 62%, transparent);
+    }
+    .figure-group[data-ground="wall"] {
+        border: 1px solid var(--color-line-strong);
+        background: var(--role-node-fill);
+    }
+    .figure-group[data-ground="lane"] {
+        --group-pad: 0.625rem;
+        --group-gap: 0.5rem;
+        border: 1px solid var(--color-line);
+        background: color-mix(in oklab, var(--color-content) 3%, transparent);
+    }
+    .figure-group[data-ground="lane"][data-lit] {
+        border-color: color-mix(in oklab, var(--role-node-active-ink) 38%, var(--color-line));
+        background: var(--role-node-active-fill);
+    }
+
+    /* The glyph on the first line of the words (`.mark`), never wrapped away from them; the words on one baseline, the
+       detail at the far end while there is room. */
+    .figure-group-head {
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.5rem;
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+    }
+    .figure-group-words {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-wrap: wrap;
+        align-items: baseline;
+        column-gap: 0.5rem;
+        row-gap: 0.125rem;
+    }
+    .figure-group-glyph {
+        --node-glyph-size: 1rem;
+        color: var(--color-muted);
+    }
+    .figure-group[data-lit] .figure-group-glyph {
+        color: var(--role-node-active-ink);
+    }
+    .figure-group-title {
+        font-weight: var(--font-weight-medium);
+    }
+    .figure-group-name {
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        color: var(--color-muted);
+    }
+    .figure-group-detail {
+        margin-inline-start: auto;
+        font-size: var(--text-xs);
+        color: var(--color-subtle);
+    }
+</style>

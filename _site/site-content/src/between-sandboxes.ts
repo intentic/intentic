@@ -1,6 +1,6 @@
 // The words of /docs/between-sandboxes/: what your agents can carry from one of your sandboxes to another, told in
-// pictures (site/src/components/figures/BetweenSandboxesFigure.astro draws every part). Short on purpose: each picture
-// carries the idea, and these are its labels. The rules behind it are docs/architecture/account-routing.md.
+// pictures (site/src/components/figures/between-sandboxes/ draws them, one component a picture). Short on purpose:
+// each picture carries the idea, and these are its labels. The rules behind it are docs/architecture/account-routing.md.
 
 export type BetweenSandboxId = "home" | "game" | "work";
 export type BetweenThingId = "report" | "drop" | "read" | "task" | "runout";
@@ -24,9 +24,12 @@ export interface BetweenThing {
 }
 
 export const betweenSandboxes = {
-    label:
-        "You are in three sandboxes: Home and Indie game are yours, and Acme portal is Ola's, where you write. Your agents can carry reports, files, looks, tasks and heads-ups between them.",
+    label: "You are in three sandboxes: Home and Indie game are yours, and Acme portal is Ola's, where you write. Your agents can carry reports, files, looks, tasks and heads-ups between them.",
     you: "You",
+    hero: {
+        name: "You and your three sandboxes",
+        carry: "Your agents carry between them",
+    },
     sandboxes: [
         { id: "home", name: "Home", whose: "yours", you: "Owner" },
         { id: "game", name: "Indie game", whose: "yours", you: "Owner" },
@@ -36,8 +39,9 @@ export const betweenSandboxes = {
     rule: {
         title: "One rule",
         line: "Your agent can do there exactly what you could do there yourself.",
-        label:
-            "In Home you are the owner, so everything goes. In Acme portal you write, so files, your own chats and work go. Ola's private sandbox has no place for you, so nothing goes there.",
+        agent: "Your agent",
+        as: "as you",
+        label: "In Home you are the owner, so everything goes. In Acme portal you write, so files, your own chats and work go. Ola's private sandbox has no place for you, so nothing goes there.",
         places: [
             { id: "home", name: "Home", you: "Owner", can: [true, true, true] },
             { id: "work", name: "Acme portal", you: "Writer", can: [true, true, true] },
@@ -86,8 +90,7 @@ export const betweenSandboxes = {
         card: { ask: "Let Home act as you in Acme portal?", yes: "Allow", no: "Not now" },
         steps: ["Your agent asks", "You press Allow", "Both sides remember"],
         revoke: "Take it back any time",
-        label:
-            "The first time an agent in Home wants to act as you in Acme portal, a card asks you. You press Allow, and both sandboxes remember it until you take it back.",
+        label: "The first time an agent in Home wants to act as you in Acme portal, a card asks you. You press Allow, and both sandboxes remember it until you take it back.",
     },
 
     keys: {
@@ -98,6 +101,8 @@ export const betweenSandboxes = {
             { id: "yes", name: "Your Allow", from: "you" },
         ],
         alone: "One key alone opens nothing.",
+        opens: "Opens",
+        shut: "Stays shut",
         label: "A sandbox opens only to two keys together: intentic.dev's word on who is asking, and the Allow you gave. Neither works alone.",
     },
 
@@ -110,6 +115,7 @@ export const betweenSandboxes = {
             { repo: "github.com/you/home-bot", sandbox: "home" },
         ] satisfies readonly { repo: string; sandbox: BetweenSandboxId }[],
         where: "Settings ▸ Projects",
+        columns: { project: "Project", home: "Its reports land in" },
         label: "Each project is claimed by one sandbox: the Acme portal repository by Acme portal, the game by Indie game, the home bot by Home. A problem reported about a project lands in the sandbox that claims it.",
     },
 
@@ -117,6 +123,8 @@ export const betweenSandboxes = {
         title: "What stays put",
         line: "Keys and sign-ins never leave their sandbox.",
         items: ["Passwords", "Sign-ins", "API keys", "Subscriptions"],
+        /** The sandbox the picture shows them in. */
+        in: "game" as BetweenSandboxId,
         label: "Passwords, sign-ins, API keys and subscriptions stay in the sandbox they were connected to. Only what you hand over travels.",
     },
 

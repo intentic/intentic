@@ -1,0 +1,20 @@
+---
+/* ONE OF THE EDITOR'S ICONS by its own name (`@intentic/ui/icons`), for the site's chrome: the bar's GitHub and star,
+   a search field, a menu button, a link that leaves the site. A figure names its subject through `lib/diagram-glyphs.ts`
+   (DiagramGlyph, `glyphSvg`) instead. Decorative unless `label` names it. */
+import { glyphBody } from "@intentic/ui/glyph";
+import { ICONS, type IconName } from "@intentic/ui/icons";
+
+interface Props {
+    name: IconName;
+    /** Pixels, width and height. */
+    size?: number;
+    label?: string;
+    class?: string;
+}
+
+const { name, size = 16, label, class: className } = Astro.props;
+const named = label === undefined ? { "aria-hidden": "true" as const } : { role: "img" as const, "aria-label": label };
+---
+
+<svg class={className} viewBox="0 0 24 24" width={size} height={size} focusable="false" {...named}><Fragment set:html={glyphBody(ICONS[name])} /></svg>

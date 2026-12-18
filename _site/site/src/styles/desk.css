@@ -127,13 +127,7 @@ html:root {
     /* The terminal is paper too — the app's own light terminal ground, to the byte. */
     --role-code-fill: #f7f4ef;
 
-    --role-chat-fill: var(--color-card);
-    --role-chat-line: color-mix(in oklab, var(--desk-brand-600) 35%, transparent);
-    --role-chat-assistant-fill: var(--color-overlay);
     --role-decision-fill: color-mix(in oklab, var(--desk-brand-600) 10%, transparent);
-    --role-decision-line: color-mix(in oklab, var(--desk-brand-600) 38%, transparent);
-    --role-decision-quiet-fill: var(--color-overlay);
-    --role-composer-fill: color-mix(in oklab, var(--desk-brand-600) 14%, transparent);
 
     --role-nav-wash: linear-gradient(
         90deg,

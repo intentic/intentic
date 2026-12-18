@@ -3,6 +3,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
 import PageHero from "../components/content/PageHero.astro";
+import Band from "../components/kit/Band.astro";
 import OsInstaller from "../components/download/OsInstaller.astro";
 
 /* INTENTIC OS: the dedicated operating system for autonomous coding agents.
@@ -23,9 +24,9 @@ import OsInstaller from "../components/download/OsInstaller.astro";
             </div>
         </PageHero>
 
-        <section id="installer" class="mx-auto max-w-7xl border-t border-line px-6 py-16 lg:py-24">
+        <Band ground="plain" id="installer" label="Intentic OS installer" class="scroll-mt-24">
             <OsInstaller />
-        </section>
+        </Band>
     </main>
     <Footer />
 </BaseLayout>
