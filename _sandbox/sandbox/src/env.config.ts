@@ -80,6 +80,9 @@ export const configSchema = z.object({
     webqPluginDir: z.string().default(""),
     // Image-baked extensions dir; each subdir is an extension checkout, enumerated with git-installed ones.
     extensionsDir: z.string().default(""),
+    // Image-baked copy of the editor, served at /editor/ for a browser the platform cannot serve (system/editor-copy/editor-copy.ts);
+    // empty ⇒ none, and the sandbox's own address sends every navigation to the app as before.
+    editorCopyDir: z.string().default(""),
     // Where the image bakes the product's own skills (Dockerfile: seed-skills), which a runtime whose loader does not
     // read them is told of or handed (agent/run/decide/turn-skills.ts); empty ⇒ none.
     builtInSkillsDir: z.string().default("/root/.claude/skills"),

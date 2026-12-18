@@ -13,7 +13,11 @@ export interface WorkerPlace {
     readonly secure: boolean;
     /** A production build: the dev server's modules are no shell to keep. */
     readonly production: boolean;
-    /** The desktop app's own window on a folder or this computer's sandboxes (`window.__INTENTIC_LOCAL__`). */
+    /**
+     * The desktop app's own window on a folder or this computer's sandboxes (`window.__INTENTIC_LOCAL__`), or a sandbox's
+     * own copy of the editor at its `/editor/` (`window.__INTENTIC_SANDBOX_FACE__`), which its daemon serves and which has
+     * no `/sw.js` to keep: the daemon being down is the one outage it cannot outlast anyway.
+     */
     readonly localWindow: boolean;
 }
 
@@ -51,7 +55,7 @@ const placeOfThisPage = (): WorkerPlace => ({
     hostname: location.hostname,
     secure: window.isSecureContext,
     production: import.meta.env.PROD === true,
-    localWindow: window.__INTENTIC_LOCAL__ !== undefined,
+    localWindow: window.__INTENTIC_LOCAL__ !== undefined || window.__INTENTIC_SANDBOX_FACE__ === true,
 });
 
 /** Registers the worker once the page has loaded, so its install never competes with the first start for the network. */

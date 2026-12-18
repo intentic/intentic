@@ -11,7 +11,7 @@ import { dispatchStreamMux, type StreamMuxDeps, streamMuxRawRoutes } from "../st
 // served by (netd-door.ts: @hono/node-server on ws, PeerDeflateServer), which Bun's own `ws` does not stand in for. Prints
 // what each channel answered, and what a page of another origin was told.
 
-const deps: StreamMuxDeps = { config: { webOrigin: "https://editor.test" }, logger: { debug: () => undefined } };
+const deps: StreamMuxDeps = { config: { webOrigin: "https://editor.test", sandbox: { publicUrl: "" } }, logger: { debug: () => undefined } };
 const app = new Hono<AppEnv>();
 app.get(STREAM_MUX_PATH, streamMuxRawRoutes(deps)["GET /system/mux"]);
 app.get("/system/metrics", (c) => c.json({ listener: c.req.header("x-intentic-listener") ?? null, auth: c.req.header("authorization") ?? null }));

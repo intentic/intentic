@@ -126,6 +126,13 @@ flowchart LR
   wrote its own list, this computer's sandboxes only, into the roster the local windows draw._ Not yet: an agent's
   preview site on the loopback port (netd routes preview hosts there, the editor does not dial them yet) and a panel
   floated out of the face.
+- **One sandbox's own editor copy** (`copy.html`, `local/copy.ts`, `vite.copy.config.ts`). The same whole editor and
+  in-page platform stand-in, but for the one sandbox whose daemon serves it at `/editor/`, in a plain browser with no
+  Tauri. `pnpm --filter @intentic/desktop-app run build:copy` writes `dist/copy/copy.html` and its assets with base
+  `/editor/`; the sandbox image bakes that directory in. A browser's outage screen or `ic sandbox open` hands over one
+  unexpired daemon session in `#handoff=`. The copy keeps it under a device storage key, removes the fragment before
+  loading the editor, and points the sole sandbox row at `location.origin`. With no session it shows the two ways in;
+  when the daemon refuses the session it clears the handoff and reloads that page.
 - **The main window.** The editor's shell with the sandbox shell's rail, holding what needs no sandbox and no
   account, and behaving as the sandbox shell's rail does (2026-11-10): at the top This computer's logo, a door to
   Devices (`/device`, the view `src/host.ts` marks `logo`), lit there and wearing Devices' badge, as a sandbox's logo

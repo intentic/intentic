@@ -567,6 +567,11 @@ flowchart LR
   the bound owner, minted by `docker exec`ing the image's `host-session-cli.js` (the daemon's README says why the machine is
   a proof). It refuses a sandbox nobody has signed in to yet, and one too old to have the script (update it). The token
   goes to stdout and to `~/.intentic/sessions/<slug>.json` (folder 0700, file 0600), never to a log.
+  `ic sandbox open [slug] [--print]` ([`open.rs`](src/sandbox/open.rs)) opens the sandbox's own `/editor/` on
+  `http://127.0.0.1:<localPort>` in this computer's browser, carrying a fresh host session as the `#handoff=` payload
+  the editor reads; `--print` writes only the URL, for a person to open where ic cannot reach a browser. The URL is the
+  owner's session: it is printed only with `--print`, or with that warning when no browser could be opened, and never
+  logged. (2026-12-18) This is how the owner opens a sandbox on their own computer while the platform is down.
   `ic sandbox attention --json` ([`attention.rs`](src/sandbox/attention.rs)) asks every running sandbox's
   `GET /agents/attention` on `http://127.0.0.1:<localPort>` at once (1 s to connect, 3 s in all), with the cached
   session, minted again when missing, near its end or refused, and prints

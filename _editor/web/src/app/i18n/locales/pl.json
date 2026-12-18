@@ -10911,7 +10911,9 @@
             "open": "Otwórz",
             "whoIsOpening": "To urządzenie nie pamięta twojego konta. Zaloguj się, żeby otworzyć {name}:",
             "passkeyNote": "Klucz dostępu zadziała tylko wtedy, gdy wcześniej dodano go do tego sandboxa.",
-            "signInToOpen": "Zaloguj się przez Google lub kluczem dostępu, aby go otworzyć."
+            "signInToOpen": "Zaloguj się przez Google lub kluczem dostępu, aby go otworzyć.",
+            "openOwnCopy": "Otwórz własną kopię",
+            "ownCopyNote": "Działa bez serwerów Intentic."
         },
         "autoUpdate": {
             "switchTitle": "Aktualizuj automatycznie",

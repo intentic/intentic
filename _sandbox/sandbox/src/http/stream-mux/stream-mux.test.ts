@@ -1,4 +1,6 @@
 import { MUX_FRAME_BYTES, MUX_MAX_CHANNELS, MUX_REFUSED_HEADER } from "@intentic/sandbox-contract/protocol/stream-mux";
+import { servedFromHere } from "../../auth/browser-origins.js";
+import { LOOPBACK_LISTENER } from "../../auth/proofs/listener.js";
 import { muxHarness } from "./stream-mux.testing.js";
 
 const utf8 = new TextEncoder();
@@ -216,4 +218,29 @@ test("what is no message of this protocol is ignored", async () => {
     await settle();
     expect(dispatched).toBe(0);
     expect(mux.closedWith).toBeUndefined();
+});
+
+// The editor's own copy opens its socket from the address that served it: the public address as configured, or a
+// loopback literal on the loopback port it was opened on. Nothing else passes.
+describe("servedFromHere", () => {
+    const publicUrl = "https://sandbox-82789f4106b4.sbx.intentic.dev";
+    const tunnel = { host: "sandbox-82789f4106b4.sbx.intentic.dev", listener: undefined, publicUrl };
+    const loopback = { host: "127.0.0.1:30238", listener: LOOPBACK_LISTENER, publicUrl };
+
+    it("admits the sandbox's public address", () => {
+        expect(servedFromHere("https://sandbox-82789f4106b4.sbx.intentic.dev", tunnel)).toBe(true);
+        expect(servedFromHere("https://sandbox-000000000000.sbx.intentic.dev", tunnel)).toBe(false);
+        expect(servedFromHere("https://sandbox-82789f4106b4.sbx.intentic.dev", { ...tunnel, publicUrl: "" })).toBe(false);
+    });
+
+    it("admits a loopback literal only on the loopback port, and only for the host the request came to", () => {
+        expect(servedFromHere("http://127.0.0.1:30238", loopback)).toBe(true);
+        expect(servedFromHere("http://127.0.0.1:30239", loopback)).toBe(false);
+        expect(servedFromHere("http://127.0.0.1:30238", { ...loopback, listener: undefined })).toBe(false);
+    });
+
+    it("never admits a name that only resolves to loopback, or what is no origin at all", () => {
+        expect(servedFromHere("http://rebound.example:30238", { ...loopback, host: "rebound.example:30238" })).toBe(false);
+        expect(servedFromHere("null", loopback)).toBe(false);
+    });
 });

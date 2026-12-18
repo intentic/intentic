@@ -11635,7 +11635,9 @@
             "open": "Öffnen",
             "whoIsOpening": "Dieses Gerät kennt Ihr Konto nicht. Melden Sie sich an, um {name} zu öffnen:",
             "passkeyNote": "Ein Passkey funktioniert nur, wenn Sie dieser Sandbox vorher einen hinzugefügt haben.",
-            "signInToOpen": "Melden Sie sich mit Google oder einem Passkey an, um sie zu öffnen."
+            "signInToOpen": "Melden Sie sich mit Google oder einem Passkey an, um sie zu öffnen.",
+            "openOwnCopy": "Eigene Kopie öffnen",
+            "ownCopyNote": "Funktioniert ohne die Server von Intentic."
         },
         "autoUpdate": {
             "switchTitle": "Automatisch aktualisieren",

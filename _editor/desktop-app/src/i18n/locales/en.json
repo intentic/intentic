@@ -279,7 +279,12 @@
         "openWorkspace": "Open my workspace",
         "notNow": "Not now",
         "nothingHere": "No sandbox on this computer can open without Intentic yet.",
-        "nothingHereBody": "A sandbox opens here on its own once its owner has signed in to it at least once while Intentic was reachable."
+        "nothingHereBody": "A sandbox opens here on its own once its owner has signed in to it at least once while Intentic was reachable.",
+        "copyOffline": "Intentic's servers can't be reached.",
+        "copyCommandHere": "On the computer running this sandbox, run:",
+        "copyFromOutage": "Or open this sandbox from app.intentic.dev's outage screen in a browser that has used Intentic before.",
+        "copy": "Copy",
+        "copied": "Copied"
     },
     "engine": {
         "runsOn": {

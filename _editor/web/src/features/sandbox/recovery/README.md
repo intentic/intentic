@@ -54,6 +54,13 @@ What the editor does when the platform is down or has forgotten an account's san
   the window into the app's own copy of the editor on them, which needs neither the platform nor the internet.
 - **A sandbox's own address** (`/open?url=`): the daemon sends a browser that opened its address here (its `GET /`).
   A listed sandbox opens; an unlisted one goes to recovery; with the platform down, the outage screen offers it first.
+- **The sandbox's own editor copy** (`ownCopy.ts`, `_editor/desktop-app/copy.html`): the daemon serves the whole editor
+  at `/editor/`; when app.intentic.dev does not answer, its `GET /` goes there instead of redirecting to the dead app.
+  For a remembered sandbox whose daemon session this browser still holds, the outage screen offers "Open its own copy".
+  A new tab carries that session as unpadded base64url JSON in `#handoff=`; the copy validates it, keeps it on the
+  device, and removes the fragment before the editor loads. A daemon refusal clears it and returns to the copy's plain
+  sign-in page. Without a held session, that page names the other way in: run `ic sandbox open` on the computer running
+  the sandbox, which opens the copy signed in as its owner.
 - (2026-10-02) Before this, the editor trusted whatever the platform answered: an empty list from a database that had
   forgotten an account read as a new account, sent its owner to onboarding, and nothing on the device knew where their
   sandboxes were. Rejected: keeping the sandbox list in the persisted query cache, whose rows carry connect tokens.

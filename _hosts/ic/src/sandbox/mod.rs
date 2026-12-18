@@ -34,6 +34,7 @@ pub mod logs;
 pub mod loopback;
 pub mod mirror;
 pub mod nix_store;
+pub mod open;
 pub mod outcome;
 pub mod owner;
 pub mod power;

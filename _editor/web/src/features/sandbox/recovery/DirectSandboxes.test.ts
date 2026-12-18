@@ -22,10 +22,15 @@ jest.mock(`../../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: 
 jest.mock(`../../../client/endpoint/endpoint`, () => ({ healthAnswers: async () => true }));
 // A device that remembers no account: the platform was down before this one ever listed.
 jest.mock(`../../../client/directory/deviceDirectory`, () => ({ rememberedAccount: () => undefined }));
+const heldSession = jest.fn<(sandboxId: string) => DaemonSession | undefined>();
 const heldSessionEmail = jest.fn<(sandboxId: string) => string | undefined>();
 const adoptSession = jest.fn<(sandboxId: string, session: DaemonSession) => void>();
 jest.mock(`../../../client/session/sandboxSession`, () => ({
-    useSandboxSession: () => ({ heldSessionEmail: (id: string) => heldSessionEmail(id), adoptSession: (id: string, session: DaemonSession) => adoptSession(id, session) }),
+    useSandboxSession: () => ({
+        heldSession: (id: string) => heldSession(id),
+        heldSessionEmail: (id: string) => heldSessionEmail(id),
+        adoptSession: (id: string, session: DaemonSession) => adoptSession(id, session),
+    }),
 }));
 const signInWithPasskey = jest.fn<(target: unknown) => Promise<DaemonSession>>();
 jest.mock(`../../../client/session/passkeySignIn`, () => ({ browserSupportsPasskeys: () => true, signInWithPasskey: (target: unknown) => signInWithPasskey(target) }));
@@ -37,6 +42,10 @@ jest.mock(`./directMode`, () => ({
 }));
 
 const { default: DirectSandboxes } = await import("./DirectSandboxes.vue");
+const originalOpen = window.open;
+const openWindow = jest.fn<typeof window.open>();
+Object.defineProperty(window, `open`, { value: openWindow, configurable: true, writable: true });
+afterAll(() => Object.defineProperty(window, `open`, { value: originalOpen, configurable: true, writable: true }));
 
 const LINK = `https://sandbox-8a8171848c91.sbx.intentic.dev`;
 
@@ -63,10 +72,12 @@ const settle = async (): Promise<void> => {
 beforeEach(() => {
     replace.mockReset();
     getIdToken.mockReset().mockResolvedValue(undefined);
+    heldSession.mockReset().mockReturnValue(undefined);
     heldSessionEmail.mockReset().mockReturnValue(undefined);
     adoptSession.mockReset();
     signInWithPasskey.mockReset();
     enterDirectMode.mockReset();
+    openWindow.mockClear();
 });
 
 afterEach(() => {
@@ -85,6 +96,24 @@ it(`opens at once as the account a session held on the sandbox names, asking not
     expect(enterDirectMode.mock.calls[0]?.[0]?.user.email).toBe(`ana@corp.example`);
     expect(getIdToken).not.toHaveBeenCalled();
     expect(replace).toHaveBeenCalledWith(`/`);
+});
+
+it(`offers the sandbox's own copy only with a held session, opened in a noopener tab`, async () => {
+    const session: DaemonSession = { token: `sess-held`, expiresAt: 4_102_444_800_000, email: `ana@corp.example` };
+    heldSession.mockReturnValue(session);
+    await mount();
+
+    button(`Open its own copy`)?.click();
+
+    const call = openWindow.mock.calls[0];
+    expect(String(call?.[0]).startsWith(`${LINK}/editor/#handoff=`)).toBe(true);
+    expect(call?.[1]).toBe(`_blank`);
+    expect(call?.[2]).toBe(`noopener`);
+});
+
+it(`does not offer the sandbox's own copy without a held session`, async () => {
+    await mount();
+    expect(button(`Open its own copy`)).toBeUndefined();
 });
 
 it(`asks how to sign in rather than putting Google's prompt up unasked`, async () => {

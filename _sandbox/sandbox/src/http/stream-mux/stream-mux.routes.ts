@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { WSContext, WSMessageReceive } from "hono/ws";
 import { WebSocket } from "ws";
 import type { AppEnv } from "../../app-env.js";
-import { allowedOriginsOf, desktopBundleOnLoopback, originAllowedBy } from "../../auth/browser-origins.js";
+import { allowedOriginsOf, desktopBundleOnLoopback, originAllowedBy, servedFromHere } from "../../auth/browser-origins.js";
 import { listenerOf } from "../../auth/proofs/listener.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../raw-route-server.js";
@@ -15,7 +15,7 @@ import { createMuxSession, type MuxSession, type MuxWire } from "./stream-mux.js
 
 // Whose pages may open the socket, and where a failed one is told.
 export interface StreamMuxDeps {
-    readonly config: Pick<Services["config"], "webOrigin">;
+    readonly config: Pick<Services["config"], "webOrigin"> & { readonly sandbox: Pick<Services["config"]["sandbox"], "publicUrl"> };
     readonly logger: Pick<Services["logger"], "debug">;
 }
 
@@ -77,9 +77,12 @@ export const streamMuxRawRoutes = defineRawRoutes((services: StreamMuxDeps) => {
     return {
         "GET /system/mux": async (c: Context<AppEnv>) => {
             // A browser names the page it opens a socket from, and nothing like CORS stands between a page and a socket:
-            // a page of any other origin is refused here, as CORS would refuse it the answers.
+            // a page of any other origin is refused here, as CORS would refuse it the answers. The editor's own copy is
+            // served from this daemon's own address, which is admitted too (auth/browser-origins.ts).
             const origin = c.req.header("origin");
-            if (origin !== undefined && !originAllowed(origin) && !desktopBundleOnLoopback(origin, listenerOf((name) => c.req.header(name)))) {
+            const listener = listenerOf((name) => c.req.header(name));
+            const here = { host: c.req.header("host"), listener, publicUrl: services.config.sandbox.publicUrl };
+            if (origin !== undefined && !originAllowed(origin) && !desktopBundleOnLoopback(origin, listener) && !servedFromHere(origin, here)) {
                 return c.json({ error: "this page may not open the sandbox's socket" }, 403);
             }
             if (c.req.header(PREVIEW_HEADER) !== undefined) {

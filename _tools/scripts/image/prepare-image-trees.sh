@@ -44,7 +44,7 @@ for ext in $BUNDLES; do filters+=(--filter="@intentic/ext-$ext"); done
 pnpm turbo run build "${filters[@]}"
 
 # Regenerate the deploy trees but PRESERVE the cached model dir (and its completeness marker).
-rm -rf "$out/sandbox" "$out/cli" "$out/extensions" "$out/layers"
+rm -rf "$out/sandbox" "$out/cli" "$out/extensions" "$out/layers" "$out/editor-copy"
 # Each tree pruned out of the same content-addressed store into a directory of its own — which is what a store
 # is for, so they are pruned at once rather than one after another (1m26s in series, measured in the images job
 # of pipeline 2725042409, and paid again by the release).
@@ -191,6 +191,14 @@ for store in "$out"/extensions/*/node_modules/.pnpm; do
 done
 mkdir -p "$out/layers/messaging-deps"
 normalize_times "$out/layers/messaging-deps"
+
+# The editor's own copy (_editor/desktop-app `build:copy`, the desktop app's sandbox face built to talk to the daemon on
+# its own origin), which the daemon serves at /editor/ when the platform cannot serve the app (src/system/editor-copy/
+# editor-copy.ts): with app.intentic.dev down, a sandbox's own address is then still an editor. Compiled output, so it
+# reaches the image through this context like the bundles above.
+pnpm --filter @intentic/desktop-app run build:copy
+[ -f _editor/desktop-app/dist/copy/copy.html ] || { echo "_editor/desktop-app/dist/copy/copy.html is missing — build:copy produced no editor copy" >&2; exit 1; }
+cp -R _editor/desktop-app/dist/copy "$out/editor-copy"
 
 # netd the entrypoint execs (_sandbox/netd), compiled in the image's own Debian release: the one piece of the
 # payload no JS build produces, and whose glibc must be the image's rather than this machine's.

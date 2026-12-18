@@ -258,6 +258,14 @@ flowchart LR
   with the ticket the owner's browser got and the grant the daemon holds. A browser opening the sandbox's own address
   is sent to the app's `/open` on it (`GET /`, `system/boot/open-in-app.ts`). (2026-10-02) It used to give up after
   ten minutes and wait for a restart, which nobody knew to do while the platform said the sandbox did not exist.
+- (2026-12-18) **The sandbox's own address still opens an editor when the platform is down.** The image carries a copy
+  of the editor (the desktop app's sandbox face, built by its `build:copy` into `/opt/intentic-editor-copy`,
+  `EDITOR_COPY_DIR`), which the daemon serves to anyone at `GET /editor/` (`system/editor-copy/editor-copy.ts`): the folder
+  only, no hidden files, no listing, hashed assets immutable, the page unframable. `GET /` sends a browser there instead
+  of to the app's `/open` when the app does not answer (a 5xx, the edge's 530, a timeout; asked once per 30 s whatever
+  the traffic). The page holds no session until one is handed to it in its fragment: `ic sandbox open` mints the owner's
+  on this computer's loopback port, and the app's outage screen carries over the session a browser already had. An
+  image without the copy, or a local daemon, keeps the old redirect.
 - (2026-11-26) The first turn a person started here that finished without failing is recorded once, in
   `/history/first-turn.json` (`system/activation/first-turn.ts`), and every announce carries it as `firstTurnAt`: the
   platform's funnel counts it as the sandbox's activation, since a daemon announcing says only that a container came

@@ -40,6 +40,11 @@ export interface MachineSandbox {
     // Its 12-hex id, from its connect token; null for a container that has none.
     readonly sandboxId: string | null;
     readonly localPort: number | null;
+    // A daemon served at its own address rather than a loopback port on this computer (the sandbox's own editor copy).
+    // The desktop face leaves this absent and keeps using localPort.
+    readonly daemonUrl?: string;
+    // The reader's grant on that daemon; the desktop face's own machine-minted sessions are always the owner's.
+    readonly tier?: SandboxSummary[`tier`];
     readonly running: boolean;
     readonly asleep: boolean;
     // A session the machine minted for its owner; null for one asleep, stopped, or that refused (nobody signed in yet).
@@ -53,8 +58,10 @@ export interface MachineSandbox {
 export const sandboxKeyOf = (sandbox: Pick<MachineSandbox, "platformId" | "sandboxId" | "slug">): string =>
     sandbox.platformId ?? `machine-${sandbox.sandboxId ?? sandbox.slug}`;
 
-// The sandboxes a page can open: each one with a loopback port to dial. Without one there is nowhere to send a call.
-const reachable = (face: MachineFace): readonly MachineSandbox[] => face.sandboxes.filter((sandbox) => sandbox.localPort !== null);
+// The sandboxes a page can open: each one with an explicit daemon address or a loopback port to dial. Without either
+// there is nowhere to send a call.
+const reachable = (face: MachineFace): readonly MachineSandbox[] =>
+    face.sandboxes.filter((sandbox) => sandbox.daemonUrl !== undefined || sandbox.localPort !== null);
 
 // What the platform's row says of a sandbox asleep on its own machine, said here from this machine's own list: asleep,
 // and wakeable, since this very computer is up and starts it (`/rpc/sandbox/wake` below). Without it the editor took a
@@ -79,7 +86,7 @@ const rowOf = (face: MachineFace, sandbox: MachineSandbox, now: Date): SandboxSu
     id: sandboxKeyOf(sandbox),
     name: sandbox.name,
     image: sandbox.image,
-    daemonUrl: `http://127.0.0.1:${String(sandbox.localPort)}`,
+    daemonUrl: sandbox.daemonUrl ?? `http://127.0.0.1:${String(sandbox.localPort)}`,
     lastSeenAt: now.toISOString(),
     setupCodeClaimedAt: null,
     setupReport: null,
@@ -88,7 +95,7 @@ const rowOf = (face: MachineFace, sandbox: MachineSandbox, now: Date): SandboxSu
     removedAt: null,
     removedBy: null,
     token: null,
-    tier: `owner`,
+    tier: sandbox.tier ?? `owner`,
     providedAddress: false,
     localHostname: null,
     hosted: null,

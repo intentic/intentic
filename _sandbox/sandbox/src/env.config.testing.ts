@@ -14,6 +14,8 @@ export const testConfig: Config = {
     extensionsDir: EXTENSIONS_DIR,
     // None: what the image bakes is no fixture of the tests that read a turn's skills.
     builtInSkillsDir: "",
+    // None: a test that serves the editor's copy hands its own folder.
+    editorCopyDir: "",
     agentAuthDir: "",
     logLevel: "silent",
     logPretty: false,

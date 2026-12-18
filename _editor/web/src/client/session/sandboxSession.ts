@@ -816,12 +816,16 @@ const retryEmailSignIn = (sandboxId = activeSandboxId.value): void => {
     }
 };
 
+// The live session this browser holds on a sandbox, while it is good past the same expiry guard as a presented one:
+// recovery can carry it to the sandbox's own editor copy without asking the platform or the reader for a new proof.
+const heldSession = (sandboxId: string): StoredSession | undefined => {
+    const stored = sessions.value.get(sandboxId) ?? readStored(sandboxId);
+    return stored !== undefined && Date.now() < stored.expiresAt - EXPIRY_MARGIN_MS ? stored : undefined;
+};
+
 // Who this browser's stored session on a sandbox names, while it is good: recovery's way to know the account when the
 // platform cannot say (features/sandbox/recovery/directMode.ts).
-const heldSessionEmail = (sandboxId: string): string | undefined => {
-    const stored = sessions.value.get(sandboxId) ?? readStored(sandboxId);
-    return stored !== undefined && Date.now() < stored.expiresAt - EXPIRY_MARGIN_MS ? stored.email : undefined;
-};
+const heldSessionEmail = (sandboxId: string): string | undefined => heldSession(sandboxId)?.email;
 
 export function useSandboxSession() {
     return {
@@ -829,6 +833,7 @@ export function useSandboxSession() {
         sessionExpiresAt,
         emailRefusal,
         retryEmailSignIn,
+        heldSession,
         heldSessionEmail,
         getSessionToken,
         rejectSessionToken,

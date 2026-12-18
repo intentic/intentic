@@ -13,7 +13,8 @@ import { reachPosture } from "../listeners/reach-posture.js";
 import { ioPoolState } from "../resources/loop/io-pool-probe.js";
 import { buildInfo } from "./build-info.js";
 import { FAVICON_ICO_BASE64 } from "./favicon.generated.js";
-import { openInApp } from "./open-in-app.js";
+import { serveEditorCopy, toEditorCopy } from "../editor-copy/editor-copy.js";
+import { openInAppRoute } from "./open-in-app.js";
 import { profileTraits } from "./profile.js";
 
 // The tab icon (_site/site/scripts/backend-icons.mjs): the lotus in the sandbox green, apart from the site's and the api's.
@@ -87,7 +88,11 @@ export const healthRawRoutes = defineRawRoutes((services: HealthDeps) => ({
         }
         return c.json(health);
     },
-    // A browser opening this sandbox's own address lands in the app on it (system/boot/open-in-app.ts).
-    "GET /": (c) => openInApp(services.config, c),
+    // A browser opening this sandbox's own address lands in the app on it, or on the editor's own copy below when the
+    // app does not answer (system/boot/open-in-app.ts).
+    "GET /": openInAppRoute(services.config),
     "GET /favicon.ico": (c) => c.body(FAVICON, 200, { "Content-Type": "image/x-icon", "Cache-Control": "public, max-age=604800, immutable" }),
+    // The editor's own copy the image carries, for when the platform cannot serve the app (system/editor-copy/editor-copy.ts).
+    "GET /editor": (c) => toEditorCopy(c),
+    "GET /editor/*": (c) => serveEditorCopy(services.config.editorCopyDir, c),
 }));

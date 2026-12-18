@@ -11635,7 +11635,9 @@
             "open": "Abrir",
             "whoIsOpening": "Este dispositivo no recuerda tu cuenta. Inicia sesión para abrir {name}:",
             "passkeyNote": "Una clave de acceso solo funciona si ya la habías añadido a este sandbox.",
-            "signInToOpen": "Inicia sesión con Google o una clave de acceso para abrirlo."
+            "signInToOpen": "Inicia sesión con Google o una clave de acceso para abrirlo.",
+            "openOwnCopy": "Abrir su propia copia",
+            "ownCopyNote": "Funciona sin los servidores de Intentic."
         },
         "autoUpdate": {
             "switchTitle": "Actualizar automáticamente",

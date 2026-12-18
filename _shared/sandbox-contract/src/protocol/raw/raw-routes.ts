@@ -12,10 +12,15 @@ export const RAW_ROUTES = {
     // The "is a daemon there" probe every flow uses; it names the sandbox and says whether it is still converging.
     "GET /health": { auth: "door", beforeBoot: true },
     // A person opening this sandbox's own address in a browser: sent to the app's /open on it, the address being what
-    // they may still hold when the platform has lost the rest. Anything else gets the same 401 as before it existed.
+    // they may still hold when the platform has lost the rest, or to /editor/ below when the app does not answer.
+    // Anything else gets the same 401 as before it existed.
     "GET /": { auth: "door", beforeBoot: true },
     // The tab icon a browser asks for on that address: the lotus in the sandbox green, the same bytes for everyone.
     "GET /favicon.ico": { auth: "door", beforeBoot: true },
+    // The editor's own copy the image carries, for when the platform cannot serve the app: the same static files for
+    // everyone, holding nothing until a session is handed to the page. `GET /` lands there when the app does not answer.
+    "GET /editor": { auth: "door", beforeBoot: true },
+    "GET /editor/*": { auth: "door", beforeBoot: true },
     "GET /diff/raw": { lane: "bulk" },
     // Arming the dictation model is a read any tier makes; dictating is writing a message, the collaborator's grant.
     "GET /speech/status": { guest: true },

@@ -291,6 +291,9 @@ COPY --from=trees sandbox /opt/sandbox
 # netd the entrypoint execs: every port, the ingress tunnel, and the daemon's supervision (_sandbox/netd). Built
 # on this image's Debian release by build-netd.sh, so it links against the glibc this layer carries.
 COPY --from=trees netd /opt/sandbox/netd
+# The editor's own copy, which the daemon serves at /editor/ when the platform cannot serve the app (EDITOR_COPY_DIR
+# below; src/system/editor-copy/editor-copy.ts), so a sandbox's own address still opens an editor while app.intentic.dev is down.
+COPY --from=trees editor-copy /opt/intentic-editor-copy
 # Expose daemon dependencies through symlinks in one RUN to avoid duplicate trees and layers; Node resolves imports from realpaths.
 # chmod also checks that every CLI shipped. lsp starts a fresh compiler per request; OCR needs the privacy pack's models or exits 2.
 # fileq supplies Git textconv and rg document search; daemon diff routes use --no-textconv and render derived sides separately.
@@ -486,7 +489,7 @@ COPY --chmod=755 \
 WORKDIR /work
 # LANG: without a UTF-8 locale zsh's line editor counts BYTES as columns, so bira's multibyte prompt glyphs
 # (╰─, ↵) desync the cursor and corrupt the prompt after any non-zero exit status. C.utf8 is glibc-built-in.
-ENV WORKSPACE_ROOT=/work SANDBOX_PORT=8787 LANG=C.utf8 WEBQ_PLUGIN_DIR=/opt/webq-plugin EXTENSIONS_DIR=/opt/extensions
+ENV WORKSPACE_ROOT=/work SANDBOX_PORT=8787 LANG=C.utf8 WEBQ_PLUGIN_DIR=/opt/webq-plugin EXTENSIONS_DIR=/opt/extensions EDITOR_COPY_DIR=/opt/intentic-editor-copy
 # Agent CLIs choose their command interpreter from SHELL; Claude Code also has its own override. Their generated
 # commands use Bash semantics (field splitting, unmatched globs, arrays). Keep those semantics explicit, including
 # nested `$SHELL -c` calls. The terminal remains interactive zsh through tmux's default-command above; changing a few

@@ -11635,7 +11635,9 @@
             "open": "Open",
             "whoIsOpening": "This device doesn't remember your account. Sign in to open {name}:",
             "passkeyNote": "A passkey works only if you added one to this sandbox before.",
-            "signInToOpen": "Sign in with Google or a passkey to open it."
+            "signInToOpen": "Sign in with Google or a passkey to open it.",
+            "openOwnCopy": "Open its own copy",
+            "ownCopyNote": "Works without Intentic's servers."
         },
         "autoUpdate": {
             "switchTitle": "Update automatically",

@@ -10,6 +10,7 @@ import { healthAnswers } from "../../../client/endpoint/endpoint";
 import { browserSupportsPasskeys, signInWithPasskey } from "../../../client/session/passkeySignIn";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { accountFromProof, enterDirectMode, sandboxAt } from "./directMode";
+import { ownCopyUrl } from "./ownCopy";
 
 // The outage screen's way through (PlatformUnavailable.vue): the sandboxes this device remembers, each checked from
 // this browser and opened directly with one press (directMode.ts), the sandbox an /open link named first. Nothing is
@@ -22,7 +23,7 @@ const props = defineProps<{ readonly focusUrl?: string | undefined }>();
 const t = useT();
 const router = useRouter();
 const { getIdToken } = useGoogleIdentity();
-const { heldSessionEmail, adoptSession } = useSandboxSession();
+const { heldSession, heldSessionEmail, adoptSession } = useSandboxSession();
 // Decided once: WebAuthn is a property of the window.
 const passkeysWork = browserSupportsPasskeys();
 
@@ -105,6 +106,15 @@ const withGoogle = async (entry: RememberedSandbox): Promise<void> => {
     }
 };
 
+// A session this browser already holds can open the editor the daemon itself serves, on a new origin where Google's
+// pre-registered sign-in and app.intentic.dev's passkeys cannot. The new tab gets only that daemon session.
+const openOwnCopy = (entry: RememberedSandbox): void => {
+    const session = heldSession(entry.id);
+    if (session !== undefined) {
+        window.open(ownCopyUrl(entry, session), `_blank`, `noopener`);
+    }
+};
+
 // A passkey registered with this sandbox opens it with no platform at all: the session it mints is kept under the id
 // the window opens the sandbox by, so the workspace finds it rather than asking again.
 const withPasskey = async (entry: RememberedSandbox): Promise<void> => {
@@ -132,23 +142,29 @@ const withPasskey = async (entry: RememberedSandbox): Promise<void> => {
             <p class="mt-1 text-xs text-muted">{{ t(`sandbox.directSandboxes.detail`) }}</p>
         </div>
         <ul class="flex flex-col gap-2">
-            <li v-for="entry in entries" :key="entry.daemonUrl" class="flex items-center gap-3 rounded-md border border-line bg-card px-3 py-2">
-                <img v-if="entry.image" :src="entry.image" alt="" class="h-7 w-7 shrink-0 rounded" />
-                <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-subtle/10 text-xs font-semibold">{{
-                    initialOf(entry.name)
-                }}</span>
-                <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium">{{ entry.name }}</p>
-                    <p class="truncate text-2xs text-muted">{{ placeOf(entry) }} · {{ statusOf(entry) }}</p>
+            <li v-for="entry in entries" :key="entry.daemonUrl" class="flex flex-col gap-2 rounded-md border border-line bg-card px-3 py-2">
+                <div class="flex items-center gap-3">
+                    <img v-if="entry.image" :src="entry.image" alt="" class="h-7 w-7 shrink-0 rounded" />
+                    <span v-else class="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-subtle/10 text-xs font-semibold">{{
+                        initialOf(entry.name)
+                    }}</span>
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate text-sm font-medium">{{ entry.name }}</p>
+                        <p class="truncate text-2xs text-muted">{{ placeOf(entry) }} · {{ statusOf(entry) }}</p>
+                    </div>
+                    <Button
+                        :label="t(`sandbox.directSandboxes.open`)"
+                        size="small"
+                        :tier="liveness[entry.daemonUrl] === `answering` ? `accent` : `boring`"
+                        :loading="opening === entry.daemonUrl"
+                        :disabled="opening !== undefined"
+                        @click="open(entry)"
+                    />
                 </div>
-                <Button
-                    :label="t(`sandbox.directSandboxes.open`)"
-                    size="small"
-                    :tier="liveness[entry.daemonUrl] === `answering` ? `accent` : `boring`"
-                    :loading="opening === entry.daemonUrl"
-                    :disabled="opening !== undefined"
-                    @click="open(entry)"
-                />
+                <div v-if="heldSession(entry.id)" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <Button :label="t(`sandbox.directSandboxes.openOwnCopy`)" size="small" tier="boring" @click="openOwnCopy(entry)" />
+                    <span class="text-2xs text-subtle">{{ t(`sandbox.directSandboxes.ownCopyNote`) }}</span>
+                </div>
             </li>
         </ul>
         <!-- No account on this device: how to say who is opening it. -->

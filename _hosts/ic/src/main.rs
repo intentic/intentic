@@ -1051,6 +1051,14 @@ enum SandboxCommand {
         #[arg(long, required = true)]
         json: bool,
     },
+    /// Open the sandbox's own editor on this computer's browser, signed in as its owner
+    Open {
+        /// The sandbox to open (omit when this device runs exactly one)
+        slug: Option<String>,
+        /// Print the handoff URL only, without opening a browser
+        #[arg(long)]
+        print: bool,
+    },
     /// How many conversations need you and how many are working, on every sandbox on this device, asked over each
     /// one's loopback port (no network)
     Attention {
@@ -1726,6 +1734,7 @@ fn execute(mut cli: Cli) -> i32 {
             } => sandbox::tidy::run(dry_run, json, auto),
             SandboxCommand::ResetOwner { slug, yes } => sandbox::owner::run(slug, yes),
             SandboxCommand::Session { slug, .. } => sandbox::session::run_json(&slug),
+            SandboxCommand::Open { slug, print } => sandbox::open::run(slug, print),
             SandboxCommand::Attention { .. } => sandbox::attention::run_json(),
             SandboxCommand::MeasureUsage => sandbox::usage::measure(),
             SandboxCommand::Dev {
@@ -2079,6 +2088,7 @@ fn named_sandboxes(command: &mut Command) -> Vec<&mut String> {
         Command::Sandbox(command) => match command {
             SandboxCommand::Update { slug, .. }
             | SandboxCommand::Prepare { slug, .. }
+            | SandboxCommand::Open { slug, .. }
             | SandboxCommand::Rollback { slug, .. }
             | SandboxCommand::Watch { slug, .. }
             | SandboxCommand::Versions { slug, .. }
@@ -4198,6 +4208,37 @@ mod tests {
                 command: Command::Sandbox(SandboxCommand::Attention { json: true }),
             })
         ));
+    }
+
+    /// `open` names a sandbox when the device runs several, and `--print` is the way to take the URL without a browser.
+    #[test]
+    fn open_takes_an_optional_sandbox_and_a_print_flag() {
+        let Ok(Cli {
+            command: Command::Sandbox(SandboxCommand::Open { slug, print }),
+        }) = parse(&["sandbox", "open"])
+        else {
+            panic!("open did not parse without a slug")
+        };
+        assert_eq!(slug, None);
+        assert!(!print);
+        let Ok(Cli {
+            command: Command::Sandbox(SandboxCommand::Open { slug, print }),
+        }) = parse(&["sandbox", "open", "Work", "--print"])
+        else {
+            panic!("open did not parse with a slug and --print")
+        };
+        assert_eq!(slug.as_deref(), Some("Work"));
+        assert!(print);
+        let Ok(mut cli) = parse(&["sandbox", "open", "Work"]) else {
+            panic!("open did not parse with a slug")
+        };
+        assert_eq!(
+            named_sandboxes(&mut cli.command)
+                .into_iter()
+                .map(|given| given.clone())
+                .collect::<Vec<_>>(),
+            vec!["Work".to_string()]
+        );
     }
 
     /// A restore's source names a backup (possibly another machine's), so only the sandbox it is written into is

@@ -6,6 +6,7 @@ import { createORPCClient } from "@orpc/client";
 import type { ContractRouterClient } from "@orpc/contract";
 import { OpenAPILink } from "@orpc/openapi-client/fetch";
 import { createApp } from "../../app.js";
+import { testConfig } from "../../env.config.testing.js";
 import { rejectAuth } from "../../auth/auth-slice.testing.js";
 import { collect, proven, rejectForbidden } from "../../harness/route-client.testing.js";
 import { services } from "../../harness/route-services.testing.js";
@@ -100,6 +101,14 @@ test("the socket's own door refuses a page of a foreign origin, and anything tha
     const foreign = await app.request(STREAM_MUX_PATH, { headers: { origin: "https://elsewhere.example", upgrade: "websocket", connection: "Upgrade" } });
     expect(foreign.status).toBe(403);
     expect((await app.request(STREAM_MUX_PATH)).status).toBe(426);
+});
+
+// The editor's own copy (system/editor-copy/editor-copy.ts) is a page of the sandbox's own address, which is not the app's.
+test("the socket's own door lets in the editor's copy served from this sandbox's own address", async () => {
+    const own = "https://sandbox-82789f4106b4.sbx.intentic.dev";
+    const app = createApp(services({ config: { ...testConfig, sandbox: { ...testConfig.sandbox, publicUrl: own } } }));
+    const fromCopy = await app.request(STREAM_MUX_PATH, { headers: { origin: own, upgrade: "websocket", connection: "Upgrade" } });
+    expect(fromCopy.status).not.toBe(403);
 });
 
 // Over a real socket, on the server the daemon is served by, under Node (Bun's own `ws` stands in for the real one):

@@ -30,7 +30,7 @@ const onePage = (): Plugin => ({
 
 // The platform stand-in's origin, written into the page's window.env (local/origin.ts). Served and built alike, and
 // first: contentPolicy hashes the inline scripts afterwards, so the hash is of the script the window runs.
-const platformOrigin = (): Plugin => ({
+export const platformOrigin = (): Plugin => ({
     name: `local-face-platform-origin`,
     transformIndexHtml: { order: `pre`, handler: withPlatformOrigin },
 });
@@ -64,7 +64,7 @@ const INLINE_SCRIPT = /<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g;
 
 // WHAT MAY RUN ON THE SANDBOX FACE (sandbox.html): the same, and the editor's own sockets to the sandboxes on this
 // computer, which a page on a folder never opens (a terminal, a live view). WebKit does not read `http:` as covering `ws:`.
-const SANDBOX_POLICY = {
+export const SANDBOX_POLICY = {
     ...POLICY,
     "connect-src": [...(POLICY[`connect-src`] ?? []), `ws://127.0.0.1:*`],
 } satisfies Readonly<Record<string, readonly string[]>>;
@@ -72,7 +72,7 @@ const SANDBOX_POLICY = {
 // Which page's policy a built page gets, by its file.
 const policyOf = (file: string): Readonly<Record<string, readonly string[]>> => (file.endsWith(`sandbox.html`) ? SANDBOX_POLICY : POLICY);
 
-const contentPolicy = (): Plugin => ({
+export const contentPolicy = (policy?: Readonly<Record<string, readonly string[]>>): Plugin => ({
     name: `local-face-content-policy`,
     apply: `build`,
     transformIndexHtml: {
@@ -81,7 +81,7 @@ const contentPolicy = (): Plugin => ({
             const inline = [...html.matchAll(INLINE_SCRIPT)].map(([, body = ``]) => `'sha256-${createHash(`sha256`).update(body).digest(`base64`)}'`);
             // WebAssembly compiles under 'wasm-unsafe-eval' (the syntax highlighter's engine, the PDF reader's image
             // decoders), which is not eval.
-            const directives = { ...policyOf(context.filename), "script-src": [`'self'`, `'wasm-unsafe-eval'`, ...inline] };
+            const directives = { ...(policy ?? policyOf(context.filename)), "script-src": [`'self'`, `'wasm-unsafe-eval'`, ...inline] };
             const content = Object.entries(directives)
                 .map(([directive, sources]) => `${directive} ${sources.join(` `)}`)
                 .join(`; `);
@@ -91,6 +91,18 @@ const contentPolicy = (): Plugin => ({
     },
 });
 
+// The aliases both local faces and a sandbox's own copy share: the editor's entry and the seams the desktop shell owns.
+export const LOCAL_ALIASES = {
+    ...shared.resolve.alias,
+    // The editor's entry and the one module of it the bootstrap reads, source-first.
+    "@intentic/web/main": fromRoot(`_editor/web/src/main.ts`),
+    "@intentic/web/local": fromRoot(`_editor/web/src/app/environments/local.ts`),
+    // The seam this app's half of the shell is written against (src/host.ts).
+    "@intentic/web/local-host": fromRoot(`_editor/web/src/app/environments/localHost.ts`),
+    // The process list both faces draw (src/processes.ts).
+    "@intentic/web/process-report": fromRoot(`_editor/web/src/app/environments/processes/processReport.ts`),
+};
+
 export default defineConfig({
     ...shared,
     // The analytics key This device reports the app's own work under (src/analytics.ts), baked in as the launcher's was.
@@ -99,16 +111,7 @@ export default defineConfig({
     resolve: {
         // The shared resolve, its source-first conditions with it; only the aliases below are added.
         ...shared.resolve,
-        alias: {
-            ...shared.resolve.alias,
-            // The editor's entry and the one module of it the bootstrap reads, source-first.
-            "@intentic/web/main": fromRoot(`_editor/web/src/main.ts`),
-            "@intentic/web/local": fromRoot(`_editor/web/src/app/environments/local.ts`),
-            // The seam this app's half of the shell is written against (src/host.ts).
-            "@intentic/web/local-host": fromRoot(`_editor/web/src/app/environments/localHost.ts`),
-            // The process list both faces draw (src/processes.ts).
-            "@intentic/web/process-report": fromRoot(`_editor/web/src/app/environments/processes/processReport.ts`),
-        },
+        alias: LOCAL_ALIASES,
     },
     base: `/files/`,
     // The editor's own public dir (fonts, icons, the extension shims).

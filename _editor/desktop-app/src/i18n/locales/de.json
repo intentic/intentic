@@ -279,7 +279,12 @@
         "openWorkspace": "Meinen Arbeitsbereich öffnen",
         "notNow": "Nicht jetzt",
         "nothingHere": "Noch keine Sandbox auf diesem Computer öffnet ohne Intentic.",
-        "nothingHereBody": "Eine Sandbox öffnet sich hier von selbst, sobald sich ihr Besitzer einmal bei ihr angemeldet hat, während Intentic erreichbar war."
+        "nothingHereBody": "Eine Sandbox öffnet sich hier von selbst, sobald sich ihr Besitzer einmal bei ihr angemeldet hat, während Intentic erreichbar war.",
+        "copyOffline": "Die Server von Intentic sind nicht erreichbar.",
+        "copyCommandHere": "Führen Sie auf dem Computer, auf dem diese Sandbox läuft, Folgendes aus:",
+        "copyFromOutage": "Alternativ öffnen Sie diese Sandbox über den Ausfallbildschirm von app.intentic.dev in einem Browser, in dem Sie Intentic bereits verwendet haben.",
+        "copy": "Kopieren",
+        "copied": "Kopiert"
     },
     "engine": {
         "runsOn": {
