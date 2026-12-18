@@ -1,4 +1,4 @@
-import { bindingWindow } from "@intentic/sandbox-contract/models/plan-pools";
+import { bindingWindow, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { LimitResetClaim } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { computed, type ComputedRef, type Ref, ref, watch } from "vue";
@@ -8,7 +8,7 @@ import { effectivePolicy, sandboxPolicy } from "../../../../models/conversations
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { fallbackAccount, fallbackLabel } from "../../session/limitFallback";
 import { askLimitReset, claimAndPick, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../../session/limitReset";
-import { usageStatusFor } from "../../../../models/providers/usageStatus";
+import { usageStatusFor } from "../../../../models/providers/usage/usageStatus";
 import { useOperation } from "../../../../workbench/operations/operations";
 
 // The scheduled send's two halves outside the ladder: arming the conversation's limit answer, and the ways to skip the
@@ -102,7 +102,7 @@ export const useScheduledWays = (host: ScheduledWaysHost) => {
             return undefined;
         }
         const window = bindingWindow(usageStatusFor(host.conversation().selection.provider.value, id, model.value), model.value);
-        return window?.kind === `five_hour` ? id : undefined;
+        return window !== undefined && windowPeriod(window)?.seconds === 5 * 3_600 ? id : undefined;
     });
     watch(resetAccount, (id) => void askLimitReset(id, host.conversation().box.value), { immediate: true });
     const canReset = computed(() => resetAccount.value !== undefined && limitResetFor(resetAccount.value)?.available === true);

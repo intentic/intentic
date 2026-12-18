@@ -6,7 +6,7 @@ import { translatorAccounts } from "../../../models/providers/providerAccounts";
 import { endpointProviders, trialStatus } from "../../../models/providers/providerCatalog";
 import { accountsOf, subscriptionOnly } from "../../../models/conversations/accounts/useChat-accounts";
 import { hasSignIn } from "../../../models/providers/access";
-import { accountFacts, accountState, formatReset, routedAccountFacts } from "../../../models/providers/usageStatus";
+import { accountFacts, accountState, formatReset, routedAccountFacts } from "../../../models/providers/usage/usageStatus";
 import { type AccountReading, type ModelSource, type ModelSourceInput, modelSources } from "./modelSources";
 
 // The live inputs to modelSources.ts, read off the same stores every picker reads: a provider's own accounts and its

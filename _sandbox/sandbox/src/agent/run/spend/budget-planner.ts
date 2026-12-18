@@ -1,7 +1,7 @@
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { gatingWindows, type ServiceFacts, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
+import { gatingWindows, groupOfWindow, type ServiceFacts, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { poolName, poolRunOut, type RunOut, type RunOuts } from "../../../usage/run-outs.js";
@@ -70,7 +70,7 @@ export const PROBE_PATIENCE_MS = 20 * 60_000;
 // How soon a child held behind a probe asks again by itself; a reading landing asks sooner (burn-wiring.ts).
 const PROBE_RECHECK_MS = 5 * 60_000;
 
-const priorPointsPerAgentHour = (window: Pick<UsageWindow, "kind" | "label" | "periodSeconds">): number => {
+const priorPointsPerAgentHour = (window: Pick<UsageWindow, "periodSeconds">): number => {
     const period = windowPeriod(window);
     return period === undefined ? 1 : PRIOR_FIVE_HOUR_POINTS * (5 / Math.max(1 / 60, period.seconds / 3_600)) ** PERIOD_EXPONENT;
 };
@@ -234,15 +234,20 @@ export const notePlaced = (
 
 // One window as the projection reads it: a window whose reset has passed has reopened, whatever its last reading said.
 // `learnedAs` is the account its cost per point is learned under: the account's own, or POOL_ACCOUNT for a routed pool.
-const budgetWindow = (deps: Pick<PlannerDeps, "burnRates">, input: { provider: string; learnedAs: string; runOuts: RunOuts }, window: UsageWindow, now: number): BudgetWindow => {
-    const learned = deps.burnRates.tokensPerPoint(input.provider, input.learnedAs, window.kind);
+const budgetWindow = (
+    deps: Pick<PlannerDeps, "burnRates">,
+    input: { provider: string; learnedAs: string; runOuts: RunOuts; groupLabel?: string | undefined },
+    window: UsageWindow,
+    now: number,
+): BudgetWindow => {
+    const learned = deps.burnRates.tokensPerPoint(input.provider, input.learnedAs, window.id);
     const pointsPerAgentHour = runOutPointsPerAgentHour(window, poolRunOut(input.runOuts, input.provider, window)) ?? priorPointsPerAgentHour(window);
     const resetsInHours = window.resetsAt === undefined ? undefined : (window.resetsAt * 1000 - now) / 3_600_000;
     const reopened = resetsInHours !== undefined && resetsInHours <= 0;
     const period = windowPeriod(window);
     return {
-        kind: window.kind,
-        ...opt("pool", poolName(window)),
+        id: window.id,
+        ...opt("pool", poolName({ label: window.label ?? input.groupLabel, periodSeconds: window.periodSeconds })),
         leftPoints: reopened ? 100 : Math.max(0, 100 - window.utilization),
         ...opt("resetsInHours", reopened ? (period === undefined ? undefined : period.seconds / 3_600) : resetsInHours),
         tokensPerPoint: learned ?? PRIOR_TOKENS_PER_AGENT_HOUR / pointsPerAgentHour,
@@ -279,7 +284,9 @@ const planAccounts = async (deps: PlannerDeps, input: PlanInput, now: number = D
             return {
                 id: reading.account,
                 ...opt("label", reading.label),
-                windows: gatingWindows(reading.usage, model).map((window) => budgetWindow(deps, { provider: input.provider, learnedAs: reading.account, runOuts }, window, now)),
+                windows: gatingWindows(reading.usage, model).map((window) =>
+                    budgetWindow(deps, { provider: input.provider, learnedAs: reading.account, runOuts, groupLabel: groupOfWindow(reading.usage, window.id)?.label }, window, now),
+                ),
                 loadTokensPerHour: here.tokensPerHour,
                 agents: here.agents,
                 ...opt("flapping", flapping),
@@ -296,7 +303,7 @@ const planAccounts = async (deps: PlannerDeps, input: PlanInput, now: number = D
 };
 
 // The provider's accounts as one with no figure, where none is ready but one was read for this model once and every
-// window of that reading has closed since (plan-pools.ts currentWindows): its allowance is there, and unread.
+// window of that reading has closed since (plan-pools.ts usageAt): its allowance is there, and unread.
 const unreadPool = (input: PlanInput, load: ReadonlyMap<string | undefined, { tokensPerHour: number; agents: number }>, now: number): BudgetAccount | undefined => {
     const lapsed = input.accounts.filter((account) => account.state.kind === "unknown" && gatingWindows(account.facts.usage, { id: input.model }).length > 0);
     if (lapsed.length === 0) {
@@ -316,13 +323,18 @@ const pooled = (
     runOuts: RunOuts,
     now: number,
 ): BudgetAccount => {
-    const byKind = new Map<string, BudgetWindow>();
+    const byId = new Map<string, BudgetWindow>();
     for (const reading of ready) {
         for (const window of gatingWindows(reading.usage, { id: input.model })) {
-            const one = budgetWindow(deps, { provider: input.provider, learnedAs: POOL_ACCOUNT, runOuts }, window, now);
-            const kept = byKind.get(window.kind);
-            byKind.set(
-                window.kind,
+            const one = budgetWindow(
+                deps,
+                { provider: input.provider, learnedAs: POOL_ACCOUNT, runOuts, groupLabel: groupOfWindow(reading.usage, window.id)?.label },
+                window,
+                now,
+            );
+            const kept = byId.get(window.id);
+            byId.set(
+                window.id,
                 kept === undefined
                     ? one
                     : {
@@ -334,7 +346,7 @@ const pooled = (
         }
     }
     const all = [...load.values()].reduce((sum, here) => ({ tokensPerHour: sum.tokensPerHour + here.tokensPerHour, agents: sum.agents + here.agents }), { tokensPerHour: 0, agents: 0 });
-    return { id: input.provider, windows: [...byKind.values()], loadTokensPerHour: all.tokensPerHour, agents: all.agents };
+    return { id: input.provider, windows: [...byId.values()], loadTokensPerHour: all.tokensPerHour, agents: all.agents };
 };
 
 /** What a claim answers: the child goes (on this account, where it is placed), or waits, with why and when to ask again. */

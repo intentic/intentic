@@ -1,7 +1,8 @@
 import { experimentArm } from "@intentic/agent-context/experiments";
 import { getEventListeners } from "node:events";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AllowanceGroup } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
@@ -89,7 +90,7 @@ const checked: AgentEvent = {
     status: "completed",
     content: [{ type: "text", text: "2 passed\n--- [exit 0, 3s]" }],
 };
-const windows: UsageWindow[] = [{ kind: "five_hour", utilization: 42, resetsAt: 1_900_000_000, gates: "all" }];
+const groups: AllowanceGroup[] = allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 42, resetsAt: 1_900_000_000 }]);
 
 
 // The arms a conversation draws under the default settings (decide/experiments.ts). Tool search has no holdout by
@@ -126,7 +127,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
             { kind: "plan", requestId: "plan-1", text: "1. fix it" },
             { kind: "usage", costUsd: 0.25, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, numTurns: 1, durationMs: 1_000 },
             { kind: "rate_limit_info", status: "allowed", resetsAt: 1_900_000_000 },
-            { kind: "account_usage", windows: [...windows] },
+            { kind: "allowance_usage", groups: [...groups] },
             { kind: "compact", trigger: "auto", preTokens: 180_000, postTokens: 40_000 },
             { kind: "context_usage", tokens: 1_200, contextWindow: 200_000, cachedAt: 1_700_000_000_000 },
             { kind: "usage", costUsd: 0.5, inputTokens: 50, outputTokens: 10, numTurns: 1, durationMs: 500 },
@@ -156,7 +157,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
         { kind: "plan", requestId: "plan-1", text: "1. fix it" },
         { kind: "usage", costUsd: 0.25, inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, numTurns: 1, durationMs: 1_000, ...stamp },
         { kind: "rate_limit_info", status: "allowed", resetsAt: 1_900_000_000, ...stamp },
-        { kind: "account_usage", windows: [...windows], ...stamp },
+        { kind: "allowance_usage", groups: [...groups], ...stamp },
         { kind: "compact", trigger: "auto", preTokens: 180_000, postTokens: 40_000 },
         // A Claude subscription's own cache rule finishes the frame the stream could only half-fill.
         { kind: "context_usage", tokens: 1_200, contextWindow: 200_000, cachedAt: 1_700_000_000_000, cacheTtlMs: 3_600_000 },
@@ -230,7 +231,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
     expect(writes.refusalsCleared).toStrictEqual([{ provider: "claude", account: "default", askedAt: expect.any(Number) }]);
     expect(writes.seatsCleared).toStrictEqual(["default"]);
     expect(writes.headroomRecords).toStrictEqual([
-        { provider: "claude", account: "default", usage: { windows: [...windows], measuredAt: expect.any(Number) } },
+        { provider: "claude", account: "default", usage: { groups: [...groups], measuredAt: expect.any(Number) } },
     ]);
     expect(writes.headroomRefreshes).toStrictEqual([]);
     expect(writes.providerRefusals).toStrictEqual([]);
@@ -594,7 +595,7 @@ test("a routed runtime's readings are re-measured, the cache clock dropped, and 
         { kind: "session", sessionId: "thread-1" },
         { kind: "delta", text: "on it" },
         edit,
-        { kind: "account_usage", windows: [...windows] },
+        { kind: "allowance_usage", groups: [...groups] },
         { kind: "context_usage", tokens: 3_000, contextWindow: 400_000, cachedAt: 1_700_000_000_000 },
         { kind: "usage", costUsd: 0.1, inputTokens: 10 },
         { kind: "done" },
@@ -612,7 +613,7 @@ test("a routed runtime's readings are re-measured, the cache clock dropped, and 
         { kind: "delta", text: "on it" },
         { kind: "text_end" },
         edit,
-        { kind: "account_usage", windows: [...windows], ...stamp },
+        { kind: "allowance_usage", groups: [...groups], ...stamp },
         // Nobody publishes this provider's cache lifetime, so the instant goes with the TTL it never had.
         { kind: "context_usage", tokens: 3_000, contextWindow: 400_000 },
         { kind: "usage", costUsd: 0.1, inputTokens: 10, ...stamp },

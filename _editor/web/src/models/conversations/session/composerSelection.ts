@@ -28,7 +28,7 @@ import {
 } from "./selectionReducer";
 import type { TranscriptView } from "./transcriptView";
 import type { TurnClient } from "./turnClient";
-import { formatRemaining, formatReset, isStale, modelAllowance, usageStatusFor } from "../../providers/usageStatus";
+import { formatRemaining, formatReset, isStale, modelAllowance, usageStatusFor } from "../../providers/usage/usageStatus";
 
 // A conversation's selection as the composer binds it: the value `reduceSelection` moves, read one pick at a time, and
 // the one "switched" divider a change of it owes the transcript. Which picks a switch retires is the reducer's rule;

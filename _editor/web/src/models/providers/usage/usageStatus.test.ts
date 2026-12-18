@@ -1,7 +1,21 @@
 import type { AccountUsage, ProviderRefusal, TranslatorAccounts, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { AccountUsageWireSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { readingHeadroom, type ServiceFacts, serviceState, serviceStates } from "@intentic/sandbox-contract/models/plan-pools";
-import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount } from "./providerAccounts";
+import {
+    allowanceGroups,
+    GOOGLE_GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GROUP,
+    type GroupSpec,
+    legacyUsage,
+    PLAN_GROUP,
+    readingHeadroom,
+    type ServiceFacts,
+    serviceState,
+    serviceStates,
+    windowById,
+    windowsOf,
+} from "@intentic/sandbox-contract/models/plan-pools";
+import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount } from "../providerAccounts";
 import {
     accountFacts,
     accountState,
@@ -17,7 +31,6 @@ import {
     meterTint,
     meterTrack,
     modelAllowance,
-    nestPools,
     orderedWindows,
     planLimitBand,
     planLimitBandTint,
@@ -28,6 +41,9 @@ import {
     planLimitSummary,
     type PlanHeadroom,
     planHeadroom,
+    poolGroups,
+    poolPeriod,
+    poolScope,
     refusalFor,
     refusalNote,
     remainingPercent,
@@ -35,18 +51,30 @@ import {
     usageStatusFor,
     usageTone,
     usageWindowLabel,
+    walkPools,
 } from "./usageStatus";
 import { usageDetail } from "./usageNotes";
 
-const window = (over: Partial<UsageWindow> = {}): UsageWindow => ({ kind: `seven_day`, utilization: 42.4, gates: `all`, ...over });
-const usage = (over: Partial<AccountUsage> = {}): AccountUsage => ({ windows: [window()], measuredAt: 0, ...over });
+const HOUR = 3_600;
+const WEEK = 7 * 86_400;
+const PLAN: GroupSpec = { id: PLAN_GROUP, gates: `all` };
+const THIRD_PARTY: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+const GEMINI_GROUP: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
+
+const window = (over: Partial<UsageWindow> = {}): UsageWindow => ({ id: `plan:7d`, periodSeconds: WEEK, utilization: 42.4, gates: `all`, ...over });
+const planUsage = (windows: readonly UsageWindow[], over: Partial<AccountUsage> = {}): AccountUsage => ({
+    groups: windows.length === 0 ? [] : [{ id: PLAN_GROUP, gates: `all`, windows: [...windows] }],
+    measuredAt: 0,
+    ...over,
+});
+const usage = (over: Partial<AccountUsage> = {}): AccountUsage => planUsage([window()], over);
 // The instant a test judged at the real clock lays its readings and refusals after, a minute before that clock: the rule
 // takes every reading as it stands when asked (usageAt), so one measured near epoch 0 has long since lapsed.
 const T = Date.now() - 60_000;
 // One account as a refusal is judged against: its reading's age and fill, and whether its sign-in still renews.
 const facts = (over: { account?: string; measuredAt?: number; percent?: number; needsReauth?: boolean } = {}): ServiceFacts => {
     const { account = `a`, measuredAt = 2_000, percent = 3, needsReauth = false } = over;
-    return { account, needsReauth, usage: { measuredAt, windows: [{ kind: `seven_day`, utilization: percent, gates: `all` }] } };
+    return { account, needsReauth, usage: { measuredAt, groups: [{ id: PLAN_GROUP, gates: `all`, windows: [window({ utilization: percent })] }] } };
 };
 // Unwraps planHeadroom since these tests always have a reading; the undefined case is tested separately below.
 const headroom = (over: Partial<AccountUsage> = {}): PlanHeadroom => {
@@ -58,62 +86,97 @@ const headroom = (over: Partial<AccountUsage> = {}): PlanHeadroom => {
 };
 
 describe(`usageWindowLabel`, () => {
-    it(`keeps every weekly pool distinguishable, folding them is the bug it exists to prevent`, () => {
-        const kinds = [`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_oauth_apps`] as const;
-        const labels = kinds.map((kind) => usageWindowLabel(window({ kind })));
-        expect(new Set(labels).size).toBe(kinds.length);
-        expect(usageWindowLabel(window({ kind: `five_hour` }))).toContain(`5-hour`);
-        expect(usageWindowLabel(window({ kind: `seven_day` }))).toContain(`Weekly`);
-        expect(usageWindowLabel(window({ kind: `seven_day_opus` }))).toContain(`Opus`);
-        expect(usageWindowLabel(window({ kind: `seven_day_oauth_apps` }))).toContain(`third-party`);
+    it(`keeps every pool distinguishable by stated length and scope, folding them is the bug it exists to prevent`, () => {
+        const cases: readonly { readonly win: UsageWindow; readonly group?: GroupSpec }[] = [
+            { win: window({ id: `plan:5h`, periodSeconds: 5 * HOUR }), group: PLAN },
+            { win: window({ id: `plan:7d`, periodSeconds: WEEK }), group: PLAN },
+            { win: window({ id: `plan:7d:opus`, periodSeconds: WEEK, gates: { models: [`opus`] } }), group: PLAN },
+            { win: window({ id: `seven_day_oauth_apps`, periodSeconds: WEEK, gates: `none` }) },
+        ];
+        const labels = cases.map(({ win, group }) => usageWindowLabel(win, group));
+        expect(new Set(labels).size).toBe(cases.length);
+        expect(labels[0]).toContain(`5-hour`);
+        expect(labels[1]).toContain(`Weekly`);
+        expect(labels[2]).toContain(`Opus`);
+        expect(labels[3]).toContain(`third-party`);
     });
 
     it(`prefers the provider's own name for a per-model pool`, () => {
-        expect(usageWindowLabel(window({ kind: `model:Fable`, label: `Fable` }))).toBe(`Weekly · Fable`);
+        expect(usageWindowLabel(window({ id: `plan:7d:fable`, label: `Fable`, gates: { models: [`Fable`] } }), PLAN)).toBe(`Weekly · Fable`);
     });
 
     it(`uses a non-Claude provider's complete label without incorrectly calling it weekly`, () => {
-        expect(usageWindowLabel(window({ kind: `google:pro-five-hour`, label: `Gemini Pro · 5-hour` }))).toBe(`Gemini Pro · 5-hour`);
+        expect(
+            usageWindowLabel(window({ id: `gemini:5h`, label: `Gemini Pro · 5-hour`, periodSeconds: 5 * HOUR, gates: { models: [`gemini`] } }), GEMINI_GROUP),
+        ).toBe(`Gemini Pro · 5-hour`);
     });
 
-    it(`shows an unrecognised pool under its raw key rather than folding it into a neighbour`, () => {
-        expect(usageWindowLabel(window({ kind: `thirty_day_experimental` }))).toBe(`thirty_day_experimental`);
+    it(`names an unknown-length window by its group or id without inventing a period`, () => {
+        expect(usageWindowLabel(window({ id: `gemini`, periodSeconds: undefined, gates: { models: [`gemini`] } }), GEMINI_GROUP)).toBe(`Gemini models`);
+        expect(usageWindowLabel(window({ id: `thirty_day_experimental`, periodSeconds: undefined }))).toBe(`thirty_day_experimental`);
+    });
+
+    it(`names monthly and non-plan 5-hour windows from stated periodSeconds and group`, () => {
+        expect(usageWindowLabel(window({ id: `plan:1mo`, periodSeconds: 30 * 86_400 }), PLAN)).toBe(`Monthly · all models`);
+        expect(usageWindowLabel(window({ id: `3p:5h`, periodSeconds: 5 * HOUR, gates: THIRD_PARTY.gates }), THIRD_PARTY)).toBe(
+            `5-hour · Claude and GPT models`,
+        );
+    });
+});
+
+describe(`poolPeriod and poolScope`, () => {
+    it(`reads window length strictly from stated periodSeconds and never guesses off words`, () => {
+        expect(poolPeriod({ periodSeconds: 5 * HOUR })).toEqual({ seconds: 5 * HOUR, short: `5h` });
+        expect(poolPeriod({ periodSeconds: WEEK })).toEqual({ seconds: WEEK, short: `wk` });
+        expect(poolPeriod({ periodSeconds: undefined })).toBeUndefined();
+    });
+
+    it(`reads scope from group label, window slice name, or model gates without word-splitting`, () => {
+        expect(poolScope({ group: `plan`, gates: `all` })).toBeUndefined();
+        expect(poolScope({ group: `plan`, name: `Fable`, gates: { models: [`Fable`] }, groupGates: `all` })).toBe(`Fable`);
+        expect(poolScope({ group: `plan`, gates: { models: [`opus`] }, groupGates: `all` })).toBe(`Opus`);
+        expect(
+            poolScope({
+                group: GOOGLE_THIRD_PARTY_GROUP,
+                groupLabel: `Claude and GPT models`,
+                name: `Claude and GPT models · Weekly Limit`,
+                gates: THIRD_PARTY.gates,
+                groupGates: THIRD_PARTY.gates,
+            }),
+        ).toBe(`Claude and GPT`);
     });
 });
 
 describe(`orderedWindows`, () => {
-    it(`puts the broad weekly ceiling first, the 5-hour throttle inside it next, then the per-model slices`, () => {
-        const ordered = orderedWindows(
-            usage({
-                windows: [
-                    window({ kind: `model:Fable`, label: `Fable` }),
-                    window({ kind: `seven_day_opus` }),
-                    window({ kind: `seven_day` }),
-                    window({ kind: `five_hour` }),
-                ],
-            }),
-        );
-        expect(ordered.map((entry) => entry.kind)).toEqual([`seven_day`, `five_hour`, `seven_day_opus`, `model:Fable`]);
+    it(`puts the broad weekly ceiling first, with children nested under within ordered longest first`, () => {
+        const ordered = orderedWindows({
+            measuredAt: 0,
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: WEEK, label: `Fable`, gates: { models: [`Fable`] }, utilization: 10 },
+                { group: PLAN, periodSeconds: WEEK, gates: { models: [`opus`] }, utilization: 20 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 30 },
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 40 },
+            ]),
+        });
+        expect(ordered.map((entry) => entry.id)).toEqual([`plan:7d`, `plan:7d:fable`, `plan:7d:opus`, `plan:5h`]);
     });
 });
 
 describe(`bindingWindow`, () => {
     it(`is the FULLEST pool, the account is as constrained as its tightest allowance`, () => {
         const picked = bindingWindow(
-            usage({ windows: [window({ kind: `five_hour`, utilization: 12 }), window({ kind: `seven_day`, utilization: 98 })] }),
+            planUsage([window({ id: `plan:5h`, periodSeconds: 5 * HOUR, utilization: 12 }), window({ id: `plan:7d`, utilization: 98 })]),
         );
-        expect(picked?.kind).toBe(`seven_day`);
+        expect(picked?.id).toBe(`plan:7d`);
     });
 
     it(`is the fullest pool the MODEL spends when the surface knows one: a spent Opus slice is not Haiku's ceiling`, () => {
-        const reading = usage({
-            windows: [
-                window({ kind: `seven_day`, utilization: 30 }),
-                window({ kind: `model:Opus`, label: `Opus`, utilization: 100, gates: { models: [`Opus`] } }),
-            ],
-        });
-        expect(bindingWindow(reading, { id: `claude-haiku-4-5` })?.kind).toBe(`seven_day`);
-        expect(bindingWindow(reading, { id: `claude-opus-4-6` })?.kind).toBe(`model:Opus`);
+        const reading = planUsage([
+            window({ id: `plan:7d`, utilization: 30 }),
+            window({ id: `plan:7d:opus`, within: `plan:7d`, label: `Opus`, utilization: 100, gates: { models: [`Opus`] } }),
+        ]);
+        expect(bindingWindow(reading, { id: `claude-haiku-4-5` })?.id).toBe(`plan:7d`);
+        expect(bindingWindow(reading, { id: `claude-opus-4-6` })?.id).toBe(`plan:7d:opus`);
         expect(usagePercent(reading, { id: `claude-haiku-4-5` })).toBe(30);
         expect(readingHeadroom(reading, { id: `claude-haiku-4-5` }).kind).toBe(`ready`);
         expect(readingHeadroom(reading, { id: `claude-opus-4-6` }).kind).toBe(`spent`);
@@ -121,20 +184,20 @@ describe(`bindingWindow`, () => {
 
     it(`is undefined when no pool was reported, so a row reads unknown rather than 0%`, () => {
         expect(bindingWindow(undefined)).toBeUndefined();
-        expect(bindingWindow(usage({ windows: [] }))).toBeUndefined();
+        expect(bindingWindow(planUsage([]))).toBeUndefined();
     });
 });
 
 describe(`usagePercent`, () => {
     it(`preserves the binding pool's utilization, including its last fraction of a percent`, () => {
-        expect(usagePercent(usage({ windows: [window({ utilization: 42.4 })] }))).toBe(42.4);
-        expect(usagePercent(usage({ windows: [window({ utilization: 99.9999 })] }))).toBe(99.9999);
-        expect(usagePercent(usage({ windows: [window({ utilization: 0 })] }))).toBe(0);
+        expect(usagePercent(planUsage([window({ utilization: 42.4 })]))).toBe(42.4);
+        expect(usagePercent(planUsage([window({ utilization: 99.9999 })]))).toBe(99.9999);
+        expect(usagePercent(planUsage([window({ utilization: 0 })]))).toBe(0);
     });
 
     it(`is undefined when nothing was measured`, () => {
         expect(usagePercent(undefined)).toBeUndefined();
-        expect(usagePercent(usage({ windows: [] }))).toBeUndefined();
+        expect(usagePercent(planUsage([]))).toBeUndefined();
     });
 });
 
@@ -232,7 +295,10 @@ describe(`usageDetail`, () => {
     it(`lists EVERY pool, because which one is binding is what a single number can't say`, () => {
         const measuredAt = Date.now();
         const projected = headroom({
-            windows: [window({ kind: `five_hour`, utilization: 12 }), window({ kind: `seven_day`, utilization: 98 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 12 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 98 },
+            ]),
             measuredAt,
         });
         const detail = usageDetail(projected);
@@ -248,7 +314,10 @@ describe(`usageDetail`, () => {
         const resetsAt = 1_700_000_000;
         const measuredAt = Date.now();
         const projected = headroom({
-            windows: [window({ kind: `five_hour`, utilization: 91, resetsAt }), window({ kind: `seven_day`, utilization: 40 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 91, resetsAt },
+                { group: PLAN, periodSeconds: WEEK, utilization: 40 },
+            ]),
             measuredAt,
         });
         const detail = usageDetail(projected);
@@ -261,20 +330,23 @@ describe(`usageDetail`, () => {
     it(`says a pool whose window closed since it was read reset then, rather than naming a reset that has passed`, () => {
         const lapsedAt = 1_700_000_000;
         const projected = headroom({
-            windows: [window({ kind: `five_hour`, utilization: 0, lapsedAt }), window({ kind: `seven_day`, utilization: 40, resetsAt: lapsedAt + 86_400 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 0, lapsedAt },
+                { group: PLAN, periodSeconds: WEEK, utilization: 40, resetsAt: lapsedAt + 86_400 },
+            ]),
             measuredAt: Date.now(),
         });
-        expect(projected.pools.find((pool) => pool.kind === `five_hour`)?.lapsedAt).toBe(lapsedAt);
+        expect(projected.pools.find((pool) => pool.id === `plan:5h`)?.lapsedAt).toBe(lapsedAt);
         expect(usageDetail(projected)).toContain(`(reset ${formatReset(lapsedAt)}, not re-read since)`);
         expect(usageDetail(projected)).toContain(`(resets ${formatReset(lapsedAt + 86_400)})`);
     });
 
     it(`marks every figure as a ceiling once the reading is old enough to have been overtaken elsewhere`, () => {
         const measuredAt = Date.now() - 8 * 3_600_000;
-        const projected = headroom({ windows: [window({ kind: `seven_day`, utilization: 1 })], measuredAt });
+        const projected = headroom({ groups: allowanceGroups([{ group: PLAN, periodSeconds: WEEK, utilization: 1 }]), measuredAt });
         const detail = usageDetail(projected);
         expect(detail).toContain(`≤99% left`);
-        expect(detail).toContain(usageWindowLabel(window({ kind: `seven_day` })));
+        expect(detail).toContain(usageWindowLabel(window({ id: `plan:7d` }), PLAN));
         expect(detail).toContain(formatAge(measuredAt));
     });
 });
@@ -342,13 +414,13 @@ describe(`planHeadroom`, () => {
     });
 
     it(`reads a spent account as a full red ring rather than a healthy dot`, () => {
-        const spent = headroom({ windows: [window({ kind: `google:weekly`, utilization: 100 })] });
+        const spent = headroom({ groups: allowanceGroups([{ group: GEMINI_GROUP, periodSeconds: WEEK, utilization: 100 }]) });
         expect(spent.percent).toBe(100);
         expect(spent.tone).toBe(`text-danger`);
     });
 
     it(`treats a fully reset account as 0%, not as unknown`, () => {
-        const reset = headroom({ windows: [] });
+        const reset = headroom({ groups: [] });
         expect(reset.percent).toBe(0);
         expect(reset.tone).toBe(`text-success`);
         expect(reset.binding).toBeUndefined();
@@ -356,24 +428,39 @@ describe(`planHeadroom`, () => {
 
     it(`carries every pool, with the one that bites first named as the binding one`, () => {
         const mixed = headroom({
-            windows: [window({ kind: `five_hour`, utilization: 12 }), window({ kind: `seven_day`, utilization: 91, resetsAt: 1_700_000_000 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 12 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 91, resetsAt: 1_700_000_000 },
+            ]),
         });
         expect(mixed.percent).toBe(91);
-        expect(mixed.binding).toEqual({ kind: `seven_day`, label: `Weekly · all models`, percent: 91, resetsAt: 1_700_000_000, gates: `all` });
+        expect(mixed.binding).toMatchObject({
+            id: `plan:7d`,
+            group: `plan`,
+            label: `Weekly · all models`,
+            percent: 91,
+            resetsAt: 1_700_000_000,
+            gates: `all`,
+            depth: 0,
+            capped: false,
+        });
         expect(mixed.pools.map((pool) => pool.label)).toEqual([`Weekly · all models`, `5-hour session`]);
     });
 
     it.each([99.1, 99.5, 99.99, 99.9999])(`preserves %s%% utilization through the meters and nested allowances`, (utilization) => {
         const projected = headroom({
-            windows: [window({ kind: `seven_day`, utilization }), window({ kind: `five_hour`, utilization: 20 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: WEEK, utilization },
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 20 },
+            ]),
         });
         expect(projected.percent).toBe(utilization);
         expect(projected.tone).toBe(`text-warning`);
         expect(meterFill(projected.percent)).toBe(2);
         expect(meterTrack(projected.percent)).toBe(`bg-content/10`);
-        expect(nestPools(projected.pools, (pool) => pool).map(({ item, capped }) => [item.kind, capped])).toEqual([
-            [`seven_day`, false],
-            [`five_hour`, false],
+        expect(walkPools(projected.pools, (pool) => pool).map(({ item, capped }) => [item.id, capped])).toEqual([
+            [`plan:7d`, false],
+            [`plan:5h`, false],
         ]);
     });
 });
@@ -382,10 +469,16 @@ describe(`modelAllowance`, () => {
     // Named per-model pools, scoped and labeled the way Claude's own reader tags a tier.
     const scoped = (...names: readonly string[]): AccountUsage =>
         usage({
-            windows: [
-                window({ kind: `five_hour`, utilization: 1 }),
-                ...names.map((name, index) => window({ kind: `model:${name}`, label: name, utilization: index + 2, gates: { models: [name] } })),
-            ],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 1 },
+                ...names.map((name, index) => ({
+                    group: PLAN,
+                    periodSeconds: WEEK,
+                    label: name,
+                    utilization: index + 2,
+                    gates: { models: [name] },
+                })),
+            ]),
         });
 
     it(`matches the plan's name for a model against the vendor's id and label alike`, () => {
@@ -396,7 +489,7 @@ describe(`modelAllowance`, () => {
 
     it(`carries the pool's own figures, so the sentence and the meter can't disagree`, () => {
         const reading = usage({
-            windows: [window({ kind: `model:Fable`, label: `Fable`, utilization: 94.4, resetsAt: 1_700_000, gates: { models: [`Fable`] } })],
+            groups: allowanceGroups([{ group: PLAN, periodSeconds: WEEK, label: `Fable`, utilization: 94.4, resetsAt: 1_700_000, gates: { models: [`Fable`] } }]),
         });
         expect(modelAllowance(reading, { id: `claude-fable-5`, label: `Claude Fable 5` })).toEqual({
             name: `Fable`,
@@ -407,7 +500,15 @@ describe(`modelAllowance`, () => {
 
     it(`says nothing for a plan that doesn't meter this model on its own`, () => {
         expect(
-            modelAllowance(usage({ windows: [window({ kind: `five_hour` }), window({ kind: `seven_day` })] }), { id: `claude-opus-4-6` }),
+            modelAllowance(
+                usage({
+                    groups: allowanceGroups([
+                        { group: PLAN, periodSeconds: 5 * HOUR, utilization: 10 },
+                        { group: PLAN, periodSeconds: WEEK, utilization: 20 },
+                    ]),
+                }),
+                { id: `claude-opus-4-6` },
+            ),
         ).toBeUndefined();
         expect(modelAllowance(scoped(`Opus`), { id: `grok-4-fast`, label: `Grok 4 Fast` })).toBeUndefined();
         expect(modelAllowance(undefined, { id: `claude-opus-4-6`, label: `Claude Opus 4.6` })).toBeUndefined();
@@ -415,14 +516,14 @@ describe(`modelAllowance`, () => {
 
     it(`names a Google family pool for the model it gates, in the provider's own words`, () => {
         const google = usage({
-            windows: [
-                window({
-                    kind: `google:3p-weekly`,
+            groups: allowanceGroups([
+                {
+                    group: THIRD_PARTY,
+                    periodSeconds: WEEK,
                     label: `Claude and GPT models · Weekly Limit`,
                     utilization: 73,
-                    gates: { models: [`claude`, `gpt`] },
-                }),
-            ],
+                },
+            ]),
         });
         expect(modelAllowance(google, { id: `claude-opus-4-6-thinking` })?.name).toBe(`Claude and GPT models · Weekly Limit`);
         expect(modelAllowance(google, { id: `gemini-3-pro` })).toBeUndefined();
@@ -442,8 +543,8 @@ describe(`the ring's tone and the reading's verdict`, () => {
     });
 
     it(`agree at the boundary`, () => {
-        const at = usage({ windows: [window({ utilization: 100 })] });
-        const below = usage({ windows: [window({ utilization: 99 })] });
+        const at = planUsage([window({ utilization: 100 })]);
+        const below = planUsage([window({ utilization: 99 })]);
         expect([readingHeadroom(at).kind, planHeadroom(at)?.tone]).toEqual([`spent`, `text-danger`]);
         expect([readingHeadroom(below).kind, planHeadroom(below)?.tone]).toEqual([`ready`, `text-warning`]);
     });
@@ -490,8 +591,14 @@ describe(`liveUsage under a standing refusal`, () => {
     const spent = (over: Partial<ProviderRefusal> = {}): Record<string, readonly ProviderRefusal[]> => ({ claude: [refusedFor(over)] });
     // Two pools, so what is pinned can be told apart from what is left alone.
     const pools = (over: Partial<AccountUsage> = {}): AccountUsage =>
-        usage({ windows: [window({ kind: `five_hour`, utilization: 40 }), window({ kind: `seven_day`, utilization: 99.2 })], ...over });
-    const percentsOf = (reading: AccountUsage | undefined): (number | undefined)[] => (reading?.windows ?? []).map((entry) => entry.utilization);
+        usage({
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 40 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 99.2 },
+            ]),
+            ...over,
+        });
+    const percentsOf = (reading: AccountUsage | undefined): (number | undefined)[] => windowsOf(reading).map((entry) => entry.utilization);
 
     // Resets both connection stores; a leaked row from another test would count as another account.
     const noRouted: TranslatorAccounts = { codex: [], grok: [], kimi: [], gemini: [] };
@@ -504,7 +611,7 @@ describe(`liveUsage under a standing refusal`, () => {
     it(`reads the pool that refused as full, not as the floor the last reading left behind`, () => {
         providerRefusals.value = spent();
         // The reading (measuredAt T + 500) predates the refusal (at T + 1000), the ordinary case.
-        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 500 })))).toEqual([40, 100]);
+        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 500 })))).toEqual([100, 40]);
         const projected = planHeadroom(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 500 })));
         expect(formatRemaining(projected?.percent ?? 0, true)).toBe(`0% left`);
     });
@@ -512,7 +619,7 @@ describe(`liveUsage under a standing refusal`, () => {
     it(`pins only the pool that was binding, the others keep their own readings`, () => {
         providerRefusals.value = spent();
         const pinned = liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 500 }));
-        expect(pinned?.windows.find((entry) => entry.kind === `five_hour`)?.utilization).toBe(40);
+        expect(windowById(pinned, `plan:5h`)?.utilization).toBe(40);
         expect(pinned?.measuredAt).toBe(T + 500);
     });
 
@@ -534,32 +641,44 @@ describe(`liveUsage under a standing refusal`, () => {
 
     it(`lets go the moment a reading taken since finds room, the rule that settles the note beside it`, () => {
         providerRefusals.value = spent();
-        const reopened = usage({ windows: [window({ utilization: 12 })], measuredAt: T + 2_000 });
+        const reopened = planUsage([window({ utilization: 12 })], { measuredAt: T + 2_000 });
         expect(liveUsage(`claude`, `claude-1`, reopened)).toBe(reopened);
         // Measured since and still spent is the refusal being confirmed, not answered.
-        const stillSpent = usage({ windows: [window({ kind: `five_hour`, utilization: 40 }), window({ kind: `seven_day`, utilization: 100 })], measuredAt: T + 2_000 });
-        expect(percentsOf(liveUsage(`claude`, `claude-1`, stillSpent))).toEqual([40, 100]);
+        const stillSpent = usage({
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 40 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 100 },
+            ]),
+            measuredAt: T + 2_000,
+        });
+        expect(percentsOf(liveUsage(`claude`, `claude-1`, stillSpent))).toEqual([100, 40]);
         // Short of the contract's one spent line is room, the same verdict the daemon's pickers reach.
-        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 2_000 })))).toEqual([40, 99.2]);
+        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 2_000 })))).toEqual([99.2, 40]);
     });
 
     // Routed refusal names nobody; it speaks for every connection the provider holds.
     const kimiPools = (over: Partial<AccountUsage> = {}): AccountUsage =>
-        usage({ windows: [window({ kind: `five_hour`, utilization: 93 }), window({ kind: `seven_day`, utilization: 79 })], ...over });
+        usage({
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 93 },
+                { group: PLAN, periodSeconds: WEEK, utilization: 79 },
+            ]),
+            ...over,
+        });
     const kimiSpent = { kimi: [{ at: T + 2_000, kind: `limit` as const, message: `403 You've reached your 5-hour usage limit` }] };
 
     it(`reads a routed subscription as spent on the refusal that could name nobody`, () => {
         const reading = kimiPools({ measuredAt: T + 1_500 });
         translatorAccounts.value = { ...noRouted, kimi: [{ name: `kimi-1`, label: `Kimi Code session`, usage: reading }] };
         providerRefusals.value = kimiSpent;
-        expect(percentsOf(liveUsage(`kimi`, `kimi-1`, reading))).toEqual([100, 79]);
+        expect(percentsOf(liveUsage(`kimi`, `kimi-1`, reading))).toEqual([79, 100]);
     });
 
     // Each connection is answered by its own reading alone (refusal-verdict.ts, verdictOn): one account reading room
     // answered a nameless refusal for all of them, so a refused model read 0% while every turn on it was refused (2026-11-08).
     it(`is answered on each connection by its own reading since, never by another connection's room`, () => {
         const reading = kimiPools({ measuredAt: T + 1_500 });
-        const spare = usage({ windows: [window({ utilization: 20 })], measuredAt: T + 3_000 });
+        const spare = planUsage([window({ utilization: 20 })], { measuredAt: T + 3_000 });
         translatorAccounts.value = {
             ...noRouted,
             kimi: [
@@ -568,7 +687,7 @@ describe(`liveUsage under a standing refusal`, () => {
             ],
         };
         providerRefusals.value = kimiSpent;
-        expect(percentsOf(liveUsage(`kimi`, `kimi-1`, reading))).toEqual([100, 79]);
+        expect(percentsOf(liveUsage(`kimi`, `kimi-1`, reading))).toEqual([79, 100]);
         // toEqual, not toBe: the rows seeded the shared map, and what comes back is its reactive proxy.
         expect(liveUsage(`kimi`, `kimi-2`, spare)).toEqual(spare);
     });
@@ -579,7 +698,7 @@ describe(`liveUsage under a standing refusal`, () => {
         providerRefusals.value = spent();
         providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `claude-1`, label: `c`, connectedAt: 0, usage: pools({ measuredAt: T + 2_000 }) }] };
         // The raw 99.2% taken since answers it, so nothing is pinned and the note agrees.
-        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 2_000 })))).toEqual([40, 99.2]);
+        expect(percentsOf(liveUsage(`claude`, `claude-1`, pools({ measuredAt: T + 2_000 })))).toEqual([99.2, 40]);
         expect(refusalFor(`claude`, T + 5_000)?.current).toBe(false);
         const verdict = (percent: number): boolean | undefined =>
             refusalNote(refusal, [facts({ account: `claude-1`, measuredAt: T + 2_000, percent })], T + 5_000)?.current;
@@ -590,10 +709,10 @@ describe(`liveUsage under a standing refusal`, () => {
     it(`scopes provider refusals to the asked model so a Google third-party Opus limit does not annotate Gemini models`, () => {
         const opusReset = Math.floor(T / 1000) + 18_000;
         const googleReading = usage({
-            windows: [
-                window({ kind: `google:models:gemini`, label: `Gemini models`, utilization: 0, periodSeconds: 7 * 86_400, gates: { models: [`gemini`] } }),
-                window({ kind: `google:3p-weekly`, label: `Claude and GPT models`, utilization: 0, periodSeconds: 7 * 86_400, gates: { models: [`claude`, `gpt`] } }),
-            ],
+            groups: allowanceGroups([
+                { group: GEMINI_GROUP, periodSeconds: WEEK, utilization: 0 },
+                { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 0 },
+            ]),
             measuredAt: T - 1_000,
         });
         translatorAccounts.value = { ...noRouted, gemini: [{ name: `g-1`, label: `radarsu@gmail.com`, usage: googleReading }] };
@@ -669,8 +788,8 @@ describe(`planLimitRows`, () => {
             {
                 claude: [
                     account({ id: `unmeasured`, label: `Never ran` }),
-                    account({ id: `busy`, label: `Nearly spent`, usage: usage({ windows: [window({ utilization: 98 })], measuredAt: T }) }),
-                    account({ id: `idle`, label: `Plenty left`, usage: usage({ windows: [window({ utilization: 4 })], measuredAt: T }) }),
+                    account({ id: `busy`, label: `Nearly spent`, usage: planUsage([window({ utilization: 98 })], { measuredAt: T }) }),
+                    account({ id: `idle`, label: `Plenty left`, usage: planUsage([window({ utilization: 4 })], { measuredAt: T }) }),
                 ],
             },
             noRouted,
@@ -687,7 +806,7 @@ describe(`planLimitRows`, () => {
     });
 
     it(`draws the map's reading over the account row it arrived with`, () => {
-        usageByAccount.value = { "claude:claude-1": usage({ windows: [window({ utilization: 96 })], measuredAt: T + 900 }) };
+        usageByAccount.value = { "claude:claude-1": planUsage([window({ utilization: 96 })], { measuredAt: T + 900 }) };
         const rows = planLimitRows({ claude: [account({ usage: usage({ measuredAt: T + 500 }) })] }, noRouted);
         expect(rows[0]?.percent).toBe(96);
         usageByAccount.value = {};
@@ -710,7 +829,7 @@ describe(`planLimitRows`, () => {
     // one judgement of the provider (capacity/providerJudgement.ts), which must give every row what judging it alone did.
     it(`gives every stored account the verdict and reading it would get judged alone`, () => {
         const reading = (utilization: number, measuredAt: number): AccountUsage =>
-            usage({ windows: [window({ utilization, resetsAt: 9_000 })], measuredAt });
+            planUsage([window({ utilization, resetsAt: 9_000 })], { measuredAt });
         providerAccounts.value = {
             ...providerAccounts.value,
             claude: [
@@ -749,6 +868,23 @@ describe(`planLimitRows`, () => {
         const [revoked] = planLimitRows({ claude: [account({ usage: usage(), seatRefusal: seat, needsReauth: true })] }, noRouted);
         expect(revoked?.state).toEqual({ kind: `blocked`, fix: `reconnect`, reason: `sign-in expired` });
     });
+
+    it(`draws an older daemon's flat windows reading after wire conversion`, () => {
+        const legacy = {
+            measuredAt: T,
+            windows: [
+                { kind: `seven_day`, utilization: 50, gates: `all` as const },
+                { kind: `five_hour`, utilization: 20, gates: `all` as const },
+            ],
+        };
+        const decoded = AccountUsageWireSchema.parse(legacy);
+        expect(decoded).toEqual(legacyUsage(legacy));
+        const [row] = planLimitRows({ claude: [account({ usage: decoded })] }, noRouted);
+        expect(row?.pools.map((pool) => [pool.id, pool.within, pool.depth])).toEqual([
+            [`plan:7d`, undefined, 0],
+            [`plan:5h`, `plan:7d`, 1],
+        ]);
+    });
 });
 
 // The one verdict every headroom surface reads: the contract's rule (serviceStates) over the very facts the daemon judges
@@ -763,7 +899,7 @@ describe(`accountState`, () => {
 
     it(`judges the plan-limit half on a reading that landed after the list`, () => {
         const reopensAt = Math.floor(T / 1000) + 9_000;
-        usageByAccount.value = { "claude:claude-1": usage({ windows: [window({ utilization: 100, resetsAt: reopensAt })], measuredAt: T + 900 }) };
+        usageByAccount.value = { "claude:claude-1": planUsage([window({ utilization: 100, resetsAt: reopensAt })], { measuredAt: T + 900 }) };
         expect(accountState(`claude`, row({ usage: usage({ measuredAt: T + 500 }) }))).toEqual({ kind: `spent`, reopensAt });
         expect(accountState(`claude`, row())).toEqual({ kind: `spent`, reopensAt });
     });
@@ -775,7 +911,7 @@ describe(`accountState`, () => {
     // 2026-10-10/10-11 (stark-gale, mellow-gale): an account refused at a rounded 100 was spent to the daemon and "ready,
     // 0 room" here, because this window held only the provider's last refusal and another account's had replaced it.
     it(`holds an account spent at a rounded 100 by its own refusal on file, whatever another account was refused since`, () => {
-        const atLine = usage({ windows: [window({ utilization: 100, rounded: true, resetsAt: 9_000 })], measuredAt: 900 });
+        const atLine = planUsage([window({ utilization: 100, rounded: true, resetsAt: 9_000 })], { measuredAt: 900 });
         providerAccounts.value = {
             ...providerAccounts.value,
             claude: [
@@ -800,7 +936,7 @@ describe(`accountState`, () => {
         );
         expect(accountState(`claude`, row({ usage: atLine }), undefined, 1_000_000)).toEqual(daemon.get(`claude-1`) ?? { kind: `unknown` });
         // A reading with room taken since answers it, here as there.
-        usageByAccount.value = { "claude:claude-1": usage({ windows: [window({ utilization: 40, rounded: true })], measuredAt: 1_500 }) };
+        usageByAccount.value = { "claude:claude-1": planUsage([window({ utilization: 40, rounded: true })], { measuredAt: 1_500 }) };
         expect(accountState(`claude`, row({ usage: atLine }), undefined, 1_000_000)).toEqual({ kind: `ready`, room: 60 });
     });
 
@@ -817,7 +953,10 @@ describe(`accountState`, () => {
         const reading = usage({
             // The five-hour window the refusal was refused in, read since at room it does not have: the provider's
             // instant names that window's reset (a minute apart), so it outranks the reading for every model.
-            windows: [window({ kind: `five_hour`, utilization: 0, resetsAt: until + 60 }), window({ kind: `seven_day`, utilization: 0, resetsAt: until + 86_400 })],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: WEEK, utilization: 0, resetsAt: until + 86_400 },
+                { group: PLAN, periodSeconds: 5 * HOUR, utilization: 0, resetsAt: until + 60 },
+            ]),
             measuredAt: 2_000,
         });
         translatorAccounts.value = { codex: [{ name: `team.json`, label: `team`, usage: reading }], grok: [], kimi: [], gemini: [] };
@@ -825,9 +964,9 @@ describe(`accountState`, () => {
         const refused = row({ account: `team.json`, usage: reading });
         expect(accountState(`codex`, refused)).toEqual({ kind: `spent`, reopensAt: until });
         expect(accountState(`codex`, refused, { id: `gpt-6-luna` })).toEqual({ kind: `spent`, reopensAt: until });
-        expect(liveUsage(`codex`, `team.json`, reading)?.windows.map((entry) => [entry.utilization, entry.resetsAt])).toEqual([
-            [100, until],
+        expect(windowsOf(liveUsage(`codex`, `team.json`, reading)).map((entry) => [entry.utilization, entry.resetsAt])).toEqual([
             [0, until + 86_400],
+            [100, until],
         ]);
         // The picker's row and the subagent listing read the same fleet answer for the model.
         expect(modelCapacity(`codex`, { id: `gpt-6.1-sol` })).toEqual({ kind: `spent`, accounts: 1, reopensAt: until, pool: undefined });
@@ -835,7 +974,13 @@ describe(`accountState`, () => {
     });
 
     it(`answers for the model asked about, not the account's tightest pool`, () => {
-        const opusSpent = usage({ windows: [window({ utilization: 30 }), window({ kind: `model:Opus`, label: `Opus`, utilization: 100, gates: { models: [`Opus`] } })], measuredAt: T + 500 });
+        const opusSpent = usage({
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: WEEK, utilization: 30 },
+                { group: PLAN, periodSeconds: WEEK, label: `Opus`, utilization: 100, gates: { models: [`Opus`] } },
+            ]),
+            measuredAt: T + 500,
+        });
         const judged = row({ usage: opusSpent });
         expect(accountState(`claude`, judged)).toEqual({ kind: `ready`, room: 70 });
         expect(accountState(`claude`, judged, { id: `claude-opus-4-6` })).toEqual({ kind: `spent`, pool: `Opus` });
@@ -845,13 +990,25 @@ describe(`accountState`, () => {
 // The aggregate a row list can't answer past dozens of accounts: how much of the fleet can run, where, and
 // what's broken.
 describe(`plan-limit aggregates`, () => {
+    const poolOf = (over: Partial<PlanLimitPool> = {}): PlanLimitPool => ({
+        id: `plan:7d`,
+        group: `plan`,
+        depth: 0,
+        capped: false,
+        periodSeconds: WEEK,
+        label: `Weekly`,
+        percent: 0,
+        resetsAt: 5_000,
+        gates: `all`,
+        ...over,
+    });
     // A row as planLimitRows would build it, its verdict judged by the contract's rule from `facts` (now = 0).
     const at = (percent: number | undefined, over: Partial<PlanLimitRow> & { readonly marks?: Partial<ServiceFacts> } = {}): PlanLimitRow => {
         const { marks, ...rest } = over;
         const account = `${percent ?? `none`}`;
         const judged: ServiceFacts = {
             account,
-            usage: percent === undefined ? undefined : { measuredAt: 0, windows: [{ kind: `seven_day`, label: `Weekly`, utilization: percent, resetsAt: 5_000, gates: `all` }] },
+            usage: percent === undefined ? undefined : planUsage([window({ label: `Weekly`, utilization: percent, resetsAt: 5_000 })]),
             ...marks,
         };
         return {
@@ -862,8 +1019,8 @@ describe(`plan-limit aggregates`, () => {
             identity: undefined,
             unread: undefined,
             percent,
-            pools: percent === undefined ? [] : [{ kind: `seven_day`, label: `Weekly`, percent, resetsAt: 5_000, gates: `all` }],
-            binding: percent === undefined ? undefined : { kind: `seven_day`, label: `Weekly`, percent, resetsAt: 5_000, gates: `all` },
+            pools: percent === undefined ? [] : [poolOf({ percent })],
+            binding: percent === undefined ? undefined : poolOf({ percent }),
             measuredAt: percent === undefined ? undefined : 0,
             stale: false,
             readable: true,
@@ -898,8 +1055,8 @@ describe(`plan-limit aggregates`, () => {
     });
 
     it(`names the soonest pool still ahead of us, never one that has already reopened`, () => {
-        const past = at(30, { id: `past`, pools: [{ kind: `five_hour`, label: `5-hour`, percent: 30, resetsAt: 1_000, gates: `all` }] });
-        const future = at(40, { id: `future`, pools: [{ kind: `seven_day`, label: `Weekly`, percent: 40, resetsAt: 9_000, gates: `all` }] });
+        const past = at(30, { id: `past`, pools: [poolOf({ id: `plan:5h`, periodSeconds: 5 * HOUR, label: `5-hour`, percent: 30, resetsAt: 1_000 })] });
+        const future = at(40, { id: `future`, pools: [poolOf({ percent: 40, resetsAt: 9_000 })] });
         // now = 5s in epoch ms ⇒ the 1,000s reset is behind us and the 9,000s one is not.
         expect(planLimitSummary([past, future], 5_000_000).nextResetAt).toBe(9_000);
         expect(planLimitSummary([past], 5_000_000).nextResetAt).toBeUndefined();
@@ -1047,52 +1204,111 @@ describe(`plan-limit aggregates`, () => {
     });
 });
 
-describe(`nestPools`, () => {
-    // The label stands for the provider's own name too, the one the period is read from.
-    const pool = (kind: string, percent: number, gates: PlanLimitPool[`gates`] = `all`, label = kind): PlanLimitPool => ({
-        kind,
-        label,
-        name: label,
+describe(`walkPools`, () => {
+    const pool = (id: string, percent: number, over: Partial<PlanLimitPool> = {}): PlanLimitPool => ({
+        id,
+        group: `plan`,
+        depth: 0,
+        capped: false,
+        label: id,
         percent,
         resetsAt: undefined,
-        gates,
+        gates: `all`,
+        ...over,
     });
     const placements = (pools: readonly PlanLimitPool[]) =>
-        nestPools(pools, (entry) => entry).map(({ item, depth, parent, capped }) => [item.kind, depth, parent?.kind, capped]);
+        walkPools(pools, (entry) => entry).map(({ item, depth, parent, capped }) => [item.id, depth, parent?.id, capped]);
 
-    it(`hangs the 5-hour session under the week, whatever order they arrive in`, () => {
-        expect(placements([pool(`five_hour`, 50), pool(`seven_day`, 29)])).toEqual([
-            [`seven_day`, 0, undefined, false],
-            [`five_hour`, 1, `seven_day`, false],
+    it(`hangs the 5-hour session under the week via within, whatever order they arrive in`, () => {
+        expect(placements([pool(`plan:5h`, 50, { within: `plan:7d` }), pool(`plan:7d`, 29)])).toEqual([
+            [`plan:7d`, 0, undefined, false],
+            [`plan:5h`, 1, `plan:7d`, false],
         ]);
     });
 
-    it(`nests under the nearest holder, and holds a scoped weekly slice inside the all-models week`, () => {
-        const opus = pool(`seven_day_opus`, 10, { models: [`Opus`] }, `Weekly · Opus`);
-        expect(placements([pool(`monthly`, 5), pool(`seven_day`, 20), opus, pool(`five_hour`, 30)])).toEqual([
-            [`monthly`, 0, undefined, false],
-            [`seven_day`, 1, `monthly`, false],
-            [`seven_day_opus`, 2, `seven_day`, false],
-            [`five_hour`, 2, `seven_day`, false],
+    it(`nests multi-level windows by within`, () => {
+        expect(
+            placements([
+                pool(`plan:1mo`, 5),
+                pool(`plan:7d`, 20, { within: `plan:1mo` }),
+                pool(`plan:7d:opus`, 10, { within: `plan:7d`, gates: { models: [`Opus`] } }),
+                pool(`plan:5h`, 30, { within: `plan:7d` }),
+            ]),
+        ).toEqual([
+            [`plan:1mo`, 0, undefined, false],
+            [`plan:7d`, 1, `plan:1mo`, false],
+            [`plan:7d:opus`, 2, `plan:7d`, false],
+            [`plan:5h`, 2, `plan:7d`, false],
         ]);
     });
 
-    it(`caps everything under a spent holder, and nothing beside it`, () => {
-        const flash = pool(`model:Flash`, 100, { models: [`Flash`] }, `Flash · weekly`);
-        const flashDaily = pool(`model:Flash:day`, 10, { models: [`Flash`] }, `Flash · daily`);
-        expect(placements([pool(`seven_day`, 100), pool(`five_hour`, 0), flash, flashDaily])).toEqual([
-            [`seven_day`, 0, undefined, false],
-            [`five_hour`, 1, `seven_day`, true],
-            [`model:Flash`, 1, `seven_day`, true],
-            [`model:Flash:day`, 2, `model:Flash`, true],
+    it(`caps everything under a spent holder (ignoring rounded 100s), and nothing in another group`, () => {
+        expect(
+            placements([
+                pool(`plan:7d`, 100),
+                pool(`plan:5h`, 0, { within: `plan:7d` }),
+                pool(`plan:7d:flash`, 100, { within: `plan:7d`, gates: { models: [`Flash`] } }),
+                pool(`plan:24h:flash`, 10, { within: `plan:7d:flash`, gates: { models: [`Flash`] } }),
+                pool(`gemini:7d`, 20, { group: `gemini`, gates: { models: [`gemini`] } }),
+            ]),
+        ).toEqual([
+            [`plan:7d`, 0, undefined, false],
+            [`plan:5h`, 1, `plan:7d`, true],
+            [`plan:7d:flash`, 1, `plan:7d`, true],
+            [`plan:24h:flash`, 2, `plan:7d:flash`, true],
+            [`gemini:7d`, 0, undefined, false],
+        ]);
+        expect(placements([pool(`plan:7d`, 100, { rounded: true }), pool(`plan:5h`, 0, { within: `plan:7d` })])).toEqual([
+            [`plan:7d`, 0, undefined, false],
+            [`plan:5h`, 1, `plan:7d`, false],
         ]);
     });
 
-    it(`leaves pools it can't place, and pools no turn spends, at the top`, () => {
-        expect(placements([pool(`seven_day`, 100), pool(`credits`, 40), pool(`five_hour`, 0, `none`)])).toEqual([
-            [`seven_day`, 0, undefined, false],
+    it(`leaves unplaced and unknown-length windows at the top`, () => {
+        expect(
+            placements([
+                pool(`plan:7d`, 100),
+                pool(`credits`, 40, { group: `credits` }),
+                pool(`gemini`, 20, { group: `gemini`, gates: { models: [`gemini`] } }),
+            ]),
+        ).toEqual([
+            [`plan:7d`, 0, undefined, false],
             [`credits`, 0, undefined, false],
-            [`five_hour`, 0, undefined, false],
+            [`gemini`, 0, undefined, false],
+        ]);
+    });
+});
+
+describe(`poolGroups`, () => {
+    it(`adds group headings for multi-family/multi-window groups without duplicating lone unknown-length windows`, () => {
+        const projected = headroom({
+            groups: allowanceGroups([
+                { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 29 },
+                { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 36 },
+                { group: GEMINI_GROUP, utilization: 18 },
+            ]),
+        });
+        const sections = poolGroups(projected.pools);
+        expect(
+            sections.map((section) => ({
+                id: section.id,
+                heading: section.heading,
+                rows: section.entries.map((entry) => [entry.item.id, entry.label, entry.depth]),
+            })),
+        ).toEqual([
+            {
+                id: GOOGLE_THIRD_PARTY_GROUP,
+                heading: `Claude and GPT models`,
+                rows: [
+                    [`3p:7d`, `Weekly`, 0],
+                    [`3p:5h`, `5-hour session`, 1],
+                ],
+            },
+            {
+                id: GOOGLE_GEMINI_GROUP,
+                heading: undefined,
+                rows: [[`gemini`, `Gemini models`, 0]],
+            },
         ]);
     });
 });

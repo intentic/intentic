@@ -1,6 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
@@ -313,7 +314,10 @@ describe("tending a hold", () => {
     });
 
     test("ends without sending anything once the account is past its reserve", async () => {
-        const usage: AccountUsage = { measuredAt: T0, windows: [{ kind: "five_hour", utilization: 90, gates: "all" }] };
+        const usage: AccountUsage = {
+            measuredAt: T0,
+            groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 90 }]),
+        };
         const { deps, sent } = await armed(refreshed(T0 + 51 * MINUTE), { usage });
         await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
         expect(sent).toHaveLength(0);

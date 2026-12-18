@@ -3,7 +3,7 @@ import { Icon } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { formatReset, formatWait } from "../../../../models/providers/usageStatus";
+import { formatReset, formatWait } from "../../../../models/providers/usage/usageStatus";
 import type { HoldReason } from "./heldQueue";
 import type { QueuedTrialRetry } from "@intentic/sandbox-contract/schemas/queued-trial-retry";
 import { memoryTip } from "../../../../models/agent-status/memoryTip";

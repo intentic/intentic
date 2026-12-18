@@ -39,7 +39,13 @@ import { SETTLE_MAX_AGE_MS, type SettlementPlan, settleProvenTurn } from "./turn
 
 // The account a frame was stamped with, on the kinds the runner stamps (frame-decorators.ts ATTRIBUTED).
 const accountOf = (event: AgentEvent): string | undefined =>
-    event.kind === "session" || event.kind === "usage" || event.kind === "rate_limit_info" || event.kind === "account_usage" ? event.account : undefined;
+    event.kind === "session" ||
+    event.kind === "usage" ||
+    event.kind === "rate_limit_info" ||
+    event.kind === "allowance_usage" ||
+    event.kind === "account_usage"
+        ? event.account
+        : undefined;
 
 // Whether the runner ran a turn at all, told only by frames its runtime produces. The relay speaks too, in frames of its
 // own (runner-relay.ts: the link's `agent_status`, its `agent_notice`s, a failure and an end), and a turn the link lost
@@ -59,6 +65,7 @@ const RUNTIME_FRAMES: ReadonlySet<AgentEvent["kind"]> = new Set<AgentEvent["kind
     "context_usage",
     "compact",
     "rate_limit_info",
+    "allowance_usage",
     "account_usage",
     "provider_retry",
     "subagent",

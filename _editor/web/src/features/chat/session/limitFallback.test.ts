@@ -1,5 +1,6 @@
 // Pins which account fallbackAccount may offer a refused turn, and every case where it must offer none.
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { fallbackAccount, fallbackLabel } from "./limitFallback";
 import { providerRefusals, setAccountUsage, usageByAccount } from "../../../models/providers/providerAccounts";
@@ -15,7 +16,7 @@ const account = (id: string, extra: Partial<OauthAccount> = {}): OauthAccount =>
 
 // Five-hour pool at the given fill; `gates: "all"` makes it the pool usagePercent compares every model against.
 const reading = (percent: number): AccountUsage => ({
-    windows: [{ kind: `five_hour`, utilization: percent, gates: `all` }],
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: percent, gates: `all` }] }],
     measuredAt: Date.now(),
 });
 

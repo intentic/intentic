@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { accessKnown, hasSignIn, providerReady, trialBadge } from "../../../models/providers/access";
-import { formatReset } from "../../../models/providers/usageStatus";
+import { formatReset } from "../../../models/providers/usage/usageStatus";
 import { providerWithheld, spentModels } from "../../../models/providers/aiReach";
 import { badgeMeta } from "./catalog";
 import { shortModelLabel } from "../../../models/providers/shortModelLabel";

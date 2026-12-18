@@ -3,6 +3,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { fileBoundQueryKeys, isUnversionedStatePath, staleQueryKeys } from "@intentic/sandbox-contract/state/workspace-state";
 import { staleRuntimeQueryKeys } from "@intentic/sandbox-contract/state/runtime-state";
 import { type RefsChanged, refusalsOf, type SystemEvent } from "@intentic/sandbox-contract/events/system-events";
+import { type AccountUsage, AccountUsageWireSchema, type LegacyAccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { adoptProjectScope } from "../../../app/projectScope";
 import { contributedFileBindings } from "../../../workbench/workspace-events/fileBindings";
 import { emitFilesChanged } from "../../../workbench/workspace-events/fileEvents";
@@ -217,11 +218,15 @@ type ProviderFrame = Extract<SystemEvent, { kind: `accountUsage` | `providerRefu
 const PROVIDER_FRAMES: ReadonlySet<SystemEvent["kind"]> = new Set([`accountUsage`, `providerRefusal`, `capacity`]);
 const isProviderFrame = (event: SystemEvent): event is ProviderFrame => PROVIDER_FRAMES.has(event.kind);
 
+// Older daemons still emit flat `{ windows }` readings on `/events`, which `sandboxAnswerSchema` skips for streams.
+const wireUsage = (usage: AccountUsage | LegacyAccountUsage | undefined): AccountUsage | undefined =>
+    usage === undefined ? undefined : `groups` in usage ? usage : AccountUsageWireSchema.parse(usage);
+
 const applyProviderFrame = (event: ProviderFrame): void => {
     switch (event.kind) {
         case `accountUsage`:
             // Newest reading wins into the shared usage map every account UI reads (providerAccounts.usageByAccount).
-            setAccountUsage(event.provider, event.account, event.usage);
+            setAccountUsage(event.provider, event.account, wireUsage(event.usage));
             return;
         case `providerRefusal`:
             // Every refusal the provider still has on file, replacing what this window held for it.
@@ -230,7 +235,12 @@ const applyProviderFrame = (event: ProviderFrame): void => {
         case `capacity`:
             // The provider's capacity as the daemon just judged it, the verdict door's source while held; where the daemon
             // would place an unnamed turn may have moved with it, so every placement asked of the provider is read again.
-            setProviderCapacity(event.capacity);
+            setProviderCapacity({
+                ...event.capacity,
+                accounts: event.capacity.accounts.map((entry) =>
+                    entry.usage === undefined ? entry : { ...entry, usage: wireUsage(entry.usage) },
+                ),
+            });
             placementsStale(event.capacity.provider);
             return;
     }

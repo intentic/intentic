@@ -148,7 +148,7 @@ test(`a run button on a model with no allowance left books its press for the reo
     const reopens = Math.round(Date.now() / 1_000) + 7_200;
     const usage = (utilization: number) => ({
         measuredAt: Date.now(),
-        windows: [{ kind: `five_hour` as const, gates: `all` as const, utilization, resetsAt: reopens }],
+        groups: [{ id: `plan`, gates: `all` as const, windows: [{ id: `plan:5h`, periodSeconds: 5 * 3_600, gates: `all` as const, utilization, resetsAt: reopens }] }],
     });
     pinned({ provider: `claude`, model: `claude-sonnet-4-6` });
     providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `acc`, label: `Claude`, connectedAt: 1, usage: usage(100) }] };

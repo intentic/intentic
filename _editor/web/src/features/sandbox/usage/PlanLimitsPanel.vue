@@ -16,7 +16,6 @@ import {
     meterFill,
     meterTint,
     meterTrack,
-    nestPools,
     type PlanLimitBand,
     PLAN_LIMIT_BANDS,
     type PlanLimitAttention,
@@ -29,10 +28,11 @@ import {
     type PlanLimitRow,
     planLimitRows,
     planLimitSummary,
+    poolGroups,
     remainingFigure,
     usageTone,
-} from "../../../models/providers/usageStatus";
-import { poolResetNote } from "../../../models/providers/usageNotes";
+} from "../../../models/providers/usage/usageStatus";
+import { poolResetNote } from "../../../models/providers/usage/usageNotes";
 import { poolPace } from "../../../models/providers/capacity/usagePace";
 import PaceMark from "../../../parts/providers/PaceMark.vue";
 import PlanLimitsSkeleton, { SPLIT } from "./PlanLimitsSkeleton.vue";
@@ -124,8 +124,8 @@ const groupState = (group: PlanLimitGroup): string => {
     return ``;
 };
 
-// An account's pools as a tree: the 5-hour session drawn under the week it spends into, not beside it as a peer.
-const nestedPools = (row: PlanLimitRow) => nestPools(row.pools, (pool) => pool);
+// An account's pools grouped by allowance family and placed under `within`, so the 5-hour session draws inside its week.
+const groupedPools = (row: PlanLimitRow) => poolGroups(row.pools);
 
 // A pool's bar says, on hover, what its look alone can't: that its room waits on a spent holder, or that the rate so far
 // empties it before it resets (the pace tick shows it is ahead; this says by when).
@@ -406,57 +406,60 @@ const roster = computed(() => {
                                             </p>
 
                                             <!-- Narrow layouts wrap meters without hiding reset dates. -->
-                                            <!-- A pool inside another (the session inside the week) hangs off it on an elbow, one step in per
-                                                 level; the elbow sits inside the label's fixed width, so every bar still starts on one line. -->
-                                            <div
-                                                v-for="({ item: pool, depth, parent, capped }, poolIndex) in nestedPools(row)"
-                                                :key="pool.kind"
-                                                class="flex flex-wrap items-center gap-x-3 gap-y-1 @xl:flex-nowrap"
-                                            >
-                                                <span class="flex min-w-0 flex-1 items-center text-2xs text-muted @xl:w-40 @xl:flex-none">
-                                                    <span
-                                                        v-if="depth > 0"
-                                                        class="mr-1.5 size-2 shrink-0 -translate-y-0.5 rounded-bl-2xs border-b border-l border-line-strong"
-                                                        :style="{ marginLeft: `${0.25 + (depth - 1) * 0.75}rem` }"
-                                                        aria-hidden="true"
-                                                    />
-                                                    <span class="min-w-0 truncate">{{ pool.label }}</span>
-                                                    <span v-if="parent !== undefined" class="sr-only">
-                                                        {{
-                                                            capped
-                                                                ? t(`sandbox.planLimitsPanel.cappedBy`, { pool: parent.label })
-                                                                : t(`sandbox.planLimitsPanel.insidePool`, { pool: parent.label })
-                                                        }}
-                                                    </span>
-                                                </span>
-                                                <!-- Drains as turns spend it: the fill is what is left. A spent pool tints its empty track, so
-                                                     it can't be mistaken for one with no reading. A nested pool draws thinner, the one holding
-                                                     it being the headline, and fades while that one is spent: its room waits on the holder. -->
+                                            <!-- Grouped by allowance family where named (e.g. Google's families); a pool inside another hangs off it on
+                                                 an elbow, one step in per level, with the elbow inside the label's fixed width so every bar aligns. -->
+                                            <div v-for="section in groupedPools(row)" :key="section.id" class="flex flex-col gap-1.5">
+                                                <span v-if="section.heading !== undefined" class="text-2xs font-medium text-subtle">{{ section.heading }}</span>
                                                 <div
-                                                    v-tooltip.top="poolTip(pool, capped ? parent : undefined)"
-                                                    class="relative order-last min-w-0 flex-1 basis-full @xl:order-none @xl:basis-0"
-                                                    :class="capped ? `opacity-40` : ``"
+                                                    v-for="({ item: pool, depth, parent, capped, heldBy, label }, poolIndex) in section.entries"
+                                                    :key="pool.id"
+                                                    class="flex flex-wrap items-center gap-x-3 gap-y-1 @xl:flex-nowrap"
                                                 >
-                                                    <div class="overflow-hidden rounded-full" :class="[meterTrack(pool.percent), depth > 0 ? `h-1` : `h-1.5`]">
-                                                        <div
-                                                            class="ui-meter-fill ui-grow-x h-full rounded-full"
-                                                            :class="usageTone(pool.percent)"
-                                                            :style="{ width: `${meterFill(pool.percent)}%`, ...meterTint(pool.percent), '--ui-grow-i': poolIndex }"
+                                                    <span class="flex min-w-0 flex-1 items-center text-2xs text-muted @xl:w-40 @xl:flex-none">
+                                                        <span
+                                                            v-if="depth > 0"
+                                                            class="mr-1.5 size-2 shrink-0 -translate-y-0.5 rounded-bl-2xs border-b border-l border-line-strong"
+                                                            :style="{ marginLeft: `${0.25 + (depth - 1) * 0.75}rem` }"
+                                                            aria-hidden="true"
                                                         />
+                                                        <span class="min-w-0 truncate">{{ label }}</span>
+                                                        <span v-if="parent !== undefined" class="sr-only">
+                                                            {{
+                                                                capped
+                                                                    ? t(`sandbox.planLimitsPanel.cappedBy`, { pool: (heldBy ?? parent).label })
+                                                                    : t(`sandbox.planLimitsPanel.insidePool`, { pool: parent.label })
+                                                            }}
+                                                        </span>
+                                                    </span>
+                                                    <!-- Drains as turns spend it: the fill is what is left. A spent pool tints its empty track, so
+                                                         it can't be mistaken for one with no reading. A nested pool draws thinner, the one holding
+                                                         it being the headline, and fades while that one is spent: its room waits on the holder. -->
+                                                    <div
+                                                        v-tooltip.top="poolTip(pool, capped ? (heldBy ?? parent) : undefined)"
+                                                        class="relative order-last min-w-0 flex-1 basis-full @xl:order-none @xl:basis-0"
+                                                        :class="capped ? `opacity-40` : ``"
+                                                    >
+                                                        <div class="overflow-hidden rounded-full" :class="[meterTrack(pool.percent), depth > 0 ? `h-1` : `h-1.5`]">
+                                                            <div
+                                                                class="ui-meter-fill ui-grow-x h-full rounded-full"
+                                                                :class="usageTone(pool.percent)"
+                                                                :style="{ width: `${meterFill(pool.percent)}%`, ...meterTint(pool.percent), '--ui-grow-i': poolIndex }"
+                                                            />
+                                                        </div>
+                                                        <!-- Where an even spend would have the fill by now: past it is room to spare, short of it is spending ahead. -->
+                                                        <PaceMark :pace="capped ? undefined : poolPace(pool)" />
                                                     </div>
-                                                    <!-- Where an even spend would have the fill by now: past it is room to spare, short of it is spending ahead. -->
-                                                    <PaceMark :pace="capped ? undefined : poolPace(pool)" />
+                                                    <span
+                                                        class="w-16 shrink-0 text-right text-2xs tabular-nums"
+                                                        :class="[usageTone(pool.percent), capped ? `opacity-40` : ``]"
+                                                        :style="meterTint(pool.percent)"
+                                                    >
+                                                        {{ formatRemaining(pool.percent, row.stale) }}
+                                                    </span>
+                                                    <span class="shrink-0 truncate text-right text-2xs text-subtle @xl:w-32">
+                                                        {{ poolResetNote(pool) ?? `` }}
+                                                    </span>
                                                 </div>
-                                                <span
-                                                    class="w-16 shrink-0 text-right text-2xs tabular-nums"
-                                                    :class="[usageTone(pool.percent), capped ? `opacity-40` : ``]"
-                                                    :style="meterTint(pool.percent)"
-                                                >
-                                                    {{ formatRemaining(pool.percent, row.stale) }}
-                                                </span>
-                                                <span class="shrink-0 truncate text-right text-2xs text-subtle @xl:w-32">
-                                                    {{ poolResetNote(pool) ?? `` }}
-                                                </span>
                                             </div>
                                         </div>
                                     </template>

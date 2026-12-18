@@ -1,14 +1,24 @@
 import { z } from "zod";
-import type { AccountUsage, ModelCooldown, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, AllowanceGroup, ModelCooldown, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
-    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleBucketPeriod, googleGates, googleModelsUsage,
-    isThirdPartyGooglePool, sameGooglePool, thirdPartyGoogleAccess,
+    allowanceGroups,
+    type GroupSpec,
+    idWords,
+    type MeterSpec,
+    PLAN_GROUP,
+    placedWindows,
+    windowPeriod,
+    windowsOf,
+} from "@intentic/sandbox-contract/models/plan-pools";
+import {
+    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleModelsUsage, isThirdPartyGooglePool, thirdPartyGoogleAccess,
 } from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
 import { type ApiAnswer, apiCall } from "./translator-api-call.js";
+import { geminiUsageFromPayload } from "./google/quota-summary.js";
 import type { AnswerWatch } from "./drift/answer-vocabulary.js";
 import { RETRY_HORIZON_S } from "./reset-sentences.js";
 
@@ -131,39 +141,35 @@ const resetSeconds = (absolute: unknown, relative: unknown, measuredAt: number):
     return after === undefined ? undefined : Math.floor(measuredAt / 1000 + after);
 };
 
-const codexWindowKind = (seconds: number | undefined, fallback: "primary" | "secondary"): "five_hour" | "seven_day" | "monthly" => {
+const PLAN: GroupSpec = { id: PLAN_GROUP, gates: "all" };
+const CODE_REVIEW_GROUP: GroupSpec = { id: "code-review", label: "Code review", gates: "none" };
+
+const codexPeriodKind = (seconds: number | undefined): "5-hour" | "Weekly" | "Monthly" | undefined => {
     if (seconds === 18_000) {
-        return "five_hour";
+        return "5-hour";
     }
     if (seconds !== undefined && seconds >= 28 * 24 * 60 * 60) {
-        return "monthly";
+        return "Monthly";
     }
     if (seconds === 604_800) {
-        return "seven_day";
+        return "Weekly";
     }
-    // Missing duration falls back to the window's position, primary or secondary.
-    return fallback === "primary" ? "five_hour" : "seven_day";
+    return undefined;
 };
 
-const codexWindowLabel = (group: string | undefined, kind: "five_hour" | "seven_day" | "monthly"): string | undefined => {
-    if (group === undefined && kind !== "monthly") {
-        // No label for the two ordinary pools; the UI already names them.
-        return undefined;
+const codexWindowLabel = (group: GroupSpec, seconds: number | undefined): string | undefined => {
+    const period = codexPeriodKind(seconds);
+    if (group.id === PLAN_GROUP) {
+        // No label for the two ordinary plan pools; the UI already names them.
+        return period === "Monthly" ? "Monthly · all models" : undefined;
     }
-    const period = kind === "five_hour" ? "5-hour" : kind === "seven_day" ? "Weekly" : "Monthly";
-    return group === undefined ? `${period} · all models` : `${group} · ${period}`;
+    const name = group.label ?? group.id;
+    return period === undefined ? name : `${name} · ${period}`;
 };
 
-// `rate_limit` is one undivided allowance every model spends. `code_review_rate_limit` and `additional_rate_limits` are
-// named features shown but never binding.
-const appendCodexLimit = (
-    windows: UsageWindow[],
-    value: unknown,
-    measuredAt: number,
-    group: string | undefined,
-    keyPrefix: string,
-    gates: WindowGates,
-): void => {
+// `rate_limit` is one undivided allowance every model spends (`plan`). `code_review_rate_limit` and
+// `additional_rate_limits` are named features shown in their own non-binding groups.
+const appendCodexLimit = (meters: MeterSpec[], value: unknown, measuredAt: number, group: GroupSpec): void => {
     const limit = asRecord(value);
     if (limit === undefined) {
         return;
@@ -179,29 +185,30 @@ const appendCodexLimit = (
             continue;
         }
         const duration = asNumber(reading[`limit_window_seconds`] ?? reading[`limitWindowSeconds`]);
-        const kind = codexWindowKind(duration, position);
-        const label = codexWindowLabel(group, kind);
+        const period = statedPeriod(duration);
+        const label = codexWindowLabel(group, period.periodSeconds);
         const resetsAt = resetSeconds(
             reading[`reset_at`] ?? reading[`resetAt`],
             reading[`reset_after_seconds`] ?? reading[`resetAfterSeconds`],
             measuredAt,
         );
-        windows.push({
-            kind: group === undefined ? kind : `${keyPrefix}:${kind}`,
-            ...(label === undefined ? {} : { label }),
+        meters.push({
+            group,
+            // A window with no stated duration gets no periodSeconds and keeps its position in its id rather than guessing.
+            id: period.periodSeconds === undefined ? `${group.id}:${position}` : undefined,
+            label,
             utilization: clampPercent(used),
-            ...(resetsAt === undefined ? {} : { resetsAt }),
-            ...statedPeriod(duration),
-            gates,
+            resetsAt,
+            ...period,
         });
     }
 };
 
-// Models the plan will not serve right now, each as its own pool. Without these an account reads only its plan pool,
-// which is gated `all` and says nothing about entitlement: a ChatGPT plan sitting at 2% of a monthly allowance still
-// refuses a model its seat has no credits for, and a ring drawn off that 2% offers headroom the turn cannot spend.
-// `entitlement:` rather than `model:`, since this is not a metered slice of the plan and must not be labelled as one.
-const appendCodexModelUsage = (windows: UsageWindow[], value: unknown): void => {
+// Models the plan will not serve right now, each as its own group (`entitlement:<model>`). Without these an account reads
+// only its plan group, which is gated `all` and says nothing about entitlement: a ChatGPT plan sitting at 2% of a monthly
+// allowance still refuses a model its seat has no credits for, and a ring drawn off that 2% offers headroom the turn
+// cannot spend.
+const appendCodexModelUsage = (meters: MeterSpec[], value: unknown): void => {
     const models = asRecord(value);
     if (models === undefined) {
         return;
@@ -213,20 +220,21 @@ const appendCodexModelUsage = (windows: UsageWindow[], value: unknown): void => 
             continue;
         }
         const resetsAt = resetFromIso(reading[`available_at`] ?? reading[`availableAt`]);
-        windows.push({
-            kind: `entitlement:${model}`,
+        const id = `entitlement:${model}`;
+        meters.push({
+            group: { id, label: model, gates: { models: [model] } },
+            id,
             label: model,
             // The vocabulary every surface already reads as "this cannot run"; the plan publishes no figure of its own.
             utilization: 100,
             ...(resetsAt === undefined ? {} : { resetsAt }),
-            gates: { models: [model] },
         });
     }
 };
 
-// The plan's named extra allowances (a metered feature, a pilot). Shown under the plan's own name for each, gated
-// `none`: they are visible to the account and never bind a turn.
-const appendCodexAdditional = (windows: UsageWindow[], value: unknown, measuredAt: number): void => {
+// The plan's named extra allowances (a metered feature, a pilot). Shown in a group under the plan's own name for each,
+// gated `none`: they are visible to the account and never bind a turn.
+const appendCodexAdditional = (meters: MeterSpec[], value: unknown, measuredAt: number): void => {
     if (!Array.isArray(value)) {
         return;
     }
@@ -236,7 +244,8 @@ const appendCodexAdditional = (windows: UsageWindow[], value: unknown, measuredA
             continue;
         }
         const name = asString(entry[`limit_name`] ?? entry[`limitName`] ?? entry[`metered_feature`] ?? entry[`meteredFeature`]) ?? `Additional limit`;
-        appendCodexLimit(windows, entry[`rate_limit`] ?? entry[`rateLimit`], measuredAt, name, `additional-${index + 1}`, "none");
+        const slug = idWords(name) || `limit-${index + 1}`;
+        appendCodexLimit(meters, entry[`rate_limit`] ?? entry[`rateLimit`], measuredAt, { id: `additional:${slug}`, label: name, gates: "none" });
     }
 };
 
@@ -268,30 +277,31 @@ const holdsPaidCredits = (payload: unknown): boolean => {
     return funded && !capped;
 };
 
-const withCredits = (windows: UsageWindow[], measuredAt: number, payload: unknown): AccountUsage =>
-    holdsPaidCredits(payload) ? { windows, measuredAt, paidCredits: true } : { windows, measuredAt };
+const withCredits = (groups: AllowanceGroup[], measuredAt: number, payload: unknown): AccountUsage =>
+    holdsPaidCredits(payload) ? { groups, measuredAt, paidCredits: true } : { groups, measuredAt };
 
 export const codexUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const body = asRecord(payload);
     if (body === undefined) {
         return undefined;
     }
-    const windows: UsageWindow[] = [];
-    appendCodexLimit(windows, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, undefined, "codex", "all");
-    appendCodexModelUsage(windows, body[`model_usage`] ?? body[`modelUsage`]);
-    appendCodexLimit(windows, body[`code_review_rate_limit`] ?? body[`codeReviewRateLimit`], measuredAt, "Code review", "code-review", "none");
-    appendCodexAdditional(windows, body[`additional_rate_limits`] ?? body[`additionalRateLimits`], measuredAt);
-    return windows.length === 0 ? undefined : withCredits(windows, measuredAt, body);
+    const meters: MeterSpec[] = [];
+    appendCodexLimit(meters, body[`rate_limit`] ?? body[`rateLimit`], measuredAt, PLAN);
+    appendCodexModelUsage(meters, body[`model_usage`] ?? body[`modelUsage`]);
+    appendCodexLimit(meters, body[`code_review_rate_limit`] ?? body[`codeReviewRateLimit`], measuredAt, CODE_REVIEW_GROUP);
+    appendCodexAdditional(meters, body[`additional_rate_limits`] ?? body[`additionalRateLimits`], measuredAt);
+    const groups = allowanceGroups(meters);
+    return groups.length === 0 ? undefined : withCredits(groups, measuredAt, body);
 };
 
-// Maps the app-server's `account/rateLimits/updated` snapshot (camelCase, minutes) onto the same windows a pulled
+// Maps the app-server's `account/rateLimits/updated` snapshot (camelCase, minutes) onto the same plan windows a pulled
 // reading uses.
 export const codexUsageFromRateLimits = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
     const snapshot = asRecord(payload);
     if (snapshot === undefined) {
         return undefined;
     }
-    const windows: UsageWindow[] = [];
+    const meters: MeterSpec[] = [];
     for (const position of ["primary", "secondary"] as const) {
         const reading = asRecord(snapshot[position]);
         const used = asNumber(reading?.[`usedPercent`] ?? reading?.[`used_percent`]);
@@ -299,53 +309,20 @@ export const codexUsageFromRateLimits = (payload: unknown, measuredAt: number = 
             continue;
         }
         const minutes = asNumber(reading[`windowDurationMins`] ?? reading[`window_duration_mins`] ?? reading[`windowMinutes`]);
-        const kind = codexWindowKind(minutes === undefined ? undefined : minutes * 60, position);
+        const period = statedPeriod(minutes, 60);
+        const label = codexWindowLabel(PLAN, period.periodSeconds);
         const resetsAt = resetSeconds(reading[`resetsAt`] ?? reading[`resets_at`], undefined, measuredAt);
-        windows.push({ kind, utilization: clampPercent(used), ...(resetsAt === undefined ? {} : { resetsAt }), ...statedPeriod(minutes, 60), gates: "all" });
+        meters.push({
+            group: PLAN,
+            id: period.periodSeconds === undefined ? `${PLAN.id}:${position}` : undefined,
+            label,
+            utilization: clampPercent(used),
+            resetsAt,
+            ...period,
+        });
     }
-    return windows.length === 0 ? undefined : withCredits(windows, measuredAt, snapshot);
-};
-
-export const geminiUsageFromPayload = (payload: unknown, measuredAt: number = Date.now()): AccountUsage | undefined => {
-    const body = asRecord(payload);
-    const groups = body?.[`groups`];
-    if (!Array.isArray(groups)) {
-        return undefined;
-    }
-    const windows: UsageWindow[] = [];
-    for (const [groupIndex, item] of groups.entries()) {
-        const group = asRecord(item);
-        if (group === undefined || !Array.isArray(group[`buckets`])) {
-            continue;
-        }
-        const groupName = asString(group[`displayName`] ?? group[`display_name`]) ?? `Google quota ${groupIndex + 1}`;
-        for (const [bucketIndex, bucketItem] of group[`buckets`].entries()) {
-            const bucket = asRecord(bucketItem);
-            if (bucket === undefined) {
-                continue;
-            }
-            const remainingRaw = bucket[`remainingFraction`] ?? bucket[`remaining_fraction`];
-            const remainingNumber = asNumber(remainingRaw);
-            if (remainingNumber === undefined) {
-                continue;
-            }
-            // A trailing `%` string is on a 0..100 scale; every other reading is a 0..1 fraction, normalized before the
-            // utilization inversion.
-            const remaining = typeof remainingRaw === "string" && remainingRaw.trim().endsWith("%") ? remainingNumber / 100 : remainingNumber;
-            const bucketName = asString(bucket[`displayName`] ?? bucket[`display_name`]);
-            const bucketId = asString(bucket[`bucketId`] ?? bucket[`bucket_id`]) ?? `${groupIndex + 1}-${bucketIndex + 1}`;
-            const resetsAt = resetFromIso(bucket[`resetTime`] ?? bucket[`reset_time`]);
-            windows.push({
-                kind: `google:${bucketId}`,
-                label: bucketName === undefined || bucketName === groupName ? groupName : `${groupName} · ${bucketName}`,
-                utilization: clampPercent((1 - remaining) * 100),
-                ...(resetsAt === undefined ? {} : { resetsAt }),
-                ...googleBucketPeriod(asString(bucket[`window`]), bucketId, bucketName),
-                gates: googleGates(groupName, bucketName, bucketId),
-            });
-        }
-    }
-    return windows.length === 0 ? undefined : { windows, measuredAt };
+    const groups = allowanceGroups(meters);
+    return groups.length === 0 ? undefined : withCredits(groups, measuredAt, snapshot);
 };
 
 // Kimi Code's own OAuth token reads `/coding/v1/usages` directly, the same door the vendor's CLI uses. `usage` is the
@@ -365,24 +342,19 @@ const kimiWindowSeconds = (value: unknown): number | undefined => {
     return unit === undefined || duration === undefined ? undefined : unit * duration;
 };
 
-// 5-hour and 7-day map to the shared kinds (WINDOW_NAMES, usageStatus.ts) so a Kimi meter reads beside a Claude one.
-// Anything else keeps a namespaced kind and states its length.
-const kimiWindowKind = (seconds: number | undefined): { kind: string; label?: string } => {
-    if (seconds === 18_000) {
-        return { kind: "five_hour" };
-    }
-    if (seconds === 604_800) {
-        return { kind: "seven_day" };
-    }
+const kimiWindowMeta = (seconds: number | undefined): { readonly id?: string; readonly label?: string } => {
     if (seconds === undefined) {
-        return { kind: "kimi:window", label: "Throttle" };
+        return { id: `${PLAN_GROUP}:throttle`, label: "Throttle" };
+    }
+    if (seconds === 18_000 || seconds === 604_800) {
+        return {};
     }
     const [size, unit] =
         seconds % 86_400 === 0 ? [seconds / 86_400, "day"] : seconds % 3_600 === 0 ? [seconds / 3_600, "hour"] : [Math.round(seconds / 60), "minute"];
-    return { kind: `kimi:${String(seconds)}s`, label: `${String(size)}-${unit} window` };
+    return { label: `${String(size)}-${unit} window` };
 };
 
-const appendKimiPool = (windows: UsageWindow[], value: unknown, seconds: number | undefined): void => {
+const appendKimiPool = (meters: MeterSpec[], value: unknown, seconds: number | undefined): void => {
     const pool = asRecord(value);
     const used = asNumber(pool?.[`used`]);
     const limit = asNumber(pool?.[`limit`]);
@@ -390,20 +362,17 @@ const appendKimiPool = (windows: UsageWindow[], value: unknown, seconds: number 
     if (used === undefined || limit === undefined || limit <= 0) {
         return;
     }
-    const { kind, label } = kimiWindowKind(seconds);
-    // Preserve the first limits entry for each window length.
-    if (windows.some((window) => window.kind === kind)) {
-        return;
-    }
+    const period = statedPeriod(seconds);
+    const { id, label } = kimiWindowMeta(period.periodSeconds);
     const resetsAt = resetFromIso(pool?.[`resetTime`]);
     // One undivided plan: the pool and every throttle inside it gate every model.
-    windows.push({
-        kind,
-        ...(label === undefined ? {} : { label }),
+    meters.push({
+        group: PLAN,
+        id,
+        label,
         utilization: clampPercent((used / limit) * 100),
-        ...(resetsAt === undefined ? {} : { resetsAt }),
-        ...statedPeriod(seconds),
-        gates: "all",
+        resetsAt,
+        ...period,
     });
 };
 
@@ -412,14 +381,15 @@ export const kimiUsageFromPayload = (payload: unknown, measuredAt: number = Date
     if (body === undefined) {
         return undefined;
     }
-    const windows: UsageWindow[] = [];
+    const meters: MeterSpec[] = [];
     // The plan pool has no window in the payload; it is the weekly one the subscription is sold by.
-    appendKimiPool(windows, body[`usage`], 604_800);
+    appendKimiPool(meters, body[`usage`], 604_800);
     for (const entry of Array.isArray(body[`limits`]) ? body[`limits`] : []) {
         const limit = asRecord(entry);
-        appendKimiPool(windows, limit?.[`detail`], kimiWindowSeconds(limit?.[`window`]));
+        appendKimiPool(meters, limit?.[`detail`], kimiWindowSeconds(limit?.[`window`]));
     }
-    return windows.length === 0 ? undefined : { windows, measuredAt };
+    const groups = allowanceGroups(meters);
+    return groups.length === 0 ? undefined : { groups, measuredAt };
 };
 
 const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -495,19 +465,26 @@ const googleRead = async <T>(
 // Points apart two of Google's own figures for one pool may be and still be the same reading taken moments apart.
 const SOURCES_AGREE_WITHIN = 10;
 
-// Where the summary and the per-model view both name the same pool, they are two readings of one allowance: a gap
-// between them means one is being read wrong, or one of them changed what it reports.
+// Where the summary and the per-model view both name the same window by id, they are two readings of one allowance: a
+// gap between them means one is being read wrong, or one of them changed what it reports.
 const compareSources = (summary: readonly UsageWindow[], perModel: readonly UsageWindow[], watch: AnswerWatch | undefined): void => {
     for (const pool of perModel) {
-        const named = summary.find((window) => window.gates !== "all" && window.gates !== "none" && sameGooglePool(window, pool));
+        const named = summary.find((window) => window.id === pool.id);
         if (named !== undefined && Math.abs(named.utilization - pool.utilization) > SOURCES_AGREE_WITHIN) {
-            watch?.disagree("gemini:quota-sources", pool.label ?? pool.kind, [named.utilization, pool.utilization]);
+            watch?.disagree("gemini:quota-sources", pool.label ?? pool.id, [named.utilization, pool.utilization]);
         }
     }
 };
 
+// Whether the summary already covers the window a per-model reading produced: same id, any summary window gated `all`,
+// or an unresolved per-model window whose group already has a named window in the summary (so a touched 59-minute Gemini
+// pool doesn't duplicate `gemini:7d`).
+const coveredBySummary = (pool: UsageWindow, group: AllowanceGroup, namedGroups: readonly AllowanceGroup[], namedWindows: readonly UsageWindow[]): boolean =>
+    namedWindows.some((window) => window.id === pool.id || window.gates === "all") ||
+    (windowPeriod(pool) === undefined && namedGroups.some((existing) => existing.id === group.id));
+
 // The summary can report full third-party buckets while the same account's model list marks Claude disabled (Paid Pro).
-// Ask both endpoints on every read. The model list confirms access and fills in quota for families missing from the summary.
+// Ask both endpoints on every read. The model list confirms access and fills in quota for windows missing from the summary.
 const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> => {
     const [summary, modelList] = await Promise.all([
         googleRead(read, "retrieveUserQuotaSummary", (payload) => geminiUsageFromPayload(payload, read.measuredAt)),
@@ -515,15 +492,27 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
     ]);
     const models = "value" in modelList ? modelList.value : undefined;
     const access = models === undefined ? undefined : thirdPartyGoogleAccess(models);
-    const named = ("value" in summary ? summary.value.windows : []).filter((window) => access === true || !isThirdPartyGooglePool(window));
-    const perModel = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt)?.windows ?? []);
-    compareSources(named, perModel, read.watch);
-    const filled = perModel.filter((pool) => !named.some((window) => window.gates === "all" || sameGooglePool(window, pool)));
-    const usage: AccountUsage = { windows: [...named, ...filled], measuredAt: read.measuredAt };
+    const namedGroups: AllowanceGroup[] = ("value" in summary ? summary.value.groups : []).filter(
+        (group) => access === true || !isThirdPartyGooglePool(group.gates),
+    );
+    const namedWindows = windowsOf({ groups: namedGroups });
+    const perModelGroups = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt)?.groups ?? []);
+    compareSources(namedWindows, windowsOf({ groups: perModelGroups }), read.watch);
+
+    // One reading of both: the summary's windows first, so where both name a window the summary's figure is the one kept
+    // (allowanceGroups keeps the first reading of an id), then each per-model window the summary does not cover.
+    const meters: MeterSpec[] = [
+        ...placedWindows({ groups: namedGroups }).map(({ group, window }) => ({ ...window, group })),
+        ...placedWindows({ groups: perModelGroups })
+            .filter(({ group, window }) => !coveredBySummary(window, group, namedGroups, namedWindows))
+            .map(({ group, window }) => ({ ...window, group })),
+    ];
+    const groups = allowanceGroups(meters);
+    const usage: AccountUsage = { groups, measuredAt: read.measuredAt };
     if (access !== undefined) {
         usage.unavailableModels = access ? "none" : GOOGLE_THIRD_PARTY_GATES;
     }
-    if (usage.windows.length > 0 || usage.unavailableModels !== undefined) {
+    if (windowsOf(usage).length > 0 || usage.unavailableModels !== undefined) {
         return { usage };
     }
     return "failure" in summary ? summary : "failure" in modelList ? modelList : { failure: NO_POOLS };

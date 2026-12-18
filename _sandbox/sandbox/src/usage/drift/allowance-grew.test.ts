@@ -1,4 +1,5 @@
-import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, type MeterSpec } from "@intentic/sandbox-contract/models/plan-pools";
 import { pino } from "pino";
 import type { ChangeListener } from "../headroom.js";
 import { answerGrownAllowances, grewPast, grownPools } from "./allowance-grew.js";
@@ -8,23 +9,24 @@ import { answerGrownAllowances, grewPast, grownPools } from "./allowance-grew.js
 
 const NOW = 1_800_000_000_000;
 const RESET = NOW / 1000 + 3 * 86_400;
-const pool = (over: Partial<UsageWindow> = {}): UsageWindow => ({ kind: "seven_day", utilization: 100, resetsAt: RESET, gates: "all", ...over });
-const reading = (windows: UsageWindow[], measuredAt = NOW): AccountUsage => ({ windows, measuredAt });
+const WEEK = 7 * 86_400;
+const FIVE_HOURS = 5 * 3_600;
+// The plan's week, unless a test says otherwise.
+const pool = (over: Partial<MeterSpec> = {}): MeterSpec => ({ group: { id: "plan", gates: "all" }, utilization: 100, resetsAt: RESET, periodSeconds: WEEK, ...over });
+const reading = (meters: MeterSpec[], measuredAt = NOW): AccountUsage => ({ groups: allowanceGroups(meters), measuredAt });
 const limit = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({
     at: NOW - 60_000,
     kind: "limit",
     message: "You've hit your limit",
     account: "acct",
     resetsAt: RESET,
-    pool: "seven_day",
+    pool: "plan:7d",
     ...over,
 });
 
 test("a pool read less used than before, in the same window, grew; a new window, jitter or a carried pool did not", () => {
-    const before = reading([pool(), pool({ kind: "five_hour", utilization: 40, resetsAt: NOW / 1000 + 3_600 })], NOW - 600_000);
-    expect(grownPools(before, reading([pool({ utilization: 25 }), pool({ kind: "five_hour", utilization: 40, resetsAt: NOW / 1000 + 3_600 })])).map((w) => w.kind)).toEqual([
-        "seven_day",
-    ]);
+    const before = reading([pool(), pool({ periodSeconds: FIVE_HOURS, utilization: 40, resetsAt: NOW / 1000 + 3_600 })], NOW - 600_000);
+    expect(grownPools(before, reading([pool({ utilization: 25 }), pool({ periodSeconds: FIVE_HOURS, utilization: 40, resetsAt: NOW / 1000 + 3_600 })])).map((w) => w.id)).toEqual(["plan:7d"]);
     // A reset worked out from a countdown lands a few seconds apart and is still the same window.
     expect(grownPools(before, reading([pool({ utilization: 25, resetsAt: RESET + 40 })]))).toHaveLength(1);
     // A window that reset since starts from nothing: that is renewal, the verdict's own to judge.
@@ -41,15 +43,17 @@ test("a grown pool answers the spent allowance refused in it once its model has 
     const grew = grownPools(reading([pool()], NOW - 600_000), grown);
     expect(grewPast(limit(), grown, grew)).toBe(true);
     // Refused in another pool, or filed after this reading: not this growth's to answer.
-    expect(grewPast(limit({ pool: "five_hour" }), grown, grew)).toBe(false);
+    expect(grewPast(limit({ pool: "plan:5h" }), grown, grew)).toBe(false);
+    // A refusal filed before allowance groups names its pool by the old key, and is read as the same window.
+    expect(grewPast(limit({ pool: "seven_day" }), grown, grew)).toBe(true);
     expect(grewPast(limit({ at: NOW + 1 }), grown, grew)).toBe(false);
     // A person's mark, an admin's credit and a lost seat are no reading's to answer.
     expect(grewPast(limit({ byHand: true }), grown, grew)).toBe(false);
     expect(grewPast(limit({ unmetered: true }), grown, grew)).toBe(false);
     expect(grewPast(limit({ kind: "entitlement" }), grown, grew)).toBe(false);
     // Grown, but another pool the model spends is still spent.
-    const stillSpent = reading([pool({ utilization: 25 }), pool({ kind: "five_hour", utilization: 100, resetsAt: NOW / 1000 + 3_600 })]);
-    expect(grewPast(limit({ pool: undefined }), stillSpent, grownPools(reading([pool(), pool({ kind: "five_hour", resetsAt: NOW / 1000 + 3_600 })]), stillSpent))).toBe(false);
+    const stillSpent = reading([pool({ utilization: 25 }), pool({ periodSeconds: FIVE_HOURS, utilization: 100, resetsAt: NOW / 1000 + 3_600 })]);
+    expect(grewPast(limit({ pool: undefined }), stillSpent, grownPools(reading([pool(), pool({ periodSeconds: FIVE_HOURS, resetsAt: NOW / 1000 + 3_600 })]), stillSpent))).toBe(false);
     // One the ledger could not pin to a pool is answered by any pool its model spends growing.
     expect(grewPast(limit({ pool: undefined }), grown, grew)).toBe(true);
 });

@@ -14,7 +14,7 @@ import {
     chatCapacity,
 } from "./chatCapacity";
 import { accountsLoaded } from "../../../../models/providers/providerAccounts";
-import { formatAge, formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usageStatus";
+import { formatAge, formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 import { verdictNow } from "../../../../models/providers/capacity/verdictClock";
 import { heldAccounts, refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import { useRemeasure } from "../../accounts/pickerAccounts";
@@ -490,7 +490,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                             }}</span>
                                         </span>
 
-                                        <ChatCapacityLane v-for="lane in row.lanes" :key="lane.kind" :lane="lane" :row="row" />
+                                        <ChatCapacityLane v-for="lane in row.lanes" :key="lane.id" :lane="lane" :row="row" />
 
                                         <span v-if="row.lanes.length === 0" class="col-span-3 text-2xs text-subtle">
                                             {{ row.note }}

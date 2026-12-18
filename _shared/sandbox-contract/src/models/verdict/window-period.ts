@@ -1,26 +1,15 @@
-// How long a pool's window runs. One implementation, because two things need it and must agree: a narrow column names
-// the window by `short`, and a reading with no published reset instant may only be trusted for `seconds` past the moment
-// it was taken.
-//
-// The reader that parsed the provider's answer states the length where the answer says it (`periodSeconds`), and that
-// statement is what every judgement reads. Before 2026-11-19 the length was worked out again on every judgement, in the
-// daemon and in every open window, from the words of the pool's key and name ("5 hours", "weekly", "seven days"), and
-// those words are still how a window filed without a statement is read: every reading before then, and a pool whose
-// answer states nothing but whose name does. Re-reading the words each time was rejected, since a fact the provider gave
-// once had to be recovered from a label on every judgement, and a pool named without period words (a Claude model's
-// weekly slice, "Fable") read as having no length at all.
+// How long a window runs, and the token a narrow column names it by. The reader that parsed the provider's answer
+// states the length where the answer says it (`periodSeconds`), and that statement is the only one any judgement reads.
+// Words name a length in two places only: a reader whose provider answers with a word rather than a figure (Google's
+// `window: "weekly"`), as it files the window, and the converter of readings from before allowance groups
+// (allowances/flat-readings.ts). Until 2026-12-17 a window filed with no statement had its length read off its key and name on
+// every judgement, and a reader with nothing to state was made to state a week (Google's per-model view): a Gemini
+// allowance renewing every five hours was drawn as a week.
 
 export interface WindowPeriod {
     readonly seconds: number;
     // The token a narrow column names this window by, e.g. "5h", "wk".
     readonly short: string;
-}
-
-/** What a period is read off: the pool's key and name, and the length its reader stated, where it stated one. */
-export interface PeriodSource {
-    readonly kind: string;
-    readonly label?: string | undefined;
-    readonly periodSeconds?: number | undefined;
 }
 
 const MINUTE_SECONDS = 60;
@@ -59,7 +48,7 @@ const dayPeriod = (words: string, days: number | undefined): WindowPeriod | unde
 
 /**
  * Window length the words of a key and a name spell out; undefined where they name none. What a reader with a word for
- * the period and no figure states (Google's bucket `window: "weekly"`), and what a window with no statement is read by.
+ * the period and no figure states (Google's bucket `window: "weekly"`), and what a pre-group reading's pool is read by.
  */
 export const namedPeriod = (pool: { readonly kind: string; readonly label?: string | undefined }): WindowPeriod | undefined => {
     const words = periodWords(pool);
@@ -79,7 +68,7 @@ export const namedPeriod = (pool: { readonly kind: string; readonly label?: stri
 
 // A stated length, named as the words would name it: the week, a day as "24h", a month, else whole days, hours or
 // minutes, and seconds only for a length none of those divides.
-const statedPeriod = (seconds: number): WindowPeriod => {
+export const statedPeriod = (seconds: number): WindowPeriod => {
     const days = seconds / DAY_SECONDS;
     if (Number.isInteger(days)) {
         if (days === 7) {
@@ -97,8 +86,10 @@ const statedPeriod = (seconds: number): WindowPeriod => {
 };
 
 /**
- * Window length behind a pool: the one its reader stated (`periodSeconds`), else the one its key and name spell out
- * (namedPeriod); undefined where neither says how long it runs.
+ * Window length behind a window: the one its reader stated (`periodSeconds`), named as a narrow column names it;
+ * undefined where nothing stated one. Never read off words here: a reader with only words to go by (Google's
+ * `window: "weekly"`) reads them as it files the window (namedPeriod), and a window none states the length of is one
+ * whose length is unknown.
  */
-export const windowPeriod = (pool: PeriodSource): WindowPeriod | undefined =>
-    pool.periodSeconds !== undefined && pool.periodSeconds > 0 ? statedPeriod(pool.periodSeconds) : namedPeriod(pool);
+export const windowPeriod = (window: { readonly periodSeconds?: number | undefined }): WindowPeriod | undefined =>
+    window.periodSeconds !== undefined && window.periodSeconds > 0 ? statedPeriod(window.periodSeconds) : undefined;

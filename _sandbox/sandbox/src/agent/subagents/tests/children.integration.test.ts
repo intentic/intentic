@@ -1,5 +1,6 @@
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { type AgentTurn, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { agentWordsOf } from "@intentic/sandbox-contract/events/agent-words";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
@@ -3254,10 +3255,10 @@ describe("what a parent reads of a child's report", () => {
 describe("the fan-out budget", () => {
     const S = Math.floor(Date.now() / 1000);
     const nearlySpent = (account: string) => ({
-        windows: [
-            { kind: "five_hour", utilization: 92, resetsAt: S + 4 * 3_600, gates: "all" as const, rounded: true },
-            { kind: "seven_day", utilization: 40, resetsAt: S + 72 * 3_600, gates: "all" as const, rounded: true },
-        ],
+        groups: allowanceGroups([
+            { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 92, resetsAt: S + 4 * 3_600, rounded: true },
+            { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, utilization: 40, resetsAt: S + 72 * 3_600, rounded: true },
+        ]),
         measuredAt: Date.now(),
         account,
     });

@@ -4,7 +4,7 @@ import { useReducedMotion } from "@intentic/ui/motion";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { CapacityLane, CapacityRow } from "./chatCapacity";
 import PaceMark from "../../../../parts/providers/PaceMark.vue";
-import { meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usageStatus";
+import { meterFill, meterTint, meterTrack, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 
 // One lane of the capacity rail: its axis label, its bar and its figure, as three cells of the parent's grid.
 // A re-read moves it rather than swapping it: the bar, the figure and the tint travel together from the old reading to

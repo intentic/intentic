@@ -116,19 +116,26 @@ flowchart LR
   model (`serving` · `spent` until when · `unknown`), leaving out the accounts whose plan lacks it. `SPENT_UTILIZATION` is the only spent line. The daemon and the editor both
   run it, on the same account rows and the same refusals on file (`ProviderRefusalsSchema`, every refusal per provider),
   at an instant the caller passes, the sandbox's clock: nothing in the rule reads a clock of its own. Every reading is
-  first taken as it stands at that instant (`factsAt` in `src/models/verdict/current-windows.ts`), so a window past its
+  first taken as it stands at that instant (`factsAt` / `usageAt` in `src/models/verdict/current-windows.ts`), so a window past its
   reset reads lapsed whoever re-read it last; `capacityValidUntil` says when the clock alone next changes the answer.
   (2026-11-19: the daemon lapsed windows as it read its store and the rule did not, so a window holding the facts it
   had been sent judged a pool spent, "back at 12:00", at 12:05 while the daemon judged it ready; rejected, a rule that
-  is only the same on both sides when both happen to hold readings of the same age.) What the rule needs to know about a
-  pool or a refusal is resolved once, where it is known, and carried as data: a window's length by the reader that
-  parsed the provider's answer (`UsageWindow.periodSeconds`), and which pool a spent allowance's instant is the reset
-  of, or that it is none the reading published, by the daemon's ledger as it files the refusal (`ProviderRefusal.pool`,
-  `poolUnpublished`; `refusedPoolOf` in `src/models/verdict/refusal-verdict.ts`). Only a window or a refusal filed
-  without them is still read off the pool's words (`windowPeriod`) or matched against each reading's resets as it is
-  judged (`refusedInstant`). (2026-11-19: both were worked out again on every judgement, in the daemon and the browser,
-  and a Codex refusal matched against a reading taken after the fact held every model for four days; re-inferring on
-  each judgement was rejected for that.) `ProviderCapacitySchema`
+  is only the same on both sides when both happen to hold readings of the same age.) Readings are grouped once by the
+  reader (`allowanceGroups` in `src/models/allowances/`, producing `AccountUsage.groups` in
+  `src/schemas/providers/allowances.ts`): each group names its model scope (`gates`), its windows are ordered
+  longest-first with stable ids (`plan:5h`, `plan:7d`, `plan:7d:opus`, `3p:7d`, `gemini:7d`), each carries `within`
+  naming the window in the same group it spends into (`nestGroup`), and `periodSeconds` is stated only where the
+  provider gave a length (absent means unknown, never guessed). What the rule needs to know about a window or a refusal
+  is resolved once, where it is known, and carried as data: `windowPeriod` reads only `UsageWindow.periodSeconds`
+  (`namedPeriod` stays only for readers whose provider answers with a word and for pre-group readings), and which
+  window a spent allowance's instant is the reset of, or that it is none the reading published, is resolved by the
+  daemon's ledger as it files the refusal (`ProviderRefusal.pool`, `poolUnpublished`; `refusedPoolOf` in
+  `src/models/verdict/refusal-verdict.ts`). Stored keys and pre-group readings cross the wire and are looked up through
+  `AccountUsageWireSchema`, `usageEventGroups` and `windowFor` / `legacyWindowId`. Only a refusal filed without `pool`
+  or `poolUnpublished` is still matched against each reading's resets as it is judged (`refusedInstant`). (2026-11-19:
+  both were worked out again on every judgement, in the daemon and the browser, and a Codex refusal matched against a
+  reading taken after the fact held every model for four days; re-inferring on each judgement was rejected for that.)
+  `ProviderCapacitySchema`
   (`src/schemas/providers/capacity.ts`) is the daemon's judged picture of one provider: every fact, each account's
   verdict with no model named, where a turn naming no account runs, whether the provider itself is failing, and that
   instant; `usage.capacity` answers it and the opt-in `/events` `capacity` frame pushes it as it moves.

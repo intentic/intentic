@@ -14,7 +14,7 @@ export interface Attribution {
 }
 
 // The frames a reader keys by account: the session a turn is on, what it cost, and the allowance it read.
-const ATTRIBUTED: ReadonlySet<AgentEvent["kind"]> = new Set(["session", "usage", "rate_limit_info", "account_usage"]);
+const ATTRIBUTED: ReadonlySet<AgentEvent["kind"]> = new Set(["session", "usage", "rate_limit_info", "allowance_usage", "account_usage"]);
 
 export const stampAttribution = (event: AgentEvent, attribution: Attribution): AgentEvent => (ATTRIBUTED.has(event.kind) ? { ...event, ...attribution } : event);
 

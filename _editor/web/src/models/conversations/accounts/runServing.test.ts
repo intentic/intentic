@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import { providerAccounts, providerSwitchOffs, setCapacitySnapshot, setProviderCapacity } from "../../providers/providerAccounts";
 import { daemonPlacement, placementKey, placementsStale } from "../../providers/capacity/daemonPlacement";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
@@ -19,7 +20,7 @@ const REOPENS = NOW / 1_000 + 3_600;
 
 const reading = (utilization: number): AccountUsage => ({
     measuredAt: NOW,
-    windows: [{ kind: `five_hour`, gates: `all`, utilization, resetsAt: REOPENS }],
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 5 * 3_600, gates: `all`, utilization, resetsAt: REOPENS }] }],
 });
 const account = (id: string, utilization: number): OauthAccount => ({ id, label: id, connectedAt: 1, usage: reading(utilization) });
 

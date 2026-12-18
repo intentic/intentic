@@ -68,6 +68,7 @@ const UNANSWERED: ReadonlySet<AgentEvent["kind"]> = new Set([
     // The provider retrying or refusing, and the account's standing: no answer yet.
     "provider_retry",
     "rate_limit_info",
+    "allowance_usage",
     "account_usage",
 ]);
 

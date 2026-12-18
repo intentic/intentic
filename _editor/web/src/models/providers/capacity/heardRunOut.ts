@@ -3,7 +3,7 @@ import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { sandboxNow } from "../../agent-status/sandboxClock";
 import { refusalsOf } from "./doorFacts";
-import { liveUsage, type PlanHeadroom, planHeadroom } from "../usageStatus";
+import { liveUsage, type PlanHeadroom, planHeadroom } from "../usage/usageStatus";
 
 // Run-outs shared across sandboxes (docs/architecture/account-routing.md, 2026-11-24): a spent allowance another of the
 // owner's sandboxes signed in to the same account met is on this sandbox's ledger as `source: "another-sandbox"`. The

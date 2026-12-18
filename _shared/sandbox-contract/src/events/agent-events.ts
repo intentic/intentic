@@ -7,7 +7,7 @@ import { RateLimitInfoSchema } from "../schemas/providers/claude-gate.js";
 import { FastModeStateSchema } from "../schemas/providers/fast-mode.js";
 import { NeedSchema } from "../schemas/needs.js";
 import { PromptCacheOpeningSchema, PromptFingerprintSchema } from "../schemas/keep-warm.js";
-import { AgentReplySchema, UsageWindowSchema } from "../schemas/providers/plan-limits.js";
+import { AgentReplySchema, AllowanceGroupSchema, LegacyUsageWindowSchema } from "../schemas/providers/plan-limits.js";
 import { PrivacyBypassSchema } from "../schemas/privacy-egress.js";
 import { SubagentKindSchema, SubagentSdkRecordSchema, SubagentStatusSchema, SubagentVerificationSchema } from "../schemas/terminal.js";
 import { MemoryKillMarkSchema, RetryLadderSchema } from "../schemas/turn-break.js";
@@ -337,9 +337,12 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         // The HTTP status behind the retry, when there was one (529 capacity, 429 rate limit, 500 fault).
         status: z.number().optional(),
     }),
-    // Every plan-limit pool for the account that served the turn, read once the turn settles. `account` keys headroom
+    // Every allowance group for the account that served the turn, read once the turn settles. `account` keys headroom
     // by account; absent on an env-token turn. No `measuredAt` on the wire: both readers stamp receipt time.
-    z.object({ kind: z.literal("account_usage"), account: z.string().optional(), windows: z.array(UsageWindowSchema) }),
+    z.object({ kind: z.literal("allowance_usage"), account: z.string().optional(), groups: z.array(AllowanceGroupSchema) }),
+    // The same reading as one flat list of pools, as a runner or daemon released before allowance groups (2026-12-17)
+    // sends it and transcripts written then hold: read through usageEventGroups, never sent by this build.
+    z.object({ kind: z.literal("account_usage"), account: z.string().optional(), windows: z.array(LegacyUsageWindowSchema) }),
     ContextUsageSchema.extend({ kind: z.literal("context_usage") }),
     z.object({ kind: z.literal("compact"), trigger: z.string(), preTokens: z.number().optional(), postTokens: z.number().optional() }),
     // An agent's own project-dependency install was let through the command gate: where it writes, and which projects
@@ -540,6 +543,7 @@ export const TURN_FACT_KINDS = [
     "rate_limit_info",
     "fast_mode",
     "provider_retry",
+    "allowance_usage",
     "account_usage",
     "context_usage",
     "mode",

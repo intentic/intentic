@@ -14,7 +14,7 @@ import { runnerWindowName } from "../../browsers/runnerWindows";
 // What a run's entries mean to the conversation beyond its rows, which the transcript has already drawn: the session
 // the turn minted, the worktree it runs in, its live posture and model, the terminal and browser it drives, and how it
 // failed. Every fact is a state statement, not an increment, so a replayed one applies again harmlessly, except where
-// it is a reading of something outside the turn (`account_usage`), whose age a replay must not hide.
+// it is a reading of something outside the turn (`allowance_usage` / `account_usage`), whose age a replay must not hide.
 
 // Chats already told the sandbox can't isolate their turns; said once per chat, ever.
 const warnedUnenforced = new WeakSet<Conversation>();
@@ -134,6 +134,7 @@ const FACTS: { readonly [K in TurnFact["kind"]]: FactConsequence<K> } = {
     // Account-wide headroom: the daemon files the reading the turn carried (frame-effects.ts fileAccountUsage) and pushes
     // the account's reading as it stands then (`accountUsage`), continuity marks included. A copy written here from the
     // raw frame was a second reading of one fact, which could outrank the daemon's by its later stamp.
+    allowance_usage: () => undefined,
     account_usage: () => undefined,
     // The agent started running Bash in its tmux terminal; remembered so Bash cards can offer to watch it.
     // Relayed from a runner (`runner` set), the session is the runner's: held as the tab that dials it, never surfaced in
@@ -182,7 +183,7 @@ const FACTS: { readonly [K in TurnFact["kind"]]: FactConsequence<K> } = {
         });
     },
     error: (conversation, fact) => conversation.failures.apply(fact),
-    // The live gate, not a headroom reading: `account_usage` carries every pool for the readouts.
+    // The live gate, not a headroom reading: `allowance_usage` carries every allowance group for the readouts.
     rate_limit_info: () => undefined,
 };
 

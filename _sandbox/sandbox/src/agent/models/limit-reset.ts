@@ -1,7 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../composition.js";
-import { windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
+import { windowPeriod, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import type { UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { accountLimitReset } from "../../usage/account-usage.js";
 import { fleetCapacityOf, type ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
@@ -27,7 +27,7 @@ const periodReset = async (params: { readonly services: ServiceabilityDeps; read
         // allow(silent-catch): this answers "when", never throws; an unreadable translator leaves the snapshot to answer.
         const accounts = (await services.cliProxy.accounts().catch(() => undefined))?.[routed.data] ?? [];
         return namedPoolReset(
-            accounts.flatMap((row) => row.usage?.windows ?? []),
+            accounts.flatMap((row) => windowsOf(row.usage)),
             period,
             nowSeconds,
         );
@@ -37,7 +37,7 @@ const periodReset = async (params: { readonly services: ServiceabilityDeps; read
     }
     // allow(silent-catch): this answers "when", never throws; an unreadable usage file leaves the snapshot to answer.
     const usage = (await services.accountUsage.read().catch(() => undefined))?.[account];
-    return namedPoolReset(usage?.windows ?? [], period, nowSeconds);
+    return namedPoolReset(windowsOf(usage), period, nowSeconds);
 };
 
 export const limitReopensAt = async (params: {

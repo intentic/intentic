@@ -1,4 +1,5 @@
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { CapacityAccount, ProviderCapacity } from "@intentic/sandbox-contract/schemas/providers/capacity";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import {
@@ -12,7 +13,7 @@ import {
     usageByAccount,
 } from "../providerAccounts";
 import { capacityMismatches, checkCapacityParity } from "./doorFacts";
-import { accountFacts, accountState, capacityOf, degradedOf, flappingOf, liveUsage, modelCapacity } from "../usageStatus";
+import { accountFacts, accountState, capacityOf, degradedOf, flappingOf, liveUsage, modelCapacity } from "../usage/usageStatus";
 import { degradedNote } from "./degradedNote";
 
 // The verdict door reads a provider from the capacity the daemon judged whenever this window holds one, and from the
@@ -22,7 +23,7 @@ import { degradedNote } from "./degradedNote";
 // A reading a minute old whose one weekly pool has no published reset: current for its whole week.
 const reading = (utilization: number): AccountUsage => ({
     measuredAt: Date.now() - 60_000,
-    windows: [{ kind: `seven_day`, utilization, gates: `all` }],
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization, gates: `all` }] }],
 });
 const row = (id: string, utilization: number): OauthAccount => ({ id, label: id, connectedAt: 0, usage: reading(utilization) });
 // One account of a capacity: its facts, and the verdict the daemon reached on them.
@@ -98,7 +99,7 @@ describe(`the door`, () => {
 
         setProviderCapacity(capacity({ accounts: [judged(`a`, 20, READY)] }));
         expect(accountState(`claude`, accountFacts(spentRow))).toEqual({ kind: `ready`, room: 80 });
-        expect(liveUsage(`claude`, `a`, spentRow.usage)?.windows[0]?.utilization).toBe(20);
+        expect(liveUsage(`claude`, `a`, spentRow.usage)?.groups[0]?.windows[0]?.utilization).toBe(20);
     });
 
     it(`reads the refusals on file off the capacity, not off the refusals feed`, () => {

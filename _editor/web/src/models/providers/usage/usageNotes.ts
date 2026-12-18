@@ -1,6 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import { formatAge, formatRemaining, formatReset, type PlanHeadroom, type PlanLimitPool } from "./usageStatus";
-import { poolPace } from "./capacity/usagePace";
+import { poolPace } from "../capacity/usagePace";
 
 // The words a plan-limit reading is read out in, beside its meters: when each pool moves, and the whole reading as one
 // sentence for a screen reader.

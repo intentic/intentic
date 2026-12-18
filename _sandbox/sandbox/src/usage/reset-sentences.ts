@@ -1,4 +1,4 @@
-import { windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
+import { namedPeriod as periodNamed } from "@intentic/sandbox-contract/models/plan-pools";
 import { type CivilDay, civilDayIn, localZone, nextDayStartIn, utcDayOf, wallClockInstant, type Zone } from "@intentic/sandbox-contract/time/zone";
 
 // When a spent allowance reopens, as the vendor's own sentence says it. Every loop hands a spent allowance over with an
@@ -186,7 +186,7 @@ const NAMED_POOL =
 /** How long the pool the sentence says ran out runs, in seconds; undefined when it names no pool by its length. */
 export const namedPeriod = (message: string): number | undefined => {
     const named = NAMED_POOL.exec(message)?.[1];
-    return named === undefined ? undefined : windowPeriod({ kind: "named", label: named })?.seconds;
+    return named === undefined ? undefined : periodNamed({ kind: "named", label: named })?.seconds;
 };
 
 /** The latest of the instants given, ignoring undefineds: a turn re-run before every one of them would be refused again. */

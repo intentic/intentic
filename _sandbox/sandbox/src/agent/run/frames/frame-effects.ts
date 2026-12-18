@@ -2,8 +2,8 @@ import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity"
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import type { ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { answerCovers, type ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
+import type { AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { answerCovers, type ServiceFacts, usageEventGroups } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
 import { recordProviderSuccess } from "../../providers/provider-health.js";
 import { opt } from "../../../opt.js";
@@ -38,8 +38,8 @@ export const recordFrame = (
     event: AgentEvent,
     turn: { readonly provider: AgentProvider; readonly account: string | undefined; readonly record: (event: TurnActivity) => void },
 ): void => {
-    if (event.kind === "account_usage") {
-        void fileAccountUsage(deps, turn.provider, turn.account, event.windows);
+    if (event.kind === "allowance_usage" || event.kind === "account_usage") {
+        void fileAccountUsage(deps, turn.provider, turn.account, usageEventGroups(event));
     }
     const row = activityOf(event);
     if (row !== undefined) {
@@ -169,7 +169,7 @@ export const fileAccountUsage = async (
     deps: Pick<Services, "cliProxy" | "headroom" | "logger">,
     provider: AgentProvider,
     account: string | undefined,
-    windows: readonly UsageWindow[],
+    groups: readonly AllowanceGroup[],
 ): Promise<void> => {
     try {
         const routed = KeyedProviderSchema.safeParse(provider);
@@ -177,11 +177,11 @@ export const fileAccountUsage = async (
             const key = await deps.cliProxy.sharedUsageKey(routed.data);
             await (key === undefined
                 ? deps.headroom.refresh({ scope: { providers: [provider] }, maxAgeMs: 0 })
-                : deps.headroom.record(provider, key, { windows: [...windows], measuredAt: Date.now() }));
+                : deps.headroom.record(provider, key, { groups: [...groups], measuredAt: Date.now() }));
             return;
         }
         if (account !== undefined) {
-            await deps.headroom.record(provider, account, { windows: [...windows], measuredAt: Date.now() });
+            await deps.headroom.record(provider, account, { groups: [...groups], measuredAt: Date.now() });
         }
     } catch (error) {
         deps.logger.warn({ err: error }, "account usage: snapshot write failed");

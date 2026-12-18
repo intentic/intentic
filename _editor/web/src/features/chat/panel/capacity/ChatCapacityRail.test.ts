@@ -7,7 +7,8 @@
 //    no Usage tab in this window to check
 import "@intentic/testing/dom";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import type { TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import { type App, createApp, h, nextTick } from "vue";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
@@ -17,15 +18,28 @@ const { default: ChatCapacityRail } = await import("./ChatCapacityRail.vue");
 const { accountsLoaded, providerAccounts, providerRefusals, translatorAccounts } = await import("../../../../models/providers/providerAccounts");
 const { heldAccounts } = await import("../../../../models/conversations/accounts/useChat-accounts");
 // The app's own reset formatter, not a copy: assertions check it carries the reset, not a fixed timezone string.
-const { formatReset } = await import("../../../../models/providers/usageStatus");
+const { formatReset } = await import("../../../../models/providers/usage/usageStatus");
 
 const NO_ROUTED: TranslatorAccounts = { codex: [], grok: [], kimi: [], gemini: [] };
 const MEASURED_AT = Date.now() - 60_000;
+const HOUR = 3_600;
+const WEEK = 7 * 86_400;
 // The clock in epoch seconds, as a reset is published: a pool past its reset reads lapsed (usageAt), so a reset a test
 // means to be ahead is laid after it.
 const NOW_SECONDS = Math.floor(Date.now() / 1000);
 // A park still standing: one that has passed is no longer a reason for anything, so the rail drops it.
 const HELD_UNTIL = Math.floor(Date.now() / 1000) + 1_800;
+
+const weeklyUsage = (utilization: number, resetsAt?: number, measuredAt = MEASURED_AT): AccountUsage => {
+    const win: AccountUsage[`groups`][number][`windows`][number] = { id: `plan:7d`, periodSeconds: WEEK, utilization, gates: `all` };
+    if (resetsAt !== undefined) {
+        win.resetsAt = resetsAt;
+    }
+    return {
+        measuredAt,
+        groups: [{ id: PLAN_GROUP, gates: `all`, windows: [win] }],
+    };
+};
 
 const claude = (over: Partial<OauthAccount>): OauthAccount => ({ id: `acc`, label: `first@example.com`, connectedAt: 0, ...over });
 
@@ -74,7 +88,8 @@ const visible = (el: HTMLElement): string => {
 const spoken = (el: HTMLElement): string[] => [...el.querySelectorAll(`.sr-only`)].map((node) => node.textContent ?? ``);
 
 // The name each bar is drawn under: the window length it measures, fitting two bars per account.
-const lanes = (el: HTMLElement): string[] => [...el.querySelectorAll(`.text-3xs`)].map((node) => node.textContent?.trim() ?? ``);
+const lanes = (el: HTMLElement): string[] =>
+    [...el.querySelectorAll(`.text-3xs`)].map((node) => (node.textContent ?? ``).replaceAll(`\u00a0`, ` `).trim());
 
 it(`draws one bar for a pool nobody picks among, and never a row per sign-in`, () => {
     const el = mount([], {
@@ -82,7 +97,7 @@ it(`draws one bar for a pool nobody picks among, and never a row per sign-in`, (
         gemini: [4, 44, 100, 30, 12, 7].map((percent, index) => ({
             name: `gemini-${index}`,
             label: `radarsuspam${index}@gmail.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: percent, gates: `all` }] },
+            usage: weeklyUsage(percent),
         })),
     });
 
@@ -107,12 +122,12 @@ it(`names a credential that can serve nothing, and leaves it out of the ratio`, 
             {
                 name: `g-1`,
                 label: `one@gmail.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 41, gates: `all` }] },
+                usage: weeklyUsage(41),
             },
             {
                 name: `g-2`,
                 label: `two@gmail.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 100, gates: `all` }] },
+                usage: weeklyUsage(100),
             },
             // The daemon's own words for a Google account with no Antigravity project, benched with no instant to reopen.
             { name: `g-3`, label: `three@gmail.com`, cooling: { reason: `no Antigravity project on this Google account` } },
@@ -152,7 +167,7 @@ it(`names a provider that has fallen off the list, and when it comes back`, () =
         {
             id: `a`,
             label: `spent@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 100, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+            usage: weeklyUsage(100, NOW_SECONDS + 90_000),
         },
     ]);
 
@@ -172,7 +187,7 @@ it(`keeps a spent fleet's column to its heading and one dated line per provider`
         {
             id: `a`,
             label: `spent@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 100, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+            usage: weeklyUsage(100, NOW_SECONDS + 90_000),
         },
         {
             id: `b`,
@@ -199,13 +214,13 @@ it(`folds what has no bar into the heading's mark while bars are drawn`, () => {
             {
                 id: `a`,
                 label: `spent@example.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 100, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+                usage: weeklyUsage(100, NOW_SECONDS + 90_000),
             },
         ],
         {
             ...NO_ROUTED,
             grok: [{ name: `grok-1`, label: `grok` }],
-            gemini: [{ name: `g-1`, label: `g`, usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 40, gates: `all` }] } }],
+            gemini: [{ name: `g-1`, label: `g`, usage: weeklyUsage(40) }],
         },
     );
 
@@ -225,7 +240,7 @@ it(`draws an account that is nearly spent in the warning tone rather than droppi
         {
             id: `a`,
             label: `first@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 96, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+            usage: weeklyUsage(96, NOW_SECONDS + 90_000),
         },
     ]);
 
@@ -240,10 +255,10 @@ it.each([99.1, 99.5, 99.99, 99.9999])(`keeps a visible allowance below one perce
             id: `edge`,
             usage: {
                 measuredAt: MEASURED_AT,
-                windows: [
-                    { kind: `seven_day`, utilization, gates: `all` },
-                    { kind: `five_hour`, utilization: 20, gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: WEEK, utilization },
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 5 * HOUR, utilization: 20 },
+                ]),
             },
         },
     ]);
@@ -260,7 +275,7 @@ it(`spells out for a screen reader what the bar says by its width`, () => {
         {
             id: `a`,
             label: `first@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 41, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+            usage: weeklyUsage(41, NOW_SECONDS + 90_000),
         },
     ]);
 
@@ -281,10 +296,10 @@ it(`draws both the session and the week, each named by its own window`, () => {
             // would draw its countdown beside the lane's name, which another test covers.
             usage: {
                 measuredAt: MEASURED_AT,
-                windows: [
-                    { kind: `five_hour`, utilization: 12, gates: `all` },
-                    { kind: `seven_day`, utilization: 87, gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 5 * HOUR, utilization: 12 },
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: WEEK, utilization: 87 },
+                ]),
             },
         },
     ]);
@@ -298,6 +313,31 @@ it(`draws both the session and the week, each named by its own window`, () => {
     expect(el.textContent).toContain(`Usage left`);
 });
 
+it(`draws unknown-length windows without a weekly token beside nested family lanes`, () => {
+    const THIRD_PARTY = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+    const GEMINI = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
+    const el = mount([], {
+        ...NO_ROUTED,
+        gemini: [
+            {
+                name: `g-1`,
+                label: `one@gmail.com`,
+                usage: {
+                    measuredAt: MEASURED_AT,
+                    groups: allowanceGroups([
+                        { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 25 },
+                        { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 40 },
+                        { group: GEMINI, utilization: 10 },
+                    ]),
+                },
+            },
+        ],
+    });
+
+    expect(lanes(el)).toEqual([`wk · Claude and GPT`, `5h`, `Gemini models`]);
+    expect(barWidths(el)).toEqual([`75%`, `60%`, `90%`]);
+});
+
 it(`displays remaining minutes on 5h window and remaining time on weekly window when not exhausted`, () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const el = mount([
@@ -306,10 +346,10 @@ it(`displays remaining minutes on 5h window and remaining time on weekly window 
             label: `first@example.com`,
             usage: {
                 measuredAt: MEASURED_AT,
-                windows: [
-                    { kind: `five_hour`, utilization: 87, resetsAt: nowSec + 45 * 60, gates: `all` },
-                    { kind: `seven_day`, utilization: 61, resetsAt: nowSec + 3 * 86_400, gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 5 * HOUR, utilization: 87, resetsAt: nowSec + 45 * 60 },
+                    { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: WEEK, utilization: 61, resetsAt: nowSec + 3 * 86_400 },
+                ]),
             },
         },
     ]);
@@ -340,12 +380,12 @@ it(`does not render 'most room' row for pooled providers`, () => {
             {
                 name: `gemini-1`,
                 label: `one@gmail.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 40, gates: `all` }] },
+                usage: weeklyUsage(40),
             },
             {
                 name: `gemini-2`,
                 label: `two@gmail.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 70, gates: `all` }] },
+                usage: weeklyUsage(70),
             },
         ],
     });
@@ -364,7 +404,7 @@ it(`says which reading the last press could not take, and when it can`, () => {
         {
             id: `a`,
             label: `first@example.com`,
-            usage: { measuredAt: Date.now() - 10 * 3_600_000, windows: [{ kind: `seven_day`, utilization: 60, gates: `all` }] },
+            usage: weeklyUsage(60, undefined, Date.now() - 10 * 3_600_000),
         },
     ]);
 
@@ -382,12 +422,12 @@ it(`names a lost seat by who can fix it, and says nothing about re-reading it`, 
             id: `a`,
             label: `team@example.com`,
             seatRefusal: `Your organization has disabled Claude subscription access for Claude Code`,
-            usage: { measuredAt: Date.now() - 10 * 3_600_000, windows: [{ kind: `seven_day`, utilization: 72, gates: `all` }] },
+            usage: weeklyUsage(72, undefined, Date.now() - 10 * 3_600_000),
         },
         {
             id: `b`,
             label: `own@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 24, gates: `all` }] },
+            usage: weeklyUsage(24),
         },
     ]);
 
@@ -406,7 +446,7 @@ it(`counts a held reading it cannot name`, () => {
         { provider: `claude`, account: `a`, resumesAt: HELD_UNTIL },
         { provider: `claude`, account: `gone`, resumesAt: HELD_UNTIL + 300 },
     ];
-    const el = mount([{ id: `a`, label: `first@example.com`, usage: { measuredAt: MEASURED_AT, windows: [] } }]);
+    const el = mount([{ id: `a`, label: `first@example.com`, usage: { measuredAt: MEASURED_AT, groups: [] } }]);
 
     expect(el.textContent).toContain(`Can't re-read 2 accounts yet`);
     // The soonest of them, since that is when any of this can change.
@@ -419,7 +459,7 @@ it(`says nothing about held readings when the press read everything`, () => {
         {
             id: `a`,
             label: `first@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 60, gates: `all` }] },
+            usage: weeklyUsage(60),
         },
     ]);
 
@@ -434,7 +474,7 @@ it(`drops a held reading once its retry instant has passed`, () => {
         {
             id: `a`,
             label: `first@example.com`,
-            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 60, gates: `all` }] },
+            usage: weeklyUsage(60),
         },
     ]);
 
@@ -446,9 +486,7 @@ it(`drops a held reading once its retry instant has passed`, () => {
 it(`moves a lane to a new reading and leaves the spent part as a trail that then drains`, async () => {
     const gemini = (utilization: number): TranslatorAccounts => ({
         ...NO_ROUTED,
-        gemini: [
-            { name: `g-1`, label: `one@gmail.com`, usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization, gates: `all` }] } },
-        ],
+        gemini: [{ name: `g-1`, label: `one@gmail.com`, usage: weeklyUsage(utilization) }],
     });
     // Frames painted by hand at stamps the test names. On the real clock a loaded runner's 200 ms sleep could come back
     // before the lane's first frame or after its drain, with no trail on screen either way (desktop-check in run
@@ -494,7 +532,7 @@ it(`moves a lane to a new reading and leaves the spent part as a trail that then
 it(`marks the account the chat beside it runs on, and tells the panel it is saying that allowance`, async () => {
     const { provideRailCarries, useRailCarries } = await import("./railCarries");
     const { defineComponent } = await import("vue");
-    const week = (utilization: number) => ({ measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization, gates: `all` as const }] });
+    const week = (utilization: number) => weeklyUsage(utilization);
     providerAccounts.value = {
         claude: [claude({ id: `a`, label: `a@example.com`, usage: week(10) }), claude({ id: `b`, label: `b@example.com`, usage: week(40) })],
     };
@@ -534,7 +572,7 @@ it(`keeps an unnamed picked row's lanes put by saying This chat on its heading`,
             claude({
                 id: `a`,
                 label: `only@example.com`,
-                usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 30, gates: `all` }] },
+                usage: { measuredAt: MEASURED_AT, groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: WEEK, utilization: 30 }]) },
             }),
         ],
     };
@@ -559,7 +597,7 @@ it(`keeps an unnamed picked row's lanes put by saying This chat on its heading`,
 // one row with each provider's room, opened in place by a press, folded again by its chevron or by the next fold.
 it(`folds to one row of figures while what it stands under needs the height, and opens in place`, async () => {
     const { ref } = await import("vue");
-    const week = (utilization: number) => ({ measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization, gates: `all` as const }] });
+    const week = (utilization: number) => weeklyUsage(utilization);
     providerAccounts.value = {
         claude: [claude({ id: `a`, label: `a@example.com`, usage: week(38) }), claude({ id: `b`, label: `b@example.com`, usage: week(90) })],
     };

@@ -15,9 +15,15 @@ const soon = Math.floor(now / 1000) + 1;
 const later = Math.floor(now / 1000) + 86_400;
 const reading = (fiveHour: number, resetsAt: number): AccountUsage => ({
     measuredAt: now - 30_000,
-    windows: [
-        { kind: "five_hour", utilization: fiveHour, resetsAt, gates: "all" },
-        { kind: "seven_day", utilization: 20, resetsAt: later, gates: "all" },
+    groups: [
+        {
+            id: "plan",
+            gates: "all",
+            windows: [
+                { id: "plan:7d", utilization: 20, resetsAt: later, periodSeconds: 7 * 86_400, gates: "all" },
+                { id: "plan:5h", utilization: fiveHour, resetsAt, periodSeconds: 5 * 3_600, gates: "all", within: "plan:7d" },
+            ],
+        },
     ],
 });
 const refused: ProviderRefusal = { at: now - 20_000, kind: "limit", account: "b", message: "You've hit your limit", resetsAt: soon };

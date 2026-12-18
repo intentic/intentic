@@ -2,7 +2,7 @@ import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandb
 import type { AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { loopsOf, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { drawingLoop } from "@intentic/sandbox-contract/models/providers/provider-traits";
-import { bindingWindow, gatingWindows, SPENT_UTILIZATION, type ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
+import { bindingWindow, gatingWindows, groupOfWindow, SPENT_UTILIZATION, type ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { Services } from "../../composition.js";
@@ -106,8 +106,8 @@ const judgeOf = (services: Services, provider: AgentProvider): Promise<AccountsJ
 
 // The pool a figure is about, by the name a person uses: always where the account has another pool the model spends,
 // else only one the plan scopes to some models (an undivided allowance is just "the allowance").
-const namedPool = (pool: UsageWindow, amongOthers: boolean): string | undefined =>
-    amongOthers ? poolName(pool) : pool.gates === "all" || pool.label === undefined ? undefined : pool.label;
+const namedPool = (pool: UsageWindow, label: string | undefined, amongOthers: boolean): string | undefined =>
+    amongOthers ? poolName({ label, periodSeconds: pool.periodSeconds }) : pool.gates === "all" || label === undefined ? undefined : label;
 
 // Every other window on the account this model spends, roomiest last, each named and with what it has left. A pool the
 // plan meters for some models only (Claude's "Fable" or "Opus" slice) is left out when it is not the binding one: it caps
@@ -118,7 +118,7 @@ const otherPools = (usage: AccountUsage | undefined, model: ModelRef, binding: U
         .filter((window) => window !== binding && window.gates === "all")
         .toSorted((left, right) => right.utilization - left.utilization)
         .flatMap((window) => {
-            const pool = poolName(window);
+            const pool = poolName({ label: window.label ?? groupOfWindow(usage, window.id)?.label, periodSeconds: window.periodSeconds });
             return pool === undefined ? [] : [{ pool, percentLeft: Math.max(0, Math.round(SPENT_UTILIZATION - window.utilization)) }];
         });
 
@@ -137,11 +137,12 @@ const bestHeadroom = (accounts: readonly JudgedAccount[], model: ModelRef): Mode
     }
     const fleet = standingOf(accounts, ready.length);
     const pool = bindingWindow(best.reading.usage, model);
+    const poolLabel = pool === undefined ? undefined : pool.label ?? groupOfWindow(best.reading.usage, pool.id)?.label;
     const unread = best.reading.usage?.unread;
     const others = otherPools(best.reading.usage, model, pool);
     return {
         percentLeft: Math.max(0, Math.round(best.room)),
-        ...opt("pool", pool === undefined ? undefined : namedPool(pool, others.length > 0)),
+        ...opt("pool", pool === undefined ? undefined : namedPool(pool, poolLabel, others.length > 0)),
         ...(others.length === 0 ? {} : { others }),
         account: best.reading.label ?? best.reading.account,
         ...opt("readAt", best.reading.usage?.measuredAt),
@@ -151,7 +152,7 @@ const bestHeadroom = (accounts: readonly JudgedAccount[], model: ModelRef): Mode
 };
 
 // When the model's allowance was last read, where no account is ready to say more and one was read for it once: every
-// window of that reading has closed since (plan-pools.ts currentWindows), so it judges unknown rather than ready.
+// window of that reading has closed since (plan-pools.ts usageAt), so it judges unknown rather than ready.
 const lastReadOf = (accounts: readonly JudgedAccount[], model: ModelRef): number | undefined => {
     const lapsed = accounts.filter((account) => account.state.kind === "unknown" && gatingWindows(account.facts.usage, model).length > 0);
     return lapsed.length === 0 ? undefined : Math.max(...lapsed.map((account) => account.facts.usage?.measuredAt ?? 0));

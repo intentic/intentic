@@ -460,7 +460,10 @@ describe(`a scheduled send`, () => {
         const reopens = Math.round(Date.now() / 1_000) + 26 * 3_600;
         const kept = providerAccounts.value;
         // A reading of the weekly pool at `percent`, reopening when the booking does.
-        const weekly = (percent: number) => ({ measuredAt: Date.now(), windows: [{ kind: `seven_day`, utilization: percent, resetsAt: reopens, gates: `all` as const }] });
+        const weekly = (percent: number) => ({
+            measuredAt: Date.now(),
+            groups: [{ id: `plan`, gates: `all` as const, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: percent, resetsAt: reopens, gates: `all` as const }] }],
+        });
         beforeEach(() => {
             providerAccounts.value = {
                 ...kept,
@@ -740,7 +743,8 @@ describe(`held messages on subscription allowances`, () => {
     it(`books a memory-held message by its own id when the Codex subscription is spent`, async () => {
         const at = Math.floor(Date.now() / 1000) + 3600;
         translatorAccounts.value = { ...translatorAccounts.value, codex: [{ name: `sub`, label: `ChatGPT`, usage: {
-            measuredAt: Date.now(), windows: [{ kind: `five_hour`, utilization: 100, gates: `all`, resetsAt: at }],
+            measuredAt: Date.now(),
+            groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 100, gates: `all`, resetsAt: at }] }],
         } }] };
         const chat = chatHolding({ items: [held()], paused: `refused` });
         chat.selection.apply({ kind: `set`, picks: { provider: `codex`, harness: `native` } });
@@ -760,7 +764,7 @@ describe(`held messages on subscription allowances`, () => {
     // reading lags the provider (2026-12-07: it was greyed, so a reader who knew better had no way to send).
     it.each([`unknown-reset`, `verification`] as const)(`explains %s and still sends a memory-held message on the press`, async (kind) => {
         translatorAccounts.value = { ...translatorAccounts.value, gemini: [{ name: `google`, label: `Google`,
-            ...(kind === `unknown-reset` ? { usage: { measuredAt: Date.now(), windows: [{ kind: `daily`, utilization: 100, gates: `all` as const }] } } : {
+            ...(kind === `unknown-reset` ? { usage: { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all` as const, windows: [{ id: `plan:1d`, utilization: 100, gates: `all` as const }] }] } } : {
                 cooling: { verify: `https://example.com/verify`, reason: `Confirm your account` },
             }),
         }] };

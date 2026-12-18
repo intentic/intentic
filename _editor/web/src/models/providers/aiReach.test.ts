@@ -3,6 +3,7 @@
 // one to connect, and that a model is spent when THEIR accounts are, whatever room another account has.
 import { computed, ref } from "vue";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 
 const keys = ref<readonly string[] | undefined>(undefined);
 const realMembers = { ...(await import("../../client/sandbox/useMembers")) };
@@ -20,7 +21,13 @@ const NOW = Date.UTC(2026, 9, 27, 12);
 // One reading of a Claude plan: its week at `used` percent, resetting in a day.
 const week = (used: number): AccountUsage => ({
     measuredAt: NOW - 60_000,
-    windows: [{ kind: `seven_day`, utilization: used, resetsAt: Math.round(NOW / 1000) + 24 * 3600, gates: `all` }],
+    groups: [
+        {
+            id: PLAN_GROUP,
+            gates: `all`,
+            windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: used, resetsAt: Math.round(NOW / 1000) + 24 * 3600, gates: `all` }],
+        },
+    ],
 });
 
 beforeEach(() => {

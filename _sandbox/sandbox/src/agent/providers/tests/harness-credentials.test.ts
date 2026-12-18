@@ -1,6 +1,7 @@
 import { MINTED_PROVIDERS, mintedVariant, mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
 import { PROVIDER_ACCESS, PROVIDER_VENDOR, TRIAL_ENDPOINT_ID, TRIAL_MODEL_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
 import type { SeatRefusal } from "../claude/claude-seats.js";
 import { services, withTranslator } from "../../../harness/route-services.testing.js";
@@ -171,6 +172,7 @@ test("a custom endpoint with no resolved model pins nothing rather than an empty
 // best-looking meter and would win forever without this. Every later turn of a conversation arrives here already
 // naming its account (routingFor), and is moved off a refused one before this (providers/accounts/blocked-account.ts).
 // Both accounts were read at T, a minute before the real clock a credential is resolved at, so the readings are current.
+const PLAN = { id: PLAN_GROUP, gates: "all" } as const;
 const T = Date.now() - 60_000;
 const twoAccounts = (refusal: ProviderRefusal | undefined, seats: Record<string, SeatRefusal> = {}): Services =>
     services({
@@ -186,8 +188,8 @@ const twoAccounts = (refusal: ProviderRefusal | undefined, seats: Record<string,
         // The refused account looks untouched precisely BECAUSE it is refused: nothing it was handed ever ran.
         accountUsage: {
             read: async () => ({
-                refused: { measuredAt: T, windows: [{ kind: "seven_day", utilization: 3, gates: "all" }] },
-                working: { measuredAt: T, windows: [{ kind: "seven_day", utilization: 74, gates: "all" }] },
+                refused: { measuredAt: T, groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 3 }]) },
+                working: { measuredAt: T, groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 74 }]) },
             }),
             record: async () => {},
             markUnread: async () => undefined,
@@ -227,8 +229,8 @@ test("an unnamed turn runs on the account whose allowance renews first", async (
         accountUsage: {
             ...base.accountUsage,
             read: async () => ({
-                refused: { measuredAt: Date.now(), windows: [{ kind: "seven_day", utilization: 30, resetsAt: S + 144 * 3_600, gates: "all" }] },
-                working: { measuredAt: Date.now(), windows: [{ kind: "seven_day", utilization: 60, resetsAt: S + 10 * 3_600, gates: "all" }] },
+                refused: { measuredAt: Date.now(), groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 30, resetsAt: S + 144 * 3_600 }]) },
+                working: { measuredAt: Date.now(), groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 60, resetsAt: S + 10 * 3_600 }]) },
             }),
         },
         burnRates: {

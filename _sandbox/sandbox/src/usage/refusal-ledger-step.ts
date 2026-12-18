@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
-import { AccountUsageSchema, type ProviderRefusal, ProviderRefusalSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { AccountUsageSchema, LegacyUsageWindowSchema, type ProviderRefusal, ProviderRefusalSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { mapWindows, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
 import { defineStep } from "../store/evolution/state-steps.js";
 import { providerRefusalsDocument } from "./provider-refusals.js";
@@ -23,7 +24,8 @@ const ObservedSchema = z.record(
     z.record(z.string(), z.object({ at: z.number(), message: z.string(), byHand: z.literal(true).optional(), refused: z.literal("entitlement").optional() })),
 );
 const LedgerSchema = z.record(z.string(), ProviderRefusalSchema);
-const ReadingsSchema = z.record(z.string(), AccountUsageSchema);
+const LegacyAccountSchema = AccountUsageSchema.omit({ groups: true }).extend({ windows: z.array(LegacyUsageWindowSchema) });
+const ReadingsSchema = z.record(z.string(), z.union([AccountUsageSchema, LegacyAccountSchema]));
 
 // A retired file as its schema reads it; one that does not parse holds nothing worth filing.
 const parsed = <T extends z.ZodType>(schema: T, raw: string | undefined): z.infer<T> | undefined =>
@@ -63,12 +65,19 @@ const fromObserved = (stored: z.infer<typeof ObservedSchema>): [string, Provider
 
 // The readings with their `observed:` pools taken out, an account left with none dropped; undefined where none had any.
 const withoutObserved = (readings: z.infer<typeof ReadingsSchema> | undefined): z.infer<typeof ReadingsSchema> | undefined => {
-    const observed = (usage: z.infer<typeof AccountUsageSchema>): boolean => usage.windows.some((window) => window.kind.startsWith(OBSERVED_POOL));
+    const observed = (usage: z.infer<typeof ReadingsSchema>[string]): boolean =>
+        "groups" in usage
+            ? windowsOf(usage).some((window) => window.id.startsWith(OBSERVED_POOL))
+            : usage.windows.some((window) => window.kind.startsWith(OBSERVED_POOL));
     if (readings === undefined || !Object.values(readings).some(observed)) {
         return undefined;
     }
     return Object.fromEntries(
-        Object.entries(readings).flatMap(([account, usage]) => {
+        Object.entries(readings).flatMap(([account, usage]): [string, z.infer<typeof ReadingsSchema>[string]][] => {
+            if ("groups" in usage) {
+                const next = mapWindows(usage, (window) => (window.id.startsWith(OBSERVED_POOL) ? undefined : window));
+                return next.groups.length === 0 ? [] : [[account, next]];
+            }
             const own = usage.windows.filter((window) => !window.kind.startsWith(OBSERVED_POOL));
             return own.length === 0 ? [] : [[account, { ...usage, windows: own }]];
         }),

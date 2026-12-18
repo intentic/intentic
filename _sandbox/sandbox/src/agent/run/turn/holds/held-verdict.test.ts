@@ -1,4 +1,5 @@
 import type { AccountUsage, ProviderRefusal, TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, GOOGLE_GEMINI_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { IN_MEMORY } from "@intentic/base/sqlite";
@@ -31,7 +32,15 @@ const PROFILE = { agent: "gemini", harness: "native" } as const;
 const PROMPT = "Port the parser";
 
 const geminiPool = (utilization: number, measuredAt: number): AccountUsage => ({
-    windows: [{ kind: "google:models:gemini", label: "Gemini models", utilization, gates: { models: ["gemini"] }, resetsAt: FAR }],
+    groups: allowanceGroups([
+        {
+            group: { id: GOOGLE_GEMINI_GROUP, label: "Gemini models", gates: { models: ["gemini"] } },
+            label: "Gemini models",
+            periodSeconds: 604_800,
+            utilization,
+            resetsAt: FAR,
+        },
+    ]),
     measuredAt,
 });
 // Read before the refusal, so the refusal stands over it; and read since, with room in the Gemini pool, which answers it.

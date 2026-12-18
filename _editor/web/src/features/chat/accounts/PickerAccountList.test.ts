@@ -29,9 +29,19 @@ const { providerAccounts, translatorAccounts } = await import("../../../models/p
 
 const account = (id: string, facts: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: `${id}@example.com`, connectedAt: 0, ...facts });
 
-const room = (left: number): Partial<OauthAccount> => ({ usage: { measuredAt: Date.now(), windows: [{ kind: `seven_day`, utilization: 100 - left, gates: `all` }] } });
+const room = (left: number): Partial<OauthAccount> => ({
+    usage: {
+        measuredAt: Date.now(),
+        groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 100 - left, gates: `all` }] }],
+    },
+});
 const SEATLESS: Partial<OauthAccount> = { seatRefusal: `Your organization has disabled Claude subscription access.` };
-const SPENT: Partial<OauthAccount> = { usage: { measuredAt: Date.now(), windows: [{ kind: `seven_day`, utilization: 100, resetsAt: 1_900_000_000, gates: `all` }] } };
+const SPENT: Partial<OauthAccount> = {
+    usage: {
+        measuredAt: Date.now(),
+        groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 100, resetsAt: 1_900_000_000, gates: `all` }] }],
+    },
+};
 
 let app: App | undefined;
 const picks: string[] = [];
@@ -139,9 +149,23 @@ it(`names the model's own pool when only that is spent, so the row never reads a
     const sliceSpent: Partial<OauthAccount> = {
         usage: {
             measuredAt: Date.now(),
-            windows: [
-                { kind: `seven_day`, utilization: 84, resetsAt: 1_900_000_000, gates: `all` },
-                { kind: `model:Fable`, label: `Fable`, utilization: 100, resetsAt: 1_900_000_000, gates: { models: [`Fable`] } },
+            groups: [
+                {
+                    id: `plan`,
+                    gates: `all`,
+                    windows: [
+                        { id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 84, resetsAt: 1_900_000_000, gates: `all` },
+                        {
+                            id: `plan:7d:fable`,
+                            within: `plan:7d`,
+                            periodSeconds: 7 * 86_400,
+                            label: `Fable`,
+                            utilization: 100,
+                            resetsAt: 1_900_000_000,
+                            gates: { models: [`Fable`] },
+                        },
+                    ],
+                },
             ],
         },
     };
@@ -238,7 +262,10 @@ describe(`an API key beside the accounts`, () => {
 // the Team account runs, and that one was spent: nothing on screen said why every Sol turn was refused.
 describe(`a subscription whose plans differ by model`, () => {
     const FREE = [`gpt-6-luna`, `gpt-6.1-terra`];
-    const monthly = (used: number) => ({ measuredAt: Date.now(), windows: [{ kind: `monthly`, utilization: used, resetsAt: 1_900_000_000, gates: `all` as const }] });
+    const monthly = (used: number) => ({
+        measuredAt: Date.now(),
+        groups: [{ id: `plan`, gates: `all` as const, windows: [{ id: `plan:1mo`, periodSeconds: 30 * 86_400, utilization: used, resetsAt: 1_900_000_000, gates: `all` as const }] }],
+    });
     beforeEach(() => {
         translatorAccounts.value = {
             codex: [

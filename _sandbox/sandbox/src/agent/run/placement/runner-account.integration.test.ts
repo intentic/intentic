@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import { collect } from "../../../harness/route-client.testing.js";
@@ -33,7 +34,7 @@ afterEach(async () => {
     }
 });
 
-const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
 
 test("a runner's turn on a switched-off account is sent on another that can serve, and the conversation moves there", async () => {
     const made = await realCheckout("runner-seat");

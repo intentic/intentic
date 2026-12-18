@@ -662,13 +662,13 @@ export const createCliProxyClient = (params: {
                         entry.provider === "gemini" ? verification.settle({ ...entry.file, name: entry.name }) : undefined,
                     ]);
                     if (!("usage" in read)) {
-                        return { windows: [], failure: read.failure };
+                        return { groups: [], failure: read.failure };
                     }
                     const stale = staleBench(entry.file, read.usage);
                     if (stale !== undefined) {
                         await resetQuota(stale);
                     }
-                    return { windows: read.usage.windows, unavailableModels: read.usage.unavailableModels };
+                    return { groups: read.usage.groups, unavailableModels: read.usage.unavailableModels };
                 },
             }));
         },

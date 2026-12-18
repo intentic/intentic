@@ -12,8 +12,8 @@ import { usePaneView } from "../../../../models/conversations/panel/useChat-view
 import { currentChecklist } from "../../../../models/conversations/transcript/transcript";
 import { effortsFor } from "../../../../models/providers/effortScale";
 import { modelLabelFor, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
-import { poolResetNote } from "../../../../models/providers/usageNotes";
-import { formatRemaining, planHeadroom, usageStatusFor } from "../../../../models/providers/usageStatus";
+import { poolResetNote } from "../../../../models/providers/usage/usageNotes";
+import { formatRemaining, planHeadroom, poolGroups, usageStatusFor } from "../../../../models/providers/usage/usageStatus";
 import { modeMeta } from "../../models/catalog";
 import ChatTodoList from "../../transcript/ChatTodoList.vue";
 
@@ -108,11 +108,25 @@ const pickEffort = (value: string, label: string): void => {
 
         <template v-else-if="result.kind === `usage`">
             <p v-if="headroom === undefined || headroom.pools.length === 0">{{ t(`chat.slashCommands.noUsage`) }}</p>
-            <div v-for="pool in headroom?.pools ?? []" v-else :key="pool.kind" class="flex items-baseline gap-2">
-                <span class="min-w-0 flex-1 truncate text-content">{{ pool.label }}</span>
-                <span class="shrink-0 tabular-nums">{{ formatRemaining(pool.percent, headroom?.stale ?? false) }}</span>
-                <span v-if="poolResetNote(pool)" class="shrink-0 text-subtle">{{ poolResetNote(pool) }}</span>
-            </div>
+            <template v-else>
+                <div v-for="section in poolGroups(headroom.pools)" :key="section.id" class="flex flex-col gap-1">
+                    <span v-if="section.heading !== undefined" class="text-subtle">{{ section.heading }}</span>
+                    <div v-for="{ item: pool, depth, capped, heldBy, label } in section.entries" :key="pool.id" class="flex items-baseline gap-2">
+                        <span class="flex min-w-0 flex-1 items-baseline" :class="capped ? `text-subtle` : `text-content`">
+                            <span
+                                v-if="depth > 0"
+                                class="mr-1.5 size-1.5 shrink-0 -translate-y-0.5 self-center rounded-bl-2xs border-b border-l border-line-strong"
+                                :style="{ marginLeft: `${0.125 + (depth - 1) * 0.625}rem` }"
+                                aria-hidden="true"
+                            />
+                            <span class="truncate">{{ label }}</span>
+                        </span>
+                        <span class="shrink-0 tabular-nums" :class="{ 'text-subtle': capped }">{{ formatRemaining(pool.percent, headroom?.stale ?? false) }}</span>
+                        <span v-if="capped && heldBy !== undefined" class="shrink-0 text-subtle">{{ t(`common.usageRing.heldUntil`, { pool: heldBy.label }) }}</span>
+                        <span v-else-if="poolResetNote(pool)" class="shrink-0 text-subtle">{{ poolResetNote(pool) }}</span>
+                    </div>
+                </div>
+            </template>
             <RouterLink v-if="canShip" :to="here(page.sandboxSettings(`usage`))" class="self-start text-link hover:underline">{{ t(`chat.slashCommands.openUsage`) }}</RouterLink>
         </template>
 

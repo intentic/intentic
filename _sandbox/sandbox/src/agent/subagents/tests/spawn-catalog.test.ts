@@ -1,4 +1,5 @@
 import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { codexConnectedProxy, services, withTranslator } from "../../../harness/route-services.testing.js";
 import { spawnBlocked, spawnableProviders, spawnCatalogText } from "../spawn-catalog.js";
 import { unstubbed } from "@intentic/testing";
@@ -7,11 +8,12 @@ import type { ProviderRefusalStore } from "../../../usage/provider-refusals.js";
 // Pins the three account states this listing must tell apart: measured with room, measured and full (excluded, but
 // keeps the reopen instant), and unmeasured (listed, since no reading isn't no allowance).
 
-const window = (over: Partial<UsageWindow> & Pick<UsageWindow, "kind">): UsageWindow => ({ utilization: 10, gates: "all", ...over });
+const PLAN = { id: PLAN_GROUP, gates: "all" } as const;
+const window = (over: Partial<UsageWindow> & Pick<UsageWindow, "id">): UsageWindow => ({ utilization: 10, gates: "all", ...over });
 // The suite's clock: a minute before the real one the listing judges at (Date.now()), so a reading taken at T + n is still
 // current and a reset at T's second + n is still ahead.
 const T = Date.now() - 60_000;
-const usage = (...windows: UsageWindow[]): AccountUsage => ({ windows, measuredAt: T + 1_000 });
+const usage = (...windows: UsageWindow[]): AccountUsage => ({ groups: windows.length === 0 ? [] : [{ ...PLAN, windows }], measuredAt: T + 1_000 });
 
 // Claude connected with two accounts and nothing else; testProviderCatalogs answers for every provider, so readiness
 // alone decides which rows appear.
@@ -22,7 +24,7 @@ const claudeOnly = (accounts: Record<string, AccountUsage>) =>
     });
 
 test("reports the most headroom any one account has, and names only a pool the plan scopes", async () => {
-    const spent = { kind: "seven_day", label: "Weekly", gates: "all" } as const;
+    const spent = { id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all" } as const;
     const rows = await spawnableProviders(
         claudeOnly({
             tired: usage(window({ ...spent, utilization: 91 })),
@@ -38,7 +40,7 @@ test("reports the most headroom any one account has, and names only a pool the p
 
 // 2026-10-17: Gemini read "83% left" off one of three ready accounts while 22 others were benched for a week.
 test("says how many accounts can serve beside the best one's figure, once any cannot, and when the next is back", async () => {
-    const weekly = { kind: "seven_day", label: "Weekly", gates: "all" } as const;
+    const weekly = { id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all" } as const;
     const nowS = Math.floor(Date.now() / 1000);
     const rows = await spawnableProviders(
         claudeOnly({
@@ -53,7 +55,7 @@ test("says how many accounts can serve beside the best one's figure, once any ca
 
 test("names a pool the plan meters separately, so the number says which allowance it is about", async () => {
     const rows = await spawnableProviders(
-        claudeOnly({ one: usage(window({ kind: "opus_weekly", label: "Opus", gates: { models: ["opus"] }, utilization: 25 })) }),
+        claudeOnly({ one: usage(window({ id: "plan:7d:opus", label: "Opus", periodSeconds: 604_800, gates: { models: ["opus"] }, utilization: 25 })) }),
     );
     expect(rows.find((row) => row.id === "claude")?.models[0]?.headroom).toEqual({ percentLeft: 75, pool: "Opus", account: "one", readAt: T + 1_000 });
 });
@@ -63,8 +65,8 @@ test("leaves out a model's own slice that has more room than the allowance it si
     const rows = await spawnableProviders(
         claudeOnly({
             one: usage(
-                window({ kind: "seven_day", label: "Weekly", gates: "all", utilization: 74 }),
-                window({ kind: "opus_weekly", label: "Opus", gates: { models: ["opus"] }, utilization: 0 }),
+                window({ id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all", utilization: 74 }),
+                window({ id: "plan:7d:opus", label: "Opus", periodSeconds: 604_800, gates: { models: ["opus"] }, utilization: 0 }),
             ),
         }),
     );
@@ -74,7 +76,7 @@ test("leaves out a model's own slice that has more room than the allowance it si
 });
 
 test("leaves out a model whose every account is at the cap, and keeps when it comes back", async () => {
-    const full = { kind: "seven_day", label: "Weekly", gates: "all" } as const;
+    const full = { id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all" } as const;
     const rows = await spawnableProviders(
         claudeOnly({
             a: usage(window({ ...full, utilization: 100, resetsAt: Math.floor(T / 1000) + 9_000 })),
@@ -99,7 +101,7 @@ test("lists a model nothing measures rather than dropping it: no reading is not 
 // A cooling credential is being routed around right now, whatever its quota reading says, so its headroom must not be
 // advertised.
 test("does not count an account the proxy is routing around", async () => {
-    const roomy = usage(window({ kind: "seven_day", label: "Weekly", gates: "all", utilization: 5 }));
+    const roomy = usage(window({ id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all", utilization: 5 }));
     const composed = services({
         claudeStore: { list: async () => [] as never },
         // Codex authenticates through the translator, so a configured one is needed before the row appears at all.
@@ -124,10 +126,10 @@ test("does not count an account the proxy is routing around", async () => {
 // 2026-11-08: one provider's pools run out on their own clocks (Google's Claude and GPT pool, and its Gemini pool), and a
 // rate quoted beside a model is the rate of the pool that model spends, never the provider's newest run-out of another.
 test("quotes the run-out of the pool the listed model spends, not a newer one of another pool", async () => {
-    const opus = window({ kind: "opus_weekly", label: "Opus", gates: { models: ["opus"] }, utilization: 40 });
-    const sonnet = window({ kind: "sonnet_weekly", label: "Sonnet", gates: { models: ["sonnet"] }, utilization: 100 });
-    const opusRanOut = { at: Date.now() - 5 * 3_600_000, pool: "Opus", kind: "opus_weekly", models: { opus: 4 } };
-    const sonnetRanOut = { at: Date.now() - 60_000, pool: "Sonnet", kind: "sonnet_weekly", models: { sonnet: 2 } };
+    const opus = window({ id: "plan:7d:opus", label: "Opus", periodSeconds: 604_800, gates: { models: ["opus"] }, utilization: 40 });
+    const sonnet = window({ id: "plan:7d:sonnet", label: "Sonnet", periodSeconds: 604_800, gates: { models: ["sonnet"] }, utilization: 100 });
+    const opusRanOut = { at: Date.now() - 5 * 3_600_000, pool: "Opus", kind: "plan:7d:opus", models: { opus: 4 } };
+    const sonnetRanOut = { at: Date.now() - 60_000, pool: "Sonnet", kind: "plan:7d:sonnet", models: { sonnet: 2 } };
     const composed = services({
         // SAFETY: the listing reads only an account's id and label off the store's rows, as claudeOnly above relies on.
         claudeStore: { list: async () => [{ id: "one", label: "one" }] as never },
@@ -138,7 +140,7 @@ test("quotes the run-out of the pool the listed model spends, not a newer one of
             contradict: async () => undefined,
             clear: async () => {},
         },
-        runOuts: { read: async () => ({ "claude:opus_weekly": opusRanOut, "claude:sonnet_weekly": sonnetRanOut }), record: async () => {} },
+        runOuts: { read: async () => ({ "claude:plan:7d:opus": opusRanOut, "claude:plan:7d:sonnet": sonnetRanOut }), record: async () => {} },
     });
     const claude = (await spawnableProviders(composed)).find((row) => row.id === "claude");
     expect(claude?.lastRunOut).toStrictEqual(opusRanOut);
@@ -197,7 +199,10 @@ test("marks the provider whose models draw images, on the loop they draw on", ()
 // its usage endpoint kept reading room. The refusal the failed turn files is what the next listing believes.
 describe("a provider's refusal, read in the very next listing", () => {
     const NOW_S = Math.floor(Date.now() / 1000);
-    const roomy = (measuredAt: number) => ({ windows: [window({ kind: "five_hour", label: "5h", gates: "all", utilization: 0 })], measuredAt });
+    const roomy = (measuredAt: number): AccountUsage => ({
+        groups: allowanceGroups([{ group: PLAN, periodSeconds: 18_000, label: "5h", utilization: 0 }]),
+        measuredAt,
+    });
     const codexWith = (refusal: ProviderRefusal | undefined, measuredAt = Date.now()) =>
         services({
             // SAFETY: an empty list satisfies every account row type the store's `list` could be typed to return.
@@ -257,13 +262,13 @@ describe("a provider's refusal, read in the very next listing", () => {
 
 // Claude once sat at "17% left" for hours on a reading that could no longer be re-read.
 describe("whose figure it is, and how old", () => {
-    const weekly = (utilization: number) => window({ kind: "seven_day", label: "Weekly", gates: "all", utilization });
+    const weekly = (utilization: number) => window({ id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all", utilization });
 
     it("quotes a reading that can still be re-read over a roomier one that cannot", async () => {
         const rows = await spawnableProviders(
             claudeOnly({
-                stuck: { windows: [weekly(10)], measuredAt: T + 1_000, unread: { since: T + 2_000, reason: "Verify your account to continue." } },
-                live: { windows: [weekly(83)], measuredAt: T + 5_000 },
+                stuck: { ...usage(weekly(10)), measuredAt: T + 1_000, unread: { since: T + 2_000, reason: "Verify your account to continue." } },
+                live: { ...usage(weekly(83)), measuredAt: T + 5_000 },
             }),
         );
         expect(rows.find((row) => row.id === "claude")?.models[0]?.headroom).toEqual({ percentLeft: 17, account: "live", readAt: T + 5_000 });
@@ -271,7 +276,7 @@ describe("whose figure it is, and how old", () => {
 
     it("marks a stale figure stale, with how long re-reading it has failed, when it is all there is", async () => {
         const rows = await spawnableProviders(
-            claudeOnly({ stuck: { windows: [weekly(83)], measuredAt: T + 1_000, unread: { since: T + 2_000, reason: "Verify your account to continue." } } }),
+            claudeOnly({ stuck: { ...usage(weekly(83)), measuredAt: T + 1_000, unread: { since: T + 2_000, reason: "Verify your account to continue." } } }),
         );
         expect(rows.find((row) => row.id === "claude")?.models[0]?.headroom).toEqual({
             percentLeft: 17,
@@ -441,7 +446,10 @@ describe("what a fan-out needs beside the figure", () => {
     it("names the pool a figure is about whenever the account has another, and says what that one has left", async () => {
         const rows = await spawnableProviders(
             codexAccount({
-                windows: [window({ kind: "five_hour", utilization: 0 }), window({ kind: "seven_day", utilization: 16 })],
+                groups: allowanceGroups([
+                    { group: PLAN, periodSeconds: 18_000, utilization: 0 },
+                    { group: PLAN, periodSeconds: 604_800, utilization: 16 },
+                ]),
                 measuredAt: Date.now(),
             }),
         );

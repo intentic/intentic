@@ -6,98 +6,27 @@ import { MENTION_LIMIT } from "../../text/mentions.js";
 import { HandoffModeSchema } from "./handoff.js";
 import { NightAnswerSchema } from "../night-hours.js";
 import { ModelCooldownSchema } from "./refusals.js";
-// Headroom is one shape shared by every provider, not a Claude idea others imitate: a native account and a routed
-// subscription differ in who holds the credential, never in what a reading is. Every surface that draws a percentage
-// reads this one type.
-
-// Which models a pool gates, decided once by the reader that parsed it, so every picker answers from one fact instead
-// of re-deriving it.
-// all: every model on this plan spends it.
-// none: nothing spends it; still shown, never binding.
-// { models }: scoped to models matching these names (whole-word match against id and label).
-export const WindowGatesSchema = z.union([z.literal("all"), z.literal("none"), z.object({ models: z.array(z.string().min(1)).min(1) })]);
-export type WindowGates = z.infer<typeof WindowGatesSchema>;
-
-// `kind` is the provider's own key (a string, not an enum): an unrecognised pool shows under its raw key rather than
-// folding into a neighbour. `label` wins over anything inferred; `resetsAt` is epoch seconds.
-export const UsageWindowSchema = z.object({
-    kind: z.string(),
-    label: z.string().optional(),
-    utilization: z.number(), // 0-100
-    resetsAt: z.number().optional(),
-    // Stated once, by the reader that parsed the provider's answer (a Codex window's `limit_window_seconds`, a Kimi
-    // throttle's duration, Claude's `five_hour`/`weekly_*` keys, a Google bucket's `window`), so the daemon and every
-    // open window read one fact instead of re-guessing it from `kind` and `label` on each judgement. A window filed
-    // without it (every reading before 2026-11-19, a pool nothing names the length of) is read off its words as before
-    // (models/verdict/window-period.ts windowPeriod).
-    periodSeconds: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe(
-            "How long this pool's window runs, in seconds, where the provider's answer says: 18000 for a five-hour window, 604800 for a week. Absent where it says nothing, and then the length is read off the pool's name where that names one.",
-        ),
-    gates: WindowGatesSchema,
-    rounded: z
-        .boolean()
-        .optional()
-        .describe(
-            "The provider rounds this figure to a whole percent (Anthropic does), so a reading of 100 may be 99.5 and the pool can still serve. Such a pool reads as at the line, not spent: only the provider's refusal proves it empty.",
-        ),
-    lapsedAt: z
-        .number()
-        .optional()
-        .describe(
-            "When the window this pool was last read in closed, in epoch seconds, while nothing has read the pool since. Its `utilization` is then 0, the floor every new window starts from, not a measurement, and `resetsAt` is absent because the next reset is unknown.",
-        ),
-    missingSince: z
-        .number()
-        .optional()
-        .describe(
-            "When the provider stopped reporting this pool, in epoch seconds: a later reading of the account named every other pool but not this one. Its figure is the last one read, still a valid floor until its window closes, and the pool is dropped once it has.",
-        ),
-});
-export type UsageWindow = z.infer<typeof UsageWindowSchema>;
-// A failed re-read, whatever the cause: a 429 park, a 403 asking for verification, a 5xx, a timeout. Recorded as the fact
-// "the last attempt failed", never inferred from a list of known failure kinds, so a surface that dates readings by
-// age can leave out every reading that cannot move, including one whose failure nobody has seen before.
-export const UsageUnreadSchema = z.object({
-    since: z.number().describe("When re-reading this account first failed, in milliseconds. It has failed on every attempt since."),
-    reason: z
-        .string()
-        .describe(
-            'Why, in the provider\'s own words where it gave some ("Verify your account to continue."). Short enough to print; never a pasted response body.',
-        ),
-});
-export type UsageUnread = z.infer<typeof UsageUnreadSchema>;
-// A turn answered against a reading that said its model could not run: the provider's own word that the reading is wrong.
-export const UsageContradictionSchema = z.object({
-    at: z.number().describe("When the turn was answered, in milliseconds."),
-    model: z.string().describe("The model the answered turn ran on."),
-});
-export type UsageContradiction = z.infer<typeof UsageContradictionSchema>;
-// Which pool binds can change between turns. Measurements use epoch milliseconds and window timestamps use seconds.
-export const AccountUsageSchema = z.object({
-    windows: z.array(UsageWindowSchema),
-    measuredAt: z.number(),
-    unavailableModels: WindowGatesSchema.optional().describe("Models explicitly disabled for this account. `none` clears an earlier restriction."),
-    unread: UsageUnreadSchema.optional().describe(
-        "Present while re-reading this account keeps failing: these windows are the last reading that succeeded, and `measuredAt` will not move until a read succeeds again.",
-    ),
-    uncovered: z
-        .array(z.string())
-        .optional()
-        .describe(
-            "Models this account serves that no pool in this reading gates, by id: the provider published no allowance for them, so their room is unknown, never assumed spent. Absent when every model is covered or the account's models are not known.",
-        ),
-    contradicted: UsageContradictionSchema.optional()
-        .describe(
-            "A turn on `model` was answered after this reading said every pool it spends was empty, so the reading is wrong about that model: those pools read as at the line, not spent, until a new reading replaces this one.",
-        ),
-    paidCredits: z.boolean().optional().describe("Paid credits behind a spent plan (ChatGPT): never room; spent only if the owner chooses."),
-});
-export type AccountUsage = z.infer<typeof AccountUsageSchema>;
+import { AccountUsageWireSchema } from "./allowances.js";
+// The account's allowance groups and their windows live in allowances.ts; re-exported here, where every reader of
+// plan limits has always imported them from.
+export {
+    type AccountUsage,
+    AccountUsageSchema,
+    AccountUsageWireSchema,
+    type AllowanceGroup,
+    AllowanceGroupSchema,
+    type LegacyAccountUsage,
+    type LegacyUsageWindow,
+    LegacyUsageWindowSchema,
+    type UsageContradiction,
+    UsageContradictionSchema,
+    type UsageUnread,
+    UsageUnreadSchema,
+    type UsageWindow,
+    UsageWindowSchema,
+    type WindowGates,
+    WindowGatesSchema,
+} from "./allowances.js";
 // Who has to act for a blocked account, the only thing a surface picks its instruction by (the reason is words, never a
 // key). `plan` is nobody: the plan lacks the model asked about, so another model runs on it, or another account runs it.
 export const AccountFixSchema = z.enum(["reconnect", "admin", "verify", "wait", "plan"]);
@@ -179,7 +108,7 @@ export const TranslatorAccountSchema = z.object({
     label: z.string(),
     // Same shape as `OauthAccount`'s, so account rows are one list. Absent for a provider this sandbox can't read quota
     // from (Grok) — still renders, as a dot not a ring.
-    usage: AccountUsageSchema.optional(),
+    usage: AccountUsageWireSchema.optional(),
     // The one live fact a quota read can't produce: CLIProxyAPI benches an auth file the instant upstream refuses it
     // (quota, expired token) and routes around it until `until`. Absent means the proxy is routing to it.
     cooling: z

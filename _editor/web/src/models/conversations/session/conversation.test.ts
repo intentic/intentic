@@ -564,9 +564,23 @@ describe(`Conversation`, () => {
         usageByAccount.value = {
             "claude:acct-1": {
                 measuredAt: Date.now(),
-                windows: [
-                    { kind: `seven_day`, utilization: 20, gates: `all` },
-                    { kind: `model:Opus`, label: `Opus`, utilization: 61.4, resetsAt: Math.floor(Date.now() / 1000) + 3 * 86_400, gates: { models: [`Opus`] } },
+                groups: [
+                    {
+                        id: `plan`,
+                        gates: `all`,
+                        windows: [
+                            { id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 20, gates: `all` },
+                            {
+                                id: `plan:7d:opus`,
+                                within: `plan:7d`,
+                                periodSeconds: 7 * 86_400,
+                                label: `Opus`,
+                                utilization: 61.4,
+                                resetsAt: Math.floor(Date.now() / 1000) + 3 * 86_400,
+                                gates: { models: [`Opus`] },
+                            },
+                        ],
+                    },
                 ],
             },
         };
@@ -2434,7 +2448,10 @@ describe(`Conversation`, () => {
     // reads the card, even where this window's own reading of the picked account says otherwise (2026-10-19).
     it(`times the limit card by the daemon's booking after the picker switches account, not by this window's reading`, async () => {
         const now = Math.floor(Date.now() / 1000);
-        const spentUntil = (resetsAt: number) => ({ measuredAt: Date.now(), windows: [{ kind: `five_hour` as const, utilization: 100, resetsAt, gates: `all` as const }] });
+        const spentUntil = (resetsAt: number) => ({
+            measuredAt: Date.now(),
+            groups: [{ id: `plan`, gates: `all` as const, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 100, resetsAt, gates: `all` as const }] }],
+        });
         providerAccounts.value = {
             ...providerAccounts.value,
             claude: [
@@ -2803,12 +2820,21 @@ describe(`Conversation`, () => {
 
     // 2026-10-20: the window wrote the turn's raw frame as a reading of its own, a second copy of the one the daemon files
     // and pushes with its continuity marks, which could outrank the daemon's by its later stamp. It holds none now.
-    it(`keeps no reading of its own from an account_usage frame: the daemon files it and pushes the account's reading`, async () => {
+    it(`keeps no reading of its own from an allowance_usage frame: the daemon files it and pushes the account's reading`, async () => {
         usageByAccount.value = {};
         const conversation = new Conversation(`c1`);
         daemon.mockImplementation(
             turnDaemon([
-                { kind: `account_usage`, account: `acct-1`, windows: [{ kind: `five_hour`, utilization: 12, resetsAt: 1_800_000, gates: `all` }] },
+                {
+                    kind: `allowance_usage`,
+                    account: `acct-1`,
+                    groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 12, resetsAt: 1_800_000, gates: `all` }] }],
+                },
+                {
+                    kind: `account_usage`,
+                    account: `acct-1`,
+                    windows: [{ kind: `five_hour`, utilization: 12, resetsAt: 1_800_000, gates: `all` }],
+                },
                 { kind: `done` },
             ]),
         );

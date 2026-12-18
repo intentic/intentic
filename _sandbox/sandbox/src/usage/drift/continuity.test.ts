@@ -1,78 +1,162 @@
 import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, type GroupSpec, type MeterSpec, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import pino from "pino";
 import type { HeadroomTarget } from "../headroom.js";
-import { continueReading, missingPools, sweptReadings } from "./continuity.js";
+import { continueReading, keepStatedLengths, missingPools, sweptReadings } from "./continuity.js";
 
-// A provider that changes its answer must look different from one whose account changed: a pool that stops being
-// reported is kept and marked, and a model no pool covers is named.
+// A provider that changes its answer must look different from one whose account changed: a window that stops being
+// reported is kept and marked, a model no window covers is named, and a length once stated is not lost to a reading that
+// does not state it.
 
 const NOW = 1_800_000_000_000;
-const window = (over: Partial<UsageWindow> & Pick<UsageWindow, "kind">): UsageWindow => ({
-    utilization: 40,
-    resetsAt: NOW / 1000 + 3_600,
-    gates: "all",
-    ...over,
-});
-const GEMINI = window({ kind: "google:gemini-weekly", label: "Gemini models", utilization: 47, gates: { models: ["gemini"] } });
-const THIRD_PARTY = window({ kind: "google:3p-weekly", utilization: 100, gates: { models: ["claude", "gpt"] } });
+const HOUR = 3_600;
+const WEEK = 7 * 86_400;
+const GEMINI_MODELS: GroupSpec = { id: "gemini", label: "Gemini models", gates: { models: ["gemini"] } };
+const THIRD_PARTY_MODELS: GroupSpec = { id: "3p", label: "Claude and GPT models", gates: { models: ["claude", "gpt"] } };
 
-test("a whole reading keeps a pool the last one named, marked with when it went missing", () => {
-    const previous: AccountUsage = { windows: [GEMINI, THIRD_PARTY], measuredAt: NOW - 60_000 };
-    const next: AccountUsage = { windows: [THIRD_PARTY], measuredAt: NOW };
-    expect(continueReading(previous, next, true, NOW).windows).toEqual([THIRD_PARTY, { ...GEMINI, missingSince: NOW / 1000 }]);
+const meter = (group: GroupSpec, over: Partial<MeterSpec> = {}): MeterSpec => ({ group, utilization: 40, resetsAt: NOW / 1000 + HOUR, ...over });
+const GEMINI = meter(GEMINI_MODELS, { utilization: 47, periodSeconds: WEEK });
+const THIRD_PARTY = meter(THIRD_PARTY_MODELS, { utilization: 100, periodSeconds: WEEK });
+
+const reading = (meters: readonly MeterSpec[], over: Partial<AccountUsage> = {}): AccountUsage => ({ groups: allowanceGroups(meters), measuredAt: NOW, ...over });
+// What a reading holds, as ids with the facts a test is about.
+const held = (usage: AccountUsage): Pick<UsageWindow, "id" | "utilization" | "periodSeconds" | "missingSince">[] =>
+    windowsOf(usage).map(({ id, utilization, periodSeconds, missingSince }) => ({ id, utilization, periodSeconds, missingSince }));
+const missing = (usage: AccountUsage, at = NOW / 1000): AccountUsage =>
+    ({ ...usage, groups: usage.groups.map((group) => ({ ...group, windows: group.windows.map((window) => ({ ...window, missingSince: at })) })) });
+
+test("a whole reading keeps a window the last one named, marked with when it went missing", () => {
+    const previous = reading([GEMINI, THIRD_PARTY], { measuredAt: NOW - 60_000 });
+    const next = reading([THIRD_PARTY]);
+    expect(held(continueReading(previous, next, true, NOW))).toEqual([
+        { id: "3p:7d", utilization: 100, periodSeconds: WEEK, missingSince: undefined },
+        { id: "gemini:7d", utilization: 47, periodSeconds: WEEK, missingSince: NOW / 1000 },
+    ]);
     // Once marked, the mark keeps the instant it went missing.
-    const later = continueReading({ windows: [THIRD_PARTY, { ...GEMINI, missingSince: 5 }], measuredAt: NOW }, { ...next, measuredAt: NOW + 1 }, true, NOW);
-    expect(later.windows[1]?.missingSince).toBe(5);
+    const marked: AccountUsage = { ...reading([THIRD_PARTY]), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI]), 5).groups] };
+    const later = continueReading(marked, { ...next, measuredAt: NOW + 1 }, true, NOW);
+    expect(windowsOf(later)[1]?.missingSince).toBe(5);
     // A partial reading (a turn's stream) replaces as it always did.
-    expect(continueReading(previous, next, false, NOW).windows).toEqual([THIRD_PARTY]);
+    expect(held(continueReading(previous, next, false, NOW)).map(({ id }) => id)).toEqual(["3p:7d"]);
 });
 
 // 2026-12-17: an upgraded plan's provider stopped naming the old plan's spent pool, which then held the account at 0%
 // until its window closed, and a re-measure could not move it.
-test("a whole reading somebody pressed for lets a pool it no longer names go, and keeps what it does not restate", () => {
-    const previous: AccountUsage = { windows: [GEMINI, THIRD_PARTY], measuredAt: NOW - 60_000, unavailableModels: { models: ["gpt"] } };
-    const pressed = continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW, false);
-    expect(pressed.windows).toEqual([THIRD_PARTY]);
+test("a whole reading somebody pressed for lets a window it no longer names go, and keeps what it does not restate", () => {
+    const previous = reading([GEMINI, THIRD_PARTY], { measuredAt: NOW - 60_000, unavailableModels: { models: ["gpt"] } });
+    const pressed = continueReading(previous, reading([THIRD_PARTY]), true, NOW, false);
+    expect(held(pressed).map(({ id }) => id)).toEqual(["3p:7d"]);
     expect(pressed.unavailableModels).toEqual({ models: ["gpt"] });
     // One already carried goes too.
-    const carried: AccountUsage = { windows: [THIRD_PARTY, { ...GEMINI, missingSince: 5 }], measuredAt: NOW - 60_000 };
-    expect(continueReading(carried, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW, false).windows).toEqual([THIRD_PARTY]);
+    const carried: AccountUsage = { ...reading([THIRD_PARTY], { measuredAt: NOW - 60_000 }), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI]), 5).groups] };
+    expect(held(continueReading(carried, reading([THIRD_PARTY]), true, NOW, false)).map(({ id }) => id)).toEqual(["3p:7d"]);
 });
 
-test("a missing pool whose window has closed is not carried, and neither is a lapsed one", () => {
-    const closed = { ...GEMINI, resetsAt: NOW / 1000 - 1 };
-    expect(missingPools({ windows: [closed, THIRD_PARTY], measuredAt: NOW - 60_000 }, { windows: [THIRD_PARTY], measuredAt: NOW }, NOW)).toEqual([]);
-    const lapsed = { ...GEMINI, lapsedAt: NOW / 1000 - 10 };
-    expect(missingPools({ windows: [lapsed], measuredAt: NOW }, { windows: [THIRD_PARTY], measuredAt: NOW }, NOW)).toEqual([]);
+test("a missing window whose window has closed is not carried, and neither is a lapsed one", () => {
+    const closed = meter(GEMINI_MODELS, { periodSeconds: WEEK, resetsAt: NOW / 1000 - 1 });
+    expect(missingPools(reading([closed, THIRD_PARTY], { measuredAt: NOW - 60_000 }), reading([THIRD_PARTY]), NOW)).toEqual([]);
+    const lapsed = meter(GEMINI_MODELS, { periodSeconds: WEEK, lapsedAt: NOW / 1000 - 10 });
+    expect(missingPools(reading([lapsed]), reading([THIRD_PARTY]), NOW)).toEqual([]);
 });
 
-// 2026-11-19: the length a reader stated (UsageWindow.periodSeconds) rides with the pool it is carried on, and is what
-// says how long a pool with no published reset may be carried.
-test("a pool carried forward keeps the length its reader stated, and is carried only within it", () => {
-    const burst: UsageWindow = { kind: "google:gemini-burst", label: "Gemini models", utilization: 60, periodSeconds: 7_200, gates: { models: ["gemini"] } };
-    const next: AccountUsage = { windows: [THIRD_PARTY], measuredAt: NOW };
+// 2026-11-19: the length a reader stated (UsageWindow.periodSeconds) rides with the window it is carried on, and is what
+// says how long a window with no published reset may be carried.
+test("a window carried forward keeps the length its reader stated, and is carried only within it", () => {
+    const burst = meter(GEMINI_MODELS, { utilization: 60, periodSeconds: 2 * HOUR, resetsAt: undefined });
+    const next = reading([THIRD_PARTY]);
     // Read an hour ago, its two-hour window is still open: carried, length and all.
-    expect(continueReading({ windows: [burst, THIRD_PARTY], measuredAt: NOW - 3_600_000 }, next, true, NOW).windows).toEqual([
-        THIRD_PARTY,
-        { ...burst, missingSince: NOW / 1000 },
+    expect(held(continueReading(reading([burst, THIRD_PARTY], { measuredAt: NOW - HOUR * 1000 }), next, true, NOW))).toEqual([
+        { id: "3p:7d", utilization: 100, periodSeconds: WEEK, missingSince: undefined },
+        { id: "gemini:2h", utilization: 60, periodSeconds: 2 * HOUR, missingSince: NOW / 1000 },
     ]);
-    // Read three hours ago, its window has closed, though nothing in its name says how long it runs.
-    expect(missingPools({ windows: [burst, THIRD_PARTY], measuredAt: NOW - 3 * 3_600_000 }, next, NOW)).toEqual([]);
+    // Read three hours ago, its window has closed.
+    expect(missingPools(reading([burst, THIRD_PARTY], { measuredAt: NOW - 3 * HOUR * 1000 }), next, NOW)).toEqual([]);
 });
 
-test("models no pool covers are kept by a partial reading only while none of its pools covers them", () => {
-    const previous: AccountUsage = { windows: [THIRD_PARTY], measuredAt: NOW, uncovered: ["gemini-3.8-flash-high"] };
-    expect(continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW + 1 }, false, NOW).uncovered).toEqual(["gemini-3.8-flash-high"]);
-    expect(continueReading(previous, { windows: [THIRD_PARTY, GEMINI], measuredAt: NOW + 1 }, false, NOW)).not.toHaveProperty("uncovered");
+test("models no window covers are kept by a partial reading only while none of its windows covers them", () => {
+    const previous = reading([THIRD_PARTY], { uncovered: ["gemini-3.8-flash-high"] });
+    expect(continueReading(previous, reading([THIRD_PARTY], { measuredAt: NOW + 1 }), false, NOW).uncovered).toEqual(["gemini-3.8-flash-high"]);
+    expect(continueReading(previous, reading([THIRD_PARTY, GEMINI], { measuredAt: NOW + 1 }), false, NOW)).not.toHaveProperty("uncovered");
     // A whole reading says its own: one that found everything covered drops the old list.
-    expect(continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW + 1 }, true, NOW)).not.toHaveProperty("uncovered");
+    expect(continueReading(previous, reading([THIRD_PARTY], { measuredAt: NOW + 1 }), true, NOW)).not.toHaveProperty("uncovered");
+});
+
+// 2026-12-17: Google's summary stated its Gemini allowance renews every five hours; while the summary was unreadable the
+// per-model view stood in, which states no length, and its reader was made to state a week.
+test("a window read with no length takes the length the last reading stated for it", () => {
+    const stated = reading([meter(GEMINI_MODELS, { utilization: 80, periodSeconds: 5 * HOUR, resetsAt: NOW / 1000 + 4 * HOUR })], { measuredAt: NOW - 60_000 });
+    const unstated = reading([meter(GEMINI_MODELS, { utilization: 85, resetsAt: NOW / 1000 + 4 * HOUR })]);
+    expect(held(unstated).map(({ id }) => id)).toEqual(["gemini"]);
+    const kept = continueReading(stated, unstated, true, NOW);
+    expect(held(kept)).toEqual([{ id: "gemini:5h", utilization: 85, periodSeconds: 5 * HOUR, missingSince: undefined }]);
+    // And keeps it on every reading after, while the summary stays away.
+    expect(held(continueReading(kept, { ...unstated, measuredAt: NOW + 60_000 }, true, NOW + 60_000)).map(({ id }) => id)).toEqual(["gemini:5h"]);
+
+    // A reset further off than the stated length is another window: its length stays unknown, and the five-hour one is
+    // carried as missing.
+    const farther = reading([meter(GEMINI_MODELS, { resetsAt: NOW / 1000 + 3 * 86_400 })]);
+    expect(held(continueReading(stated, farther, true, NOW)).map(({ id, missingSince }) => [id, missingSince])).toEqual([
+        ["gemini:5h", NOW / 1000],
+        ["gemini", undefined],
+    ]);
+});
+
+test("a window of unknown length is the stated one whose reset it repeats, or stays unknown where two fit", () => {
+    const fiveHour = meter(GEMINI_MODELS, { periodSeconds: 5 * HOUR, resetsAt: NOW / 1000 + 4 * HOUR });
+    const week = meter(GEMINI_MODELS, { periodSeconds: WEEK, resetsAt: NOW / 1000 + 2 * 86_400 });
+    const previous = reading([fiveHour, week], { measuredAt: NOW - 60_000 });
+    // Four hours off fits both a five-hour window and a week: the five-hour one, whose reset it repeats.
+    expect(held(keepStatedLengths(previous, reading([meter(GEMINI_MODELS, { resetsAt: NOW / 1000 + 4 * HOUR })]))).map(({ id }) => id)).toEqual(["gemini:5h"]);
+    // Two hours off repeats neither: unknown, never guessed.
+    expect(held(keepStatedLengths(previous, reading([meter(GEMINI_MODELS, { resetsAt: NOW / 1000 + 2 * HOUR })]))).map(({ id }) => id)).toEqual(["gemini"]);
+    // A window the new reading states itself is never renamed.
+    expect(held(keepStatedLengths(previous, reading([week]))).map(({ id }) => id)).toEqual(["gemini:7d"]);
+});
+
+test("a window whose length was unknown is not carried once a reading states its length", () => {
+    const unknown = reading([meter(GEMINI_MODELS, { utilization: 100 })], { measuredAt: NOW - 60_000 });
+    const stated = reading([meter(GEMINI_MODELS, { utilization: 10, periodSeconds: 5 * HOUR })]);
+    expect(held(continueReading(unknown, stated, true, NOW)).map(({ id, utilization }) => [id, utilization])).toEqual([["gemini:5h", 10]]);
+});
+
+// 2026-12-17: Google stopped returning its summary's weekly Gemini bucket while `fetchAvailableModels` reported the same
+// weekly allowance at 0%; read under two keys, the old 100% bucket was carried beside the fresh one and kept every
+// Gemini 4 Neon model spent for days. Both endpoints now name the window alike.
+test("one window read by another endpoint replaces the last reading of it", () => {
+    const summary = meter(GEMINI_MODELS, { label: "Gemini Models · Weekly Limit Remaining", utilization: 100, periodSeconds: WEEK });
+    const perModel = meter(GEMINI_MODELS, { utilization: 0, periodSeconds: WEEK });
+    const previous = reading([summary, THIRD_PARTY], { measuredAt: NOW - 60_000 });
+    expect(held(continueReading(previous, reading([THIRD_PARTY, perModel]), true, NOW)).map(({ id, utilization }) => [id, utilization])).toEqual([
+        ["3p:7d", 100],
+        ["gemini:7d", 0],
+    ]);
+
+    // A shorter window of the same family is a window of its own and is still carried.
+    const fiveHour = meter(GEMINI_MODELS, { utilization: 80, periodSeconds: 5 * HOUR });
+    expect(
+        held(continueReading(reading([fiveHour, summary], { measuredAt: NOW - 60_000 }), reading([perModel]), true, NOW)).map(({ id, missingSince }) => [id, missingSince]),
+    ).toEqual([
+        ["gemini:7d", undefined],
+        ["gemini:5h", NOW / 1000],
+    ]);
+});
+
+test("a full window disproved by an answered turn is not carried forward once the provider stops reporting it", () => {
+    const spentGemini = meter(GEMINI_MODELS, { utilization: 100, periodSeconds: WEEK });
+    const previous = reading([spentGemini, THIRD_PARTY], { measuredAt: NOW - 60_000, contradicted: { at: NOW - 10_000, model: "gemini-4-neon" } });
+    expect(held(continueReading(previous, reading([THIRD_PARTY]), true, NOW)).map(({ id }) => id)).toEqual(["3p:7d"]);
+    // With paid credits behind it, an answered turn does not disprove the plan's window.
+    expect(held(continueReading({ ...previous, paidCredits: true }, reading([THIRD_PARTY]), true, NOW)).map(({ id, missingSince }) => [id, missingSince])).toEqual([
+        ["3p:7d", undefined],
+        ["gemini:7d", NOW / 1000],
+    ]);
 });
 
 const target = (over: Partial<HeadroomTarget> = {}): HeadroomTarget => ({
     key: "gemini:a.json",
     provider: "gemini",
     whole: true,
-    read: async () => ({ windows: [] }),
+    read: async () => ({ groups: [] }),
     ...over,
 });
 
@@ -81,75 +165,31 @@ const capture = () => {
     return { logger: pino({ level: "info" }, { write: (line: string) => written.push(line) }), written };
 };
 
-test("a swept reading names the models no pool covers, and says each gap once", async () => {
+test("a swept reading names the models no window covers, and says each gap once", async () => {
     const { logger, written } = capture();
-    const stored = new Map<string, AccountUsage>([["gemini:a.json", { windows: [GEMINI, THIRD_PARTY], measuredAt: NOW - 60_000 }]]);
+    const stored = new Map<string, AccountUsage>([["gemini:a.json", reading([GEMINI, THIRD_PARTY], { measuredAt: NOW - 60_000 })]]);
     const swept = sweptReadings({ store: { read: async () => Object.fromEntries(stored) }, logger });
     const served = target({ served: async () => [{ id: "claude-opus-4-6-thinking" }, { id: "gemini-3.8-flash-high" }] });
+    const thirdParty = { groups: reading([THIRD_PARTY]).groups };
 
-    const first = await swept(served, { windows: [THIRD_PARTY] });
+    const first = await swept(served, thirdParty);
     expect(first.uncovered).toEqual(["gemini-3.8-flash-high"]);
     expect(written).toEqual([expect.stringContaining("serves models no pool in its reading covers"), expect.stringContaining("stopped reporting a pool")]);
 
-    // The same gaps on the next sweep are not said again: the pool is marked missing by now.
-    stored.set("gemini:a.json", { windows: [THIRD_PARTY, { ...GEMINI, missingSince: NOW / 1000 }], measuredAt: NOW });
-    await swept(served, { windows: [THIRD_PARTY] });
+    // The same gaps on the next sweep are not said again: the window is marked missing by now.
+    stored.set("gemini:a.json", { ...reading([THIRD_PARTY]), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI])).groups] });
+    await swept(served, thirdParty);
     expect(written).toHaveLength(2);
 
     // A model list that cannot be read costs the check, never the reading.
-    const unlisted = await swept(target({ key: "gemini:b.json", served: async () => { throw new Error("proxy down"); } }), { windows: [THIRD_PARTY] });
+    const unlisted = await swept(target({ key: "gemini:b.json", served: async () => { throw new Error("proxy down"); } }), thirdParty);
     expect(unlisted).not.toHaveProperty("uncovered");
 });
 
-// 2026-12-17: Google stopped returning `google:gemini-weekly` while `fetchAvailableModels` reported the same weekly
-// Gemini allowance as `google:models:gemini` at 0%. Carrying the old 100% bucket forward beside the fresh one kept
-// every Gemini 4 Neon model spent for days.
-test("a pool replaced by a live reading of the same allowance under another key is not carried forward", () => {
-    const weeklySummary = window({
-        kind: "google:gemini-weekly",
-        label: "Gemini Models · Weekly Limit Remaining",
-        utilization: 100,
-        periodSeconds: 7 * 86_400,
-        gates: { models: ["gemini"] },
-    });
-    const weeklyPerModel = window({
-        kind: "google:models:gemini",
-        label: "Gemini models",
-        utilization: 0,
-        periodSeconds: 7 * 86_400,
-        gates: { models: ["gemini"] },
-    });
-    const previous: AccountUsage = { windows: [weeklySummary, THIRD_PARTY], measuredAt: NOW - 60_000 };
-    const next: AccountUsage = { windows: [THIRD_PARTY, weeklyPerModel], measuredAt: NOW };
-    expect(continueReading(previous, next, true, NOW).windows).toEqual([THIRD_PARTY, weeklyPerModel]);
-
-    // A shorter window of the same family (`google:gemini-5h`) is a separate allowance and is still carried.
-    const fiveHour = window({ kind: "google:gemini-5h", utilization: 80, periodSeconds: 5 * 3_600, gates: { models: ["gemini"] } });
-    expect(continueReading({ windows: [fiveHour, weeklySummary], measuredAt: NOW - 60_000 }, { windows: [weeklyPerModel], measuredAt: NOW }, true, NOW).windows).toEqual([
-        weeklyPerModel,
-        { ...fiveHour, missingSince: NOW / 1000 },
-    ]);
-});
-
-test("a full pool disproved by an answered turn is not carried forward once the provider stops reporting it", () => {
-    const spentGemini = window({ kind: "google:gemini-weekly", utilization: 100, periodSeconds: 7 * 86_400, gates: { models: ["gemini"] } });
-    const previous: AccountUsage = {
-        windows: [spentGemini, THIRD_PARTY],
-        measuredAt: NOW - 60_000,
-        contradicted: { at: NOW - 10_000, model: "gemini-4-neon" },
-    };
-    expect(continueReading(previous, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW).windows).toEqual([THIRD_PARTY]);
-    // With paid credits behind it, an answered turn does not disprove the plan pool.
-    expect(continueReading({ ...previous, paidCredits: true }, { windows: [THIRD_PARTY], measuredAt: NOW }, true, NOW).windows).toEqual([
-        THIRD_PARTY,
-        { ...spentGemini, missingSince: NOW / 1000 },
-    ]);
-});
-
-test("a pressed read says the pool it lets go, even one already marked missing", async () => {
+test("a pressed read says the window it lets go, even one already marked missing", async () => {
     const { logger, written } = capture();
-    const stored = { "gemini:a.json": { windows: [THIRD_PARTY, { ...GEMINI, missingSince: NOW / 1000 }], measuredAt: NOW } };
+    const stored = { "gemini:a.json": { ...reading([THIRD_PARTY]), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI])).groups] } };
     const swept = sweptReadings({ store: { read: async () => stored }, logger });
-    await swept(target(), { windows: [THIRD_PARTY] }, true);
+    await swept(target(), { groups: reading([THIRD_PARTY]).groups }, true);
     expect(written).toEqual([expect.stringContaining("it is let go")]);
 });

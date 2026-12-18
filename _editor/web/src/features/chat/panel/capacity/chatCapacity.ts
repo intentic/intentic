@@ -1,6 +1,6 @@
 import { poolPace, type PoolPace } from "../../../../models/providers/capacity/usagePace";
 import type { AccountFix, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { gatesModel, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
+import { gatesModel, PLAN_GROUP, sameGates, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { PlanLimitsHeld } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { t } from "@intentic/ui/i18n";
@@ -16,14 +16,14 @@ import {
     type PlanLimitPool,
     type PlanLimitRow,
     planLimitRows,
-    nestPools,
     poolPeriod,
     poolScope,
     refusalsAmong,
     remainingPercent,
     servesTurn,
     unreadGroups,
-} from "../../../../models/providers/usageStatus";
+    walkPools,
+} from "../../../../models/providers/usage/usageStatus";
 
 // Projection behind ChatCapacityRail.vue for the popped-out chat: not the Usage tab's full reconciliation, but what has
 // room to start the next task right now. Reads module state, not the current conversation's provider.
@@ -33,11 +33,11 @@ const ROWS_PER_PROVIDER = 3;
 
 /** One allowance on one account: its bar, the window it measures, and that window's full name. */
 export interface CapacityLane {
-    // The pool's own key, unique within an account; used as the list key.
-    readonly kind: string;
-    // This window's length in its shortest identifying form: "5h", "wk", "12h".
+    // The window's stable id, unique within an account; used as the list key.
+    readonly id: string;
+    // This window's length in its shortest identifying form: "5h", "wk", "12h", or the window's name when length is unknown.
     readonly short: string;
-    // What it's metered for when less than everything ("Opus"); undefined when the pool gates every model.
+    // What it's metered for when less than everything ("Opus"); undefined when the pool gates every model or its parent already says it.
     readonly scope: string | undefined;
     // The provider's full name for this window, for hover text and spoken sentences.
     readonly label: string;
@@ -209,19 +209,31 @@ const untouchedSlice = (pool: PlanLimitPool, metersAll: boolean): boolean =>
 // drew "Claude Opus 4.6 · 0%" under "wk · Claude and GPT · 0%" on 28 Google accounts, one allowance read twice, from the
 // translator's nameless "all credentials cooling down" (2026-11-22). Left out of the drawing only: the verdict still
 // judges it, and it is drawn wherever it is the only word on its model.
-const REFUSED_KIND = `refused:`;
+const REFUSED_ID = `refused:`;
 
 const holdsGates = (outer: WindowGates, inner: WindowGates): boolean =>
     outer === `all` || (outer !== `none` && inner !== `all` && inner !== `none` && inner.models.every((name) => gatesModel(outer, { id: name })));
 
 const saidAlready = (pool: PlanLimitPool, pools: readonly PlanLimitPool[]): boolean =>
-    pool.kind.startsWith(REFUSED_KIND) &&
+    pool.id.startsWith(REFUSED_ID) &&
     pools.some(
         (other) =>
-            !other.kind.startsWith(REFUSED_KIND) && other.percent >= SPENT_UTILIZATION && other.rounded !== true && holdsGates(other.gates, pool.gates),
+            !other.id.startsWith(REFUSED_ID) && other.percent >= SPENT_UTILIZATION && other.rounded !== true && holdsGates(other.gates, pool.gates),
     );
 
 const drawnPools = (pools: readonly PlanLimitPool[]): readonly PlanLimitPool[] => pools.filter((pool) => !saidAlready(pool, pools));
+
+const laneScope = (pool: PlanLimitPool, parent: PlanLimitPool | undefined, period: ReturnType<typeof poolPeriod>): string | undefined => {
+    if (period === undefined) {
+        return undefined;
+    }
+    // When a non-plan family (Google's 3p) already named itself on the parent lane above, a child window of the same
+    // models skips the repeated scope in the narrow axis column.
+    if (parent !== undefined && parent.group === pool.group && pool.group !== PLAN_GROUP && sameGates(pool.gates, parent.gates)) {
+        return undefined;
+    }
+    return poolScope(pool);
+};
 
 const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[] => {
     const pools = drawnPools(row.pools);
@@ -231,35 +243,34 @@ const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[]
         .map((pool) => ({ pool, period: poolPeriod(pool) }))
         .toSorted(
             (left, right) =>
-                // Unreadable periods sort last, not as the longest.
+                // Unknown periods sort last, not as the longest.
                 (right.period?.seconds ?? Number.NEGATIVE_INFINITY) - (left.period?.seconds ?? Number.NEGATIVE_INFINITY) ||
                 right.pool.percent - left.pool.percent ||
                 left.pool.label.localeCompare(right.pool.label),
         );
-    // Each shorter allowance then moves under the one it spends into, so the rail draws the session inside the week.
-    return nestPools(sorted, (entry) => entry.pool, (outer, inner) => sameAccounts(outer.pool, inner.pool)).map(({ item: { pool, period }, depth, parent, capped }) => ({
-        kind: pool.kind,
-        // Falls back to the pool's own label when the period can't be read; the column truncates it.
-        short: period?.short ?? pool.label,
-        scope: period === undefined ? undefined : poolScope(pool),
-        label: pool.label,
-        percent: pool.percent,
-        resetsAt: pool.resetsAt,
-        depth,
-        within: parent?.pool.label,
-        capped,
-        pace: capped || !paced ? undefined : poolPace(pool),
-    }));
+    // Walk each window's `within` (same group, and same carriers when pooled across accounts) so the session draws inside its week.
+    return walkPools(sorted, (entry) => entry.pool, (outer, inner) => sameAccounts(outer.pool, inner.pool)).map(
+        ({ item: { pool, period }, depth, parent, capped, heldBy }) => ({
+            id: pool.id,
+            // Falls back to the pool's own label when the length is unknown; the column truncates it without inventing `wk`.
+            short: period?.short ?? pool.label,
+            scope: laneScope(pool, parent?.pool, period),
+            label: pool.label,
+            percent: pool.percent,
+            resetsAt: pool.resetsAt,
+            depth,
+            within: (capped ? heldBy : parent)?.pool.label,
+            capped,
+            pace: capped || !paced ? undefined : poolPace(pool),
+        }),
+    );
 };
 
-// Which allowance a pool is, across accounts: the models it gates and how long its window runs. Not its kind, since one
-// provider can name one allowance two ways: Google's quota summary calls the Claude and GPT week `google:3p-weekly`,
-// and on an account the summary leaves it out of (a fresh sign-in), the per-model view reads the same week as
-// `google:models:3p`. Keyed by kind, four fresh accounts drew a second "Claude and GPT models" lane at 100% left
-// beside the other 28 accounts' spent week (2026-11-22). A pool whose length can't be read stays its own allowance.
-const allowanceOf = (pool: PlanLimitPool): string => `${JSON.stringify(pool.gates)}|${poolPeriod(pool)?.seconds ?? pool.kind}`;
+// Which allowance a pool is, across accounts: its contract-assigned id (`plan:7d`, `3p:7d`, `gemini`). Endpoints that
+// read one allowance under different shapes assign the same id once at read time (`models/allowances/ids.ts`).
+const allowanceOf = (pool: PlanLimitPool): string => pool.id;
 
-// One account's pools, one per allowance: where it names one allowance twice, the fuller reading is the one it has.
+// One account's pools, one per allowance id: where two readings somehow share an id, the fuller reading wins.
 const accountAllowances = (row: PlanLimitRow): ReadonlyMap<string, PlanLimitPool> => {
     const own = new Map<string, PlanLimitPool>();
     for (const pool of drawnPools(row.pools)) {
@@ -272,14 +283,14 @@ const accountAllowances = (row: PlanLimitRow): ReadonlyMap<string, PlanLimitPool
     return own;
 };
 
-// The name most of the accounts give an allowance, so the lane reads the way the provider usually words it.
+// The label most of the accounts give an allowance, so the lane reads the way the provider usually words it.
 const usualPool = (all: readonly PlanLimitPool[]): PlanLimitPool | undefined => {
     const counts = new Map<string, number>();
     for (const pool of all) {
-        counts.set(pool.kind, (counts.get(pool.kind) ?? 0) + 1);
+        counts.set(pool.label, (counts.get(pool.label) ?? 0) + 1);
     }
     return all.reduce<PlanLimitPool | undefined>(
-        (usual, pool) => (usual === undefined || (counts.get(pool.kind) ?? 0) > (counts.get(usual.kind) ?? 0) ? pool : usual),
+        (usual, pool) => (usual === undefined || (counts.get(pool.label) ?? 0) > (counts.get(usual.label) ?? 0) ? pool : usual),
         undefined,
     );
 };
@@ -324,8 +335,10 @@ const pooledPools = (rows: readonly PlanLimitRow[], serving: ReadonlySet<string>
         const resets = (all.some((pool) => pool.percent > 0) ? all.filter((pool) => pool.percent > 0) : all).flatMap((pool) =>
             pool.resetsAt === undefined ? [] : [pool.resetsAt],
         );
+        const within = all.find((entry) => entry.within !== undefined)?.within ?? usual.within;
         const summed: PlanLimitPool = {
             ...usual,
+            within,
             percent: all.reduce((sum, entry) => sum + entry.percent, 0) / all.length,
             resetsAt: resets.length === 0 ? undefined : Math.min(...resets),
             rounded: all.some((entry) => entry.rounded === true),

@@ -1,4 +1,5 @@
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import { providerRefusals } from "../providerAccounts";
 import { accountHeadroom, heardRunOut } from "./heardRunOut";
 
@@ -7,7 +8,13 @@ import { accountHeadroom, heardRunOut } from "./heardRunOut";
 
 const NOW = Date.now();
 const reading: AccountUsage = {
-    windows: [{ kind: `five_hour`, label: `5h`, utilization: 10, gates: `all`, resetsAt: Math.floor(NOW / 1000) + 3600 }],
+    groups: [
+        {
+            id: PLAN_GROUP,
+            gates: `all`,
+            windows: [{ id: `plan:5h`, label: `5h`, periodSeconds: 5 * 3_600, utilization: 10, gates: `all`, resetsAt: Math.floor(NOW / 1000) + 3600 }],
+        },
+    ],
     measuredAt: NOW - 120_000,
 };
 const heard = (over: Partial<ProviderRefusal> = {}): ProviderRefusal => ({

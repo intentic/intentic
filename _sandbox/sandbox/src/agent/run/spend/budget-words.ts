@@ -31,7 +31,7 @@ const whose = (projection: Projection): string => projection.account.label ?? pr
 
 // "five-hour 26% left, reopens in about 1h 10m": a window as the words name it.
 const windowWords = (window: WindowProjection): string => {
-    const pool = window.window.pool ?? window.window.kind;
+    const pool = window.window.pool ?? window.window.id;
     const reopens = window.window.resetsInHours === undefined ? `` : `, reopens in ${hoursWords(window.window.resetsInHours)}`;
     return `${pool} ${String(Math.round(window.window.leftPoints))}% left${reopens}`;
 };

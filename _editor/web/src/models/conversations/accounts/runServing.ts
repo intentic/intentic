@@ -6,7 +6,7 @@ import { subscriptionProviderOn } from "../../providers/access";
 import { offeredLoops, selectedLoop } from "../../providers/offeredLoops";
 import { mayRunOn } from "../../providers/aiReach";
 import { providerAccounts, translatorAccounts } from "../../providers/providerAccounts";
-import { accountFacts, accountState, flappingOf, routedAccountFacts } from "../../providers/usageStatus";
+import { accountFacts, accountState, flappingOf, routedAccountFacts } from "../../providers/usage/usageStatus";
 import { daemonPlacement } from "../../providers/capacity/daemonPlacement";
 import { type ServingAccount, servingAccount } from "./servingAccount";
 

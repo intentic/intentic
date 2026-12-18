@@ -644,11 +644,19 @@ flowchart LR
   polled reading, the models the translator routes to the credential, `agent/providers/translator-models.ts`) and every
   refusal on file in one ledger (`usage/provider-refusals.ts`), each the latest of its kind for
   the account and model it names. That includes a spent allowance another of the owner's sandboxes on the same account
-  met, heard through the platform (`agent/providers/accounts/pool-signals.ts`, `source: "another-sandbox"`). Each usage reader states a window's length where the provider's answer says it
+  met, heard through the platform (`agent/providers/accounts/pool-signals.ts`, `source: "another-sandbox"`). Each usage reader places its windows in allowance groups (`groups`, `within`, stable `id`s) and states a window's length only where the provider's answer says it
   (`periodSeconds`: Codex's `limit_window_seconds` and the app-server's minutes in `usage/translator-usage.ts`, Kimi's
   throttle windows, Claude's `session`, `five_hour`, `weekly_*` and `seven_day*` keys in
   `agent/providers/claude/claude-usage.ts`, a Google bucket's `window` or the period its id and name spell in
-  `usage/google/model-pools.ts`), and the rule reads that before the pool's words (2026-11-19). The rule is the
+  `usage/google/model-pools.ts`), and the rule reads `periodSeconds` alone, never the pool's words. Two endpoints
+  reading one window name it alike (`3p:7d`, `gemini:5h`), so a new reading meets the one it replaces by id
+  (`usage/drift/continuity.ts`): a window it no longer names is carried, marked missing, and a window it reads with no
+  length (Google's per-model view standing in for its summary) keeps the length the last reading stated for it when its
+  reset fits within that length, else stays unknown. (2026-12-17) Before allowance groups a reading was a flat list of
+  pools keyed by each endpoint's own word, matched to one another by their labels, and the per-model view was made to
+  state a week: a Gemini allowance renewing every five hours was drawn as a week. `account-usage.json` written then
+  reads as groups (`flatPoolsIntoGroups`), and a refusal, run-out or learned rate filed under an old key is read through
+  the contract's `windowFor`, never rewritten. The rule is the
   contract's (`models/plan-pools.ts`: `serviceStates` per account, `fleetCapacity` per model), which lays every
   standing refusal on the reading it covers (`judgedReading`). The daemon reads it through
   `usage/serviceability/serviceability.ts` for placement, holds, the role ladder, the spawn listing and

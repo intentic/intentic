@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { opt } from "../../../opt.js";
 import { memoryProviderRefusalStore } from "../../../usage/provider-refusals.js";
@@ -35,7 +36,8 @@ const rejecting = async (): Promise<never> => {
     throw new Error("disk full");
 };
 
-const windows: UsageWindow[] = [{ kind: "five_hour", utilization: 42, gates: "all" }];
+const PLAN = { id: PLAN_GROUP, gates: "all" } as const;
+const groups: AllowanceGroup[] = allowanceGroups([{ group: PLAN, periodSeconds: 18_000, utilization: 42 }]);
 const origin = { automationId: "nightly", provider: "schedule" };
 
 describe("a frame's own row", () => {
@@ -54,10 +56,21 @@ describe("a frame's writes", () => {
     test("file the reading it carried and write no row for it", async () => {
         const { deps, writes } = recorded();
         const rows: TurnActivity[] = [];
-        recordFrame(deps, { kind: "account_usage", windows }, { provider: "claude", account: "acct", record: (row) => void rows.push(row) });
+        recordFrame(deps, { kind: "allowance_usage", groups }, { provider: "claude", account: "acct", record: (row) => void rows.push(row) });
         await waitFor(() => expect(writes.headroomRecords).toHaveLength(1), SETTLES);
-        expect(writes.headroomRecords).toStrictEqual([{ provider: "claude", account: "acct", usage: { windows, measuredAt: expect.any(Number) } }]);
+        expect(writes.headroomRecords).toStrictEqual([{ provider: "claude", account: "acct", usage: { groups, measuredAt: expect.any(Number) } }]);
         expect(rows).toStrictEqual([]);
+    });
+
+    test("convert a pre-group daemon's account_usage windows into groups via usageEventGroups", async () => {
+        const { deps, writes } = recorded();
+        recordFrame(
+            deps,
+            { kind: "account_usage", windows: [{ kind: "five_hour", utilization: 42, gates: "all" }] },
+            { provider: "claude", account: "acct", record: () => undefined },
+        );
+        await waitFor(() => expect(writes.headroomRecords).toHaveLength(1), SETTLES);
+        expect(writes.headroomRecords).toStrictEqual([{ provider: "claude", account: "acct", usage: { groups, measuredAt: expect.any(Number) } }]);
     });
 
     test("write the frame's own row, and file nothing for it", () => {
@@ -187,7 +200,6 @@ const onFile = async (readings: Record<string, AccountUsage>, provider: string, 
     return { deps, ledger };
 };
 
-const pool = (kind: string, gates: UsageWindow["gates"] = "all"): UsageWindow => ({ kind, utilization: 0, gates });
 // Filed a minute ago, and answered by a request sent now: what was filed before the request went out is what it settles.
 const FILED = Date.now() - 60_000;
 const ASKED = Date.now();
@@ -199,8 +211,17 @@ describe("an answer on a model that shares its allowance", () => {
     test("settles another model's refusal where every pool it spends gates the model that answered", async () => {
         const { deps, ledger } = await onFile(
             {
-                "codex:codex-team.json": { windows: [pool("five_hour"), pool("seven_day")], measuredAt: 1 },
-                "codex:codex-free.json": { windows: [pool("monthly")], measuredAt: 1 },
+                "codex:codex-team.json": {
+                    groups: allowanceGroups([
+                        { group: PLAN, periodSeconds: 18_000, utilization: 0 },
+                        { group: PLAN, periodSeconds: 604_800, utilization: 0 },
+                    ]),
+                    measuredAt: 1,
+                },
+                "codex:codex-free.json": {
+                    groups: allowanceGroups([{ group: PLAN, periodSeconds: 30 * 86_400, utilization: 0 }]),
+                    measuredAt: 1,
+                },
             },
             "codex",
             [spentOn("gpt-6.1-sol")],
@@ -211,7 +232,14 @@ describe("an answer on a model that shares its allowance", () => {
     });
 
     test("leaves a model alone where any pool it spends is its own", async () => {
-        const plan = { windows: [pool("five_hour"), pool("seven_day"), pool("model:Opus", { models: ["Opus"] })], measuredAt: 1 };
+        const plan: AccountUsage = {
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 18_000, utilization: 0 },
+                { group: PLAN, periodSeconds: 604_800, utilization: 0 },
+                { group: PLAN, periodSeconds: 604_800, gates: { models: ["Opus"] }, label: "Opus", utilization: 0 },
+            ]),
+            measuredAt: 1,
+        };
         const opus = spentOn("claude-opus-4-6", "acct");
         const { deps, ledger } = await onFile({ acct: plan }, "claude", [spentOn("claude-sonnet-4-6", "acct"), opus]);
         providerAnswered(deps, "claude", "acct", "claude-haiku-4-5", ASKED);
@@ -219,9 +247,22 @@ describe("an answer on a model that shares its allowance", () => {
     });
 
     test("settles nothing more where a routed provider's readings disagree, or nothing is read", async () => {
-        const entitled = { windows: [pool("monthly"), pool("entitlement:gpt-6.1-sol", { models: ["gpt-6.1-sol"] })], measuredAt: 1 };
+        const entitled: AccountUsage = {
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 30 * 86_400, utilization: 0 },
+                { group: { id: "entitlement:gpt-6.1-sol", gates: { models: ["gpt-6.1-sol"] } }, id: "entitlement:gpt-6.1-sol", utilization: 0 },
+            ]),
+            measuredAt: 1,
+        };
         const sol = spentOn("gpt-6.1-sol");
-        const split = await onFile({ "codex:codex-team.json": { windows: [pool("five_hour")], measuredAt: 1 }, "codex:codex-free.json": entitled }, "codex", [sol]);
+        const split = await onFile(
+            {
+                "codex:codex-team.json": { groups: allowanceGroups([{ group: PLAN, periodSeconds: 18_000, utilization: 0 }]), measuredAt: 1 },
+                "codex:codex-free.json": entitled,
+            },
+            "codex",
+            [sol],
+        );
         providerAnswered(split.deps, "codex", "codex-subscription", "gpt-6-luna", ASKED);
         const unread = await onFile({}, "codex", [sol]);
         providerAnswered(unread.deps, "codex", "codex-subscription", "gpt-6-luna", ASKED);
@@ -235,36 +276,36 @@ describe("an answer on a model that shares its allowance", () => {
 describe("an account reading", () => {
     test("on a native provider is filed under the account that served", async () => {
         const { deps, writes } = recorded();
-        await fileAccountUsage(deps, "claude", "acct", windows);
-        expect(writes.headroomRecords).toStrictEqual([{ provider: "claude", account: "acct", usage: { windows, measuredAt: expect.any(Number) } }]);
+        await fileAccountUsage(deps, "claude", "acct", groups);
+        expect(writes.headroomRecords).toStrictEqual([{ provider: "claude", account: "acct", usage: { groups, measuredAt: expect.any(Number) } }]);
         expect(writes.headroomRefreshes).toStrictEqual([]);
     });
 
     test("on a native provider with no account is filed nowhere", async () => {
         const { deps, writes } = recorded();
-        await fileAccountUsage(deps, "claude", undefined, windows);
+        await fileAccountUsage(deps, "claude", undefined, groups);
         expect(writes.headroomRecords).toStrictEqual([]);
         expect(writes.headroomRefreshes).toStrictEqual([]);
     });
 
     test("on a routed provider goes under the subscription's shared key", async () => {
         const { deps, writes } = recorded({ cliProxy: { sharedUsageKey: async () => "codex-shared" } });
-        await fileAccountUsage(deps, "codex", "ignored", windows);
+        await fileAccountUsage(deps, "codex", "ignored", groups);
         expect(writes.headroomRecords).toStrictEqual([
-            { provider: "codex", account: "codex-shared", usage: { windows, measuredAt: expect.any(Number) } },
+            { provider: "codex", account: "codex-shared", usage: { groups, measuredAt: expect.any(Number) } },
         ]);
     });
 
     test("on a routed provider with no shared key re-reads every file instead", async () => {
         const { deps, writes } = recorded();
-        await fileAccountUsage(deps, "codex", undefined, windows);
+        await fileAccountUsage(deps, "codex", undefined, groups);
         expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["codex"] }, maxAgeMs: 0 }]);
         expect(writes.headroomRecords).toStrictEqual([]);
     });
 
     test("that cannot be written is logged, not thrown", async () => {
         const { deps, lines } = recorded({ cliProxy: { sharedUsageKey: rejecting } });
-        await fileAccountUsage(deps, "codex", undefined, windows);
+        await fileAccountUsage(deps, "codex", undefined, groups);
         expect(warnings(lines)).toStrictEqual(["account usage: snapshot write failed"]);
     });
 });

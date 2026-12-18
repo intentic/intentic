@@ -1,6 +1,6 @@
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { sandboxNow } from "../../agent-status/sandboxClock";
-import { type PlanLimitPool, poolPeriod } from "../usageStatus";
+import { type PlanLimitPool, poolPeriod } from "../usage/usageStatus";
 import { verdictNow } from "./verdictClock";
 
 // PACE: where an even spend across the window would leave a pool by now, so a bar reads against the clock and not only
@@ -22,7 +22,7 @@ const PACE_SETTLES_AT = 0.05;
  * against (no reset or no length published), when the reading is not live (lapsed, no longer reported), when the pool
  * is spent (its reset is all that matters then), or so early in the window that the tick would sit on the bar's end. */
 export const poolPace = (
-    pool: Pick<PlanLimitPool, `kind` | `name` | `periodSeconds` | `percent` | `resetsAt` | `lapsedAt` | `missingSince`>,
+    pool: Pick<PlanLimitPool, `periodSeconds` | `percent` | `resetsAt` | `lapsedAt` | `missingSince`>,
     now: number = sandboxNow(verdictNow()),
 ): PoolPace | undefined => {
     const period = poolPeriod(pool);

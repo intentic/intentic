@@ -8,6 +8,7 @@ import { createApp } from "../../app.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { experimentArm } from "@intentic/agent-context/experiments";
@@ -984,7 +985,7 @@ test("a person's turn goes on in the session the daemon holds, not one the clien
 // turn, while a person naming the account for a turn still gets it. THE FAILURE THIS PREVENTS: only the unnamed pick
 // read the mark, so every later turn of the conversation was sent back to the refused seat and refused again.
 describe("a conversation on an account its organisation turned off", () => {
-    const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+    const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
     // The seats are the test's record (a turn that answers clears its account's), and so is what the provider says when
     // a marked account is re-tested, on the clock the test moves.
     const fleet = (
@@ -1225,7 +1226,10 @@ const spentSubscription = (reopensAt: number) => ({
             {
                 name: "codex-user.json",
                 label: "user@example.com",
-                usage: { measuredAt: Date.now() - 60_000, windows: [{ kind: "five_hour", utilization: 100, resetsAt: reopensAt, gates: "all" as const }] },
+                usage: {
+                    measuredAt: Date.now() - 60_000,
+                    groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 100, resetsAt: reopensAt }]),
+                },
             },
         ],
         grok: [],
@@ -1272,7 +1276,10 @@ test("a routed spent allowance is filed against the model it refused, which ever
                     {
                         name: "codex-user.json",
                         label: "user@example.com",
-                        usage: { measuredAt: Date.now() - 60_000, windows: [{ kind: "five_hour", utilization: 10, resetsAt: reopensAt, gates: "all" as const }] },
+                        usage: {
+                            measuredAt: Date.now() - 60_000,
+                            groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 10, resetsAt: reopensAt }]),
+                        },
                     },
                 ],
                 grok: [],

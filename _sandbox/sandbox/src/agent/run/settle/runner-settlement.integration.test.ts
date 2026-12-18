@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
@@ -86,7 +87,11 @@ const runnerTurn = (root: string): AgentEvent[] => [
     { kind: "tool_call_update", id: "t", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
     { kind: "tool_call", id: "g", name: "Bash", category: "execute", status: "in_progress", target: "git push origin agent/feature" },
     { kind: "tool_call_update", id: "g", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
-    { kind: "account_usage", account: "lent", windows: [{ kind: "five_hour", utilization: 0.4, resetsAt: 2_000_000, gates: "all" }] },
+    {
+        kind: "allowance_usage",
+        account: "lent",
+        groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 0.4, resetsAt: 2_000_000 }]),
+    },
     { kind: "usage", account: "lent", costUsd: 0.25, inputTokens: 1_000, outputTokens: 200, numTurns: 3, durationMs: 4_000 },
     { kind: "done" },
 ];
@@ -126,7 +131,9 @@ test("a runner turn lands its ledger row, activity rows, command record, proof, 
     expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.plan", "turn.completed"]);
     expect(writes.activity.every((row) => row.turnId === turnId && row.account === "lent" && row.conversationId === "runner-settled")).toBe(true);
     // The allowance the runner read is filed under the lent account, and the turn's settle re-reads that account.
-    expect(writes.headroomRecords).toMatchObject([{ provider: "claude", account: "lent", usage: { windows: [{ kind: "five_hour", utilization: 0.4 }] } }]);
+    expect(writes.headroomRecords).toMatchObject([
+        { provider: "claude", account: "lent", usage: { groups: [{ id: "plan", windows: [{ id: "plan:5h", utilization: 0.4 }] }] } },
+    ]);
     expect(writes.headroomRefreshes).toContainEqual({ scope: { providers: ["claude"], account: "lent" }, maxAgeMs: 10_000 });
     // The answer settles what the lent account was refused before it.
     expect(writes.refusalsCleared).toContainEqual(expect.objectContaining({ provider: "claude", account: "lent", model: "claude-opus-4-1" }));

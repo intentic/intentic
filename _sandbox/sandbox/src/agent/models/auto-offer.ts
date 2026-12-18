@@ -3,8 +3,9 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ModelOffer, OfferedAccount, OfferedModel, OfferedWindow } from "@intentic/sandbox-contract/models/model-offer";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
-import { gatingWindows, type ServiceFacts, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
+import { gatingWindows, groupOfWindow, type ServiceFacts, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../composition.js";
+import { opt } from "../../opt.js";
 import { ACCOUNTS_ALL, type AccountReach, accountReachAllows } from "../../secrets/credential-reach.js";
 import { type AccountsJudge, accountsJudge } from "../../usage/serviceability/serviceability.js";
 import { providerReadiness } from "../providers/provider-registry.js";
@@ -30,14 +31,15 @@ const offeredWindows = (usage: AccountUsage | undefined): readonly OfferedWindow
     gatingWindows(usage)
         .filter((window) => window.lapsedAt === undefined)
         .map((window) => {
-        const period = windowPeriod(window);
-        return {
-            ...(period === undefined ? {} : { short: period.short }),
-            ...(window.label === undefined ? {} : { label: window.label }),
-            left: Math.max(0, Math.min(100, 100 - window.utilization)),
-            ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
-        };
-    });
+            const period = windowPeriod(window);
+            const label = window.label ?? groupOfWindow(usage, window.id)?.label;
+            return {
+                ...opt("short", period?.short),
+                ...opt("label", label),
+                left: Math.max(0, Math.min(100, 100 - window.utilization)),
+                ...opt("resetsAt", window.resetsAt),
+            };
+        });
 
 // The accounts that would pay, as the judge is shown them, from the very facts the filter below judges.
 const offeredOf = (facts: readonly ServiceFacts[]): readonly OfferedAccount[] =>

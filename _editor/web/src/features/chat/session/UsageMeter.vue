@@ -8,11 +8,12 @@ import {
     meterFill,
     meterTint,
     meterTrack,
-    nestPools,
     type PlanLimitPool,
+    poolGroups,
     usageTone,
-} from "../../../models/providers/usageStatus";
-import { poolResetNote, usageDetail } from "../../../models/providers/usageNotes";
+    walkPools,
+} from "../../../models/providers/usage/usageStatus";
+import { poolResetNote, usageDetail } from "../../../models/providers/usage/usageNotes";
 import type { AccountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import { poolPace, type PoolPace } from "../../../models/providers/capacity/usagePace";
 import PaceMark from "../../../parts/providers/PaceMark.vue";
@@ -39,32 +40,25 @@ const { headroom, flank = `right` } = defineProps<{
 // Pools as a tree: the 5-hour session and a per-model week hang off the account's week, the way the chat rail draws
 // them. A pool whose holder is spent is capped: its own room can't be spent until the holder reopens, so it is drawn
 // neutral rather than green, and says what it waits on instead of when it resets itself.
-const nested = computed(() => nestPools(headroom.pools, (pool) => pool));
-const capped = computed<ReadonlySet<string>>(() => new Set(nested.value.filter((entry) => entry.capped).map((entry) => entry.item.kind)));
-// The spent pool a held one waits on: up past any holder that is itself only held, to the first that isn't.
-const heldBy = (pool: PlanLimitPool | undefined): PlanLimitPool | undefined => {
-    let holder = pool;
-    while (holder !== undefined && capped.value.has(holder.kind)) {
-        holder = nested.value.find((entry) => entry.item === holder)?.parent;
-    }
-    return holder;
-};
+const nested = computed(() => walkPools(headroom.pools, (pool) => pool));
+const sections = computed(() => poolGroups(headroom.pools));
+const capped = computed<ReadonlySet<string>>(() => new Set(nested.value.filter((entry) => entry.capped).map((entry) => entry.item.id)));
 
 // Each pool's pace against its window (usagePace.ts); none for a held pool, whose room can't be spent at any pace.
 const paces = computed<ReadonlyMap<string, PoolPace | undefined>>(
-    () => new Map(nested.value.map((entry) => [entry.item.kind, entry.capped ? undefined : poolPace(entry.item)])),
+    () => new Map(nested.value.map((entry) => [entry.item.id, entry.capped ? undefined : poolPace(entry.item)])),
 );
 
 // Account-wide pools in display order, then the binding one if it is a slice; a measured reading with every pool
 // reset draws one full bar, since no bars at all is what unmeasured looks like.
 const bars = computed<readonly { readonly percent: number; readonly capped: boolean }[]>(() => {
     const shown: PlanLimitPool[] = headroom.pools.filter((pool) => pool.gates === `all`);
-    if (headroom.binding !== undefined && !shown.some((pool) => pool.kind === headroom.binding?.kind)) {
+    if (headroom.binding !== undefined && !shown.some((pool) => pool.id === headroom.binding?.id)) {
         shown.push(headroom.binding);
     }
     return shown.length === 0
         ? [{ percent: headroom.percent, capped: false }]
-        : shown.map((pool) => ({ percent: pool.percent, capped: capped.value.has(pool.kind) }));
+        : shown.map((pool) => ({ percent: pool.percent, capped: capped.value.has(pool.id) }));
 });
 
 const GAP = 8; // px between the meter and the card: the arrow's height
@@ -175,51 +169,67 @@ onBeforeUnmount(hide);
                         </template>
                     </SectionHeader>
 
-                    <!-- One line per pool: pools are independently gated, so which is about to bite can't come from one number.
-                         A pool inside another hangs off it on an elbow, one step in per level, same as the chat rail. -->
-                    <div v-for="{ item: pool, depth, parent, capped: held } in nested" :key="pool.kind" class="flex flex-col gap-1">
-                        <div class="flex items-baseline justify-between gap-2">
-                            <span class="flex min-w-0 items-baseline text-xs" :class="pool === headroom.binding ? `font-medium text-content` : `text-muted`">
+                    <!-- One line per pool, grouped when a provider meters families apart: pools are independently gated, so which
+                         is about to bite can't come from one number. A pool inside another hangs off it on an elbow, one step in
+                         per level, same as the chat rail. -->
+                    <div v-for="section in sections" :key="section.id" class="flex flex-col gap-2">
+                        <span v-if="section.heading !== undefined" class="text-2xs font-medium text-subtle">{{ section.heading }}</span>
+                        <div v-for="{ item: pool, depth, capped: held, heldBy, label } in section.entries" :key="pool.id" class="flex flex-col gap-1">
+                            <div class="flex items-baseline justify-between gap-2">
+                                <span class="flex min-w-0 items-baseline text-xs" :class="pool === headroom.binding ? `font-medium text-content` : `text-muted`">
+                                    <span
+                                        v-if="depth > 0"
+                                        class="mr-1.5 size-1.5 shrink-0 -translate-y-0.5 self-center rounded-bl-2xs border-b border-l border-line-strong"
+                                        :style="{ marginLeft: `${0.125 + (depth - 1) * 0.625}rem` }"
+                                    />
+                                    <span class="truncate">{{ label }}</span>
+                                </span>
+                                <!-- A held pool's figure is still true, but not spendable: stated in neutral, not in the healthy green. -->
                                 <span
-                                    v-if="depth > 0"
-                                    class="mr-1.5 size-1.5 shrink-0 -translate-y-0.5 self-center rounded-bl-2xs border-b border-l border-line-strong"
-                                    :style="{ marginLeft: `${0.125 + (depth - 1) * 0.625}rem` }"
-                                />
-                                <span class="truncate">{{ pool.label }}</span>
-                            </span>
-                            <!-- A held pool's figure is still true, but not spendable: stated in neutral, not in the healthy green. -->
-                            <span
-                                class="shrink-0 text-xs font-medium tabular-nums"
-                                :class="held ? `text-subtle` : usageTone(pool.percent)"
-                                :style="held ? {} : meterTint(pool.percent)"
-                            >
-                                {{ formatRemaining(pool.percent, headroom.stale) }}
-                            </span>
-                        </div>
-                        <!-- The fill is what is left; a spent pool tints its empty track, so it can't read as no reading at all.
-                             A nested pool draws thinner, since the pool holding it is the headline. The tick is where an even
-                             spend would have the fill by now: fill past it is room to spare, short of it is spending ahead. -->
-                        <div class="relative" :class="depth > 0 ? `ml-3` : ``">
-                            <div class="overflow-hidden rounded-full" :class="[meterTrack(pool.percent), depth > 0 ? `h-1` : `h-1.5`]">
-                                <div
-                                    class="ui-meter-fill h-full rounded-full"
+                                    class="shrink-0 text-xs font-medium tabular-nums"
                                     :class="held ? `text-subtle` : usageTone(pool.percent)"
-                                    :style="{ width: `${meterFill(pool.percent)}%`, ...(held ? {} : meterTint(pool.percent)) }"
-                                />
+                                    :style="held ? {} : meterTint(pool.percent)"
+                                >
+                                    {{ formatRemaining(pool.percent, headroom.stale) }}
+                                </span>
                             </div>
-                            <PaceMark :pace="paces.get(pool.kind)" />
+                            <!-- The fill is what is left; a spent pool tints its empty track, so it can't read as no reading at all.
+                                 A nested pool draws thinner, since the pool holding it is the headline. The tick is where an even
+                                 spend would have the fill by now: fill past it is room to spare, short of it is spending ahead. -->
+                            <div class="relative" :style="depth > 0 ? { marginLeft: `${depth * 0.75}rem` } : undefined">
+                                <div class="overflow-hidden rounded-full" :class="[meterTrack(pool.percent), depth > 0 ? `h-1` : `h-1.5`]">
+                                    <div
+                                        class="ui-meter-fill h-full rounded-full"
+                                        :class="held ? `text-subtle` : usageTone(pool.percent)"
+                                        :style="{ width: `${meterFill(pool.percent)}%`, ...(held ? {} : meterTint(pool.percent)) }"
+                                    />
+                                </div>
+                                <PaceMark :pace="paces.get(pool.id)" />
+                            </div>
+                            <!-- Said before the reset, when the rate so far would empty it first: the one pace a reader must act on. -->
+                            <span
+                                v-if="paces.get(pool.id)?.runsOutAt !== undefined"
+                                class="text-2xs text-warning"
+                                :style="depth > 0 ? { marginLeft: `${depth * 0.75}rem` } : undefined"
+                            >{{
+                                t(`common.usageRing.runsOut`, { when: formatReset(paces.get(pool.id)?.runsOutAt ?? 0) })
+                            }}</span>
+                            <!-- Held: when the holder reopens is the only reset that matters, and it's printed on the holder already. -->
+                            <span
+                                v-if="held && heldBy !== undefined"
+                                class="text-2xs text-subtle"
+                                :style="depth > 0 ? { marginLeft: `${depth * 0.75}rem` } : undefined"
+                            >{{
+                                t(`common.usageRing.heldUntil`, { pool: heldBy.label })
+                            }}</span>
+                            <span
+                                v-else-if="poolResetNote(pool) !== undefined"
+                                class="text-2xs text-subtle"
+                                :style="depth > 0 ? { marginLeft: `${depth * 0.75}rem` } : undefined"
+                            >{{
+                                poolResetNote(pool)
+                            }}</span>
                         </div>
-                        <!-- Said before the reset, when the rate so far would empty it first: the one pace a reader must act on. -->
-                        <span v-if="paces.get(pool.kind)?.runsOutAt !== undefined" class="text-2xs text-warning" :class="depth > 0 ? `ml-3` : ``">{{
-                            t(`common.usageRing.runsOut`, { when: formatReset(paces.get(pool.kind)?.runsOutAt ?? 0) })
-                        }}</span>
-                        <!-- Held: when the holder reopens is the only reset that matters, and it's printed on the holder already. -->
-                        <span v-if="held && heldBy(parent) !== undefined" class="text-2xs text-subtle" :class="depth > 0 ? `ml-3` : ``">{{
-                            t(`common.usageRing.heldUntil`, { pool: heldBy(parent)?.label })
-                        }}</span>
-                        <span v-else-if="poolResetNote(pool) !== undefined" class="text-2xs text-subtle" :class="depth > 0 ? `ml-3` : ``">{{
-                            poolResetNote(pool)
-                        }}</span>
                     </div>
 
                     <!-- Kept apart from the pools above: those are the plan's allowances, this is spend against them. -->

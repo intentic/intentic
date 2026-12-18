@@ -1,11 +1,24 @@
 import type { LoginStart, Model, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ProviderRefusals, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import {
+    allowanceGroups,
+    GOOGLE_GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GROUP,
+    type GroupSpec,
+    PLAN_GROUP,
+} from "@intentic/sandbox-contract/models/allowances";
 import { homeRecording, seatsOff } from "../../mode";
 import { STARTED_AT } from "../board/roster";
 import { SEAT_OFF } from "./seatOff";
 
 // The connected accounts and model catalogs the Agent tab reads: two Claude subscriptions, the translator's rows in
 // every state it can show, and one catalog per provider the picker lists.
+
+const HOUR_S = 3_600;
+const DAY_S = 86_400;
+const PLAN: GroupSpec = { id: PLAN_GROUP, gates: `all` };
+const THIRD_PARTY: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+const GEMINI_GROUP: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
 
 // Every Claude account turned off by its organization under `?seats=off` (mode.ts seatsOff), and when it was done.
 const seatOff = (account: OauthAccount): OauthAccount => (seatsOff ? { ...account, seatRefusal: SEAT_OFF } : account);
@@ -24,11 +37,18 @@ export const demoClaudeAccount = (): OauthAccount => seatOff({
     // A plan's pools as the tree the Usage tab and chat rail draw: the session and the Opus slice inside the week.
     usage: {
         measuredAt: STARTED_AT - 4 * 60_000,
-        windows: [
-            { kind: `seven_day`, utilization: 29, resetsAt: Math.round(STARTED_AT / 1000) + 3 * 24 * 3600, gates: `all` },
-            { kind: `five_hour`, utilization: 50, resetsAt: Math.round(STARTED_AT / 1000) + 2 * 3600, gates: `all` },
-            { kind: `seven_day_opus`, utilization: 64, resetsAt: Math.round(STARTED_AT / 1000) + 3 * 24 * 3600, gates: { models: [`Opus`] } },
-        ],
+        groups: allowanceGroups([
+            { group: PLAN, periodSeconds: 7 * DAY_S, utilization: 29, resetsAt: Math.round(STARTED_AT / 1000) + 3 * DAY_S },
+            { group: PLAN, periodSeconds: 5 * HOUR_S, utilization: 50, resetsAt: Math.round(STARTED_AT / 1000) + 2 * HOUR_S },
+            {
+                group: PLAN,
+                periodSeconds: 7 * DAY_S,
+                gates: { models: [`Opus`] },
+                label: `Opus`,
+                utilization: 64,
+                resetsAt: Math.round(STARTED_AT / 1000) + 3 * DAY_S,
+            },
+        ]),
     },
 });
 
@@ -43,10 +63,10 @@ export const demoClaudeAccountSecond = (): OauthAccount => seatOff({
     // A spent week with a fresh session inside it: the session's room is drawn, faded, as waiting on the week.
     usage: {
         measuredAt: STARTED_AT - 4 * 60_000,
-        windows: [
-            { kind: `seven_day`, utilization: 100, resetsAt: Math.round(STARTED_AT / 1000) + 26 * 3600, gates: `all` },
-            { kind: `five_hour`, utilization: 8, resetsAt: Math.round(STARTED_AT / 1000) + 4 * 3600, gates: `all` },
-        ],
+        groups: allowanceGroups([
+            { group: PLAN, periodSeconds: 7 * DAY_S, utilization: 100, resetsAt: Math.round(STARTED_AT / 1000) + 26 * HOUR_S },
+            { group: PLAN, periodSeconds: 5 * HOUR_S, utilization: 8, resetsAt: Math.round(STARTED_AT / 1000) + 4 * HOUR_S },
+        ]),
     },
 });
 
@@ -67,10 +87,10 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
             label: `ada@acme.dev`,
             usage: homeRecording ? {
                 measuredAt: STARTED_AT - 4 * 60_000,
-                windows: [
-                    { kind: `seven_day`, utilization: 18, resetsAt: Math.round(STARTED_AT / 1000) + 4 * 24 * 3600, gates: `all` },
-                    { kind: `five_hour`, utilization: 24, resetsAt: Math.round(STARTED_AT / 1000) + 3 * 3600, gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: PLAN, periodSeconds: 7 * DAY_S, utilization: 18, resetsAt: Math.round(STARTED_AT / 1000) + 4 * DAY_S },
+                    { group: PLAN, periodSeconds: 5 * HOUR_S, utilization: 24, resetsAt: Math.round(STARTED_AT / 1000) + 3 * HOUR_S },
+                ]),
             } : undefined,
             models: CODEX_MODELS.map((model) => model.id),
         },
@@ -81,7 +101,7 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
             label: `ada.personal@example.com`,
             usage: {
                 measuredAt: STARTED_AT - 4 * 60_000,
-                windows: [{ kind: `monthly`, utilization: 0, resetsAt: Math.round(STARTED_AT / 1000) + 30 * 24 * 3600, gates: `all` as const }],
+                groups: allowanceGroups([{ group: PLAN, periodSeconds: 30 * DAY_S, utilization: 0, resetsAt: Math.round(STARTED_AT / 1000) + 30 * DAY_S }]),
             },
             models: [`gpt-5.2`],
         }]),
@@ -96,10 +116,11 @@ export const demoTranslatorAccounts = (): TranslatorAccounts => ({
             label: `ada@acme.dev`,
             usage: {
                 measuredAt: STARTED_AT - 6 * 60_000,
-                windows: [
-                    { kind: `seven_day`, utilization: 29, resetsAt: Math.round(STARTED_AT / 1000) + 3 * 24 * 3600, gates: `all` },
-                    { kind: `five_hour`, utilization: 36, resetsAt: Math.round(STARTED_AT / 1000) + 2 * 3600, gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: THIRD_PARTY, periodSeconds: 7 * DAY_S, utilization: 29, resetsAt: Math.round(STARTED_AT / 1000) + 3 * DAY_S },
+                    { group: THIRD_PARTY, periodSeconds: 5 * HOUR_S, utilization: 36, resetsAt: Math.round(STARTED_AT / 1000) + 2 * HOUR_S },
+                    { group: GEMINI_GROUP, utilization: 18, resetsAt: Math.round(STARTED_AT / 1000) + 5 * HOUR_S },
+                ]),
             },
         },
         {

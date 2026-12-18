@@ -1,7 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { ServingAccount } from "../../../../models/agent-status/agentStatus-chips";
-import { accountFacts, accountState, servesTurn } from "../../../../models/providers/usageStatus";
+import { accountFacts, accountState, servesTurn } from "../../../../models/providers/usage/usageStatus";
 
 /**
  * The account a card runs on now, judged by the same verdict the picker reads (accountState): ready or unmeasured

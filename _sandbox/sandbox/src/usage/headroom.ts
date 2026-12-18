@@ -1,5 +1,5 @@
 import { SingleFlight, within } from "@intentic/base/async";
-import type { AccountUsage, UsageContradiction, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, AllowanceGroup, UsageContradiction, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
@@ -14,7 +14,8 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 // announced via `onChange`.
 
 export interface HeadroomReading {
-    readonly windows: readonly UsageWindow[];
+    // The account's allowance groups as its reader placed them; empty where the read found no figure.
+    readonly groups: readonly AllowanceGroup[];
     // Models the provider explicitly disabled for this account. Retires their saved windows even without a new quota figure.
     readonly unavailableModels?: WindowGates | undefined;
     // Endpoint's own stay-away on a 429, in ms; must not be retried on the next trigger while it holds.
@@ -28,7 +29,7 @@ export interface HeadroomTarget {
     // Account's key in the shared store: a Claude account id, or `${provider}:${authFile}` for a routed one.
     readonly key: string;
     readonly provider: AgentProvider;
-    // An empty window list without an availability verdict keeps the last snapshot.
+    // A reading with no group and no availability verdict keeps the last snapshot.
     readonly read: () => Promise<HeadroomReading>;
     // This endpoint's own read budget: the shortest interval a background trigger may re-read it at, whatever
     // freshness that trigger asked for. A re-measure someone is watching (`maxAgeMs: 0`) is not held to it.
@@ -308,7 +309,7 @@ export const createHeadroomService = (deps: {
                     await readFailed(target, reading.failure ?? "the provider is rate-limiting reads", until);
                     return;
                 }
-                if (reading.windows.length > 0 || reading.unavailableModels !== undefined) {
+                if (reading.groups.length > 0 || reading.unavailableModels !== undefined) {
                     succeeded(target);
                     await record(target.provider, target.key, await swept(target, reading, watched), { whole: target.whole === true, pressed: watched });
                     return;

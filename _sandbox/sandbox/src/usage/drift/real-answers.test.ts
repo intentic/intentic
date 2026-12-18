@@ -2,8 +2,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseJsonOr } from "@intentic/base/json";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { GoogleModelsSchema, googleModelsUsage } from "../google/model-pools.js";
-import { codexUsageFromPayload, geminiUsageFromPayload, kimiUsageFromPayload } from "../translator-usage.js";
+import { geminiUsageFromPayload } from "../google/quota-summary.js";
+import { codexUsageFromPayload, kimiUsageFromPayload } from "../translator-usage.js";
 import { answerPaths } from "./answer-vocabulary.js";
 
 // Each reader against what its endpoint actually answered, redacted, on the date in the file's name (answers/). These
@@ -15,55 +17,65 @@ import { answerPaths } from "./answer-vocabulary.js";
 const ANSWERS = join(import.meta.dirname, "answers");
 const answer = (name: string) => parseJsonOr(readFileSync(join(ANSWERS, name), "utf8"), null);
 
-test("Google's quota summary on 2026-10-19 names the Claude and GPT pool alone, spent", () => {
-    expect(geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json"))?.windows).toEqual([
-        expect.objectContaining({ kind: "google:3p-weekly", utilization: 100, gates: { models: ["claude", "gpt"] } }),
-    ]);
-});
-
-test("Google's per-model view on 2026-10-19 reads a Gemini pool with room left and a spent Claude and GPT one", () => {
+// When the answers were read: the per-model view states no length, and what it reads as depends on how far off its
+// resets were then.
+const READ_AT = Date.parse("2026-10-19T12:00:00Z");
+const perModelView = (): AccountUsage | undefined => {
     const parsed = GoogleModelsSchema.safeParse(answer("gemini.fetchAvailableModels.2026-10-19.json"));
-    const windows = parsed.success ? googleModelsUsage(parsed.data)?.windows : undefined;
-    expect(windows?.map((window) => [window.kind, Math.round(window.utilization)])).toEqual([
-        ["google:models:gemini", 78],
-        ["google:models:3p", 100],
+    return parsed.success ? googleModelsUsage(parsed.data, READ_AT) : undefined;
+};
+// Each window as its id, where it sits, and how used it is.
+const placed = (usage: AccountUsage | undefined) => windowsOf(usage).map((window) => [window.id, window.within, Math.round(window.utilization)]);
+
+test("Google's quota summary on 2026-10-19 names the Claude and GPT week alone, spent", () => {
+    const usage = geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json"));
+    expect(usage?.groups.map((group) => [group.id, group.label, group.gates])).toEqual([["3p", "Claude and GPT models", { models: ["claude", "gpt"] }]]);
+    expect(placed(usage)).toEqual([["3p:7d", undefined, 100]]);
+});
+
+// The view names both families' weeks by the ids the summary gives them, so the two endpoints read one window as one.
+test("Google's per-model view on 2026-10-19 reads a Gemini week with room left and a spent Claude and GPT one", () => {
+    expect(placed(perModelView())).toEqual([
+        ["gemini:7d", undefined, 78],
+        ["3p:7d", undefined, 100],
     ]);
 });
 
-test("a ChatGPT team plan on 2026-10-19 reads its spent session, its week, and a model it has no credits for", () => {
-    expect(codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json"))?.windows.map((window) => [window.kind, window.utilization])).toEqual([
-        ["five_hour", 100],
-        ["seven_day", 73],
-        ["entitlement:gpt-6-astra", 100],
+test("a ChatGPT team plan on 2026-10-19 reads its spent session inside its week, and a model it has no credits for", () => {
+    const usage = codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json"));
+    expect(placed(usage)).toEqual([
+        ["plan:7d", undefined, 73],
+        ["plan:5h", "plan:7d", 100],
+        ["entitlement:gpt-6-astra", undefined, 100],
     ]);
 });
 
 test("Kimi Code on 2026-10-19 reads its spent week and the 5-hour throttle inside it", () => {
-    expect(kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json"))?.windows.map((window) => [window.kind, window.utilization])).toEqual([
-        ["seven_day", 100],
-        ["five_hour", 34],
+    expect(placed(kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json")))).toEqual([
+        ["plan:7d", undefined, 100],
+        ["plan:5h", "plan:7d", 34],
     ]);
 });
 
 // 2026-11-19: each reader states a window's length where the answer says it (UsageWindow.periodSeconds), which the rule
-// then reads instead of the pool's words: ChatGPT's `limit_window_seconds`, Kimi's throttle window, Google's `window`.
+// then reads instead of the window's words: ChatGPT's `limit_window_seconds`, Kimi's throttle window, Google's `window`.
+// 2026-12-17: the per-model view states none; a reset further off than five hours can only be a week's, and one nearer
+// stays unknown (model-pools.ts), where it had been stated a week whatever it was.
 test("each answer on 2026-10-19 states the length of every window it names one for, and none it does not", () => {
-    const period = (usage: AccountUsage | undefined) => usage?.windows.map((window) => [window.kind, window.periodSeconds]);
+    const period = (usage: AccountUsage | undefined) => windowsOf(usage).map((window) => [window.id, window.periodSeconds]);
     expect(period(codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json")))).toEqual([
-        ["five_hour", 18_000],
-        ["seven_day", 604_800],
+        ["plan:7d", 604_800],
+        ["plan:5h", 18_000],
         ["entitlement:gpt-6-astra", undefined],
     ]);
     expect(period(kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json")))).toEqual([
-        ["seven_day", 604_800],
-        ["five_hour", 18_000],
+        ["plan:7d", 604_800],
+        ["plan:5h", 18_000],
     ]);
-    expect(period(geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json")))).toEqual([["google:3p-weekly", 604_800]]);
-    // The per-model view names no window, but reads the weekly one: Claude's reset there is the summary's 3p-weekly reset.
-    const parsed = GoogleModelsSchema.safeParse(answer("gemini.fetchAvailableModels.2026-10-19.json"));
-    expect(period(parsed.success ? googleModelsUsage(parsed.data) : undefined)).toEqual([
-        ["google:models:gemini", 604_800],
-        ["google:models:3p", 604_800],
+    expect(period(geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json")))).toEqual([["3p:7d", 604_800]]);
+    expect(period(perModelView())).toEqual([
+        ["gemini:7d", 604_800],
+        ["3p:7d", 604_800],
     ]);
 });
 

@@ -5,8 +5,6 @@ import type {
     ProviderRefusal,
     TranslatorAccounts,
     UsageUnread,
-    UsageWindow,
-    WindowGates,
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import {
@@ -18,27 +16,35 @@ import {
     newestRefusal,
     refusalsForModel,
     refusalVerdict,
-    scopedWindow,
     type ServiceFacts,
     serviceStates,
     SPENT_UTILIZATION,
     standingOver,
     usageAt,
-    windowPeriod,
-    type WindowPeriod,
 } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { formatWhen, timeAgo } from "@intentic/ui/format";
-import { sandboxNow } from "../agent-status/sandboxClock";
+import { sandboxNow } from "../../agent-status/sandboxClock";
 import { t } from "@intentic/ui/i18n";
-import { type AccountFacts, accountFacts, factsOf, freshest, providerFacts, refusalsOf, routedAccountFacts, withRow } from "./capacity/doorFacts";
-import { heldAlike, type ProviderJudgement, judgementsAt } from "./capacity/providerJudgement";
-import { verdictNow } from "./capacity/verdictClock";
+import { type AccountFacts, accountFacts, factsOf, freshest, providerFacts, refusalsOf, routedAccountFacts, withRow } from "../capacity/doorFacts";
+import { heldAlike, type ProviderJudgement, judgementsAt } from "../capacity/providerJudgement";
+import { verdictNow } from "../capacity/verdictClock";
+import { bindingPool, type PlanLimitPool, usagePools } from "./usagePools";
 
 // Where the door's facts come from (a held capacity, else the stores), served from here too, so a surface reads one door.
 export { type AccountFacts, accountFacts, routedAccountFacts };
-export { capacityOf, degradedOf, flappingOf, refusalsOf } from "./capacity/doorFacts";
+export { capacityOf, degradedOf, flappingOf, refusalsOf } from "../capacity/doorFacts";
+export {
+    modelAllowance,
+    orderedWindows,
+    type PlanLimitPool,
+    poolGroups,
+    poolPeriod,
+    poolScope,
+    usageWindowLabel,
+    walkPools,
+} from "./usagePools";
 
 /** Every refusal on file for each provider among `rows`, as the door holds them: what a group's refusal note is read from. */
 export const refusalsAmong = (rows: readonly { readonly provider: AgentProvider }[]): Readonly<Record<string, readonly ProviderRefusal[]>> =>
@@ -49,39 +55,6 @@ export const servesTurn = (state: AccountState | undefined): boolean => state?.k
 
 // Re-exported so callers get the contract's binding-pool rule from this module too.
 export { bindingWindow };
-
-// One label per pool kind; provider's own name wins when given, since these are separate allowances.
-// Built when read, so a switched language reaches it.
-const windowNames = (): Record<string, string> => ({
-    five_hour: t(`chat.usageStatus.fiveHourSession`),
-    seven_day: t(`chat.usageStatus.weeklyAllModels`),
-    seven_day_opus: t(`chat.usageStatus.weeklyScoped`, { label: `Opus` }),
-    seven_day_sonnet: t(`chat.usageStatus.weeklyScoped`, { label: `Sonnet` }),
-    seven_day_oauth_apps: t(`chat.usageStatus.weeklyThirdParty`),
-    seven_day_overage_included: t(`chat.usageStatus.weeklyOverage`),
-    overage: t(`chat.usageStatus.overageCredits`),
-});
-
-// Model/surface-scoped pools are weekly slices; labeled "Weekly · X" rather than a bare name.
-const SCOPED_KINDS = [`model:`, `surface:`];
-export const usageWindowLabel = (window: UsageWindow): string =>
-    window.label !== undefined
-        ? SCOPED_KINDS.some((prefix) => window.kind.startsWith(prefix))
-            ? t(`chat.usageStatus.weeklyScoped`, { label: window.label })
-            : window.label
-        : (windowNames()[window.kind] ?? window.kind);
-
-// List account ceilings outermost-first (monthly, weekly, five-hour), then model slices and unknown pools.
-// A spent outer allowance must precede a replenishing short window so a partly full bar cannot imply spare capacity.
-const WINDOW_ORDER = [`monthly`, `seven_day`, `five_hour`, `seven_day_opus`, `seven_day_sonnet`, `seven_day_oauth_apps`];
-export const orderedWindows = (usage: AccountUsage): UsageWindow[] =>
-    usage.windows.toSorted((left, right) => {
-        const rank = (window: UsageWindow): number => {
-            const index = WINDOW_ORDER.indexOf(window.kind);
-            return index === -1 ? WINDOW_ORDER.length : index;
-        };
-        return rank(left) - rank(right) || usageWindowLabel(left).localeCompare(usageWindowLabel(right));
-    });
 
 // The one-number summary for a chip or picker row: the model's pool when the surface names one, else the
 // account's tightest. Undefined when unmeasured or every window has reset.
@@ -115,196 +88,6 @@ export const liveUsage = (provider: AgentProvider, account: string, attached?: A
 // sentence) rather than a row.
 export const usageStatusFor = (provider: AgentProvider, account: string | undefined, model?: ModelRef): AccountUsage | undefined =>
     account === undefined ? undefined : liveUsage(provider, account, undefined, model);
-
-export interface PlanLimitPool {
-    readonly kind: string;
-    readonly label: string;
-    // The provider's own name, untranslated (UsageWindow.label): what poolPeriod and poolScope read, since their period
-    // words are English and the translated label ("Tygodniowo · Fable") would read as no period at all.
-    readonly name?: string | undefined;
-    // How long its window runs, where the provider's answer said (UsageWindow.periodSeconds); else read off its words.
-    readonly periodSeconds?: number | undefined;
-    // Unrounded: any utilization below the spent line still has room.
-    readonly percent: number;
-    readonly resetsAt: number | undefined;
-    // Which models this pool gates; a percentage alone can't say whether it blocks anything you run.
-    readonly gates: WindowGates;
-    // Read in whole percents (UsageWindow.rounded): at 100 it is at the line, not proven spent.
-    readonly rounded?: boolean | undefined;
-    // When the window it was last read in closed (UsageWindow.lapsedAt): `percent` is then the floor, not a reading.
-    readonly lapsedAt?: number | undefined;
-    // When the provider stopped reporting it (UsageWindow.missingSince): `percent` is the last figure it gave.
-    readonly missingSince?: number | undefined;
-}
-
-// One reading as its pools: named, worst-first, at the provider's precision — the shared basis for every plan-limit display
-// (meters, ring hover, screen reader).
-const usagePools = (usage: AccountUsage): readonly PlanLimitPool[] =>
-    orderedWindows(usage).map((window) => ({
-        kind: window.kind,
-        label: usageWindowLabel(window),
-        name: window.label,
-        periodSeconds: window.periodSeconds,
-        percent: window.utilization,
-        resetsAt: window.resetsAt,
-        gates: window.gates,
-        rounded: window.rounded,
-        lapsedAt: window.lapsedAt,
-        missingSince: window.missingSince,
-    }));
-
-// Short label for a pool's window length (e.g. "5h", "wk"), so a narrow rail can show both allowances instead
-// of a bare percent. The rule lives in the contract (windowPeriod), since the daemon retires a reading with no
-// published reset by the same window length this column names it by.
-export type PoolPeriod = WindowPeriod;
-
-/** Window length behind a pool, and the short token a narrow column names it by. A model's or surface's own pool is a
- * weekly slice (usageWindowLabel names it so), though neither its key nor its name says so. */
-export const poolPeriod = (pool: Pick<PlanLimitPool, `kind` | `name` | `periodSeconds`>): PoolPeriod | undefined =>
-    windowPeriod({ kind: pool.kind, label: pool.name, periodSeconds: pool.periodSeconds }) ??
-    (SCOPED_KINDS.some((prefix) => pool.kind.startsWith(prefix)) ? { seconds: 7 * 86_400, short: `wk` } : undefined);
-
-// Words that name only the period, not scope; used to strip them so poolScope can find a pool's actual name.
-const PERIOD_WORDS = new Set([
-    `hour`,
-    `hours`,
-    `day`,
-    `days`,
-    `week`,
-    `weeks`,
-    `weekly`,
-    `month`,
-    `months`,
-    `monthly`,
-    `daily`,
-    `session`,
-    `window`,
-    `windows`,
-    `limit`,
-    `limits`,
-    `quota`,
-    `usage`,
-    `five`,
-    `seven`,
-    `twelve`,
-]);
-
-const isPeriodOnly = (part: string): boolean => {
-    const words = part
-        .toLowerCase()
-        .split(/[^a-z0-9]+/u)
-        .filter(Boolean);
-    return words.length > 0 && words.every((word) => PERIOD_WORDS.has(word) || /^\d+$/u.test(word));
-};
-
-// Read off the provider's own name; with none, off our own label, which reads "<period> · <scope>" in every language
-// (windowNames), so the scope is what follows the period.
-export const poolScope = (pool: Pick<PlanLimitPool, `label` | `name` | `gates`>): string | undefined => {
-    if (pool.gates === `all` || pool.gates === `none`) {
-        return undefined;
-    }
-    const parts = (pool.name ?? pool.label)
-        .split(`·`)
-        .map((part) => part.trim())
-        .filter((part) => part !== ``);
-    const named = pool.name === undefined ? parts.slice(1).join(` · `) || undefined : parts.find((part) => !isPeriodOnly(part));
-    return (named ?? pool.gates.models.join(`, `)).replace(/\s+models?$/iu, ``);
-};
-
-// Whether every turn that spends `inner` also spends `outer`: `outer` gates at least the same models and runs on a
-// clock at least as long. On equal clocks, only an all-models pool holds a scoped slice ("Weekly · Opus" sits inside
-// "Weekly · all models"), so two pools of the same shape never contain each other.
-const containsPool = (outer: Pick<PlanLimitPool, `kind` | `name` | `gates`>, inner: Pick<PlanLimitPool, `kind` | `name` | `gates`>): boolean => {
-    if (outer.gates === `none` || inner.gates === `none` || outer.kind === inner.kind) {
-        return false;
-    }
-    const [outerPeriod, innerPeriod] = [poolPeriod(outer), poolPeriod(inner)];
-    if (outerPeriod === undefined || innerPeriod === undefined || outerPeriod.seconds < innerPeriod.seconds) {
-        return false;
-    }
-    if (outerPeriod.seconds === innerPeriod.seconds) {
-        return outer.gates === `all` && inner.gates !== `all`;
-    }
-    if (outer.gates === `all`) {
-        return true;
-    }
-    const outerModels = new Set(outer.gates.models.map((name) => name.toLowerCase()));
-    return inner.gates !== `all` && inner.gates.models.every((name) => outerModels.has(name.toLowerCase()));
-};
-
-/** A pool placed in the tree of allowances it spends into: the 5-hour session sits inside the week. */
-export interface NestedPool<T> {
-    readonly item: T;
-    // 0 for an outermost allowance, 1 for one inside it, and so on.
-    readonly depth: number;
-    // The allowance holding this one, when there is one.
-    readonly parent: T | undefined;
-    // Set when a pool holding this one is spent: then this one's room can't be used until that one reopens.
-    readonly capped: boolean;
-}
-
-// Orders pools as a tree, each under the tightest-fitting pool that contains it (the shortest clock that still holds
-// it), parents before their children, and otherwise in the order given. Callers pass their own row type and how to
-// read it as a pool, so one rule nests the rail's lanes and the Usage tab's meters alike. `shares` narrows which pools
-// may hold which, for a row standing for several accounts: one account's month holds nothing another account spends.
-export const nestPools = <T>(
-    items: readonly T[],
-    poolOf: (item: T) => PlanLimitPool,
-    shares: (outer: T, inner: T) => boolean = () => true,
-): readonly NestedPool<T>[] => {
-    const parentOf = new Map<T, T>();
-    for (const item of items) {
-        const pool = poolOf(item);
-        // Containment is a strict order, so the holder that holds no other holder is the nearest one.
-        const holders = items.filter((other) => containsPool(poolOf(other), pool) && shares(other, item));
-        const holder = holders.find((other) => !holders.some((inner) => containsPool(poolOf(other), poolOf(inner))));
-        if (holder !== undefined) {
-            parentOf.set(item, holder);
-        }
-    }
-    const placed: NestedPool<T>[] = [];
-    const place = (item: T, depth: number, capped: boolean): void => {
-        placed.push({ item, depth, parent: parentOf.get(item), capped });
-        // Only a pool proven empty caps what it holds; one read at 100 in whole percents may still be serving.
-        const pool = poolOf(item);
-        const spent = capped || (pool.percent >= SPENT_UTILIZATION && pool.rounded !== true);
-        for (const child of items.filter((other) => parentOf.get(other) === item)) {
-            place(child, depth + 1, spent);
-        }
-    };
-    for (const root of items.filter((item) => !parentOf.has(item))) {
-        place(root, 0, false);
-    }
-    return placed;
-};
-
-// Which pool a model draws on: one pool per model when a plan meters them separately (plan-pools.ts decides which).
-
-// One model's own pool, as much as the plan publishes: its figures plus the plan's name for it (e.g. "Opus"),
-// for building a sentence about it.
-export interface ModelAllowance {
-    readonly name: string;
-    readonly percent: number;
-    readonly resetsAt: number | undefined;
-}
-
-// The model's own pool, or undefined when the plan doesn't meter it separately, or nothing has been read yet.
-// An ambiguous match answers nothing too — no sentence beats a wrong one.
-export const modelAllowance = (usage: AccountUsage | undefined, model: ModelRef): ModelAllowance | undefined => {
-    const pool = scopedWindow(usage, model);
-    if (pool === undefined) {
-        return undefined;
-    }
-    // Plan's own pool name when given, else the kind with its scope prefix stripped.
-    return { name: pool.label ?? pool.kind.replace(/^model:/u, ``), percent: pool.utilization, resetsAt: pool.resetsAt };
-};
-
-// Binding pool, matched by kind among the projected pools, so a headline number and its named pool
-// never disagree.
-const bindingPool = (usage: AccountUsage, pools: readonly PlanLimitPool[], model: ModelRef | undefined): PlanLimitPool | undefined => {
-    const window = bindingWindow(usage, model);
-    return window === undefined ? undefined : pools.find((pool) => pool.kind === window.kind);
-};
 
 export interface PlanHeadroom {
     // The binding pool's figure: what the ring draws and its tone is based on.

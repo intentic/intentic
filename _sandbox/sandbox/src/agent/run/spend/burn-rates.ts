@@ -1,4 +1,5 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, legacyWindowId, PLAN_GROUP, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { z } from "zod";
 import { defineDocument } from "../../../store/evolution/documents.js";
@@ -26,7 +27,7 @@ const ModelPaceSchema = z.object({
 });
 
 export const BurnRatesSchema = z.object({
-    // `${provider}\u0000${account}` → window kind → what one point costs.
+    // `${provider}\u0000${account}` → window id (or pre-group pool key on earlier files) → what one point costs.
     points: z.record(z.string(), z.record(z.string(), AverageSchema)),
     // `${provider}/${model}` → its pace.
     models: z.record(z.string(), ModelPaceSchema),
@@ -61,12 +62,30 @@ export interface BurnRates {
     // Loaded before anything is asked of it, once; the planner awaits it so its answers never come from an empty start.
     readonly ready: () => Promise<void>;
     // What one point of this account's window costs, where learned.
-    readonly tokensPerPoint: (provider: string, account: string, windowKind: string) => number | undefined;
+    readonly tokensPerPoint: (provider: string, account: string, windowId: string) => number | undefined;
     readonly modelPace: (provider: string, model: string) => ModelPace | undefined;
     // A reading landed: kept in the history, and each window's interval stepped on.
     readonly reading: (provider: string, account: string, usage: AccountUsage) => Promise<void>;
     readonly turnEnded: (turn: EndedTurn) => Promise<void>;
 }
+
+const CURRENT_GROUPS = [PLAN_GROUP, GOOGLE_THIRD_PARTY_GROUP, GOOGLE_GEMINI_GROUP];
+const isCurrentGroupId = (key: string): boolean => CURRENT_GROUPS.some((group) => key === group || key.startsWith(`${group}:`));
+
+// Direct hit on the window id, else any pre-group pool key (`five_hour`, `seven_day`) stored in burn-rates.json
+// before allowance groups whose mapped id matches it, newest first. Stored files are not rewritten.
+const learnedPoint = (windows: Readonly<Record<string, z.infer<typeof AverageSchema>>> | undefined, windowId: string): number | undefined => {
+    if (windows === undefined) {
+        return undefined;
+    }
+    const direct = windows[windowId];
+    if (direct !== undefined) {
+        return direct.value;
+    }
+    return Object.entries(windows)
+        .filter(([stored]) => !isCurrentGroupId(stored) && legacyWindowId(stored) === windowId)
+        .toSorted((left, right) => right[1].at - left[1].at)[0]?.[1].value;
+};
 
 const pointsKey = (provider: string, account: string): string => `${provider}\u0000${account}`;
 
@@ -118,13 +137,13 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, pro
         (provider: string) =>
         (from: number, to: number): number | undefined =>
             now() - from > METER_RETAIN_MS ? undefined : providerMetered(provider, from, to);
-    const learn = (key: string, kind: string, tokensPerPoint: number, at: number): void => {
-        const windows = { ...value.points[key], [kind]: averaged(value.points[key]?.[kind], tokensPerPoint, at) };
+    const learn = (key: string, windowId: string, tokensPerPoint: number, at: number): void => {
+        const windows = { ...value.points[key], [windowId]: averaged(value.points[key]?.[windowId], tokensPerPoint, at) };
         value = { ...value, points: { ...value.points, [key]: windows } };
     };
     return {
         ready: () => loading,
-        tokensPerPoint: (provider, account, windowKind) => value.points[pointsKey(provider, account)]?.[windowKind]?.value,
+        tokensPerPoint: (provider, account, windowId) => learnedPoint(value.points[pointsKey(provider, account)], windowId),
         modelPace: (provider, model) => {
             const pace = value.models[modelKey(provider, model)];
             return pace === undefined ? undefined : { ...opt("tokensPerHour", pace.tokensPerHour?.value), ...opt("childHours", pace.childHours?.value) };
@@ -137,21 +156,21 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, pro
             const key = pointsKey(provider, account);
             const poolKey = pointsKey(provider, POOL_ACCOUNT);
             const routed = pooled(provider);
-            for (const window of usage.windows) {
+            for (const window of windowsOf(usage)) {
                 const point = { utilization: window.utilization, resetsAt: window.resetsAt, at: usage.measuredAt };
-                const anchorKey = `${key}\u0000${window.kind}`;
+                const anchorKey = `${key}\u0000${window.id}`;
                 const step = stepAnchor(anchors.get(anchorKey), point, meteredFor(provider, account));
                 anchors.set(anchorKey, step.anchor);
                 if (step.tokensPerPoint !== undefined) {
-                    learn(key, window.kind, step.tokensPerPoint, usage.measuredAt);
+                    learn(key, window.id, step.tokensPerPoint, usage.measuredAt);
                     learned = true;
                 }
                 if (routed) {
-                    const poolAnchorKey = `${poolKey}\u0000${window.kind}`;
+                    const poolAnchorKey = `${poolKey}\u0000${window.id}`;
                     const pool = stepPool(pools.get(poolAnchorKey), account, point, poolMeteredFor(provider));
                     pools.set(poolAnchorKey, pool.pool);
                     if (pool.tokensPerPoint !== undefined) {
-                        learn(poolKey, window.kind, pool.tokensPerPoint, usage.measuredAt);
+                        learn(poolKey, window.id, pool.tokensPerPoint, usage.measuredAt);
                         learned = true;
                     }
                 }

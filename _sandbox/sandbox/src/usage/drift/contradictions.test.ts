@@ -1,4 +1,5 @@
-import type { AccountUsage, UsageContradiction, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, UsageContradiction } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, type MeterSpec } from "@intentic/sandbox-contract/models/plan-pools";
 import pino from "pino";
 import type { RefreshOptions } from "../headroom.js";
 import { checkAnswered } from "./contradictions.js";
@@ -7,14 +8,15 @@ import { checkAnswered } from "./contradictions.js";
 // not run is marked wrong and re-read, and a reading that agrees, or is newer than the request, is left alone.
 
 const ASKED_AT = 1_800_000_000_000;
-const spentFor = (models: string[], over: Partial<UsageWindow> = {}): UsageWindow => ({
-    kind: "google:3p-weekly",
+// A week's window of a group metering these models, spent.
+const spentFor = (models: string[], over: Partial<MeterSpec> = {}): MeterSpec => ({
+    group: { id: models.join("+"), gates: { models } },
     utilization: 100,
     resetsAt: ASKED_AT / 1000 + 3_600,
-    gates: { models },
+    periodSeconds: 7 * 86_400,
     ...over,
 });
-const reading = (windows: UsageWindow[], measuredAt = ASKED_AT - 60_000): AccountUsage => ({ windows, measuredAt });
+const reading = (meters: MeterSpec[], measuredAt = ASKED_AT - 60_000): AccountUsage => ({ groups: allowanceGroups(meters), measuredAt });
 
 const harness = (stored: Record<string, AccountUsage>) => {
     const written: string[] = [];

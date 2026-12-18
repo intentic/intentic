@@ -9,7 +9,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { rpcKey } from "../../../lib/queryKeys";
 import { endpointProviders, providerDisplayLabel } from "../../providers/providerCatalog";
-import { formatAge, formatReset } from "../../providers/usageStatus";
+import { formatAge, formatReset } from "../../providers/usage/usageStatus";
 
 // What is left to spend on the API key a chat runs on: a key's counterpart of a sign-in's plan limits. The daemon asks
 // the vendor with the key itself (endpoints/key-balance.ts), and only some vendors answer (Moonshot, DeepSeek, an

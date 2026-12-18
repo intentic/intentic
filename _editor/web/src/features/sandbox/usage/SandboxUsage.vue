@@ -17,7 +17,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
-import { planLimitRows, planLimitSummary } from "../../../models/providers/usageStatus";
+import { planLimitRows, planLimitSummary } from "../../../models/providers/usage/usageStatus";
 
 // The Usage tab answers two questions that share no filter, so they are two parts of the page rather than one column:
 //   - SPEND (UsageSpend.vue): what this sandbox's agents have used, at API rates, scoped by the one filter row above it.

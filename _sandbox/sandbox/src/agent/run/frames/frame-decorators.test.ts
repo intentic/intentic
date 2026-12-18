@@ -19,7 +19,8 @@ describe("attribution", () => {
         ["a session", { kind: "session", sessionId: "s" }, { kind: "session", sessionId: "s", ...both }],
         ["a usage frame", { kind: "usage", costUsd: 1 }, { kind: "usage", costUsd: 1, ...both }],
         ["a rate-limit reading", { kind: "rate_limit_info", status: "allowed" }, { kind: "rate_limit_info", status: "allowed", ...both }],
-        ["an account reading", { kind: "account_usage", windows: [] }, { kind: "account_usage", windows: [], ...both }],
+        ["an allowance reading", { kind: "allowance_usage", groups: [] }, { kind: "allowance_usage", groups: [], ...both }],
+        ["a legacy account reading", { kind: "account_usage", windows: [] }, { kind: "account_usage", windows: [], ...both }],
     ];
     test.each(stamped)("stamps %s", (_case, event, out) => {
         expect(stampAttribution(event, both)).toStrictEqual(out);

@@ -2,6 +2,7 @@ import { openCodeMounts } from "../../../../runtimes/opencode/opencode-mcp.js";
 import { tmpdir } from "node:os";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../../../composition.js";
@@ -604,7 +605,7 @@ test("an account the turn names outranks the conversation's latched one", async 
 // the seat mark was read only by the unnamed pick, and every later turn names its account through routingFor.
 describe("a conversation whose account can no longer serve it", () => {
     const moves: [string, string][] = [];
-    const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+    const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
     // The seat mark and what the provider says when the account is re-tested, both the test's to change.
     const SEAT_OFF = { at: 0, reason: "Your organization has disabled Claude Code." };
     const fleet = (ready: boolean, seat: ReturnType<typeof marked> = marked()): Services =>
@@ -627,7 +628,7 @@ describe("a conversation whose account can no longer serve it", () => {
             // Without a spare this is a single-account user: an unread connected spare still qualifies for a move.
             // The refused seat reads emptiest, as a seat nothing ran on does.
             accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
-                read: async () => (ready ? { seatless: { ...roomy, windows: [] }, spare: roomy } : { seatless: { ...roomy, windows: [] } }),
+                read: async () => (ready ? { seatless: { ...roomy, groups: [] }, spare: roomy } : { seatless: { ...roomy, groups: [] } }),
             }),
             providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
         });
@@ -724,7 +725,7 @@ describe("a conversation whose account can no longer serve it", () => {
 // ran on read as "nothing new", so every press after a limit reset went to another account (2026-11-12).
 describe("a conversation on an account the records call spent", () => {
     const moves: [string, string][] = [];
-    const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+    const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
     const SPENT = { at: Date.now(), kind: "limit" as const, message: "You've hit your session limit", account: "home" };
     const PERSON = { kind: "person" as const, email: "owner@example.com" };
     const fleet = (): Services =>
@@ -797,7 +798,7 @@ describe("a conversation on an account the records call spent", () => {
 // whatever the runtime's own picker would choose: the account is decided at planning, before any arm resolves one.
 describe("a conversation working for someone held to some AI accounts", () => {
     const moves: [string, string][] = [];
-    const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+    const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
     const fleet = (aiAccounts: readonly string[], remembered?: string): Services =>
         harnessServices({
             agents: unstubbed<Services["agents"]>("agents", {

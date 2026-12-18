@@ -9,7 +9,7 @@ import { waitFor } from "@intentic/testing/bun";
 
 const NOW = 1_800_000_000_000;
 const weekly = (utilization: number, extra: { rounded?: boolean } = {}): ServiceFacts["usage"] => ({
-    windows: [{ kind: "seven_day", utilization, gates: "all", resetsAt: 1_800_100_000, ...extra }],
+    groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization, gates: "all", periodSeconds: 7 * 86_400, resetsAt: 1_800_100_000, ...extra }] }],
     measuredAt: NOW - 1_000,
 });
 
@@ -32,7 +32,7 @@ test("writes one line per change of verdict, naming the account by its label and
         provider: "claude",
         account: "uuid-1",
         label: "rkrohmorath",
-        window: "seven_day",
+        window: "plan:7d",
         utilization: 100,
         reopensAt: new Date(1_800_100_000 * 1000).toISOString(),
     });
@@ -63,9 +63,9 @@ test("a model-scoped transition does not blame a standing limit refusal from ano
     const { lines, logger } = recordingLogger();
     const log = createAccountStateLog(logger, () => NOW);
     const usage: ServiceFacts["usage"] = {
-        windows: [
-            { kind: "google:gemini-weekly", utilization: 100, gates: { models: ["gemini"] }, resetsAt: 1_800_100_000 },
-            { kind: "google:3p-weekly", utilization: 0, gates: { models: ["claude", "gpt"] } },
+        groups: [
+            { id: "gemini", gates: { models: ["gemini"] }, windows: [{ id: "gemini:7d", utilization: 100, gates: { models: ["gemini"] }, resetsAt: 1_800_100_000 }] },
+            { id: "3p", gates: { models: ["claude", "gpt"] }, windows: [{ id: "3p:7d", utilization: 0, gates: { models: ["claude", "gpt"] } }] },
         ],
         measuredAt: NOW - 1_000,
     };

@@ -36,7 +36,7 @@ const evidence = (facts: ServiceFacts, state: AccountState, refusal: ProviderRef
         ...(binding === undefined
             ? {}
             : {
-                  window: binding.kind,
+                  window: binding.id,
                   utilization: binding.utilization,
                   ...(binding.rounded === true ? { rounded: true } : {}),
                   ...(binding.resetsAt === undefined ? {} : { windowResetsAt: isoSeconds(binding.resetsAt) }),

@@ -36,7 +36,7 @@ import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import type { ChatRouting } from "../../routing/chatRoute";
 import { type ContinueOptions, type PickUp, pickUpReady, pickUpShort, wakesHeldUntil } from "../../../../models/conversations/endings/pickUp";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { formatReset } from "../../../../models/providers/usageStatus";
+import { formatReset } from "../../../../models/providers/usage/usageStatus";
 import { sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { type DegradedNote, degradedNote } from "../../../../models/providers/capacity/degradedNote";
 import { anyProviderReady } from "../../../../models/providers/access";

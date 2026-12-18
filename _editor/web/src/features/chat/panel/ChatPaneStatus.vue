@@ -11,7 +11,7 @@ import { contextPct } from "../../../models/agent-status/agentStatus-meta";
 import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import { cacheAlive, cacheCooling, keptWarm } from "../../../models/fleet/promptCache";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { formatRemaining, formatReset, remainingFigure } from "../../../models/providers/usageStatus";
+import { formatRemaining, formatReset, remainingFigure } from "../../../models/providers/usage/usageStatus";
 import { accountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import { balanceLabel, balanceLow, balanceTip, useKeyBalance } from "../../../models/conversations/accounts/keyBalance";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";

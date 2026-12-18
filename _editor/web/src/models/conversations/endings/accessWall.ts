@@ -3,7 +3,7 @@ import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/
 import { computed, type ComputedRef } from "vue";
 import { usePaneView } from "../panel/useChat-view";
 import { anotherProviderReady } from "../../providers/access";
-import { accountFacts, accountState, servesTurn } from "../../providers/usageStatus";
+import { accountFacts, accountState, servesTurn } from "../../providers/usage/usageStatus";
 
 /* WHEN A PERSON IS TRULY NEEDED. A provider refused the conversation's account outright (its organization or plan turned
    access off), and no other account of that provider can serve it. Where another one can, the sandbox moves the

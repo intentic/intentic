@@ -10,7 +10,7 @@ import { useSandboxSettings } from "../sandbox/useSandboxSettings";
 import { accessKnown, providerReady } from "./access";
 import { connectedAccountIds, modelChoiceLabel } from "./modelPins";
 import { demandCatalog, endpointProviders, providerModels } from "./providerCatalog";
-import { modelCapacity } from "./usageStatus";
+import { modelCapacity } from "./usage/usageStatus";
 
 // Which models one job will run, and in what order, mirroring the daemon's own rule (contract
 // model-pins.ts) for naming the model on a button, drawing settings rows, and showing fallbacks. One

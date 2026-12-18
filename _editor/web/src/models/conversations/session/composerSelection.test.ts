@@ -285,8 +285,18 @@ describe(`ComposerSelection`, () => {
     // the conversation's record.
     it(`names the account the picker shows on a chat's first turn, and leaves a turn after it to the record`, () => {
         const accounts: OauthAccount[] = [
-            { id: `tight`, label: `tight`, connectedAt: 1, usage: { measuredAt: Date.now(), windows: [{ kind: `seven_day`, gates: `all`, utilization: 90 }] } },
-            { id: `roomy`, label: `roomy`, connectedAt: 2, usage: { measuredAt: Date.now(), windows: [{ kind: `seven_day`, gates: `all`, utilization: 10 }] } },
+            {
+                id: `tight`,
+                label: `tight`,
+                connectedAt: 1,
+                usage: { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, gates: `all`, utilization: 90 }] }] },
+            },
+            {
+                id: `roomy`,
+                label: `roomy`,
+                connectedAt: 2,
+                usage: { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, gates: `all`, utilization: 10 }] }] },
+            },
         ];
         providerAccounts.value = { ...providerAccounts.value, claude: accounts };
         const { host, selection } = selectionOf();
@@ -318,7 +328,9 @@ describe(`ComposerSelection`, () => {
 describe(`the account the next turn runs on`, () => {
     // An account as the daemon lists it: the facts the one rule judges (a seat mark, a reading), never a verdict.
     const account = (id: string, facts: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: id, connectedAt: 0, ...facts });
-    const room = (left: number): Partial<OauthAccount> => ({ usage: { measuredAt: Date.now(), windows: [{ kind: `seven_day`, utilization: 100 - left, gates: `all` }] } });
+    const room = (left: number): Partial<OauthAccount> => ({
+        usage: { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 100 - left, gates: `all` }] }] },
+    });
     const SEATLESS: Partial<OauthAccount> = { seatRefusal: `Your organization has disabled Claude subscription access.` };
 
     beforeEach(() => {

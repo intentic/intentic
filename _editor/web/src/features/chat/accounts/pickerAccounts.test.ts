@@ -2,7 +2,7 @@ import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/
 import { readingHeadroom } from "@intentic/sandbox-contract/models/plan-pools";
 import { capacityCounts, matchAccounts, pickerOrder, sameModelOn } from "./pickerAccounts";
 import { providerDefaultModel, providerModels } from "../../../models/providers/providerCatalog";
-import type { PlanHeadroom } from "../../../models/providers/usageStatus";
+import type { PlanHeadroom } from "../../../models/providers/usage/usageStatus";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // The two derivations behind a folded account list: the summary line a fold states in place of its
@@ -36,7 +36,11 @@ const row = (label: string, percent?: number, subtitle?: string, state?: Account
     headroom: percent === undefined ? undefined : headroom(percent),
     state:
         state ??
-        readingHeadroom(percent === undefined ? undefined : { measuredAt: 0, windows: [{ kind: `seven_day`, utilization: percent, gates: `all` }] }),
+        readingHeadroom(
+            percent === undefined
+                ? undefined
+                : { measuredAt: 0, groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: percent, gates: `all` }] }] },
+        ),
 });
 
 test("bands a pool by account count, worst first: the one figure that survives folding", () => {

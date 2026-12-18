@@ -138,7 +138,10 @@ describe(`the send caret's "reset and send"`, () => {
         const id = `spent-${caretNext}`;
         const account: OauthAccount = { id, label: `Claude`, connectedAt: 1 };
         providerAccounts.value = { ...providerAccounts.value, claude: [account] };
-        setAccountUsage(`claude`, id, { windows: [{ kind: `five_hour`, utilization: 100, gates: `all` }], measuredAt: Date.now() });
+        setAccountUsage(`claude`, id, {
+            groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 100, gates: `all` }] }],
+            measuredAt: Date.now(),
+        });
         const chat = new Conversation(`c-${caretNext}`);
         const apply = jest.spyOn(chat.selection, `apply`);
         const submit = jest.fn();

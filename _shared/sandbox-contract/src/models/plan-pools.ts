@@ -1,9 +1,11 @@
-import type { AccountState, AccountUsage, ProviderRefusal, UsageWindow } from "../schemas/providers/plan-limits.js";
+import type { AccountState, AccountUsage, AllowanceGroup, ProviderRefusal, UsageWindow } from "../schemas/providers/plan-limits.js";
 import { humanizeModelId } from "./model-label.js";
 import { bindingWindow, gatesModel, gatingWindows, type ModelRef, pinnedFull, provenFull, SPENT_UTILIZATION } from "./verdict/pool-gates.js";
 import { factsAt, usageLapsesAt } from "./verdict/current-windows.js";
 import { type RefusalsOnFile, refusedInstant, type ServiceFacts, standingOver } from "./verdict/refusal-verdict.js";
 import { windowPeriod } from "./verdict/window-period.js";
+import { mapWindows, withWindows } from "./allowances/walk.js";
+import { windowFor } from "./allowances/flat-readings.js";
 
 // Which pool gates a model (verdict/pool-gates.ts) and how each refusal on file stands over each account
 // (verdict/refusal-verdict.ts), kept beside this module and served from it, so every caller reads the one rule through
@@ -17,7 +19,6 @@ export {
     pinnedFull,
     provenFull,
     runOfWords,
-    sameAllowance,
     sameGates,
     scopedWindow,
     SPENT_UTILIZATION,
@@ -35,8 +36,9 @@ export {
     stampedRefusal,
     standingOver,
 } from "./verdict/refusal-verdict.js";
-export { namedPeriod, type PeriodSource, periodWords, type WindowPeriod, windowPeriod } from "./verdict/window-period.js";
-export { currentWindows, factsAt, usageAt, usageLapsesAt, windowLive } from "./verdict/current-windows.js";
+export { namedPeriod, periodWords, statedPeriod, type WindowPeriod, windowPeriod } from "./verdict/window-period.js";
+export { factsAt, usageAt, usageLapsesAt, windowLive } from "./verdict/current-windows.js";
+export * from "./allowances/index.js";
 
 // Whether an account can serve a turn, and what one provider's accounts can serve together: the one rule every picker,
 // gate, listing and surface reads. The daemon and the editor run it on the same facts (the account rows and every
@@ -137,20 +139,23 @@ export const readingHeadroom = (usage: AccountUsage | undefined, model?: ModelRe
 // What a person calls a refused pool no reading names: the model it refused, or the allowance as a whole.
 const REFUSED_ALLOWANCE = "Allowance";
 
-// The pool a limit refusal proves full where no pool of the reading gates the model it refused: a plan that publishes
-// nothing (Cursor's, Devin's) or names no pool for that model. Its own, gating only that model (every model, where it
-// named none), reopening when the provider said.
-const refusedPool = (refusal: ProviderRefusal): UsageWindow => {
-    const pool: UsageWindow = {
-        kind: `refused:${refusal.model ?? "all"}`,
-        label: refusal.model === undefined ? REFUSED_ALLOWANCE : humanizeModelId(refusal.model),
-        utilization: SPENT_UTILIZATION,
-        gates: refusal.model === undefined ? "all" : { models: [refusal.model] },
-    };
+// The window a limit refusal proves full where no window of the reading gates the model it refused: a plan that publishes
+// nothing (Cursor's, Devin's) or names no window for that model. A group of its own, gating only that model (every model,
+// where it named none), reopening when the provider said; its length is unknown.
+interface RefusedPool {
+    readonly group: AllowanceGroup;
+    readonly window: UsageWindow;
+}
+
+const refusedPool = (refusal: ProviderRefusal): RefusedPool => {
+    const id = `refused:${refusal.model ?? "all"}`;
+    const label = refusal.model === undefined ? REFUSED_ALLOWANCE : humanizeModelId(refusal.model);
+    const gates = refusal.model === undefined ? "all" : { models: [refusal.model] };
+    const window: UsageWindow = { id, label, utilization: SPENT_UTILIZATION, gates };
     if (refusal.resetsAt !== undefined) {
-        pool.resetsAt = refusal.resetsAt;
+        window.resetsAt = refusal.resetsAt;
     }
-    return pool;
+    return { group: { id, label, gates, windows: [] }, window };
 };
 
 // The pool one limit refusal is laid on, or `own` where it is a pool of its own (refusedPool). The pool the ledger
@@ -166,7 +171,7 @@ const refusedIn = (usage: AccountUsage | undefined, refusal: ProviderRefusal, mo
     if (refusal.poolUnpublished === true) {
         return "own";
     }
-    const resolved = refusal.pool === undefined ? undefined : usage?.windows.find((window) => window.kind === refusal.pool);
+    const resolved = refusal.pool === undefined ? undefined : windowFor(usage, refusal.pool);
     if (resolved !== undefined) {
         return resolved;
     }
@@ -189,7 +194,7 @@ export const refusalGatesModel = (refusal: ProviderRefusal, usage: AccountUsage 
         return true;
     }
     const target = refusedIn(usage, refusal, undefined, usage);
-    const gates = target === "own" ? refusedPool(refusal).gates : target.gates;
+    const gates = target === "own" ? refusedPool(refusal).window.gates : target.gates;
     return gatesModel(gates, model);
 };
 
@@ -227,7 +232,7 @@ const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, m
     const refused = refusedIn(usage, refusal, model, polled);
     if (usage === undefined || refused === "own") {
         const own = refusedPool(refusal);
-        return outlivedBy({ ...(usage ?? { measuredAt: refusal.at }), windows: [...(usage?.windows ?? []), own] }, refusal, own);
+        return outlivedBy(withWindows(usage ?? { groups: [], measuredAt: refusal.at }, [own]), refusal, own.window);
     }
     const pinned = pinnedFull(refused);
     // Reopening when the refusal ends (refusalVerdict), so the "back at" every surface draws is when it flips.
@@ -235,7 +240,11 @@ const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, m
     if (over !== undefined) {
         pinned.resetsAt = over;
     }
-    return outlivedBy({ ...usage, windows: usage.windows.map((window) => (window === refused ? pinned : window)) }, refusal, pinned);
+    return outlivedBy(
+        mapWindows(usage, (window) => (window === refused ? pinned : window)),
+        refusal,
+        pinned,
+    );
 };
 
 /**

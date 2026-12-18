@@ -1,4 +1,11 @@
-import { type ServiceFacts, serviceStates } from "@intentic/sandbox-contract/models/plan-pools";
+import {
+    allowanceGroups,
+    GOOGLE_GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GROUP,
+    PLAN_GROUP,
+    type ServiceFacts,
+    serviceStates,
+} from "@intentic/sandbox-contract/models/plan-pools";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
@@ -15,14 +22,16 @@ const NOW = Date.parse("2026-10-20T15:45:00Z");
 const S = Math.floor(NOW / 1000);
 const M = 1_000_000;
 
+const PLAN = { id: PLAN_GROUP, gates: "all" } as const;
+
 const claude = (account: string, fiveHourUsed: number, fiveHourResetH: number, weeklyUsed: number): ServiceFacts => ({
     account,
     label: `${account}@example.com`,
     usage: {
-        windows: [
-            { kind: "five_hour", utilization: fiveHourUsed, resetsAt: S + fiveHourResetH * 3_600, gates: "all", rounded: true },
-            { kind: "seven_day", utilization: weeklyUsed, resetsAt: S + 72 * 3_600, gates: "all", rounded: true },
-        ],
+        groups: allowanceGroups([
+            { group: PLAN, periodSeconds: 18_000, utilization: fiveHourUsed, resetsAt: S + fiveHourResetH * 3_600, rounded: true },
+            { group: PLAN, periodSeconds: 604_800, utilization: weeklyUsed, resetsAt: S + 72 * 3_600, rounded: true },
+        ]),
         measuredAt: NOW,
     },
 });
@@ -45,7 +54,7 @@ const judged = (readings: readonly ServiceFacts[], model: string = OPUS, at: num
 const deps = (settings: Record<string, unknown> = {}): PlannerDeps => ({
     burnRates: {
         ready: async () => {},
-        tokensPerPoint: (_provider, _account, kind) => (kind === "five_hour" ? 1.1 * M : 9.3 * M),
+        tokensPerPoint: (_provider, _account, id) => (id === "plan:5h" ? 1.1 * M : 9.3 * M),
         modelPace: () => ({ tokensPerHour: 9 * M, childHours: 1.5 }),
         reading: async () => {},
         turnEnded: async () => {},
@@ -122,7 +131,10 @@ describe("the fan-out planner", () => {
     it("places a child and a turn naming no account on the allowance that renews first, steady accounts before flapping ones", async () => {
         const weekly = (account: string, used: number, resetH: number, at: number): ServiceFacts => ({
             account,
-            usage: { windows: [{ kind: "seven_day", utilization: used, resetsAt: Math.floor(at / 1000) + resetH * 3_600, gates: "all", rounded: true }], measuredAt: at },
+            usage: {
+                groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: used, resetsAt: Math.floor(at / 1000) + resetH * 3_600, rounded: true }]),
+                measuredAt: at,
+            },
         });
         const ultra = (at: number) => [weekly("later", 30, 144, at), weekly("sooner", 60, 10, at)];
         const claim = await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(ultra(NOW)), childId: "sub-u", childrenRunning: 0 }, () => NOW);
@@ -139,16 +151,16 @@ describe("the fan-out planner", () => {
         const pools = (account: string): ServiceFacts => ({
             account,
             usage: {
-                windows: [
-                    { kind: "google:models:claude", label: "Claude and GPT models", utilization: 20, gates: { models: ["claude", "gpt"] } },
-                    { kind: "google:models:gemini", label: "Gemini models", utilization: 20, gates: { models: ["gemini"] } },
-                ],
+                groups: allowanceGroups([
+                    { group: { id: GOOGLE_THIRD_PARTY_GROUP, label: "Claude and GPT models", gates: { models: ["claude", "gpt"] } }, label: "Claude and GPT models", utilization: 20 },
+                    { group: { id: GOOGLE_GEMINI_GROUP, label: "Gemini models", gates: { models: ["gemini"] } }, label: "Gemini models", utilization: 20 },
+                ]),
                 measuredAt: NOW,
             },
         });
         // The Claude pool went in an hour under ten agents; the Gemini pool lasted a hundred hours under two.
-        const claudePool: RunOut = { at: NOW - 3_600_000, openedAt: NOW - 2 * 3_600_000, pool: "Claude and GPT models", kind: "google:models:claude", models: { "claude-opus-5-5": 10 } };
-        const geminiPool: RunOut = { at: NOW - 60_000, openedAt: NOW - 60_000 - 100 * 3_600_000, pool: "Gemini models", kind: "google:models:gemini", models: { "gemini-3-flash": 2 } };
+        const claudePool: RunOut = { at: NOW - 3_600_000, openedAt: NOW - 2 * 3_600_000, pool: "Claude and GPT models", kind: GOOGLE_THIRD_PARTY_GROUP, models: { "claude-opus-5-5": 10 } };
+        const geminiPool: RunOut = { at: NOW - 60_000, openedAt: NOW - 60_000 - 100 * 3_600_000, pool: "Gemini models", kind: GOOGLE_GEMINI_GROUP, models: { "gemini-3-flash": 2 } };
         const priced = async (runOuts: RunOuts) => {
             // Nothing learned of the pool, so the run-out is what prices it.
             const unlearned = { ...deps().burnRates, tokensPerPoint: () => undefined };
@@ -157,14 +169,16 @@ describe("the fan-out planner", () => {
                 { provider: "gemini", model: "gemini-3-flash", accounts: judged([pools("g1.json")], "gemini-3-flash") },
                 NOW,
             );
-            return forecast?.plan.accounts[0]?.windows.map((window) => [window.kind, window.tokensPerPoint]);
+            return forecast?.plan.accounts[0]?.windows.map((window) => [window.id, window.tokensPerPoint]);
         };
         // A window with no length named prices a point at one per agent hour; the Gemini pool's run-out says half that.
-        expect(await priced({ "gemini:google:models:claude": claudePool, "gemini:google:models:gemini": geminiPool })).toEqual([["google:models:gemini", 18 * M]]);
+        expect(await priced({ "gemini:3p": claudePool, "gemini:gemini": geminiPool })).toEqual([["gemini", 18 * M]]);
+        // Pre-group keys stored before allowance groups still resolve by their mapped group id.
+        expect(await priced({ "gemini:google:models:gemini": { ...geminiPool, kind: "google:models:gemini" } })).toEqual([["gemini", 18 * M]]);
         // A file written before 2026-11-08 keeps one record per provider, matched by the pool's name.
         const { kind: _kind, ...unkeyed } = geminiPool;
-        expect(await priced({ gemini: unkeyed })).toEqual([["google:models:gemini", 18 * M]]);
-        expect(await priced({ gemini: claudePool })).toEqual([["google:models:gemini", 9 * M]]);
+        expect(await priced({ gemini: unkeyed })).toEqual([["gemini", 18 * M]]);
+        expect(await priced({ gemini: claudePool })).toEqual([["gemini", 9 * M]]);
     });
 });
 
@@ -178,10 +192,10 @@ describe("measured before multiplied", () => {
     const kimi = (fiveHourUsed: number, weeklyUsed: number, at: number = NOW): ServiceFacts => ({
         account: "kimi-a.json",
         usage: {
-            windows: [
-                { kind: "five_hour", utilization: fiveHourUsed, resetsAt: S + 4 * 3_600, periodSeconds: 18_000, gates: "all" },
-                { kind: "seven_day", utilization: weeklyUsed, resetsAt: S + 100 * 3_600, periodSeconds: 604_800, gates: "all" },
-            ],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 18_000, utilization: fiveHourUsed, resetsAt: S + 4 * 3_600 },
+                { group: PLAN, periodSeconds: 604_800, utilization: weeklyUsed, resetsAt: S + 100 * 3_600 },
+            ]),
             measuredAt: at,
         },
     });
@@ -191,8 +205,8 @@ describe("measured before multiplied", () => {
         ...deps(),
         burnRates: {
             ...deps().burnRates,
-            tokensPerPoint: (provider, account, kind) =>
-                learned && provider === "kimi" && account === POOL_ACCOUNT ? (kind === "five_hour" ? 470_000 : 1_200_000) : undefined,
+            tokensPerPoint: (provider, account, id) =>
+                learned && provider === "kimi" && account === POOL_ACCOUNT ? (id === "plan:5h" ? 470_000 : 1_200_000) : undefined,
             modelPace: () => ({ tokensPerHour: 18.8 * M, childHours: 0.5 }),
         },
     });
@@ -269,7 +283,7 @@ describe("measured before multiplied", () => {
         const fourDaysAgo = NOW - 4 * 24 * 3_600_000;
         const lapsed: ServiceFacts = {
             account: "kimi-a.json",
-            usage: { windows: [{ kind: "seven_day", utilization: 100, resetsAt: S - 3_600, periodSeconds: 604_800, gates: "all" }], measuredAt: fourDaysAgo },
+            usage: { groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 100, resetsAt: S - 3_600 }]), measuredAt: fourDaysAgo },
         };
         const first = await claimKimi(kimiDeps(false), lapsed, "sub-0", 0);
         expect(first).toMatchObject({ go: true, probe: true });

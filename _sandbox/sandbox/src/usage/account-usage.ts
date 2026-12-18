@@ -1,16 +1,44 @@
-import { type AccountUsage, AccountUsageSchema, type UsageContradiction, type UsageUnread } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { bindingWindow, type ModelRef, currentWindows, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
+import {
+    type AccountUsage,
+    AccountUsageSchema,
+    type LegacyUsageWindow,
+    LegacyUsageWindowSchema,
+    type UsageContradiction,
+    type UsageUnread,
+} from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { bindingWindow, legacyUsage, type ModelRef, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
-import { at, pinDefault } from "../store/evolution/conversions.js";
+import { at, drop, type JsonObject, pinDefault, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { jsonFile } from "../store/json-file.js";
 import { continueReading } from "./drift/continuity.js";
 
-// Latest plan-limit snapshot per account, any provider, at <historyRoot>/account-usage.json: one shape
-// (`windows`+`measuredAt`) regardless of which reader filled it (Claude's turn stream, or the translator's pull).
+// Latest plan-limit snapshot per account, any provider, at <historyRoot>/account-usage.json: one shape (allowance
+// `groups`+`measuredAt`) regardless of which reader filled it (Claude's turn stream, or the translator's pull).
 // Persisted so a page load doesn't owe a round trip; distinct from usage-store.ts, which counts spend, not headroom.
 
 const StoredUsageSchema = z.record(z.string(), AccountUsageSchema);
+
+// (2026-12-17) A reading was one flat list of pools keyed by each endpoint's own word until allowance groups; one
+// written then is placed in groups the way today's readers place the same answer (legacyUsage), so the first reading
+// after the upgrade matches its windows by id.
+interface FlatReading extends JsonObject {
+    readonly windows: readonly JsonObject[];
+}
+const flatPoolsIntoGroups = transform(
+    "places a flat list of pools in allowance groups",
+    (record): record is FlatReading => Array.isArray(record["windows"]) && !Object.hasOwn(record, "groups"),
+    (record): JsonObject => {
+        const { windows, ...facts } = record;
+        // A pool that does not read as one is left out, never the reading.
+        const pools = windows.flatMap((window): LegacyUsageWindow[] => {
+            const pool = LegacyUsageWindowSchema.safeParse(window).data;
+            return pool === undefined ? [] : [pool];
+        });
+        const measuredAt = z.number().safeParse(facts["measuredAt"]).data ?? 0;
+        return { ...facts, groups: legacyUsage({ windows: pools, measuredAt }).groups };
+    },
+);
 
 export const accountUsageDocument = defineDocument({
     root: "history",
@@ -19,7 +47,7 @@ export const accountUsageDocument = defineDocument({
     schema: AccountUsageSchema,
     granularity: "record",
     // A window measured before gates existed applied to every model.
-    history: [at("windows.*", pinDefault("gates", "all"))],
+    history: [at("windows.*", pinDefault("gates", "all")), flatPoolsIntoGroups, drop("windows")],
 });
 
 // The store keys a routed account by `${provider}:${file}` and a native one by its id; over the wire and on a refusal an
@@ -27,7 +55,7 @@ export const accountUsageDocument = defineDocument({
 export const listedAccount = (provider: string, key: string): string => (key.startsWith(`${provider}:`) ? key.slice(provider.length + 1) : key);
 
 export interface AccountUsageStore {
-    // Every account's snapshot, keyed by account; a window already reset is kept as lapsed (currentWindows), and an
+    // Every account's snapshot, keyed by account; a window already reset is kept as lapsed (usageAt), and an
     // account with no window still current is absent rather than measured-and-empty.
     readonly read: () => Promise<Record<string, AccountUsage>>;
     // `whole`: the reader vouches this reading names every pool the account has, so a pool the last one named and this
@@ -45,8 +73,8 @@ export interface AccountUsageStore {
     readonly clear: (account: string) => Promise<void>;
 }
 
-// Reset of the pool that refused the turn: the fullest pool this model spends (bindingWindow), scoped to the model
-// since a separately metered pool (e.g. Opus at 100%) must not name its reset over a refused Sonnet turn.
+// Reset of the window that refused the turn: the fullest window this model spends (bindingWindow), scoped to the model
+// since a separately metered window (e.g. Opus at 100%) must not name its reset over a refused Sonnet turn.
 export const accountLimitReset = async (store: AccountUsageStore, account: string | undefined, model: ModelRef | undefined): Promise<number | undefined> => {
     if (account === undefined) {
         return undefined;
@@ -88,7 +116,7 @@ export const fileAccountUsageStore = (path: string): AccountUsageStore => {
                 marked = { ...usage, unread: { ...unread, since: usage.unread?.since ?? unread.since } };
                 return { ...current, [account]: marked };
             });
-            return marked === undefined ? undefined : { ...marked, windows: currentWindows(marked, Date.now()) };
+            return marked === undefined ? undefined : usageAt(marked, Date.now());
         },
         contradict: async (account, contradiction, takenBefore) => {
             let marked: AccountUsage | undefined;
@@ -100,7 +128,7 @@ export const fileAccountUsageStore = (path: string): AccountUsageStore => {
                 marked = { ...usage, contradicted: contradiction };
                 return { ...current, [account]: marked };
             });
-            return marked === undefined ? undefined : { ...marked, windows: currentWindows(marked, Date.now()) };
+            return marked === undefined ? undefined : usageAt(marked, Date.now());
         },
         clear: async (account) => {
             await file.update((current) => {

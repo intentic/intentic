@@ -5,7 +5,7 @@ import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import type { AgentPress } from "@intentic/sandbox-contract/schemas/agent-press";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { formatReset, formatWait } from "../../providers/usageStatus";
+import { formatReset, formatWait } from "../../providers/usage/usageStatus";
 import { type AgentStanding, limited } from "../../agent-status/agentStatus-standing";
 
 // One state for every turn ending that leaves finished work behind a live session. `reason` is the wall, `readyAt` a

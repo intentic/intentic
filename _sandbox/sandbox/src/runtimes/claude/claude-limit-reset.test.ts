@@ -1,8 +1,8 @@
-import type { ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { unstubbed } from "@intentic/testing";
 import type { ClaudeStore, StoredAccount } from "../../agent/providers/claude/claude-credentials.js";
 import { claimAndSettle, type ClaimDeps, claimLimitReset, type LimitResetDeps, readLimitReset } from "./claude-limit-reset.js";
-import { claudeUsageWindows, RATE_LIMIT_PARK_MS } from "../../agent/providers/claude/claude-usage.js";
+import { claudeUsageGroups, RATE_LIMIT_PARK_MS } from "../../agent/providers/claude/claude-usage.js";
 
 // Once-a-week session-limit reset, over its two seams: the stored credential and the provider (stubbed as fetch).
 // Shapes are transcribed from live responses, not invented.
@@ -17,7 +17,7 @@ const store = (account: StoredAccount | undefined = ACCOUNT): ClaudeStore => uns
 // here rather than stubbed away, since both are the point of routing it through the service at all.
 interface Gate {
     readonly parks: { provider: string; account: string; forMs: number }[];
-    readonly filed: { account: string; windows: readonly UsageWindow[] }[];
+    readonly filed: { account: string; groups: readonly AllowanceGroup[] }[];
 }
 const gate = (claudeStore: ClaudeStore, seen: Gate = { parks: [], filed: [] }, parkedAccounts: ReadonlySet<string> = new Set()): LimitResetDeps => ({
     store: claudeStore,
@@ -27,7 +27,7 @@ const gate = (claudeStore: ClaudeStore, seen: Gate = { parks: [], filed: [] }, p
             seen.parks.push({ provider, account, forMs });
         },
         record: async (_provider, account, usage) => {
-            seen.filed.push({ account, windows: usage.windows });
+            seen.filed.push({ account, groups: usage.groups });
         },
     },
 });
@@ -193,7 +193,7 @@ test("the usage payload a probe already paid for is filed as a reading rather th
     expect(seen.filed).toEqual([
         {
             account: "a",
-            windows: claudeUsageWindows({ five_hour: { utilization: 100, resets_at: "2026-09-08T00:00:00Z" }, seven_day: { utilization: 4 } }),
+            groups: claudeUsageGroups({ five_hour: { utilization: 100, resets_at: "2026-09-08T00:00:00Z" }, seven_day: { utilization: 4 } }),
         },
     ]);
 });
@@ -234,7 +234,7 @@ describe("a reset the provider confirmed", () => {
         expect(await claimAndSettle({ ...gate(store(), seen), refusals }, "a", claiming("reset").fetchFn, NOW)).toEqual({ result: "reset" });
 
         expect(left()).toEqual([weekly, elsewhere, seat]);
-        expect(seen.filed).toEqual([{ account: "a", windows: claudeUsageWindows({ five_hour: { utilization: 0 }, seven_day: { utilization: 40 } }) }]);
+        expect(seen.filed).toEqual([{ account: "a", groups: claudeUsageGroups({ five_hour: { utilization: 0 }, seven_day: { utilization: 40 } }) }]);
     });
 
     test("settles on the provider's word that the window is not limited, and on nothing else", async () => {

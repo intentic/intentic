@@ -635,8 +635,14 @@ const twoAccounts = (spentPercent: number, roomPercent: number): void => {
         { id: `acc-2`, email: `second@b.c` },
     ] as never;
     providerAccounts.value = { ...providerAccounts.value, claude: rows };
-    setAccountUsage(`claude`, `acc-1`, { windows: [{ kind: `five_hour`, utilization: spentPercent, gates: `all` }], measuredAt: Date.now() });
-    setAccountUsage(`claude`, `acc-2`, { windows: [{ kind: `five_hour`, utilization: roomPercent, gates: `all` }], measuredAt: Date.now() });
+    setAccountUsage(`claude`, `acc-1`, {
+        groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: spentPercent, gates: `all` }] }],
+        measuredAt: Date.now(),
+    });
+    setAccountUsage(`claude`, `acc-2`, {
+        groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: roomPercent, gates: `all` }] }],
+        measuredAt: Date.now(),
+    });
 };
 
 const limitChat = (): Conversation => {

@@ -55,8 +55,8 @@ const fileSettledReading = async (deps: SettledUsageDeps, provider: AgentProvide
             return;
         }
         // An empty read files nothing: an empty list would misread as "no limits" (the endpoint refused, or no plan).
-        if (reading.windows.length > 0) {
-            await fileAccountUsage(deps, provider, account, reading.windows);
+        if (reading.groups.length > 0) {
+            await fileAccountUsage(deps, provider, account, reading.groups);
         }
     } catch (error) {
         deps.logger.warn({ err: error }, "account usage: the settled turn's re-read failed");

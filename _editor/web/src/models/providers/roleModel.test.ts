@@ -1,5 +1,6 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import { providerRefusals, translatorAccounts } from "./providerAccounts";
 import { openingPin } from "./roleModel";
 
@@ -11,7 +12,10 @@ import { openingPin } from "./roleModel";
 const SOL: ModelPin = { provider: `codex`, model: `gpt-6.1-sol` };
 const OPUS: ModelPin = { provider: `claude`, model: `claude-opus-4-6` };
 const until = Math.ceil(Date.now() / 1000) + 3_600;
-const reading: AccountUsage = { measuredAt: 2_000, windows: [{ kind: `five_hour`, utilization: 0, gates: `all`, resetsAt: until + 7_200 }] };
+const reading: AccountUsage = {
+    measuredAt: 2_000,
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 5 * 3_600, utilization: 0, gates: `all`, resetsAt: until + 7_200 }] }],
+};
 const empty = { codex: [], grok: [], kimi: [], gemini: [] };
 
 afterEach(() => {

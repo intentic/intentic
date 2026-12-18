@@ -2,7 +2,7 @@
 // one run-on label, and the card opens beside the meter rather than over the column of rows being compared.
 import "@intentic/testing/dom";
 import { createApp, h, nextTick } from "vue";
-import { formatReset, type PlanHeadroom, type PlanLimitPool } from "../../../models/providers/usageStatus";
+import { formatReset, type PlanHeadroom, type PlanLimitPool } from "../../../models/providers/usage/usageStatus";
 import UsageMeter from "./UsageMeter.vue";
 
 // The @intentic/ui barrel calls window.matchMedia at import time (via useDevice), which jsdom doesn't provide.
@@ -15,7 +15,17 @@ const originalMeasure = Element.prototype.getBoundingClientRect;
 const rectOf = (box: { left: number; top: number; width: number; height: number }): DOMRect =>
     ({ ...box, right: box.left + box.width, bottom: box.top + box.height, x: box.left, y: box.top }) as DOMRect;
 
+const HOUR = 3_600;
+const WEEK = 7 * 86_400;
 const RESETS_AT = 1_700_000_000;
+const pool = (over: Partial<PlanLimitPool> & Pick<PlanLimitPool, `id` | `label` | `percent`>): PlanLimitPool => ({
+    group: `plan`,
+    depth: 0,
+    capped: false,
+    resetsAt: undefined,
+    gates: `all`,
+    ...over,
+});
 const headroom = (over: Partial<PlanHeadroom> = {}): PlanHeadroom => ({
     percent: 91,
     tone: `text-warning`,
@@ -25,10 +35,10 @@ const headroom = (over: Partial<PlanHeadroom> = {}): PlanHeadroom => ({
     uncovered: [],
     contradicted: undefined,
     pools: [
-        { kind: `five_hour`, label: `5-hour session`, percent: 56, resetsAt: RESETS_AT, gates: `all` },
-        { kind: `seven_day`, label: `Weekly · all models`, percent: 91, resetsAt: undefined, gates: `all` },
+        pool({ id: `plan:7d`, periodSeconds: WEEK, label: `Weekly · all models`, percent: 91 }),
+        pool({ id: `plan:5h`, within: `plan:7d`, depth: 1, periodSeconds: 5 * HOUR, label: `5-hour session`, percent: 56, resetsAt: RESETS_AT }),
     ],
-    binding: { kind: `seven_day`, label: `Weekly · all models`, percent: 91, resetsAt: undefined, gates: `all` },
+    binding: pool({ id: `plan:7d`, periodSeconds: WEEK, label: `Weekly · all models`, percent: 91 }),
     ...over,
 });
 
@@ -70,9 +80,9 @@ afterEach(() => {
 it(`draws a bar per account-wide pool, not a ring`, async () => {
     const anchor = await mount({
         pools: [
-            { kind: `seven_day`, label: `Weekly · all models`, percent: 91, resetsAt: undefined, gates: `all` },
-            { kind: `five_hour`, label: `5-hour session`, percent: 56, resetsAt: RESETS_AT, gates: `all` },
-            { kind: `model:Fable`, label: `Weekly · Fable`, percent: 30, resetsAt: undefined, gates: { models: [`Fable`] } },
+            pool({ id: `plan:7d`, periodSeconds: WEEK, label: `Weekly · all models`, percent: 91 }),
+            pool({ id: `plan:5h`, within: `plan:7d`, depth: 1, periodSeconds: 5 * HOUR, label: `5-hour session`, percent: 56, resetsAt: RESETS_AT }),
+            pool({ id: `plan:7d:fable`, within: `plan:7d`, depth: 1, periodSeconds: WEEK, label: `Weekly · Fable`, percent: 30, gates: { models: [`Fable`] } }),
         ],
     });
     expect(anchor.querySelector(`svg`)).toBeNull();
@@ -80,8 +90,8 @@ it(`draws a bar per account-wide pool, not a ring`, async () => {
 });
 
 it(`adds the binding pool when it is a per-model slice, and draws one full bar when every pool has reset`, async () => {
-    const fable: PlanLimitPool = { kind: `model:Fable`, label: `Weekly · Fable`, percent: 100, resetsAt: undefined, gates: { models: [`Fable`] } };
-    const sliced = await mount({ pools: [headroom().pools[1]!, fable], binding: fable });
+    const fable = pool({ id: `plan:7d:fable`, within: `plan:7d`, depth: 1, periodSeconds: WEEK, label: `Weekly · Fable`, percent: 100, gates: { models: [`Fable`] } });
+    const sliced = await mount({ pools: [headroom().pools[0]!, fable], binding: fable });
     expect(sliced.querySelectorAll(`.ui-meter-fill`)).toHaveLength(2);
     document.body.innerHTML = ``;
     const reset = await mount({ percent: 0, pools: [], binding: undefined });
@@ -91,9 +101,9 @@ it(`adds the binding pool when it is a per-model slice, and draws one full bar w
 it(`lists every pool with its own figure and reset, and says how old the reading is`, async () => {
     const pools = headroom().pools;
     const panel = await card();
-    for (const pool of pools) {
-        expect(panel.textContent).toContain(pool.label);
-        expect(panel.textContent).toContain(`${100 - pool.percent}% left`);
+    for (const entry of pools) {
+        expect(panel.textContent).toContain(entry.label);
+        expect(panel.textContent).toContain(`${100 - entry.percent}% left`);
     }
     // A pool with no reset simply claims none; the other pool's reset is still named.
     expect(panel.textContent).toContain(formatReset(RESETS_AT));
@@ -106,9 +116,9 @@ it(`lists every pool with its own figure and reset, and says how old the reading
 // The chat rail's tree, in the picker's card: a spent week holds the session and a per-model week inside it, so
 // their room is drawn neutral rather than green, and they name what they wait on instead of their own reset.
 it(`nests pools inside the week, and holds them in neutral while the week is spent`, async () => {
-    const week: PlanLimitPool = { kind: `seven_day`, label: `Weekly · all models`, percent: 100, resetsAt: RESETS_AT, gates: `all` };
-    const session: PlanLimitPool = { kind: `five_hour`, label: `5-hour session`, percent: 0, resetsAt: RESETS_AT + 3600, gates: `all` };
-    const fable: PlanLimitPool = { kind: `model:Fable`, label: `Weekly · Fable`, percent: 8, resetsAt: RESETS_AT, gates: { models: [`Fable`] } };
+    const week = pool({ id: `plan:7d`, periodSeconds: WEEK, label: `Weekly · all models`, percent: 100, resetsAt: RESETS_AT });
+    const session = pool({ id: `plan:5h`, within: `plan:7d`, depth: 1, capped: true, periodSeconds: 5 * HOUR, label: `5-hour session`, percent: 0, resetsAt: RESETS_AT + 3600 });
+    const fable = pool({ id: `plan:7d:fable`, within: `plan:7d`, depth: 1, capped: true, periodSeconds: WEEK, label: `Weekly · Fable`, percent: 8, resetsAt: RESETS_AT, gates: { models: [`Fable`] } });
     const panel = await card({ percent: 100, tone: `text-danger`, pools: [week, session, fable], binding: week });
     const fills = [...panel.querySelectorAll<HTMLElement>(`.ui-meter-fill`)];
     expect(fills.map((fill) => fill.style.width)).toEqual([`0%`, `100%`, `92%`]);
@@ -123,23 +133,36 @@ it(`nests pools inside the week, and holds them in neutral while the week is spe
 
 // Separate lanes (Claude and Gemini on one Google plan) don't hold each other: a spent one leaves the other green.
 it(`leaves a sibling lane usable when a lane beside it, not above it, is spent`, async () => {
-    const claude: PlanLimitPool = {
-        kind: `model:claude`,
-        label: `Weekly · Claude`,
+    const claude = pool({
+        id: `3p:7d`,
+        group: `3p`,
+        groupLabel: `Claude and GPT models`,
+        periodSeconds: WEEK,
+        label: `Weekly · Claude and GPT models`,
         percent: 100,
         resetsAt: RESETS_AT,
-        gates: { models: [`claude`] },
-    };
-    const gemini: PlanLimitPool = { kind: `model:gemini`, label: `Weekly · Gemini`, percent: 20, resetsAt: RESETS_AT, gates: { models: [`gemini`] } };
+        gates: { models: [`claude`, `gpt`] },
+    });
+    const gemini = pool({
+        id: `gemini`,
+        group: `gemini`,
+        groupLabel: `Gemini models`,
+        label: `Gemini models`,
+        percent: 20,
+        resetsAt: RESETS_AT,
+        gates: { models: [`gemini`] },
+    });
     const panel = await card({ percent: 100, pools: [claude, gemini], binding: claude });
     expect(panel.textContent).not.toContain(`on hold`);
     expect(panel.querySelectorAll(`.ui-meter-fill`)[1]?.classList.contains(`text-success`)).toBe(true);
+    expect(panel.textContent).toContain(`Claude and GPT models`);
+    expect(panel.textContent).toContain(`Gemini models`);
 });
 
 // What a reading cannot vouch for is said on the card, not left to look like a measured figure: models no pool covers,
 // a pool the provider stopped reporting, and a model that served after the reading said it was spent.
 it(`says which models no pool covers, which pool went unreported, and which model served against the reading`, async () => {
-    const gone: PlanLimitPool = { kind: `google:gemini-weekly`, label: `Gemini models`, percent: 40, resetsAt: RESETS_AT, gates: { models: [`gemini`] }, missingSince: RESETS_AT - 60 };
+    const gone = pool({ id: `gemini`, group: `gemini`, groupLabel: `Gemini models`, label: `Gemini models`, percent: 40, resetsAt: RESETS_AT, gates: { models: [`gemini`] }, missingSince: RESETS_AT - 60 });
     const panel = await card({ pools: [gone], binding: gone, uncovered: [`gemini-3.8-flash-high`], contradicted: `claude-opus-4-6-thinking` });
     expect(panel.textContent).toContain(`No allowance reported for gemini-3.8-flash-high`);
     expect(panel.textContent).toContain(`no longer reported since ${formatReset(RESETS_AT - 60)}`);
@@ -150,9 +173,9 @@ it(`speaks the whole breakdown beside the bars, since a card raised by a pointer
     const anchor = await mount();
     const spoken = anchor.querySelector(`.sr-only`)?.textContent ?? ``;
     const pools = headroom().pools;
-    for (const pool of pools) {
-        expect(spoken).toContain(pool.label);
-        expect(spoken).toContain(`${100 - pool.percent}% left`);
+    for (const entry of pools) {
+        expect(spoken).toContain(entry.label);
+        expect(spoken).toContain(`${100 - entry.percent}% left`);
     }
     expect(spoken).toContain(formatReset(RESETS_AT));
 });

@@ -1,7 +1,7 @@
-import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Model, OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
-import { currentWindows } from "@intentic/sandbox-contract/models/plan-pools";
+import { allowanceGroups, PLAN_GROUP, usageAt } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { claudeLimitRefusal } from "../providers/claude/claude-usage.testing.js";
@@ -27,12 +27,16 @@ const OPUS: Model = { id: "claude-opus-5", label: "Opus 5", efforts: ["low", "hi
 const HAIKU: Model = { id: "claude-haiku-4-5", label: "Haiku 4.5" };
 
 // One account's reading, in the one shape every provider files: what each pool has spent, and when it was measured.
-const usage = (windows: AccountUsage["windows"]): AccountUsage => ({ windows, measuredAt: NOW - 60_000 });
+const usage = (windows: readonly UsageWindow[]): AccountUsage => ({
+    groups: allowanceGroups(windows.map((window) => ({ group: { id: PLAN_GROUP, gates: "all" }, ...window }))),
+    measuredAt: NOW - 60_000,
+});
 // A Claude account's five-hour pool, rounded as the Claude reader files every pool: at 100 it reads at the line, and
 // only a refusal on file proves the account spent (claude-usage.testing.ts).
-const session = (utilization: number, resetsAt?: number): AccountUsage["windows"][number] => ({
-    kind: "session",
+const session = (utilization: number, resetsAt?: number): UsageWindow => ({
+    id: "plan:5h",
     label: "5 hours",
+    periodSeconds: 18_000,
     utilization,
     gates: "all",
     rounded: true,
@@ -62,7 +66,10 @@ const services = (): Services =>
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
             read: async () =>
                 Object.fromEntries(
-                    claudeAccounts().flatMap((row) => (row.usage === undefined ? [] : [[row.id, { ...row.usage, windows: currentWindows(row.usage, NOW) }]])),
+                    claudeAccounts().flatMap((row) => {
+                        const current = usageAt(row.usage, NOW);
+                        return current === undefined ? [] : [[row.id, current]];
+                    }),
                 ),
         }),
         providerCatalogs: new Proxy({} as Services["providerCatalogs"], {

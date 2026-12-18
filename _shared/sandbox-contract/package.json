@@ -404,6 +404,17 @@
                 "default": "./dist/app-routes/index.js"
             }
         },
+        "./models/allowances": {
+            "types": "./dist/models/allowances/index.d.ts",
+            "import": {
+                "@intentic/src": "./src/models/allowances/index.ts",
+                "default": "./dist/models/allowances/index.js"
+            },
+            "require": {
+                "@intentic/src": "./src/models/allowances/index.ts",
+                "default": "./dist/models/allowances/index.js"
+            }
+        },
         "./*": {
             "types": "./dist/*.d.ts",
             "import": {

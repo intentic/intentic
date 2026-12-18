@@ -1,5 +1,5 @@
 import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { bindingWindow, gatingWindows, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
+import { bindingWindow, gatingWindows, SPENT_UTILIZATION, windowById, windowFor, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Logger } from "pino";
 import { listedAccount } from "../account-usage.js";
 import type { HeadroomService } from "../headroom.js";
@@ -19,11 +19,11 @@ const SAME_WINDOW_SECONDS = 30 * 60;
 // The pools a reading shows less used than the reading it replaced did, in the same window. A pool lapsed since, or
 // carried forward unread (`missingSince`), says nothing of either.
 export const grownPools = (replaced: AccountUsage | undefined, now: AccountUsage): UsageWindow[] =>
-    now.windows.filter((window) => {
+    windowsOf(now).filter((window) => {
         if (window.lapsedAt !== undefined || window.missingSince !== undefined || window.resetsAt === undefined) {
             return false;
         }
-        const before = replaced?.windows.find((entry) => entry.kind === window.kind);
+        const before = windowById(replaced, window.id);
         return (
             before?.resetsAt !== undefined &&
             before.lapsedAt === undefined &&
@@ -44,9 +44,11 @@ export const grewPast = (refusal: ProviderRefusal, usage: AccountUsage, grown: r
     if (binding === undefined || binding.utilization >= SPENT_UTILIZATION) {
         return false;
     }
-    const grew = new Set(grown.map((window) => window.kind));
-    const spent = gatingWindows(usage, model).filter((window) => grew.has(window.kind));
-    return refusal.pool === undefined ? spent.length > 0 : spent.some((window) => window.kind === refusal.pool);
+    const grew = new Set(grown.map((window) => window.id));
+    const spent = gatingWindows(usage, model).filter((window) => grew.has(window.id));
+    // A refusal filed before allowance groups names its pool by the old key (windowFor reads it either way).
+    const refusedIn = refusal.pool === undefined ? undefined : (windowFor(usage, refusal.pool)?.id ?? refusal.pool);
+    return refusedIn === undefined ? spent.length > 0 : spent.some((window) => window.id === refusedIn);
 };
 
 /** Drops the spent allowances on an account each new reading shows grown past (grewPast). Answers its unsubscribe. */
@@ -69,7 +71,7 @@ export const answerGrownAllowances = (deps: {
             .then((dropped) => {
                 if (dropped) {
                     deps.logger.info(
-                        { account: key, provider, pools: grown.map((window) => window.kind) },
+                        { account: key, provider, pools: grown.map((window) => window.id) },
                         "headroom: this account's allowance grew within its window (a plan changed); the spent allowances refused in it are over",
                     );
                 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentSummarySchema } from "../schemas/agents.js";
-import { AccountUsageSchema, type ProviderRefusal, ProviderRefusalSchema } from "../schemas/providers/plan-limits.js";
+import { AccountUsageWireSchema, type ProviderRefusal, ProviderRefusalSchema } from "../schemas/providers/plan-limits.js";
 import { ProviderCapacitySchema } from "../schemas/providers/capacity.js";
 import { MemberTierSchema, withLegacyTier } from "../schemas/shared.js";
 import { SwitchOffsSchema } from "../schemas/providers/refusals.js";
@@ -223,7 +223,7 @@ export const AccountUsageChangedSchema = z.object({
     // The provider whose row this account is; the key alone doesn't say it (a native id is bare).
     provider: z.string(),
     account: z.string(),
-    usage: AccountUsageSchema.optional(),
+    usage: AccountUsageWireSchema.optional(),
 });
 export type AccountUsageChanged = z.infer<typeof AccountUsageChangedSchema>;
 

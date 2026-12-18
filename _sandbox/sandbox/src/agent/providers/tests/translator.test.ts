@@ -5,9 +5,16 @@ import {
     type AccountUsage,
     type TranslatorAccounts,
     TranslatorAccountsSchema,
-    type UsageWindow,
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { type FleetCapacity, fleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
+import {
+    allowanceGroups,
+    type FleetCapacity,
+    fleetCapacity,
+    GOOGLE_GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GROUP,
+    type GroupSpec,
+    PLAN_GROUP,
+} from "@intentic/sandbox-contract/models/plan-pools";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { type CliProxyClient, cliProxyManagementKey, createCliProxyClient, renderConfig, TRANSLATOR_BINARY_MISSING } from "../translator.js";
 
@@ -454,8 +461,8 @@ describe("translator subscription usage", () => {
         for (const target of targets) {
             const reading = await target.read();
             // Mirrors the service: no pool read leaves nothing recorded.
-            if (reading.windows.length > 0) {
-                await store.record(target.key, { windows: [...reading.windows], measuredAt: Date.now() });
+            if (reading.groups.length > 0) {
+                await store.record(target.key, { groups: [...reading.groups], measuredAt: Date.now() });
             }
         }
         const accounts = await client.accounts();
@@ -470,13 +477,13 @@ describe("translator subscription usage", () => {
         expect(accounts.codex[0]).toMatchObject({
             name: "codex-a.json",
             label: "chat@example.com",
-            usage: { windows: [{ kind: "five_hour", utilization: 41, gates: "all" }] },
+            usage: { groups: [{ id: "plan", gates: "all", windows: [expect.objectContaining({ id: "plan:5h", utilization: 41, gates: "all" })] }] },
         });
         expect(accounts.gemini[0]).toMatchObject({
             name: "google-a.json",
             label: "google@example.com",
             // A group naming neither family is the plan's own allowance and gates everything.
-            usage: { windows: [{ kind: "google:weekly", utilization: 70, gates: "all" }] },
+            usage: { groups: [expect.objectContaining({ gates: "all", windows: [expect.objectContaining({ utilization: 70, gates: "all" })] })] },
         });
         // Namespaced by provider: shared with native accounts; a file name is unique only per provider.
         expect(Object.keys(snapshots).toSorted()).toEqual(["codex:codex-a.json", "gemini:google-a.json"]);
@@ -546,9 +553,10 @@ describe("translator subscription usage", () => {
 
     // Whether a spent provider can still serve a model, and when it reopens: CLIProxyAPI's own 429 names no account and
     // no per-account reset. Pins the correction: the pool the turn's model actually spends.
-    // The gates the Google reader gives its two groups (googleGates), recorded here by hand.
-    const GEMINI: Pick<UsageWindow, "label" | "gates"> = { label: "Gemini models", gates: { models: ["gemini"] } };
-    const THIRD_PARTY: Pick<UsageWindow, "label" | "gates"> = { label: "Claude and GPT models", gates: { models: ["claude", "gpt"] } };
+    // The groups Google's readers build (google/model-pools.ts), recorded here by hand.
+    const PLAN: GroupSpec = { id: PLAN_GROUP, gates: "all" };
+    const GEMINI: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: "Gemini models", gates: { models: ["gemini"] } };
+    const THIRD_PARTY: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: "Claude and GPT models", gates: { models: ["claude", "gpt"] } };
 
     // Google rows carry a project: a Google credential without one serves no turn at all, which is a different test.
     const filesNamed = (provider: string, names: readonly string[]) =>
@@ -595,7 +603,10 @@ describe("translator subscription usage", () => {
             "spent-early.json": { utilization: 100, resetsAt: TS + 2_000 },
         };
         for (const [name, window] of Object.entries(windows)) {
-            await store.record(`gemini:${name}`, { windows: [{ kind: "google:3p-weekly", ...THIRD_PARTY, ...window }], measuredAt: T });
+            await store.record(`gemini:${name}`, {
+                groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, ...window }]),
+                measuredAt: T,
+            });
         }
         const client = clientOver(store, "antigravity", Object.keys(windows));
 
@@ -614,10 +625,10 @@ describe("translator subscription usage", () => {
     test("answers from the pool the turn's model spends, not from the account's fullest one", async () => {
         const { store } = memoryStore();
         await store.record("gemini:spent-for-gemini.json", {
-            windows: [
-                { kind: "google:gemini-weekly", ...GEMINI, utilization: 100, resetsAt: TS + 2_000 },
-                { kind: "google:3p-weekly", ...THIRD_PARTY, utilization: 73, resetsAt: TS + 9_000 },
-            ],
+            groups: allowanceGroups([
+                { group: GEMINI, label: GEMINI.label, periodSeconds: 604_800, utilization: 100, resetsAt: TS + 2_000 },
+                { group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 73, resetsAt: TS + 9_000 },
+            ]),
             measuredAt: T,
         });
         const client = clientOver(store, "antigravity", ["spent-for-gemini.json"]);
@@ -642,12 +653,12 @@ describe("translator subscription usage", () => {
         const { store } = memoryStore();
         for (const name of ["spent-1.json", "spent-2.json"]) {
             await store.record(`gemini:${name}`, {
-                windows: [{ kind: "google:3p-weekly", ...THIRD_PARTY, utilization: 100, resetsAt: TS + 2_000 }],
+                groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 100, resetsAt: TS + 2_000 }]),
                 measuredAt: T,
             });
         }
         await store.record("gemini:has-room.json", {
-            windows: [{ kind: "google:3p-weekly", ...THIRD_PARTY, utilization: 73, resetsAt: TS + 9_000 }],
+            groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 73, resetsAt: TS + 9_000 }]),
             measuredAt: T,
         });
         const client = clientOver(store, "antigravity", ["spent-1.json", "spent-2.json", "has-room.json"]);
@@ -664,7 +675,7 @@ describe("translator subscription usage", () => {
     test("keeps a model servable on accounts with no reading for its pool", async () => {
         const { store } = memoryStore();
         await store.record("gemini:unread.json", {
-            windows: [{ kind: "google:gemini-weekly", ...GEMINI, utilization: 100, resetsAt: TS + 1_000 }],
+            groups: allowanceGroups([{ group: GEMINI, label: GEMINI.label, periodSeconds: 604_800, utilization: 100, resetsAt: TS + 1_000 }]),
             measuredAt: T,
         });
         const client = clientOver(store, "antigravity", ["unread.json", "never-polled.json"]);
@@ -680,10 +691,10 @@ describe("translator subscription usage", () => {
     test("treats an undivided plan's every window as gating, with no pool to name", async () => {
         const { store } = memoryStore();
         await store.record("codex:one.json", {
-            windows: [
-                { kind: "five_hour", utilization: 100, resetsAt: TS + 1_000, gates: "all" },
-                { kind: "seven_day", utilization: 12, resetsAt: TS + 8_000, gates: "all" },
-            ],
+            groups: allowanceGroups([
+                { group: PLAN, periodSeconds: 18_000, utilization: 100, resetsAt: TS + 1_000 },
+                { group: PLAN, periodSeconds: 604_800, utilization: 12, resetsAt: TS + 8_000 },
+            ]),
             measuredAt: T,
         });
         const client = clientOver(store, "codex", ["one.json"]);
@@ -747,7 +758,7 @@ describe("translator subscription usage", () => {
     test("counts a Google account with no project as serving nothing, however healthy the proxy calls it", async () => {
         const { store } = memoryStore();
         await store.record("gemini:no-project.json", {
-            windows: [{ kind: "google:3p-weekly", ...THIRD_PARTY, utilization: 4, resetsAt: 9_000 }],
+            groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 4, resetsAt: 9_000 }]),
             measuredAt: 0,
         });
         const client = createCliProxyClient({

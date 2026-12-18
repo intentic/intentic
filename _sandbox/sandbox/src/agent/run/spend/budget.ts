@@ -19,7 +19,7 @@
 
 /** One window an account's model spends, as a projection reads it. */
 export interface BudgetWindow {
-    readonly kind: string;
+    readonly id: string;
     // As a person names it ("five-hour", "weekly"), for the words.
     readonly pool?: string | undefined;
     // 100 less its utilization: points of 100 still to spend.
@@ -30,7 +30,7 @@ export interface BudgetWindow {
     readonly tokensPerPoint: number;
     // Whether that figure was learned (burn-rates.ts) rather than the prior's.
     readonly measured?: boolean | undefined;
-    // How long the window runs, where its key or name says (plan-pools.ts windowPeriod): which window is the longest.
+    // How long the window runs, where its reader stated it (plan-pools.ts windowPeriod): which window is the longest.
     readonly periodHours?: number | undefined;
 }
 

@@ -4,7 +4,7 @@ import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/provider
 import { computed, onScopeDispose, watch } from "vue";
 import { accountsOf, refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
 import { translatorAccounts } from "../../../models/providers/providerAccounts";
-import { accountFacts, accountState, routedAccountFacts } from "../../../models/providers/usageStatus";
+import { accountFacts, accountState, routedAccountFacts } from "../../../models/providers/usage/usageStatus";
 
 interface VerificationSeams {
     readonly refresh: () => Promise<void>;

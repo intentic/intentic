@@ -2,7 +2,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { newestRefusal } from "@intentic/sandbox-contract/models/plan-pools";
 import { formatClock, formatDayMonthTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { refusalsOf } from "../../../models/providers/usageStatus";
+import { refusalsOf } from "../../../models/providers/usage/usageStatus";
 
 /* AN ACCOUNT SOMEBODY ELSE TURNED OFF, READ AT A GLANCE. Its row used to print the provider's sentence alone ("Your
    organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead…"), which a

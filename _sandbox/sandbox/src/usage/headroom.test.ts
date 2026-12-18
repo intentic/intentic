@@ -1,4 +1,4 @@
-import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, AllowanceGroup } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { pino } from "pino";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AccountUsageStore } from "./account-usage.js";
@@ -42,7 +42,11 @@ const memoryStore = (stored: Record<string, AccountUsage> = {}): { store: Accoun
     };
 };
 
-const WINDOWS: HeadroomReading = { windows: [{ kind: "seven_day", utilization: 40, gates: "all" }] };
+// The plan's week at this much use: an allowance group of one window.
+const planWeek = (utilization: number): AllowanceGroup[] => [
+    { id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization, periodSeconds: 7 * 86_400, gates: "all" }] },
+];
+const WINDOWS: HeadroomReading = { groups: planWeek(40) };
 
 // A source whose every target counts its reads and answers what it is told to.
 const source = (
@@ -81,7 +85,7 @@ test("reads every target in scope, records what it found, and announces each wri
 
         await service.refresh({ scope: { providers: ["claude"] } });
         expect(reads).toEqual({ a: 1 });
-        expect(recorded["a"]).toEqual({ windows: [...WINDOWS.windows], measuredAt: NOW });
+        expect(recorded["a"]).toEqual({ groups: [...WINDOWS.groups], measuredAt: NOW });
         expect(announced).toEqual(["claude/a"]);
 
         await service.refresh();
@@ -97,7 +101,7 @@ test("a reading within the freshness bound is not retaken, unless the caller say
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     try {
-        const fresh: AccountUsage = { windows: [...WINDOWS.windows], measuredAt: NOW - FRESH_MS / 2 };
+        const fresh: AccountUsage = { groups: [...WINDOWS.groups], measuredAt: NOW - FRESH_MS / 2 };
         const { store } = memoryStore({ a: fresh });
         const { source: claude, reads } = source([{ key: "a", provider: "claude" }]);
         const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
@@ -116,11 +120,11 @@ test("a reading within the freshness bound is not retaken, unless the caller say
 });
 
 test("two triggers landing together cost one read, and a failed read leaves the last snapshot standing", async () => {
-    const known: AccountUsage = { windows: [{ kind: "seven_day", utilization: 98, gates: "all" }], measuredAt: 0 };
+    const known: AccountUsage = { groups: planWeek(98), measuredAt: 0 };
     const { store, recorded } = memoryStore({ a: known });
     let answer = (): void => {};
     const held = new Promise<HeadroomReading>((resolve) => {
-        answer = () => resolve({ windows: [] });
+        answer = () => resolve({ groups: [] });
     });
     const { source: claude, reads } = source([{ key: "a", provider: "claude", answer: () => held }]);
     const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
@@ -180,7 +184,7 @@ test("a target's own read budget outranks any freshness a trigger asks for, and 
     jest.setSystemTime(NOW);
     try {
         const budget = FRESH_MS * 5;
-        const { store } = memoryStore({ budgeted: { windows: [...WINDOWS.windows], measuredAt: NOW - FRESH_MS * 2 } });
+        const { store } = memoryStore({ budgeted: { groups: [...WINDOWS.groups], measuredAt: NOW - FRESH_MS * 2 } });
         const { source: mixed, reads } = source([
             { key: "budgeted", provider: "claude", minAgeMs: budget },
             { key: "gemini:g.json", provider: "gemini" },
@@ -217,7 +221,7 @@ test("honours the endpoint's own stay-away, even for a press someone is watching
                 provider: "claude",
                 answer: async () => {
                     calls += 1;
-                    return calls === 1 ? { windows: [], retryAfterMs: 600_000 } : WINDOWS;
+                    return calls === 1 ? { groups: [], retryAfterMs: 600_000 } : WINDOWS;
                 },
             },
         ]);
@@ -255,7 +259,7 @@ test("a press a park held off reads the account once the park lifts, without ano
                 provider: "claude",
                 answer: async () => {
                     calls += 1;
-                    return calls === 1 ? { windows: [], retryAfterMs: 600_000 } : WINDOWS;
+                    return calls === 1 ? { groups: [], retryAfterMs: 600_000 } : WINDOWS;
                 },
             },
         ]);
@@ -278,7 +282,7 @@ test("a press a park held off reads the account once the park lifts, without ano
         expect(calls).toBe(0);
         await advanceTimersByTimeAsync(2_000);
         expect(calls).toBe(1);
-        expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+        expect(recorded["a"]?.groups).toEqual([...WINDOWS.groups]);
     } finally {
         jest.useRealTimers();
     }
@@ -290,7 +294,7 @@ test("a park outlives the process that earned it, so a restart cannot spend the 
     try {
         const parks: UsageParkStore = memoryUsageParkStore();
         const reader = (): ReturnType<typeof source> =>
-            source([{ key: "a", provider: "claude", answer: async () => ({ windows: [], retryAfterMs: 3_600_000 }) }]);
+            source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 3_600_000 }) }]);
 
         const before = reader();
         const first = createHeadroomService({ store: memoryStore().store, parks, sources: [before.source], logger: silent });
@@ -317,7 +321,7 @@ test("a park outlives the process that earned it, so a restart cannot spend the 
 test("disconnecting an account lifts its park too, so a reconnect is not held off by the credential it replaced", async () => {
     const parks = memoryUsageParkStore();
     const { store } = memoryStore();
-    const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ windows: [], retryAfterMs: 600_000 }) }]);
+    const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 600_000 }) }]);
     const service = createHeadroomService({ store, parks, sources: [claude], logger: silent });
 
     await service.refresh({ maxAgeMs: 0, watched: true });
@@ -340,7 +344,7 @@ test("answers a caller on time even when the endpoint is not, and the reading st
     expect(recorded).toEqual({});
     answer();
     await service.refresh();
-    expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+    expect(recorded["a"]?.groups).toEqual([...WINDOWS.groups]);
 });
 
 test("a reading handed in from elsewhere is recorded and announced like a swept one, and a clear is announced too", async () => {
@@ -349,7 +353,7 @@ test("a reading handed in from elsewhere is recorded and announced like a swept 
     const announced: [string, string, AccountUsage | undefined][] = [];
     service.onChange((provider, account, usage) => announced.push([provider, account, usage]));
 
-    const usage: AccountUsage = { windows: [...WINDOWS.windows], measuredAt: 5 };
+    const usage: AccountUsage = { groups: [...WINDOWS.groups], measuredAt: 5 };
     await service.record("codex", "codex:one.json", usage);
     await service.clear("codex", "codex:one.json");
     expect(recorded).toEqual({});
@@ -363,7 +367,7 @@ test("a watched re-measure of a whole reader asks the store to take its answer a
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     try {
-        const before: AccountUsage = { windows: [{ kind: "seven_day", utilization: 100, gates: "all" }], measuredAt: NOW - 10 * 60_000 };
+        const before: AccountUsage = { groups: planWeek(100), measuredAt: NOW - 10 * 60_000 };
         const { store, recorded } = memoryStore({ a: before });
         const options: unknown[] = [];
         const recording: AccountUsageStore = {
@@ -384,8 +388,8 @@ test("a watched re-measure of a whole reader asks the store to take its answer a
             { whole: true, pressed: false },
             { whole: true, pressed: true },
         ]);
-        expect(replaced).toEqual([before, { windows: [...WINDOWS.windows], measuredAt: NOW }]);
-        expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+        expect(replaced).toEqual([before, { groups: [...WINDOWS.groups], measuredAt: NOW }]);
+        expect(recorded["a"]?.groups).toEqual([...WINDOWS.groups]);
     } finally {
         jest.useRealTimers();
     }
@@ -401,14 +405,14 @@ test("a read that gives no pools keeps the last snapshot", async () => {
     service.onChange((_provider, _account, usage) => announced.push(usage));
 
     await service.refresh({ maxAgeMs: 0 });
-    expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+    expect(recorded["a"]?.groups).toEqual([...WINDOWS.groups]);
 
-    answer = { windows: [] };
+    answer = { groups: [] };
     await service.refresh({ maxAgeMs: 0 });
-    expect(recorded["a"]?.windows).toEqual([...WINDOWS.windows]);
+    expect(recorded["a"]?.groups).toEqual([...WINDOWS.groups]);
     expect(announced).toEqual([
-        expect.objectContaining({ windows: WINDOWS.windows }),
-        expect.objectContaining({ windows: WINDOWS.windows, unread: expect.objectContaining({ reason: "the provider gave no reading" }) }),
+        expect.objectContaining({ groups: WINDOWS.groups }),
+        expect.objectContaining({ groups: WINDOWS.groups, unread: expect.objectContaining({ reason: "the provider gave no reading" }) }),
     ]);
 });
 
@@ -420,13 +424,13 @@ test("any failed re-read is marked on the snapshot with the provider's words, on
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     try {
-        const last: AccountUsage = { windows: [...WINDOWS.windows], measuredAt: NOW - 90 * 60_000 };
+        const last: AccountUsage = { groups: [...WINDOWS.groups], measuredAt: NOW - 90 * 60_000 };
         const { store, recorded } = memoryStore({ "gemini:g.json": last, "codex:c.json": last });
-        let google: HeadroomReading = { windows: [], failure: "Verify your account to continue." };
+        let google: HeadroomReading = { groups: [], failure: "Verify your account to continue." };
         const { source: routed } = source([
             { key: "gemini:g.json", provider: "gemini", answer: async () => google },
             // A reader that says nothing about why is marked all the same: the words are optional, the mark is not.
-            { key: "codex:c.json", provider: "codex", answer: async () => ({ windows: [] }) },
+            { key: "codex:c.json", provider: "codex", answer: async () => ({ groups: [] }) },
         ]);
         const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [routed], logger: silent });
         const announced: string[] = [];
@@ -445,7 +449,7 @@ test("any failed re-read is marked on the snapshot with the provider's words, on
         // A reading that lands is the only thing that clears it (asked for by someone watching, past the failure's backoff).
         google = WINDOWS;
         await service.refresh({ maxAgeMs: 0, watched: true });
-        expect(recorded["gemini:g.json"]).toEqual({ windows: [...WINDOWS.windows], measuredAt: NOW + FRESH_MS });
+        expect(recorded["gemini:g.json"]).toEqual({ groups: [...WINDOWS.groups], measuredAt: NOW + FRESH_MS });
         expect(announced.at(-1)).toBe("gemini:g.json:read");
     } finally {
         jest.useRealTimers();
@@ -456,8 +460,8 @@ test("a rate-limit park is marked on the snapshot too, so no screen has to learn
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     try {
-        const { store, recorded } = memoryStore({ a: { windows: [...WINDOWS.windows], measuredAt: NOW - 60 * 60_000 } });
-        const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ windows: [], retryAfterMs: 600_000 }) }]);
+        const { store, recorded } = memoryStore({ a: { groups: [...WINDOWS.groups], measuredAt: NOW - 60 * 60_000 } });
+        const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 600_000 }) }]);
         const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
 
         await service.refresh({ maxAgeMs: 0, watched: true });
@@ -475,9 +479,9 @@ test("an account flapping between two refusals writes each one once per outage, 
     try {
         const lines: { reason?: string; message: string }[] = [];
         const logger = pino({ level: "info", messageKey: "message" }, { write: (line: string) => lines.push(JSON.parse(line)) });
-        const { store } = memoryStore({ a: { windows: [...WINDOWS.windows], measuredAt: 0 } });
+        const { store } = memoryStore({ a: { groups: [...WINDOWS.groups], measuredAt: 0 } });
         // Ten minutes apart: a refusal, the other, the first again, the other again, a reading, the first once more.
-        const refused = (failure: string): HeadroomReading => ({ windows: [], failure });
+        const refused = (failure: string): HeadroomReading => ({ groups: [], failure });
         const answers = [refused("OAuth is not allowed"), refused("rate-limited"), refused("OAuth is not allowed"), refused("rate-limited"), WINDOWS];
         const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => answers.shift() ?? refused("OAuth is not allowed") }]);
         const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger });
@@ -502,7 +506,7 @@ test("a failing account's background reads back off, doubling, while a watched r
     jest.setSystemTime(NOW);
     const draw = jest.spyOn(Math, "random").mockReturnValue(0.5);
     try {
-        const { store } = memoryStore({ a: { windows: [...WINDOWS.windows], measuredAt: 0 } });
+        const { store } = memoryStore({ a: { groups: [...WINDOWS.groups], measuredAt: 0 } });
         const readOffsets: number[] = [];
         const { source: codex } = source([
             {
@@ -510,7 +514,7 @@ test("a failing account's background reads back off, doubling, while a watched r
                 provider: "codex",
                 answer: async () => {
                     readOffsets.push(Date.now() - NOW);
-                    return { windows: [], failure: "the read failed" };
+                    return { groups: [], failure: "the read failed" };
                 },
             },
         ]);

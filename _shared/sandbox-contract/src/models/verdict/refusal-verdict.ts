@@ -1,5 +1,6 @@
 import type { AccountUsage, ModelCooldown, ProviderRefusal, UsageWindow } from "../../schemas/providers/plan-limits.js";
 import { factsAt } from "./current-windows.js";
+import { windowFor } from "../allowances/flat-readings.js";
 import { bindingWindow, gatingWindows, SPENT_UTILIZATION } from "./pool-gates.js";
 import { windowPeriod } from "./window-period.js";
 
@@ -166,7 +167,7 @@ export const refusedPoolOf = (refusal: ProviderRefusal, accounts: readonly Servi
         .filter((window) => window.resetsAt !== undefined && Math.abs(window.resetsAt - resetsAt) <= SAME_RESET_SECONDS)
         .reduce<UsageWindow | undefined>((fullest, window) => (fullest === undefined || window.utilization > fullest.utilization ? window : fullest), undefined);
     if (matched !== undefined) {
-        return { pool: matched.kind };
+        return { pool: matched.id };
     }
     return judgedPools(refusal, usage) === undefined ? {} : { poolUnpublished: true };
 };
@@ -206,7 +207,8 @@ const renewedSince = (refusal: ProviderRefusal, usage: AccountUsage | undefined)
         const pools = judgedPools(refusal, usage);
         return pools !== undefined && holdersRenewed(refusal, pools, resetsAt);
     }
-    const window = usage.windows.find((entry) => entry.kind === refusal.pool && entry.lapsedAt === undefined);
+    const pinned = refusal.pool === undefined ? undefined : windowFor(usage, refusal.pool);
+    const window = pinned?.lapsedAt === undefined ? pinned : undefined;
     const period = window === undefined ? undefined : windowPeriod(window)?.seconds;
     return window?.resetsAt !== undefined && period !== undefined && renewedAfter(refusal, { window, reset: window.resetsAt, period });
 };

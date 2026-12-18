@@ -2,6 +2,7 @@
 // heading sits visually above the pool meters it groups, not styled like one of them.
 import "@intentic/testing/dom";
 import type { AccountUsage, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { type App, createApp, h, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
@@ -15,7 +16,8 @@ jest.mock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStu
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 
 const { default: PlanLimitsPanel } = await import("./PlanLimitsPanel.vue");
-const { accountsLoaded, providerAccounts, translatorAccounts, usageByAccount } = await import("../../../models/providers/providerAccounts");
+const { accountsLoaded, providerAccounts, providerCapacities, translatorAccounts, usageByAccount } = await import("../../../models/providers/providerAccounts");
+const { applySystemEvent } = await import("../live/systemEvents");
 
 const NO_ROUTED: TranslatorAccounts = { codex: [], grok: [], kimi: [], gemini: [] };
 
@@ -24,7 +26,7 @@ const claudeAccount = (over: Partial<OauthAccount>): OauthAccount => ({
     id: `acc-1`,
     label: `first@example.com`,
     connectedAt: 0,
-    usage: { measuredAt: Date.now(), windows: [{ kind: `five_hour`, utilization: 44, gates: `all` }] },
+    usage: { measuredAt: Date.now(), groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 44, gates: `all` }] }] },
     ...over,
 });
 
@@ -47,6 +49,7 @@ const mount = (accounts: OauthAccount[], routed: TranslatorAccounts = NO_ROUTED)
 afterEach(() => {
     // Shared usage map outlives the rows that seeded it; reset so a reused id doesn't inherit a stale reading.
     usageByAccount.value = {};
+    providerCapacities.value = {};
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -82,7 +85,10 @@ it(`does not print an identity twice for an account already named by its email`,
 // the alarm, pins what this screen may shout about: a credential no turn can run on, never a merely spent pool (the
 // ordinary state of a fleet, already counted in capacity).
 
-const spent: AccountUsage = { measuredAt: Date.now(), windows: [{ kind: `five_hour`, utilization: 96, gates: `all` }] };
+const spent: AccountUsage = {
+    measuredAt: Date.now(),
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 96, gates: `all` }] }],
+};
 
 const alarm = (el: HTMLElement): HTMLElement | undefined =>
     [...el.querySelectorAll(`span`)].find((span) => span.textContent?.trim() === `Needs action`);
@@ -155,4 +161,62 @@ it(`caps the names rather than growing a column again, and says how many it held
     more?.click();
     await nextTick();
     expect(el.textContent).toContain(`account-14@example.com`);
+});
+
+it(`groups Google's families under their own headings and draws unknown-length windows without a weekly label`, () => {
+    const THIRD_PARTY = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+    const GEMINI = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
+    const el = mount([], {
+        ...NO_ROUTED,
+        gemini: [
+            {
+                name: `g-1`,
+                label: `ada@gmail.com`,
+                usage: {
+                    measuredAt: Date.now(),
+                    groups: allowanceGroups([
+                        { group: THIRD_PARTY, periodSeconds: 7 * 86_400, utilization: 29 },
+                        { group: THIRD_PARTY, periodSeconds: 5 * 3_600, utilization: 36 },
+                        { group: GEMINI, utilization: 18 },
+                    ]),
+                },
+            },
+        ],
+    });
+
+    expect(el.textContent).toContain(`Claude and GPT models`);
+    expect(el.textContent).toContain(`Weekly`);
+    expect(el.textContent).toContain(`5-hour session`);
+    expect(el.textContent).toContain(`Gemini models`);
+    expect(el.textContent).toContain(`82% left`);
+    expect(el.textContent).not.toContain(`Weekly · Gemini models`);
+});
+
+// Older daemons still send flat `windows` over `/events`; converting on arrival lets the panel draw them without falling back.
+it(`draws legacy flat-windows frames pushed over the event stream`, async () => {
+    const el = mount([{ id: `acc-legacy`, label: `legacy@example.com`, connectedAt: 0 }]);
+    expect(el.textContent).toContain(`No reading yet.`);
+
+    // An older daemon's flat-windows frame, as the stream hands it over: JSON, undecoded.
+    const legacyEvent: Parameters<typeof applySystemEvent>[0] = JSON.parse(
+        JSON.stringify({
+            kind: `accountUsage`,
+            provider: `claude`,
+            account: `acc-legacy`,
+            usage: {
+                measuredAt: Date.now(),
+                windows: [
+                    { kind: `seven_day`, utilization: 25, gates: `all` },
+                    { kind: `five_hour`, utilization: 10, gates: `all` },
+                ],
+            },
+        }),
+    );
+    applySystemEvent(legacyEvent, `sbx-1`);
+    await nextTick();
+
+    expect(el.textContent).toContain(`Weekly · all models`);
+    expect(el.textContent).toContain(`75% left`);
+    expect(el.textContent).toContain(`5-hour session`);
+    expect(el.textContent).toContain(`90% left`);
 });

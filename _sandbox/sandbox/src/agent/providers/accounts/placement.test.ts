@@ -1,6 +1,7 @@
 import type { AccountUsage, ProviderRefusal, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { usageContract } from "@intentic/sandbox-contract/contracts/usage.contract";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
@@ -39,7 +40,7 @@ const NOW_S = Math.floor(Date.now() / 1000);
 const account = (id: string, extra: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: id, connectedAt: 0, ...extra });
 // A weekly pool `used` points spent, renewing `renewsInH` hours from now, measured a minute ago.
 const weekly = (used: number, renewsInH: number): AccountUsage => ({
-    windows: [{ kind: "seven_day", utilization: used, gates: "all", resetsAt: NOW_S + renewsInH * 3_600 }],
+    groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, utilization: used, resetsAt: NOW_S + renewsInH * 3_600 }]),
     measuredAt: Date.now() - 60_000,
 });
 // A Claude five-hour pool `used` points spent, as the reader files it.

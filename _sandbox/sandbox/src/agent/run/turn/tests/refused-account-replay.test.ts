@@ -1,5 +1,6 @@
 import { unstubbed } from "@intentic/testing";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../../composition.js";
 import { memoryStartWindow } from "../../../../store/start-window.testing.js";
 import { beginTurn } from "../../../../conversations/actor/conversation-actors.testing.js";
@@ -56,7 +57,7 @@ test("a peer's message to a conversation on a refused account runs on the accoun
     // Planning it: the ledger's refusal stands against `work`, and `personal` has room.
     const moves: [string, string][] = [];
     const seats = memorySeats({});
-    const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+    const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
     const planning = harnessServices({
         agents: unstubbed<Services["agents"]>("agents", {
             entry: () => fleet.agents.entry("deft-reef"),

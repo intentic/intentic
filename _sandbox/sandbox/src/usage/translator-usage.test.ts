@@ -1,15 +1,16 @@
+import { geminiUsageFromPayload } from "./google/quota-summary.js";
+import { windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import {
     authFileCooling,
     codexUsageFromPayload,
     codexUsageFromRateLimits,
     fetchTranslatorUsage,
-    geminiUsageFromPayload,
     kimiUsageFromPayload,
     modelCooldowns,
 } from "./translator-usage.js";
 
-// Pins the mapping into AccountUsage: every named pool becomes its own window, utilization is always utilization, never
-// remaining, and a missing field costs only that window.
+// Pins the mapping into AccountUsage: every named pool becomes its allowance group and window, utilization is always
+// utilization, never remaining, and a missing field costs only that window.
 
 test("maps every ChatGPT limit window to utilized percentages and reset instants", () => {
     const measuredAt = 1_800_000_000_000;
@@ -34,12 +35,30 @@ test("maps every ChatGPT limit window to utilized percentages and reset instants
 
     expect(usage).toEqual({
         measuredAt,
-        windows: [
-            { kind: "five_hour", utilization: 23, resetsAt: 1_800_000_300, periodSeconds: 18_000, gates: "all" },
-            { kind: "seven_day", utilization: 82, resetsAt: 1_800_604_800, periodSeconds: 604_800, gates: "all" },
-            // Named features no chat turn spends: shown, never binding.
-            { kind: "code-review:five_hour", label: "Code review · 5-hour", utilization: 7, periodSeconds: 18_000, gates: "none" },
-            { kind: "additional-1:seven_day", label: "GPT-5 Codex Spark · Weekly", utilization: 11, periodSeconds: 604_800, gates: "none" },
+        groups: [
+            {
+                id: "plan",
+                gates: "all",
+                windows: [
+                    { id: "plan:7d", utilization: 82, resetsAt: 1_800_604_800, periodSeconds: 604_800, gates: "all" },
+                    { id: "plan:5h", within: "plan:7d", utilization: 23, resetsAt: 1_800_000_300, periodSeconds: 18_000, gates: "all" },
+                ],
+            },
+            // Named features no chat turn spends: shown in their own non-binding groups.
+            {
+                id: "code-review",
+                label: "Code review",
+                gates: "none",
+                windows: [{ id: "code-review:5h", label: "Code review · 5-hour", utilization: 7, periodSeconds: 18_000, gates: "none" }],
+            },
+            {
+                id: "additional:gpt-5-codex-spark",
+                label: "GPT-5 Codex Spark",
+                gates: "none",
+                windows: [
+                    { id: "additional:gpt-5-codex-spark:7d", label: "GPT-5 Codex Spark · Weekly", utilization: 11, periodSeconds: 604_800, gates: "none" },
+                ],
+            },
         ],
     });
 });
@@ -62,13 +81,16 @@ test("reads a fully spent ChatGPT plan from its single live window", () => {
             },
             measuredAt,
         ),
-    ).toEqual({ measuredAt, windows: [{ kind: "seven_day", utilization: 100, resetsAt: 1_786_019_642, periodSeconds: 604_800, gates: "all" }] });
+    ).toEqual({
+        measuredAt,
+        groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization: 100, resetsAt: 1_786_019_642, periodSeconds: 604_800, gates: "all" }] }],
+    });
 });
 
 // The whole reason a 2% ring sat over a refused turn: a plan pool is gated `all` and says nothing about entitlement.
-// ChatGPT publishes the missing fact as `model_usage`, and each unavailable model has to become a pool of its own,
+// ChatGPT publishes the missing fact as `model_usage`, and each unavailable model has to become a group of its own,
 // scoped to that model, or the account's plan pool answers for it.
-test("files a model the plan will not serve as its own spent pool, gating that model alone", () => {
+test("files a model the plan will not serve as its own spent group, gating that model alone", () => {
     const measuredAt = 1_800_000_000_000;
     const usage = codexUsageFromPayload(
         {
@@ -88,16 +110,29 @@ test("files a model the plan will not serve as its own spent pool, gating that m
 
     expect(usage).toEqual({
         measuredAt,
-        windows: [
-            { kind: "five_hour", utilization: 100, resetsAt: 1_789_916_642, periodSeconds: 18_000, gates: "all" },
-            { kind: "seven_day", utilization: 44, resetsAt: 1_790_419_137, periodSeconds: 604_800, gates: "all" },
+        groups: [
+            {
+                id: "plan",
+                gates: "all",
+                windows: [
+                    { id: "plan:7d", utilization: 44, resetsAt: 1_790_419_137, periodSeconds: 604_800, gates: "all" },
+                    { id: "plan:5h", within: "plan:7d", utilization: 100, resetsAt: 1_789_916_642, periodSeconds: 18_000, gates: "all" },
+                ],
+            },
             // Not `model:`: this is an entitlement, not a metered slice of the plan, and must not be labelled as one.
             {
-                kind: "entitlement:gpt-6-astra",
+                id: "entitlement:gpt-6-astra",
                 label: "gpt-6-astra",
-                utilization: 100,
-                resetsAt: Math.floor(Date.parse("2026-09-20T15:04:03.154758Z") / 1000),
                 gates: { models: ["gpt-6-astra"] },
+                windows: [
+                    {
+                        id: "entitlement:gpt-6-astra",
+                        label: "gpt-6-astra",
+                        utilization: 100,
+                        resetsAt: Math.floor(Date.parse("2026-09-20T15:04:03.154758Z") / 1000),
+                        gates: { models: ["gpt-6-astra"] },
+                    },
+                ],
             },
         ],
     });
@@ -119,14 +154,14 @@ describe("a spent ChatGPT plan with paid credits behind it", () => {
         rate_limit_reached_type: null,
         ...extra,
     });
-    const plan = (usage: ReturnType<typeof codexUsageFromPayload>) => usage?.windows.map((window) => [window.kind, window.utilization, window.rounded]);
+    const plan = (usage: ReturnType<typeof codexUsageFromPayload>) => windowsOf(usage).map((window) => [window.id, window.utilization, window.rounded]);
 
     it("keeps the plan spent and marks the credits apart", () => {
         const usage = codexUsageFromPayload(spentTeam({ credits: { has_credits: true, unlimited: false, overage_limit_reached: false }, spend_control: { reached: false } }), measuredAt);
         expect(plan(usage)).toEqual([
-            ["five_hour", 100, undefined],
-            ["seven_day", 16, undefined],
-            ["code-review:five_hour", 100, undefined],
+            ["plan:7d", 16, undefined],
+            ["plan:5h", 100, undefined],
+            ["code-review:5h", 100, undefined],
         ]);
         expect(usage?.paidCredits).toBe(true);
     });
@@ -137,7 +172,7 @@ describe("a spent ChatGPT plan with paid credits behind it", () => {
 
     it("reads the app-server snapshot's credits too", () => {
         const usage = codexUsageFromRateLimits({ primary: { usedPercent: 100, windowDurationMins: 300 }, credits: { hasCredits: true, unlimited: false } }, measuredAt);
-        expect(usage?.windows[0]?.utilization).toBe(100);
+        expect(windowsOf(usage)[0]?.utilization).toBe(100);
         expect(usage?.paidCredits).toBe(true);
     });
 
@@ -149,7 +184,7 @@ describe("a spent ChatGPT plan with paid credits behind it", () => {
         ["a credits block of another shape", { credits: "plenty" }],
     ])("says no credits with %s", (_, extra) => {
         const usage = codexUsageFromPayload(spentTeam(extra), measuredAt);
-        expect(plan(usage)?.[0]).toEqual(["five_hour", 100, undefined]);
+        expect(plan(usage)?.[1]).toEqual(["plan:5h", 100, undefined]);
         expect(usage?.paidCredits).toBeUndefined();
     });
 });
@@ -169,11 +204,11 @@ test("files nothing per model when the plan publishes no per-model availability"
         ),
     ).toEqual({
         measuredAt,
-        windows: [{ kind: "monthly", label: "Monthly · all models", utilization: 2, periodSeconds: 2_592_000, gates: "all" }],
+        groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:1mo", label: "Monthly · all models", utilization: 2, periodSeconds: 2_592_000, gates: "all" }] }],
     });
 });
 
-test("inverts Google's remaining fractions and preserves each named quota bucket", () => {
+test("inverts Google's remaining fractions and groups each named quota bucket", () => {
     const measuredAt = 1_800_000_000_000;
     const usage = geminiUsageFromPayload(
         {
@@ -197,16 +232,24 @@ test("inverts Google's remaining fractions and preserves each named quota bucket
 
     expect(usage).toEqual({
         measuredAt,
-        windows: [
+        groups: [
             {
-                kind: "google:pro-five-hour",
-                label: "Gemini Pro · 5-hour",
-                utilization: 88,
-                resetsAt: Date.parse("2027-01-15T08:00:00Z") / 1000,
-                periodSeconds: 18_000,
+                id: "gemini",
+                label: "Gemini Pro",
                 gates: { models: ["gemini"] },
+                windows: [
+                    { id: "gemini:7d", label: "Gemini Pro · Weekly", utilization: 25, periodSeconds: 604_800, gates: { models: ["gemini"] } },
+                    {
+                        id: "gemini:5h",
+                        within: "gemini:7d",
+                        label: "Gemini Pro · 5-hour",
+                        utilization: 88,
+                        resetsAt: Date.parse("2027-01-15T08:00:00Z") / 1000,
+                        periodSeconds: 18_000,
+                        gates: { models: ["gemini"] },
+                    },
+                ],
             },
-            { kind: "google:pro-weekly", label: "Gemini Pro · Weekly", utilization: 25, periodSeconds: 604_800, gates: { models: ["gemini"] } },
         ],
     });
 });
@@ -219,11 +262,21 @@ test("treats an exhausted Google bucket as fully utilized rather than unmeasured
                 { displayName: "Gemini Models", buckets: [{ bucketId: "gemini-weekly", displayName: "Weekly Limit", remainingFraction: 0 }] },
                 { displayName: "Third Party", buckets: [{ bucketId: "3p-weekly", displayName: "Weekly Limit", remainingFraction: 0 }] },
             ],
-        })?.windows,
+        })?.groups,
     ).toEqual([
         // Each group gates its own family.
-        { kind: "google:gemini-weekly", label: "Gemini Models · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["gemini"] } },
-        { kind: "google:3p-weekly", label: "Third Party · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["claude", "gpt"] } },
+        {
+            id: "gemini",
+            label: "Gemini Models",
+            gates: { models: ["gemini"] },
+            windows: [{ id: "gemini:7d", label: "Gemini Models · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["gemini"] } }],
+        },
+        {
+            id: "3p",
+            label: "Third Party",
+            gates: { models: ["claude", "gpt"] },
+            windows: [{ id: "3p:7d", label: "Third Party · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["claude", "gpt"] } }],
+        },
     ]);
 });
 
@@ -247,20 +300,28 @@ test("maps a Kimi Code reading to its plan pool and its throttle", () => {
         ),
     ).toEqual({
         measuredAt,
-        windows: [
-            { kind: "seven_day", utilization: 40, resetsAt: Math.floor(Date.parse("2026-08-07T07:16:02.549855Z") / 1000), periodSeconds: 604_800, gates: "all" },
-            { kind: "five_hour", utilization: 100, resetsAt: Math.floor(Date.parse("2026-07-31T22:16:02.549855Z") / 1000), periodSeconds: 18_000, gates: "all" },
+        groups: [
+            {
+                id: "plan",
+                gates: "all",
+                windows: [
+                    { id: "plan:7d", utilization: 40, resetsAt: Math.floor(Date.parse("2026-08-07T07:16:02.549855Z") / 1000), periodSeconds: 604_800, gates: "all" },
+                    { id: "plan:5h", within: "plan:7d", utilization: 100, resetsAt: Math.floor(Date.parse("2026-07-31T22:16:02.549855Z") / 1000), periodSeconds: 18_000, gates: "all" },
+                ],
+            },
         ],
     });
 });
 
-// An unnamed throttle length keeps its own namespaced kind and states its length rather than being dropped.
+// An unnamed throttle length keeps its stated period token in its id and names its length rather than being dropped.
 test("names a Kimi throttle this vocabulary has no shared kind for", () => {
     expect(
-        kimiUsageFromPayload({
-            limits: [{ window: { duration: 12, timeUnit: "TIME_UNIT_HOUR" }, detail: { limit: "50", used: "10" } }],
-        })?.windows,
-    ).toEqual([{ kind: "kimi:43200s", label: "12-hour window", utilization: 20, periodSeconds: 43_200, gates: "all" }]);
+        windowsOf(
+            kimiUsageFromPayload({
+                limits: [{ window: { duration: 12, timeUnit: "TIME_UNIT_HOUR" }, detail: { limit: "50", used: "10" } }],
+            }),
+        ),
+    ).toEqual([{ id: "plan:12h", label: "12-hour window", utilization: 20, periodSeconds: 43_200, gates: "all" }]);
 });
 
 // No usable window returns undefined, not zero; a Kimi pool with a zero limit is unmetered, not exhausted.
@@ -272,7 +333,7 @@ test("returns nothing when a payload carries no usable window", () => {
     expect(kimiUsageFromPayload("not json")).toBeUndefined();
 });
 
-// App-server pushes the same two windows as camelCase `primary`/`secondary` in minutes, mapped onto the same kinds a
+// App-server pushes the same two windows as camelCase `primary`/`secondary` in minutes, mapped onto the same groups a
 // pulled reading uses.
 test("maps an app-server rate-limit snapshot onto the same windows as the pulled reading", () => {
     const measuredAt = 1_800_000_000_000;
@@ -287,59 +348,72 @@ test("maps an app-server rate-limit snapshot onto the same windows as the pulled
         ),
     ).toEqual({
         measuredAt,
-        windows: [
-            { kind: "five_hour", utilization: 37, resetsAt: 1_800_000_900, periodSeconds: 18_000, gates: "all" },
-            { kind: "seven_day", utilization: 91, resetsAt: 1_800_604_800, periodSeconds: 604_800, gates: "all" },
+        groups: [
+            {
+                id: "plan",
+                gates: "all",
+                windows: [
+                    { id: "plan:7d", utilization: 91, resetsAt: 1_800_604_800, periodSeconds: 604_800, gates: "all" },
+                    { id: "plan:5h", within: "plan:7d", utilization: 37, resetsAt: 1_800_000_900, periodSeconds: 18_000, gates: "all" },
+                ],
+            },
         ],
     });
     expect(codexUsageFromRateLimits({ primary: null, secondary: null })).toBeUndefined();
     expect(codexUsageFromRateLimits("not a snapshot")).toBeUndefined();
 });
 
-// 2026-11-19: each reader states a window's length where the provider's answer says it (UsageWindow.periodSeconds), so the
-// rule reads one fact instead of re-guessing it from the kind and label on every judgement. Where the answer says
-// nothing, nothing is stated, and the rule reads the words as it did before.
+// 2026-11-19 / 2026-12-17: each reader states a window's length where the provider's answer says it
+// (UsageWindow.periodSeconds), never guessing one from position or omitting a missing duration's position id.
 test("a window's length is stated where the provider's answer says it, and nowhere else", () => {
-    const codex = codexUsageFromPayload({
-        rate_limit: {
-            // A length the shared kinds have no name for: the kind falls back to the position, the length is the provider's.
-            primary_window: { used_percent: 10, limit_window_seconds: 86_400 },
-            // No length at all: the position names the kind, and nothing is stated.
-            secondary_window: { used_percent: 20 },
-        },
-        model_usage: { "gpt-6-astra": { available: false } },
-    })?.windows;
-    expect(codex?.map((window) => [window.kind, window.periodSeconds])).toEqual([
-        ["five_hour", 86_400],
-        ["seven_day", undefined],
+    const codex = windowsOf(
+        codexUsageFromPayload({
+            rate_limit: {
+                // A length the shared tokens spell out directly (`1d`), with the provider's own duration.
+                primary_window: { used_percent: 10, limit_window_seconds: 86_400 },
+                // No length at all: keeps `plan:secondary`, and nothing is stated.
+                secondary_window: { used_percent: 20 },
+            },
+            model_usage: { "gpt-6-astra": { available: false } },
+        }),
+    );
+    expect(codex.map((window) => [window.id, window.periodSeconds])).toEqual([
+        ["plan:1d", 86_400],
+        ["plan:secondary", undefined],
         ["entitlement:gpt-6-astra", undefined],
     ]);
-    // A fractional duration is stated in whole seconds; a zero or negative one is no length.
-    expect(codexUsageFromRateLimits({ primary: { usedPercent: 5, windowDurationMins: 0.5 }, secondary: { usedPercent: 5, windowDurationMins: 0 } })?.windows.map((window) => window.periodSeconds)).toEqual([
-        30,
-        undefined,
+    // A fractional duration is stated in whole seconds; a zero or negative one is no length and keeps its position id.
+    expect(
+        windowsOf(codexUsageFromRateLimits({ primary: { usedPercent: 5, windowDurationMins: 0.5 }, secondary: { usedPercent: 5, windowDurationMins: 0 } })).map(
+            (window) => [window.id, window.periodSeconds],
+        ),
+    ).toEqual([
+        ["plan:30s", 30],
+        ["plan:secondary", undefined],
     ]);
 
-    // Google's own `window` field outranks the bucket's names; a bucket naming no period states none.
-    const google = geminiUsageFromPayload({
-        groups: [
-            {
-                displayName: "Claude and GPT models",
-                buckets: [
-                    { bucketId: "3p-quota", displayName: "Limit Remaining", window: "weekly", remainingFraction: 0.5 },
-                    { bucketId: "3p-burst", displayName: "Limit Remaining", remainingFraction: 0.5 },
-                ],
-            },
-        ],
-    })?.windows;
-    expect(google?.map((window) => [window.kind, window.periodSeconds])).toEqual([
-        ["google:3p-quota", 604_800],
-        ["google:3p-burst", undefined],
+    // Google's own `window` field outranks the bucket's names; a bucket naming no period states none and uses the group id.
+    const google = windowsOf(
+        geminiUsageFromPayload({
+            groups: [
+                {
+                    displayName: "Claude and GPT models",
+                    buckets: [
+                        { bucketId: "3p-quota", displayName: "Limit Remaining", window: "weekly", remainingFraction: 0.5 },
+                        { bucketId: "3p-burst", displayName: "Limit Remaining", remainingFraction: 0.5 },
+                    ],
+                },
+            ],
+        }),
+    );
+    expect(google.map((window) => [window.id, window.periodSeconds])).toEqual([
+        ["3p:7d", 604_800],
+        ["3p", undefined],
     ]);
 
     // A Kimi throttle whose window is in no unit the platform's enum names is a throttle of unknown length.
-    expect(kimiUsageFromPayload({ limits: [{ window: { duration: 3, timeUnit: "TIME_UNIT_FORTNIGHT" }, detail: { limit: "10", used: "1" } }] })?.windows).toEqual([
-        { kind: "kimi:window", label: "Throttle", utilization: 10, gates: "all" },
+    expect(windowsOf(kimiUsageFromPayload({ limits: [{ window: { duration: 3, timeUnit: "TIME_UNIT_FORTNIGHT" }, detail: { limit: "10", used: "1" } }] }))).toEqual([
+        { id: "plan:throttle", label: "Throttle", utilization: 10, gates: "all" },
     ]);
 });
 
@@ -481,7 +555,11 @@ test("a refused quota read comes back with the provider's own sentence, not as n
         provider: "gemini",
         file: GOOGLE_FILE,
     });
-    expect(ok).toEqual({ usage: expect.objectContaining({ windows: [expect.objectContaining({ kind: "google:gemini-weekly", utilization: 25 })] }) });
+    expect(ok).toEqual({
+        usage: expect.objectContaining({
+            groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d", utilization: 25 })] })],
+        }),
+    });
 });
 
 const proxiedGoogle = (answers: Record<string, { status: number; body: unknown }>, asked: string[]): typeof fetch =>
@@ -496,9 +574,10 @@ const SUMMARY_WITHOUT_GEMINI = {
         },
     ],
 };
+const futureIso = (offsetSeconds: number): string => new Date(Date.now() + offsetSeconds * 1000).toISOString();
 const PER_MODEL = {
     models: {
-        "gemini-3.8-flash-tiered": { quotaInfo: { remainingFraction: 0.25, resetTime: "2026-10-24T19:26:43Z" } },
+        "gemini-3.8-flash-tiered": { quotaInfo: { remainingFraction: 0.25, resetTime: futureIso(3 * 86_400) } },
         "claude-opus-4-6-thinking": { quotaInfo: { resetTime: "2026-10-24T12:03:31Z" } },
     },
 };
@@ -515,9 +594,9 @@ test("a family the quota summary leaves out is read off the per-model view, and 
         file: GOOGLE_FILE,
     });
     expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
-    expect("usage" in read ? read.usage.windows : read).toEqual([
-        expect.objectContaining({ kind: "google:3p-weekly", utilization: 100, gates: { models: ["claude", "gpt"] } }),
-        expect.objectContaining({ kind: "google:models:gemini", label: "Gemini models", utilization: 75, gates: { models: ["gemini"] } }),
+    expect("usage" in read ? windowsOf(read.usage) : read).toEqual([
+        expect.objectContaining({ id: "3p:7d", utilization: 100, gates: { models: ["claude", "gpt"] } }),
+        expect.objectContaining({ id: "gemini:7d", label: "Gemini models", utilization: 75, gates: { models: ["gemini"] } }),
     ]);
 });
 
@@ -537,7 +616,7 @@ test("a summary naming both families still requires the account's model list", a
         file: GOOGLE_FILE,
     });
     expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
-    expect("usage" in full ? full.usage.windows.map((window) => window.kind) : full).toEqual(["google:gemini-weekly", "google:3p-weekly"]);
+    expect("usage" in full ? windowsOf(full.usage).map((window) => window.id) : full).toEqual(["gemini:7d", "3p:7d"]);
 
     const partial = await fetchTranslatorUsage({
         fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both } }, []),
@@ -546,7 +625,9 @@ test("a summary naming both families still requires the account's model list", a
         provider: "gemini",
         file: GOOGLE_FILE,
     });
-    expect(partial).toEqual({ usage: expect.objectContaining({ windows: [expect.objectContaining({ kind: "google:gemini-weekly" })] }) });
+    expect(partial).toEqual({
+        usage: expect.objectContaining({ groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d" })] })] }),
+    });
 });
 
 test("Google's disabled Claude rows rule out the full third-party week and session reported for the account", async () => {
@@ -572,7 +653,7 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
     });
     expect(read).toEqual({
         usage: expect.objectContaining({
-            windows: [expect.objectContaining({ kind: "google:gemini-weekly", utilization: 100 })],
+            groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d", utilization: 100 })] })],
             unavailableModels: { models: ["claude", "gpt"] },
         }),
     });
@@ -580,16 +661,27 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
 
 // A summary that answers nothing usable no longer leaves the account unread when the per-model view answers.
 test("the per-model view alone is a reading when the summary refuses", async () => {
+    const weekIso = futureIso(3 * 86_400);
     const read = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ fetchAvailableModels: { status: 200, body: PER_MODEL } }, []),
+        fetchFn: proxiedGoogle({
+            fetchAvailableModels: {
+                status: 200,
+                body: {
+                    models: {
+                        "gemini-3.8-flash-tiered": { quotaInfo: { remainingFraction: 0.25, resetTime: weekIso } },
+                        "claude-opus-4-6-thinking": { quotaInfo: { resetTime: weekIso } },
+                    },
+                },
+            },
+        }, []),
         managementUrl: "http://proxy",
         managementToken: "t",
         provider: "gemini",
         file: GOOGLE_FILE,
     });
-    expect("usage" in read ? read.usage.windows.map((window) => [window.kind, window.utilization]) : read).toEqual([
-        ["google:models:gemini", 75],
-        ["google:models:3p", 100],
+    expect("usage" in read ? windowsOf(read.usage).map((window) => [window.id, window.utilization]) : read).toEqual([
+        ["gemini:7d", 75],
+        ["3p:7d", 100],
     ]);
 });
 
@@ -601,7 +693,12 @@ test("each answer reaches the watch, and Google's two sources disagreeing about 
         observe: (endpoint: string) => void observed.push(endpoint),
         disagree: (_endpoint: string, pool: string, readings: readonly number[]) => void disagreements.push({ pool, readings }),
     };
-    const roomyThirdParty = { models: { ...PER_MODEL.models, "claude-opus-4-6-thinking": { quotaInfo: { remainingFraction: 0.6, resetTime: "2026-10-24T12:03:31Z" } } } };
+    const roomyThirdParty = {
+        models: {
+            ...PER_MODEL.models,
+            "claude-opus-4-6-thinking": { quotaInfo: { remainingFraction: 0.6, resetTime: futureIso(3 * 86_400) } },
+        },
+    };
     await fetchTranslatorUsage({
         fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: roomyThirdParty } }, []),
         managementUrl: "http://proxy",
@@ -615,7 +712,7 @@ test("each answer reaches the watch, and Google's two sources disagreeing about 
     expect(disagreements).toEqual([{ pool: "Claude and GPT models", readings: [100, 40] }]);
 });
 
-test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7-day per-model view", async () => {
+test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7-day per-model view, and the summary wins where it names the window", async () => {
     const disagreements: { pool: string; readings: readonly number[] }[] = [];
     const watch = {
         observe: () => undefined,
@@ -634,8 +731,8 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
     };
     const perModelFresh = {
         models: {
-            "claude-opus-5-5-high": { quotaInfo: { remainingFraction: 1, resetTime: "2026-12-24T13:40:00Z" } },
-            "gemini-4-neon": { quotaInfo: { remainingFraction: 1, resetTime: "2026-12-24T13:40:00Z" } },
+            "claude-opus-5-5-high": { quotaInfo: { remainingFraction: 1, resetTime: futureIso(7 * 86_400) } },
+            "gemini-4-neon": { quotaInfo: { remainingFraction: 1, resetTime: futureIso(7 * 86_400) } },
         },
     };
     const withBoth = await fetchTranslatorUsage({
@@ -647,13 +744,13 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
         watch,
     });
     expect(disagreements).toEqual([]);
-    expect("usage" in withBoth ? withBoth.usage.windows.map((window) => [window.kind, window.periodSeconds]) : withBoth).toEqual([
-        ["google:3p-5h", 5 * 3_600],
-        ["google:3p-weekly", 7 * 86_400],
-        ["google:models:gemini", 7 * 86_400],
+    expect("usage" in withBoth ? windowsOf(withBoth.usage).map((window) => [window.id, window.periodSeconds, window.within]) : withBoth).toEqual([
+        ["3p:7d", 7 * 86_400, undefined],
+        ["3p:5h", 5 * 3_600, "3p:7d"],
+        ["gemini:7d", 7 * 86_400, undefined],
     ]);
 
-    // When the summary reports only the 5-hour 3p bucket, the per-model 7-day 3p reading still fills in.
+    // When the summary reports only the 5-hour 3p bucket, the per-model 7-day 3p reading still fills in and nests the 5h window inside it.
     const fiveHourOnly = {
         groups: [{ displayName: "Claude and GPT models", buckets: [{ bucketId: "3p-5h", remainingFraction: 0.5 }] }],
     };
@@ -666,9 +763,28 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
         watch,
     });
     expect(disagreements).toEqual([]);
-    expect("usage" in filled ? filled.usage.windows.map((window) => window.kind) : filled).toEqual([
-        "google:3p-5h",
-        "google:models:gemini",
-        "google:models:3p",
+    expect("usage" in filled ? windowsOf(filled.usage).map((window) => [window.id, window.within]) : filled).toEqual([
+        ["3p:7d", undefined],
+        ["3p:5h", "3p:7d"],
+        ["gemini:7d", undefined],
+    ]);
+
+    // When the summary names a Gemini weekly window and the per-model reading is unresolved (59m out), the summary still wins.
+    const summaryGemini = {
+        groups: [{ displayName: "Gemini models", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.25 }] }],
+    };
+    const touchedGeminiSoon = {
+        models: { "gemini-4-neon": { quotaInfo: { remainingFraction: 0.6, resetTime: futureIso(59 * 60) } } },
+    };
+    const summaryWins = await fetchTranslatorUsage({
+        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: summaryGemini }, fetchAvailableModels: { status: 200, body: touchedGeminiSoon } }, []),
+        managementUrl: "http://proxy",
+        managementToken: "t",
+        provider: "gemini",
+        file: GOOGLE_FILE,
+        watch,
+    });
+    expect("usage" in summaryWins ? windowsOf(summaryWins.usage).map((window) => [window.id, window.utilization]) : summaryWins).toEqual([
+        ["gemini:7d", 75],
     ]);
 });

@@ -317,6 +317,10 @@
     {
       "type": "{ contradicted?: { at: number; model: string }; measuredAt: number; paidCredits?: boolean; unavailableModels?: \"all\" | \"none\" | { models: string[] }; uncovered?: string[]; unread?: { reason: string; since: number }; windows: ({ gates: \"all\" | \"none\" | { models: string[] }; kind: string; label?: string; lapsedAt?: number; missingSince?: number; periodSeconds?: number; resetsAt?: number; rounded?: boolean; utilization: number })[] }",
       "since": "v1.447.0"
+    },
+    {
+      "type": "{ contradicted?: { at: number; model: string }; groups: ({ gates: \"all\" | \"none\" | { models: string[] }; id: string; label?: string; windows: ({ gates: \"all\" | \"none\" | { models: string[] }; id: string; label?: string; lapsedAt?: number; missingSince?: number; periodSeconds?: number; resetsAt?: number; rounded?: boolean; utilization: number; within?: string })[] })[]; measuredAt: number; paidCredits?: boolean; unavailableModels?: \"all\" | \"none\" | { models: string[] }; uncovered?: string[]; unread?: { reason: string; since: number } }",
+      "since": "unreleased"
     }
   ],
   "history:activity.jsonl": [

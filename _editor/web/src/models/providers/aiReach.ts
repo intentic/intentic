@@ -6,7 +6,7 @@ import type { ComputedRef } from "vue";
 import { selfAiAccounts } from "../../client/sandbox/useMembers";
 import { providerAccounts, translatorAccounts } from "./providerAccounts";
 import { isLocalModelProvider } from "./providerCatalog";
-import { modelCapacity } from "./usageStatus";
+import { modelCapacity } from "./usage/usageStatus";
 import { verdictNow } from "./capacity/verdictClock";
 
 /* WHICH AI ACCOUNTS THE SIGNED-IN PERSON MAY RUN A TURN ON (Access ▸ People, a person's AI accounts), read the way the

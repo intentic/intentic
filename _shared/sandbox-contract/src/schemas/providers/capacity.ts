@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AccountStateSchema, AccountUsageSchema } from "./plan-limits.js";
+import { AccountStateSchema, AccountUsageWireSchema } from "./plan-limits.js";
 import { ModelCooldownSchema, ProviderRefusalSchema, SwitchOffsSchema } from "./refusals.js";
 
 /* WHAT ONE PROVIDER'S ACCOUNTS CAN SERVE, AS THE DAEMON JUDGED IT, IN ONE MESSAGE. Before 2026-11-19 a window assembled
@@ -23,7 +23,7 @@ export const CapacityAccountSchema = z.object({
         .optional()
         .describe("The translator's bench over the whole credential (TranslatorAccount.cooling)."),
     cooldowns: z.array(ModelCooldownSchema).optional().describe("The translator's benches of the credential on single models."),
-    usage: AccountUsageSchema.optional().describe("Its plan-limit reading as it stood at `judgedAt`: a window past its reset already lapsed. Absent: unmeasured."),
+    usage: AccountUsageWireSchema.optional().describe("Its plan-limit reading as it stood at `judgedAt`: a window past its reset already lapsed. Absent: unmeasured."),
     models: z.array(z.string()).optional().describe("The model ids its plan runs, where its source can say. Absent: unknown, never none."),
     state: AccountStateSchema.describe("The rule's verdict on it at `judgedAt`, with no model named."),
     flapping: z.literal(true).optional().describe("Its organisation switched it off twice or more this week: a pick ranks it behind every steady account of its tier."),

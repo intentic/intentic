@@ -1,6 +1,6 @@
-import type { AccountUsage, ProviderRefusal, TranslatorAccounts, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
+import { allowanceGroups, type MeterSpec, preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
@@ -13,8 +13,12 @@ import { allowanceWall, fleetCapacityOf, serviceabilities, serviceability, type 
 // The suite's clock: a minute before the real one the verdicts are judged at (Date.now()), so a reading taken at T + n is
 // still current and a refusal filed at T + n is still on file.
 const T = Date.now() - 60_000;
-const window = (over: Partial<UsageWindow> = {}): UsageWindow => ({ kind: "five_hour", utilization: 42, gates: "all", ...over });
-const reading = (...windows: UsageWindow[]): AccountUsage => ({ windows, measuredAt: T + 2_000 });
+const FIVE_HOURS = 5 * 3_600;
+const WEEK = 7 * 86_400;
+const MONTH = 30 * 86_400;
+// The plan's five-hour window, unless a test says otherwise.
+const window = (over: Partial<MeterSpec> = {}): MeterSpec => ({ group: { id: "plan", gates: "all" }, utilization: 42, periodSeconds: FIVE_HOURS, ...over });
+const reading = (...meters: MeterSpec[]): AccountUsage => ({ groups: allowanceGroups(meters), measuredAt: T + 2_000 });
 const account = (id: string, extra: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: id, connectedAt: 0, ...extra });
 
 const deps = (params: {
@@ -49,8 +53,8 @@ test("ranks accounts on the pools the turn's model spends: a spent Opus slice do
     const services = deps({
         accounts: [account("steady"), account("opus-spent")],
         usage: {
-            "opus-spent": reading(window({ kind: "seven_day", utilization: 10 }), window({ kind: "model:Opus", utilization: 100, gates: { models: ["Opus"] } })),
-            steady: reading(window({ kind: "seven_day", utilization: 60 })),
+            "opus-spent": reading(window({ periodSeconds: WEEK, utilization: 10 }), window({ periodSeconds: WEEK, utilization: 100, gates: { models: ["Opus"] } })),
+            steady: reading(window({ periodSeconds: WEEK, utilization: 60 })),
         },
     });
     expect(await pick(services, "claude-haiku-4-5")).toBe("opus-spent");
@@ -62,7 +66,7 @@ test("ranks accounts on the pools the turn's model spends: a spent Opus slice do
 test("prefers the most room, read at an account's WORST pool, not its kindest", async () => {
     const services = deps({
         accounts: [account("busy"), account("free"), account("weekly-spent")],
-        usage: { busy: reading(window({ utilization: 92 })), free: reading(window({ utilization: 18 })), "weekly-spent": reading(window({ utilization: 4 }), window({ kind: "seven_day", utilization: 100 })) },
+        usage: { busy: reading(window({ utilization: 92 })), free: reading(window({ utilization: 18 })), "weekly-spent": reading(window({ utilization: 4 }), window({ periodSeconds: WEEK, utilization: 100 })) },
     });
     expect(await pick(services)).toBe("free");
 });
@@ -120,7 +124,7 @@ test("a standing limit refusal reads its account as spent, until a reading with 
 // 100 by a provider that rounds, only proven spent by its own refusal, read as ready again. Every refusal is on file.
 test("an account's own limit refusal holds it spent after another account is refused", async () => {
     const reopensAt = Math.floor(Date.now() / 1000) + 86_400;
-    const atTheLine = { ...reading(window({ kind: "seven_day", utilization: 100, rounded: true, resetsAt: reopensAt })), measuredAt: Date.now() };
+    const atTheLine = { ...reading(window({ periodSeconds: WEEK, utilization: 100, rounded: true, resetsAt: reopensAt })), measuredAt: Date.now() };
     const accounts = [account("spent", { usage: atTheLine }), account("roomy", { usage: reading(window({ utilization: 30 })) })];
     const own = { at: Date.now() - 60_000, kind: "limit" as const, message: "Claude usage limit reached.", account: "spent", model: "claude-opus-5-5", resetsAt: reopensAt };
     const services = deps({
@@ -179,7 +183,7 @@ test("a routed credential whose plan does not include the model is outside that 
     const services = deps({
         routed: {
             codex: [
-                { name: "free", label: "f", usage: reading(window({ kind: "monthly", utilization: 0 })), models: free },
+                { name: "free", label: "f", usage: reading(window({ periodSeconds: MONTH, utilization: 0 })), models: free },
                 { name: "team", label: "t", usage: reading(window({ utilization: 100, resetsAt: 9_000_000_000 })), models: ["gpt-6.2-sol", ...free] },
             ],
         },
@@ -205,6 +209,6 @@ test("a routed refusal naming no credential covers them all until one reads with
 test("a caller that passes the logger gets a line when an account's verdict changes", async () => {
     const { lines, logger } = recordingLogger();
     const accounts = [account("weekly", { label: "rkrohmorath" })];
-    await serviceabilities({ ...deps({ accounts, usage: { weekly: reading(window({ kind: "seven_day", utilization: 100 })) } }), logger }, "claude");
-    expect(lines).toMatchObject([{ message: "accounts: claude account rkrohmorath unseen → spent", account: "weekly", window: "seven_day", utilization: 100 }]);
+    await serviceabilities({ ...deps({ accounts, usage: { weekly: reading(window({ periodSeconds: WEEK, utilization: 100 })) } }), logger }, "claude");
+    expect(lines).toMatchObject([{ message: "accounts: claude account rkrohmorath unseen → spent", account: "weekly", window: "plan:7d", utilization: 100 }]);
 });

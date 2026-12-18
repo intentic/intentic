@@ -1,6 +1,6 @@
 import type { AccountUsage, LimitResetClaim, LimitResetStatus, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { claudeUsageWindows, rateLimitParkMs } from "../../agent/providers/claude/claude-usage.js";
+import { claudeUsageGroups, rateLimitParkMs } from "../../agent/providers/claude/claude-usage.js";
 import { asRecord, asString, resetFromIso } from "../../usage/payload.js";
 import { CLAUDE_CLI_USER_AGENT, type ClaudeStore, ensureFreshToken } from "../../agent/providers/claude/claude-credentials.js";
 import type { ProviderRefusalStore } from "../../usage/provider-refusals.js";
@@ -71,9 +71,9 @@ const grantFrom = (body: Record<string, unknown> | undefined): LimitResetStatus 
 // already been paid for, and for an account at the wall it is the freshest one anything will get. Best-effort: a
 // reading that could not be filed must not cost the answer about the reset.
 const fileUsage = async (deps: LimitResetDeps, id: string, body: Record<string, unknown> | undefined): Promise<void> => {
-    const windows = body === undefined ? [] : claudeUsageWindows(body);
-    if (windows.length > 0) {
-        await deps.headroom.record("claude", id, { windows, measuredAt: Date.now() }).catch(() => undefined);
+    const groups = body === undefined ? [] : claudeUsageGroups(body);
+    if (groups.length > 0) {
+        await deps.headroom.record("claude", id, { groups, measuredAt: Date.now() }).catch(() => undefined);
     }
 };
 

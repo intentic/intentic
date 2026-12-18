@@ -2,6 +2,11 @@ import { CapabilitiesListSchema } from "./capabilities.js";
 import { SandboxSettingsSchema } from "./settings.js";
 import { SmbNetdiskConfigSchema } from "./netdisk.js";
 import { IpsecVpnConfigSchema } from "./vpn.js";
+import { ProviderCapacitySchema } from "./providers/capacity.js";
+import { type AccountUsage, TranslatorAccountSchema } from "./providers/plan-limits.js";
+import { OauthAccountSchema } from "./providers/provider-oauth.js";
+import { AccountUsageChangedSchema } from "../events/system-events.js";
+import { type AgentEvent, AgentEventSchema } from "../events/agent-events.js";
 
 // Settings cross a version seam: the browser can be newer than the daemon. An absent key must parse as that field's
 // default, never a failure.
@@ -91,4 +96,84 @@ test("a network disk is reached by the sandbox itself unless it names a computer
     expect(SmbNetdiskConfigSchema.parse({ ...smb, via: "rog" }).via).toBe("rog");
     expect(SmbNetdiskConfigSchema.safeParse({ ...smb, via: "my pc" }).success).toBe(false);
     expect(SmbNetdiskConfigSchema.safeParse({ ...smb, via: "" }).success).toBe(false);
+});
+
+// 2026-12-17: readings moved from flat pools (`windows`) to `groups`; an older daemon still sends flat pools in
+// account rows and capacity snapshots, so each crosses the wire through AccountUsageWireSchema into groups.
+test("an older daemon's flat account usage parses into allowance groups across account and capacity schemas", () => {
+    const measuredAt = 1_760_000_000_000;
+    const flatClaude = {
+        measuredAt,
+        windows: [
+            { kind: "five_hour", utilization: 12, resetsAt: 1_760_018_000, gates: "all", rounded: true },
+            { kind: "seven_day", utilization: 30, resetsAt: 1_760_600_000, gates: "all" },
+            { kind: "model:Opus", label: "Opus", utilization: 100, gates: { models: ["Opus"] } },
+        ],
+    };
+    const expectedClaude: AccountUsage = {
+        measuredAt,
+        groups: [
+            {
+                id: "plan",
+                gates: "all",
+                windows: [
+                    { id: "plan:7d", utilization: 30, resetsAt: 1_760_600_000, periodSeconds: 604_800, gates: "all" },
+                    { id: "plan:7d:opus", label: "Opus", utilization: 100, periodSeconds: 604_800, gates: { models: ["Opus"] }, within: "plan:7d" },
+                    { id: "plan:5h", utilization: 12, resetsAt: 1_760_018_000, periodSeconds: 18_000, gates: "all", rounded: true, within: "plan:7d" },
+                ],
+            },
+        ],
+    };
+    const oauth = OauthAccountSchema.parse({ id: "acct-1", label: "Work", connectedAt: 1, usage: flatClaude });
+    expect(oauth.usage).toEqual(expectedClaude);
+
+    const flatGoogle = {
+        measuredAt,
+        windows: [
+            { kind: "google:3p-weekly", label: "Claude and GPT models", utilization: 25, gates: { models: ["claude", "gpt"] } },
+            { kind: "google:models:gemini", label: "Gemini models", utilization: 10, gates: { models: ["gemini"] } },
+        ],
+    };
+    const translator = TranslatorAccountSchema.parse({ name: "g-1.json", label: "g@example.com", usage: flatGoogle });
+    expect(translator.usage).toEqual({
+        measuredAt,
+        groups: [
+            {
+                id: "3p",
+                label: "Claude and GPT models",
+                gates: { models: ["claude", "gpt"] },
+                windows: [{ id: "3p:7d", label: "Claude and GPT models", utilization: 25, periodSeconds: 604_800, gates: { models: ["claude", "gpt"] } }],
+            },
+            {
+                id: "gemini",
+                label: "Gemini models",
+                gates: { models: ["gemini"] },
+                windows: [{ id: "gemini", label: "Gemini models", utilization: 10, gates: { models: ["gemini"] } }],
+            },
+        ],
+    });
+
+    const capacity = ProviderCapacitySchema.parse({
+        provider: "claude",
+        seq: 1,
+        judgedAt: measuredAt,
+        accounts: [{ account: "acct-1", usage: flatClaude, state: { kind: "ready", room: 70 } }],
+        refusals: [],
+    });
+    expect(capacity.accounts[0]?.usage).toEqual(expectedClaude);
+
+    const event = AccountUsageChangedSchema.parse({ kind: "accountUsage", provider: "claude", account: "acct-1", usage: flatClaude });
+    expect(event.usage).toEqual(expectedClaude);
+    expect(OauthAccountSchema.parse({ id: "acct-1", label: "Work", connectedAt: 1, usage: expectedClaude }).usage).toEqual(expectedClaude);
+});
+
+test("both a current runner's allowance_usage frame and an older runner's account_usage frame parse on AgentEventSchema", () => {
+    const legacyFrame: AgentEvent = { kind: "account_usage", account: "acct-1", windows: [{ kind: "five_hour", utilization: 12, gates: "all" }] };
+    expect(AgentEventSchema.parse(legacyFrame)).toEqual(legacyFrame);
+    const currentFrame: AgentEvent = {
+        kind: "allowance_usage",
+        account: "acct-1",
+        groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:5h", periodSeconds: 18_000, utilization: 12, gates: "all" }] }],
+    };
+    expect(AgentEventSchema.parse(currentFrame)).toEqual(currentFrame);
 });

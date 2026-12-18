@@ -324,6 +324,7 @@ const TURN_BOOKKEEPING = new Set<AgentEvent["kind"]>([
     "commands",
     "usage",
     "rate_limit_info",
+    "allowance_usage",
     "account_usage",
     "context_usage",
     "init",
@@ -790,7 +791,7 @@ function* reportFrames(event: CodexEvent): Generator<AgentEvent> {
         // Headroom pushed as the turn spends it; a snapshot with no window yields no frame, not a false "no limits".
         const usage = codexUsageFromRateLimits(event.snapshot);
         if (usage !== undefined) {
-            yield { kind: "account_usage", windows: usage.windows };
+            yield { kind: "allowance_usage", groups: usage.groups };
         }
     } else if (event.type === "warning") {
         // Never sets `errored`: a warned turn still answers, and a plan phase that holds its message must still hand

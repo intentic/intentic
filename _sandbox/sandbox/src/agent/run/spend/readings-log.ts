@@ -1,4 +1,5 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openLedger } from "../../../store/open-document.js";
@@ -12,6 +13,7 @@ import { opt } from "../../../opt.js";
    sweep. Pruned to its newest lines past a few megabytes: it is a week of history for reading back, not a ledger. */
 
 const WindowLineSchema = z.object({
+    // Window id (`plan:5h`, `3p:7d`), or a pre-group pool key on earlier lines.
     kind: z.string(),
     utilization: z.number(),
     resetsAt: z.number().optional(),
@@ -55,7 +57,7 @@ const lineOf = (provider: string, account: string, usage: AccountUsage): Reading
     at: usage.measuredAt,
     provider,
     account,
-    windows: usage.windows.map((window) => ({ kind: window.kind, utilization: window.utilization, ...opt("resetsAt", window.resetsAt) })),
+    windows: windowsOf(usage).map((window) => ({ kind: window.id, utilization: window.utilization, ...opt("resetsAt", window.resetsAt) })),
 });
 
 // What a line says, without when it was read: two readings saying the same are one line.
@@ -67,7 +69,7 @@ export const fileReadingsLog = (path: string): ReadingsLog => {
     const last = new Map<string, string>();
     return {
         append: async (provider, account, usage) => {
-            if (usage.windows.length === 0) {
+            if (windowsOf(usage).length === 0) {
                 return false;
             }
             const line = lineOf(provider, account, usage);

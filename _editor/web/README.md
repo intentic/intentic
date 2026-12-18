@@ -470,7 +470,7 @@ flowchart LR
   installed by hand. The chat's accounts read "older" off the routes the daemon advertises (`supportsRoute`,
   `accountsOutdated`): `agent.switchAccount` arrived in v1.313. On such a sandbox no held turn is offered another
   account, and the model picker, the continue card and Sandbox ▸ Models say it needs an update. An account's verdict is
-  never taken from the daemon as it stood: every surface asks one door (`models/providers/usageStatus.ts` `accountState`,
+  never taken from the daemon as it stood: every surface asks one door (`models/providers/usage/usageStatus.ts` `accountState`,
   `modelCapacity`, `liveUsage`), which judges by the contract's rule at the sandbox's clock. Its facts are each
   provider's capacity as the daemon judged it whole (`ProviderCapacity`, pushed on `/events` `capacity` and read on
   `usage.capacity`, held in `providerAccounts.ts` `providerCapacities` by highest `seq`), or, against a daemon from

@@ -41,7 +41,7 @@ export const ProviderRefusalSchema = z.object({
         .string()
         .optional()
         .describe(
-            "For a spent allowance that named when to try again: the `kind` of the refused account's pool (`UsageWindow.kind`) that instant is the reset of, resolved when it was filed. That pool reads full until then.",
+            "For a spent allowance that named when to try again: the id of the refused account's window (`UsageWindow.id`) that instant is the reset of, resolved when it was filed. That window reads full until then.",
         ),
     poolUnpublished: z
         .literal(true)

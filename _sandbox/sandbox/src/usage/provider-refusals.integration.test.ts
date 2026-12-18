@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import type { ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
+import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP, type ServiceFacts } from "@intentic/sandbox-contract/models/plan-pools";
 import { fileProviderRefusalStore, memoryProviderRefusalStore } from "./provider-refusals.js";
 import { entitlementRefusalsDocument, fileEntitlementHistory } from "./entitlement-history.js";
 import { opt } from "../opt.js";
@@ -245,7 +245,10 @@ test("logs each refusal recorded, and a settle only when one was on file", async
 test("files a spent allowance that named no instant with the reset of the pool it was refused in", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "provider-refusals-")), "provider-refusals.json");
     const inAnHour = Math.floor(Date.now() / 1000) + 3_600;
-    const reading = { measuredAt: Date.now() - 60_000, windows: [{ kind: "five_hour", utilization: 97, gates: "all" as const, resetsAt: inAnHour }] };
+    const reading: AccountUsage = {
+        measuredAt: Date.now() - 60_000,
+        groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 97, resetsAt: inAnHour }]),
+    };
     const asked: string[] = [];
     const store = fileProviderRefusalStore(path, {
         accountsOf: async (provider) => {
@@ -262,7 +265,7 @@ test("files a spent allowance that named no instant with the reset of the pool i
     await store.record("codex", stated);
     await store.record("codex", refusal({ kind: "auth", account: "team.json" }));
     expect(asked).toEqual(["codex", "codex"]);
-    expect((await store.onFile())[`codex`]).toEqual(expect.arrayContaining([{ ...stated, pool: "five_hour" }]));
+    expect((await store.onFile())[`codex`]).toEqual(expect.arrayContaining([{ ...stated, pool: "plan:5h" }]));
 });
 
 // 2026-11-19: which pool a refusal's instant belongs to was worked out again on every judgement, from whatever reading
@@ -271,12 +274,12 @@ test("files a spent allowance that named no instant with the reset of the pool i
 test("files a spent allowance that named its instant with the pool that instant is the reset of, or none the reading published", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "provider-refusals-")), "provider-refusals.json");
     const now = Math.floor(Date.now() / 1000);
-    const reading = {
+    const reading: AccountUsage = {
         measuredAt: Date.now() - 60_000,
-        windows: [
-            { kind: "five_hour", utilization: 36, gates: "all" as const, resetsAt: now + 3_600, periodSeconds: 18_000 },
-            { kind: "seven_day", utilization: 30, gates: "all" as const, resetsAt: now + 4 * 86_400, periodSeconds: 604_800 },
-        ],
+        groups: allowanceGroups([
+            { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 36, resetsAt: now + 3_600 },
+            { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, utilization: 30, resetsAt: now + 4 * 86_400 },
+        ]),
     };
     const store = fileProviderRefusalStore(path, { accountsOf: async () => [{ account: "team.json", usage: reading }, { account: "free.json" }] });
     const weekly = refusal({ account: "team.json", model: "gpt-6.1-sol", resetsAt: now + 4 * 86_400 + 120 });
@@ -289,7 +292,7 @@ test("files a spent allowance that named its instant with the pool that instant 
         await store.record("codex", filed);
     }
     expect((await fileProviderRefusalStore(path).onFile())[`codex`]).toEqual([
-        { ...weekly, pool: "seven_day" },
+        { ...weekly, pool: "plan:7d" },
         { ...ownCap, poolUnpublished: true },
         nameless,
         unread,
@@ -309,7 +312,10 @@ test("files a refusal unstamped when the accounts cannot be read, to stand until
 // 2026-11-19 it is stamped too, and the accounts can still answer it sooner) was overwritten by the earlier one landing
 // after it, and a turn answered meanwhile found nothing to settle.
 test("a refusal filed late never replaces a newer one of its scope, and yields to a turn answered while it was filed", async () => {
-    const reading = { measuredAt: Date.now() - 60_000, windows: [{ kind: "five_hour", utilization: 97, gates: "all" as const, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }] };
+    const reading: AccountUsage = {
+        measuredAt: Date.now() - 60_000,
+        groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 97, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }]),
+    };
     // Each read of the accounts takes the next of these delays (ms): the first slow, so the refusal stamped first lands last.
     const slowAccounts = (delays: number[]) => async (): Promise<readonly ServiceFacts[]> => {
         await new Promise((resolve) => setTimeout(resolve, delays.shift() ?? 0));

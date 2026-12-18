@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentHarness, AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { type SetupLadder, setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
 import { unstubbed } from "@intentic/testing";
@@ -108,11 +109,13 @@ const asPins = (keys: readonly string[]): ModelPin[] =>
 // A setup written out in full, as a snapshot a caller hands the walk.
 const written = (keys: readonly string[]): SetupLadder => ({ kind: `pins`, pins: asPins(keys) });
 
+const PLAN = { id: PLAN_GROUP, gates: `all` } as const;
+
 // A routed provider's one account, its allowance read full when the case spends that provider.
 const routedAccount = (provider: string, spent: readonly string[]) => ({
     name: `${provider}-one.json`,
     label: `${provider}-one`,
-    usage: { windows: [{ kind: `five_hour`, utilization: spent.includes(provider) ? 100 : 4, gates: `all` as const }], measuredAt: Date.now() },
+    usage: { groups: allowanceGroups([{ group: PLAN, periodSeconds: 18_000, utilization: spent.includes(provider) ? 100 : 4 }]), measuredAt: Date.now() },
 });
 
 const fakeServices = (pinned: readonly string[], spent: readonly string[] = []): Services =>
@@ -140,7 +143,7 @@ const fakeServices = (pinned: readonly string[], spent: readonly string[] = []):
         // Read at the test's own clock (jest.setSystemTime), as the routed accounts are, so the reading is current.
         accountUsage: unstubbed<Services[`accountUsage`]>(`accountUsage`, {
             read: async () => ({
-                "claude-one": { windows: [{ kind: `seven_day`, utilization: spent.includes(`claude`) ? 100 : 4, gates: `all` }], measuredAt: Date.now() },
+                "claude-one": { groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: spent.includes(`claude`) ? 100 : 4 }]), measuredAt: Date.now() },
             }),
         }),
         providerCatalogs: Object.fromEntries(

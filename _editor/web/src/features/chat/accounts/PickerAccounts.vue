@@ -7,7 +7,7 @@ import UsageMeter from "../session/UsageMeter.vue";
 import KeyBalanceFigure from "./KeyBalanceFigure.vue";
 import { ACCOUNT_LIST_LIMIT, matchAccounts, pickerOrder, sameModelOn, usePickerAccounts } from "./pickerAccounts";
 import { runServing } from "../../../models/conversations/accounts/runServing";
-import { remainingFigure } from "../../../models/providers/usageStatus";
+import { remainingFigure } from "../../../models/providers/usage/usageStatus";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
 import { accountsOutdated } from "../../../models/providers/accountsOutdated";
 import { useT } from "@intentic/ui/i18n";

@@ -2212,7 +2212,7 @@ test("a sealed request offers no tool or server, reads no settings file, saves n
     expect(options?.env?.["CLAUDE_CODE_ENABLE_TASKS"]).toBeUndefined();
     expect(options?.env).toMatchObject(workloadStamp(ONE_SHOT_OWNER));
     // Its caller waits for the last frame, so the account's pools are not read at its settle.
-    expect(events.some((event) => event.kind === "account_usage")).toBe(false);
+    expect(events.some((event) => event.kind === "allowance_usage" || event.kind === "account_usage")).toBe(false);
 });
 
 test("without steering the prompt stays a plain string (single-message mode)", async () => {

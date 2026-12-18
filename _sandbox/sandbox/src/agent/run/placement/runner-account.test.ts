@@ -1,4 +1,5 @@
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -12,7 +13,7 @@ import { runnerAccountRoute } from "./runner-account.js";
    borrows whichever the turn names (2026-09-26, the move off a blocked account reached local turns alone). */
 
 const SEAT_OFF = { at: 0, reason: "Your organization has disabled Claude Code." };
-const roomy = { measuredAt: Date.now(), windows: [{ kind: "five_hour" as const, utilization: 20, gates: "all" as const }] };
+const roomy = { measuredAt: Date.now(), groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]) };
 
 const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" | "cursor"; readonly probe?: { answer: typeof STILL_OFF } }) => {
     const moves: [string, string][] = [];
@@ -33,7 +34,7 @@ const fleet = (params: { readonly spare: boolean; readonly provider?: "claude" |
         claudeSeats: memorySeats(marks),
         claudeSeatCheck: scriptedSeatCheck({ seats: memorySeats(marks), answer: () => probe.answer }).check,
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
-            read: async () => (params.spare ? { seatless: { ...roomy, windows: [] }, spare: roomy } : { seatless: { ...roomy, windows: [] } }),
+            read: async () => (params.spare ? { seatless: { ...roomy, groups: [] }, spare: roomy } : { seatless: { ...roomy, groups: [] } }),
         }),
         providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), flapping: async () => new Set() }),
     });

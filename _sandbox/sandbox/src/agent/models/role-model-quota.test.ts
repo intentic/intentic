@@ -1,10 +1,11 @@
 import { unstubbed } from "@intentic/testing";
-import type { ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, GOOGLE_GEMINI_GROUP, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { pino } from "pino";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { spentRung } from "./role-model-quota.js";
-import { claudeLimitRefusal, claudeWindows } from "../providers/claude/claude-usage.testing.js";
+import { claudeLimitRefusal, claudeReading } from "../providers/claude/claude-usage.testing.js";
 
 // Quota reads must only ever say spent on evidence, never as a guess; the undefined-returning cases are what this suite
 // pins.
@@ -15,7 +16,7 @@ const SECONDS = Math.floor(NOW / 1000);
 // Every provider is judged the same way, by the one fleet rule the listing reads (serviceability.ts fleetCapacityOf): a
 // routed provider's accounts are the translator's rows, judged with the refusals on file as the listing judges them.
 const SILENT = pino({ level: `silent` });
-const routed = (accounts: Record<string, UsageWindow[] | undefined>, refusals: readonly ProviderRefusal[] = []): Services =>
+const routed = (accounts: Record<string, AccountUsage | undefined>, refusals: readonly ProviderRefusal[] = []): Services =>
     unstubbed<Services>(`services`, {
         logger: SILENT,
         providerAccounts: async () => [],
@@ -24,7 +25,7 @@ const routed = (accounts: Record<string, UsageWindow[] | undefined>, refusals: r
                 codex: [],
                 grok: [],
                 kimi: [],
-                gemini: Object.entries(accounts).map(([name, windows]) => ({ name, label: name, ...(windows === undefined ? {} : { usage: { windows, measuredAt: NOW } }) })),
+                gemini: Object.entries(accounts).map(([name, usage]) => ({ name, label: name, ...(usage === undefined ? {} : { usage }) })),
             }),
         }),
         providerRefusals: unstubbed<Services[`providerRefusals`]>(`providerRefusals`, { onFile: async () => ({ gemini: refusals }) }),
@@ -32,7 +33,7 @@ const routed = (accounts: Record<string, UsageWindow[] | undefined>, refusals: r
 
 // Claude's accounts, each with its reading, its seat mark and the refusals on file, which alone prove a Claude account
 // spent (its pools are rounded).
-const claude = (accounts: Record<string, UsageWindow[] | undefined>, seats: Record<string, string> = {}, refusals: readonly ProviderRefusal[] = []): Services =>
+const claude = (accounts: Record<string, AccountUsage | undefined>, seats: Record<string, string> = {}, refusals: readonly ProviderRefusal[] = []): Services =>
     unstubbed<Services>(`services`, {
         logger: SILENT,
         claudeStore: unstubbed<Services[`claudeStore`]>(`claudeStore`, {
@@ -44,7 +45,7 @@ const claude = (accounts: Record<string, UsageWindow[] | undefined>, seats: Reco
         accountUsage: unstubbed<Services[`accountUsage`]>(`accountUsage`, {
             read: async () =>
                 Object.fromEntries(
-                    Object.entries(accounts).flatMap(([id, windows]) => (windows === undefined ? [] : [[id, { windows, measuredAt: NOW }]])),
+                    Object.entries(accounts).flatMap(([id, usage]) => (usage === undefined ? [] : [[id, usage]])),
                 ),
         }),
         providerRefusals: unstubbed<Services[`providerRefusals`]>(`providerRefusals`, { onFile: async () => ({ claude: refusals }) }),
@@ -54,16 +55,21 @@ const GEMINI = { provider: `gemini`, model: `gemini-3-flash-lite` };
 const HAIKU = { provider: `claude`, model: `claude-haiku-4-5` };
 
 // A pool the plan meters for Gemini's models alone, as the translator reads it.
-const gemini = (utilization: number, resetsAt?: number): UsageWindow => ({
-    kind: `google:gemini-weekly`,
-    label: `Gemini models`,
-    utilization,
-    gates: { models: [`gemini`] },
-    ...opt(`resetsAt`, resetsAt),
+const gemini = (utilization: number, resetsAt?: number): AccountUsage => ({
+    groups: allowanceGroups([
+        {
+            group: { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } },
+            label: `Gemini models`,
+            periodSeconds: 604_800,
+            utilization,
+            ...opt(`resetsAt`, resetsAt),
+        },
+    ]),
+    measuredAt: NOW,
 });
 
 test("steps over a routed fleet whose every account is spent, and says when it comes back", async () => {
-    const spent = await spentRung(routed({ a: [gemini(100, SECONDS + 3 * 86_400)], b: [gemini(100, SECONDS + 4 * 86_400)] }), GEMINI, NOW);
+    const spent = await spentRung(routed({ a: gemini(100, SECONDS + 3 * 86_400), b: gemini(100, SECONDS + 4 * 86_400) }), GEMINI, NOW);
 
     expect(spent?.reason).toContain(`All 2 connected accounts`);
     expect(spent?.reason).toContain(`Gemini models`);
@@ -72,7 +78,7 @@ test("steps over a routed fleet whose every account is spent, and says when it c
 });
 
 test("asks a routed rung while any one account still has room", async () => {
-    await expect(spentRung(routed({ a: [gemini(100, SECONDS + 3_600)], b: [gemini(40)] }), GEMINI, NOW)).resolves.toBeUndefined();
+    await expect(spentRung(routed({ a: gemini(100, SECONDS + 3_600), b: gemini(40) }), GEMINI, NOW)).resolves.toBeUndefined();
 });
 
 test("asks a routed rung that nothing has measured", async () => {
@@ -85,7 +91,7 @@ test("steps over a routed rung a standing refusal holds, whatever the reading st
     // On the real clock: a refusal stands until the instant it named, judged against now.
     const reopens = Math.floor(Date.now() / 1000) + 3_600;
     const refusal: ProviderRefusal = { at: Date.now() - 60_000, kind: `limit`, message: `You've hit your usage limit.`, resetsAt: reopens };
-    const spent = await spentRung(routed({ a: [gemini(10)] }, [refusal]), GEMINI);
+    const spent = await spentRung(routed({ a: gemini(10) }, [refusal]), GEMINI);
 
     expect(spent?.reopensAt).toBe(reopens);
 });
@@ -107,11 +113,11 @@ test("asks the rung when the reading itself cannot be taken", async () => {
 
 // A Claude account's weekly pool, as the reader files it (rounded), and the refusal that proves one spent.
 const refusedUntil = (account: string, resetsAt: number): ProviderRefusal => claudeLimitRefusal({ account, resetsAt, at: NOW - 60_000 });
-const weekly = (utilization: number, resetsAt?: number): UsageWindow => claudeWindows({ seven_day: { utilization, resetsAt } })[0]!;
+const weekly = (utilization: number, resetsAt?: number): AccountUsage => claudeReading({ seven_day: { utilization, resetsAt } }, NOW);
 
 test("steps over Claude only when every connected account is at its cap", async () => {
     const refused = [refusedUntil(`one`, SECONDS + 7_200), refusedUntil(`two`, SECONDS + 3_600)];
-    const spent = await spentRung(claude({ one: [weekly(100, SECONDS + 7_200)], two: [weekly(100, SECONDS + 3_600)] }, {}, refused), HAIKU, NOW);
+    const spent = await spentRung(claude({ one: weekly(100, SECONDS + 7_200), two: weekly(100, SECONDS + 3_600) }, {}, refused), HAIKU, NOW);
 
     expect(spent?.reason).toContain(`2`);
     expect(spent?.reason).toContain(`Claude`);
@@ -120,13 +126,21 @@ test("steps over Claude only when every connected account is at its cap", async 
 });
 
 test("asks Claude while one account of several still has room", async () => {
-    await expect(spentRung(claude({ one: [weekly(100)], two: [weekly(89)] }), HAIKU, NOW)).resolves.toBeUndefined();
+    await expect(spentRung(claude({ one: weekly(100), two: weekly(89) }), HAIKU, NOW)).resolves.toBeUndefined();
 });
 
 test("a per-model pool at its cap does not retire the whole Claude rung", async () => {
-    // A per-model pool (e.g. `model:Fable`) is scoped by name to its own model id, separate from the plan-wide weekly
+    // A per-model pool (e.g. `plan:7d:fable`) is scoped by name to its own model id, separate from the plan-wide weekly
     // window.
-    const account = { one: [weekly(12), { kind: `model:Fable`, label: `Fable`, utilization: 100, gates: { models: [`Fable`] } }] };
+    const account = {
+        one: {
+            groups: allowanceGroups([
+                { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, utilization: 12 },
+                { group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, label: `Fable`, gates: { models: [`Fable`] }, utilization: 100 },
+            ]),
+            measuredAt: NOW,
+        },
+    };
 
     await expect(spentRung(claude(account), HAIKU, NOW)).resolves.toBeUndefined();
     const fable = await spentRung(claude(account), { provider: `claude`, model: `claude-fable-5` }, NOW);
@@ -136,7 +150,7 @@ test("a per-model pool at its cap does not retire the whole Claude rung", async 
 // The account rows call a seatless account unable to serve; the gate once read only its usage and saw room on it.
 test("steps over Claude when the only account with room has lost its seat", async () => {
     const spent = await spentRung(
-        claude({ one: [weekly(100, SECONDS + 3_600)], two: [weekly(10)] }, { two: `Claude Code is not enabled for your seat.` }, [refusedUntil(`one`, SECONDS + 3_600)]),
+        claude({ one: weekly(100, SECONDS + 3_600), two: weekly(10) }, { two: `Claude Code is not enabled for your seat.` }, [refusedUntil(`one`, SECONDS + 3_600)]),
         HAIKU,
         NOW,
     );
@@ -145,7 +159,7 @@ test("steps over Claude when the only account with room has lost its seat", asyn
 });
 
 test("asks Claude when an account has no reading at all", async () => {
-    await expect(spentRung(claude({ one: [weekly(100)], two: undefined }), HAIKU, NOW)).resolves.toBeUndefined();
+    await expect(spentRung(claude({ one: weekly(100), two: undefined }), HAIKU, NOW)).resolves.toBeUndefined();
 });
 
 test("says nothing about a rung on a user's own endpoint", async () => {
@@ -197,7 +211,7 @@ test("an account out of another model is still asked for this one", async () => 
 // A setup entry naming its account (ModelPinSchema `account`) is judged on that account alone: spent, it is stepped over
 // however much room its siblings have, and its siblings spent never step it over.
 test("steps over a rung naming a spent Claude account while another account still has room, and names it", async () => {
-    const services = claude({ work: [weekly(100, SECONDS + 3_600)], home: [weekly(10)] }, {}, [refusedUntil(`work`, SECONDS + 3_600)]);
+    const services = claude({ work: weekly(100, SECONDS + 3_600), home: weekly(10) }, {}, [refusedUntil(`work`, SECONDS + 3_600)]);
 
     const spent = await spentRung(services, { ...HAIKU, account: `work` }, NOW);
     expect(spent?.reason).toContain(`account work is out of`);
@@ -207,7 +221,7 @@ test("steps over a rung naming a spent Claude account while another account stil
 });
 
 test("steps over a rung naming a Claude account that lost its seat", async () => {
-    const spent = await spentRung(claude({ work: [weekly(10)], home: [weekly(10)] }, { work: `Claude Code is not enabled for your seat.` }), { ...HAIKU, account: `work` }, NOW);
+    const spent = await spentRung(claude({ work: weekly(10), home: weekly(10) }, { work: `Claude Code is not enabled for your seat.` }), { ...HAIKU, account: `work` }, NOW);
 
     expect(spent?.reason).toContain(`account work is out of`);
 });

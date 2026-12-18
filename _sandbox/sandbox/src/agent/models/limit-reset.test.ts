@@ -1,4 +1,5 @@
 import type { ProviderRefusal, TranslatorAccounts, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import type { Services } from "../../composition.js";
@@ -9,9 +10,10 @@ import { limitReopensAt, standingReopensAt } from "./limit-reset.js";
 // (serviceability.ts fleetCapacityOf), over the translator's credentials and the refusals on file.
 
 const SECONDS = Math.floor(Date.now() / 1000);
+const PLAN = { id: PLAN_GROUP, gates: "all" } as const;
 
-const full = (resetsAt: number): UsageWindow => ({ kind: `seven_day`, utilization: 100, resetsAt, gates: `all` });
-const room = (utilization: number): UsageWindow => ({ kind: `seven_day`, utilization, resetsAt: SECONDS + 400_000, gates: `all` });
+const full = (resetsAt: number): UsageWindow => ({ id: `plan:7d`, periodSeconds: 604_800, utilization: 100, resetsAt, gates: `all` });
+const room = (utilization: number): UsageWindow => ({ id: `plan:7d`, periodSeconds: 604_800, utilization, resetsAt: SECONDS + 400_000, gates: `all` });
 
 const services = (params: {
     readonly usage?: Record<string, UsageWindow[]>;
@@ -20,7 +22,7 @@ const services = (params: {
 }): Services =>
     unstubbed<Services>(`services`, {
         accountUsage: unstubbed<Services[`accountUsage`]>(`accountUsage`, {
-            read: async () => Object.fromEntries(Object.entries(params.usage ?? {}).map(([id, windows]) => [id, { windows, measuredAt: 0 }])),
+            read: async () => Object.fromEntries(Object.entries(params.usage ?? {}).map(([id, windows]) => [id, { groups: [{ ...PLAN, windows }], measuredAt: 0 }])),
         }),
         cliProxy: unstubbed<Services[`cliProxy`]>(`cliProxy`, {
             accounts: async () =>
@@ -32,7 +34,7 @@ const services = (params: {
     });
 
 // A routed credential the translator holds, read as given.
-const credential = (name: string, ...windows: UsageWindow[]) => ({ name, label: name, usage: { measuredAt: Date.now(), windows } });
+const credential = (name: string, ...windows: UsageWindow[]) => ({ name, label: name, usage: { measuredAt: Date.now(), groups: [{ ...PLAN, windows }] } });
 
 test("a native Codex turn gets the fleet's reset, which its own account key could never answer for", async () => {
     // The account key names the shared subscription, not a connected account; the per-account fallback never finds it.
@@ -142,10 +144,10 @@ test("a refusal naming its pool by length reads that pool's reset, even before t
                     label: `k`,
                     usage: {
                         measuredAt: Date.now(),
-                        windows: [
-                            { kind: `five_hour`, utilization: 80, resetsAt: SECONDS + 7_200, gates: `all` },
-                            { kind: `seven_day`, utilization: 40, resetsAt: SECONDS + 400_000, gates: `all` },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 18_000, utilization: 80, resetsAt: SECONDS + 7_200 },
+                            { group: PLAN, periodSeconds: 604_800, utilization: 40, resetsAt: SECONDS + 400_000 },
+                        ]),
                     },
                     cooling: { until: SECONDS + 1_800, reason: `429` },
                 },

@@ -1,5 +1,6 @@
 import { setLocale } from "@intentic/ui/i18n";
-import type { AccountUsage, TranslatorAccount, TranslatorAccounts, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, type GroupSpec, legacyUsage, type MeterSpec, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { CAPACITY_RAIL_PX, PANE_COMFORT_PX, chatCapacity, hasCapacity, railFitsBeside } from "./chatCapacity";
 import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount } from "../../../../models/providers/providerAccounts";
@@ -10,6 +11,11 @@ import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount 
 // The real clock, to the second: a row draws its reading as it stands at that clock (usageAt), whatever instant the rail
 // is asked at, so a fixture set at a fixed date lapses once the calendar passes its resets.
 const NOW = Math.floor(Date.now() / 1000) * 1000;
+const HOUR = 3_600;
+const WEEK = 7 * 86_400;
+const PLAN: GroupSpec = { id: PLAN_GROUP, gates: `all` };
+const THIRD_PARTY: GroupSpec = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+const GEMINI: GroupSpec = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
 // An instant `seconds` after NOW in epoch seconds, as a pool's reset or a bench's end is published.
 const after = (seconds: number): number => NOW / 1000 + seconds;
 const NO_ROUTED: TranslatorAccounts = { codex: [], grok: [], kimi: [], gemini: [] };
@@ -20,7 +26,7 @@ const NO_PROJECT = `no Antigravity project on this Google account`;
 // Always a fresh reading; staleness is usageStatus's concern, not this helper's.
 const usage = (percent: number, resetsAt = after(3_600)): AccountUsage => ({
     measuredAt: NOW - 60_000,
-    windows: [{ kind: `seven_day`, utilization: percent, resetsAt, gates: `all` }],
+    groups: [{ id: PLAN_GROUP, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: WEEK, utilization: percent, resetsAt, gates: `all` }] }],
 });
 
 const claude = (over: Partial<OauthAccount>): OauthAccount => ({ id: `acc`, label: `first@example.com`, connectedAt: 0, ...over });
@@ -82,11 +88,11 @@ describe(`what the rail offers`, () => {
                     label: `metered@example.com`,
                     usage: {
                         measuredAt: NOW - 60_000,
-                        windows: [
-                            { kind: `five_hour`, utilization: 58, resetsAt: after(3_600), gates: `all` },
-                            { kind: `seven_day`, utilization: 73, resetsAt: after(400_000), gates: `all` },
-                            { kind: `model:Fable`, label: `Fable`, utilization: 100, resetsAt: after(400_000), gates: { models: [`Fable`] } },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 5 * HOUR, utilization: 58, resetsAt: after(3_600) },
+                            { group: PLAN, periodSeconds: WEEK, utilization: 73, resetsAt: after(400_000) },
+                            { group: PLAN, periodSeconds: WEEK, label: `Fable`, utilization: 100, resetsAt: after(400_000), gates: { models: [`Fable`] } },
+                        ]),
                     },
                 }),
             ],
@@ -111,10 +117,10 @@ describe(`what the rail offers`, () => {
                     label: `throttled@example.com`,
                     usage: {
                         measuredAt: NOW - 60_000,
-                        windows: [
-                            { kind: `five_hour`, utilization: 100, resetsAt: after(3_600), gates: `all` },
-                            { kind: `model:Fable`, label: `Fable`, utilization: 4, resetsAt: after(400_000), gates: { models: [`Fable`] } },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 5 * HOUR, utilization: 100, resetsAt: after(3_600) },
+                            { group: PLAN, periodSeconds: WEEK, label: `Fable`, utilization: 4, resetsAt: after(400_000), gates: { models: [`Fable`] } },
+                        ]),
                     },
                 }),
             ],
@@ -128,22 +134,10 @@ describe(`what the rail offers`, () => {
     it(`reads a plan with no all-models pool by its roomiest family`, () => {
         const families = (gemini: number, thirdParty: number): AccountUsage => ({
             measuredAt: NOW - 60_000,
-            windows: [
-                {
-                    kind: `google:gemini-weekly`,
-                    label: `Gemini Models · Weekly`,
-                    utilization: gemini,
-                    resetsAt: after(400_000),
-                    gates: { models: [`gemini`] },
-                },
-                {
-                    kind: `google:3p-weekly`,
-                    label: `Claude and GPT Models · Weekly`,
-                    utilization: thirdParty,
-                    resetsAt: after(400_000),
-                    gates: { models: [`claude`, `gpt`] },
-                },
-            ],
+            groups: allowanceGroups([
+                { group: GEMINI, periodSeconds: WEEK, label: `Gemini Models · Weekly`, utilization: gemini, resetsAt: after(400_000) },
+                { group: THIRD_PARTY, periodSeconds: WEEK, label: `Claude and GPT Models · Weekly`, utilization: thirdParty, resetsAt: after(400_000) },
+            ]),
         });
 
         translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: families(100, 21) }] };
@@ -207,11 +201,11 @@ describe(`what cannot serve a turn, whatever its pools say`, () => {
                     label: `metered@example.com`,
                     usage: {
                         measuredAt: NOW - 60_000,
-                        windows: [
-                            { kind: `five_hour`, utilization: 20, resetsAt: after(3_600), gates: `all` },
-                            { kind: `seven_day`, utilization: 40, resetsAt: after(400_000), gates: `all` },
-                            { kind: `model:Fable`, label: `Fable`, utilization: 82, resetsAt: after(400_000), gates: { models: [`Fable`] } },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 5 * HOUR, utilization: 20, resetsAt: after(3_600) },
+                            { group: PLAN, periodSeconds: WEEK, utilization: 40, resetsAt: after(400_000) },
+                            { group: PLAN, periodSeconds: WEEK, label: `Fable`, utilization: 82, resetsAt: after(400_000), gates: { models: [`Fable`] } },
+                        ]),
                     },
                 }),
             ],
@@ -243,10 +237,10 @@ describe(`what cannot serve a turn, whatever its pools say`, () => {
                     label: `throttled@example.com`,
                     usage: {
                         measuredAt: NOW - 60_000,
-                        windows: [
-                            { kind: `five_hour`, utilization: 88, resetsAt: after(3_600), gates: `all` },
-                            { kind: `seven_day`, utilization: 40, resetsAt: after(400_000), gates: `all` },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 5 * HOUR, utilization: 88, resetsAt: after(3_600) },
+                            { group: PLAN, periodSeconds: WEEK, utilization: 40, resetsAt: after(400_000) },
+                        ]),
                     },
                 }),
             ],
@@ -424,10 +418,10 @@ describe(`what the rail says about what it is not offering`, () => {
                     label: `spent`,
                     usage: {
                         measuredAt: NOW - 60_000,
-                        windows: [
-                            { kind: `five_hour`, utilization: 20, resetsAt: after(3_600), gates: `all` },
-                            { kind: `seven_day`, utilization: 100, resetsAt: after(400_000), gates: `all` },
-                        ],
+                        groups: allowanceGroups([
+                            { group: PLAN, periodSeconds: 5 * HOUR, utilization: 20, resetsAt: after(3_600) },
+                            { group: PLAN, periodSeconds: WEEK, utilization: 100, resetsAt: after(400_000) },
+                        ]),
                     },
                 }),
             ],
@@ -458,7 +452,7 @@ describe(`a pool nobody picks among`, () => {
         expect(entry?.pooled).toBe(true);
         expect(entry?.rows).toHaveLength(1);
         expect(entry?.rows[0]).toMatchObject({ label: undefined, identity: undefined, percent: 38 });
-        expect(entry?.rows[0]?.lanes.map((lane) => [lane.kind, lane.percent, lane.pace])).toEqual([[`seven_day`, 38, undefined]]);
+        expect(entry?.rows[0]?.lanes.map((lane) => [lane.id, lane.percent, lane.pace])).toEqual([[`plan:7d`, 38, undefined]]);
         expect([entry?.ready, entry?.total, entry?.hidden]).toEqual([4, 5, 0]);
     });
 
@@ -468,10 +462,10 @@ describe(`a pool nobody picks among`, () => {
             label: `radarsuspam${index}@gmail.com`,
             usage: {
                 measuredAt: NOW - 60_000,
-                windows: [
-                    { kind: `gemini`, label: `Weekly · Gemini models`, utilization: gemini, resetsAt, gates: { models: [`gemini-3-pro`] } },
-                    { kind: `claude`, label: `Weekly · Claude and GPT-OSS`, utilization: claudeUse, resetsAt: after(400_000), gates: { models: [`claude-sonnet-4-6`] } },
-                ],
+                groups: allowanceGroups([
+                    { group: GEMINI, periodSeconds: WEEK, label: `Weekly · Gemini models`, utilization: gemini, resetsAt },
+                    { group: THIRD_PARTY, periodSeconds: WEEK, label: `Weekly · Claude and GPT-OSS`, utilization: claudeUse, resetsAt: after(400_000) },
+                ]),
             },
         });
         translatorAccounts.value = {
@@ -480,38 +474,43 @@ describe(`a pool nobody picks among`, () => {
         };
 
         const lanes = chatCapacity([], NOW).providers[0]?.rows[0]?.lanes ?? [];
-        expect(Object.fromEntries(lanes.map((lane) => [lane.kind, lane.percent]))).toEqual({ gemini: 20, claude: 75 });
+        expect(Object.fromEntries(lanes.map((lane) => [lane.id, lane.percent]))).toEqual({ "gemini:7d": 20, "3p:7d": 75 });
         // The soonest reset that hands spent room back, not an untouched account's.
-        expect(lanes.find((lane) => lane.kind === `gemini`)?.resetsAt).toBe(after(3_600));
+        expect(lanes.find((lane) => lane.id === `gemini:7d`)?.resetsAt).toBe(after(3_600));
     });
 
     // 2026-11-22: Google's quota summary left the Claude and GPT week out on four fresh sign-ins, which then read it off
-    // the per-model view under another key; summed by key, the rail drew that week twice, 0% left and 100% left.
+    // the per-model view under another key; unified onto one window id (`3p:7d`), including via `legacyUsage`, they sum into one lane.
     it(`sums one allowance across accounts that name it differently, into one lane`, () => {
-        const WEEK = 604_800;
         const claudeAndGpt = { models: [`claude`, `gpt`] };
-        const gemini = { kind: `google:models:gemini`, label: `Gemini models`, periodSeconds: WEEK, gates: { models: [`gemini`] }, resetsAt: after(500_000) };
-        const account = (index: number, claudeWindow: UsageWindow): TranslatorAccount => ({
+        const summarised = (index: number): TranslatorAccount => ({
             name: `gemini-${index}`,
             label: `radarsuspam${index}@gmail.com`,
-            usage: { measuredAt: NOW - 60_000, windows: [claudeWindow, { ...gemini, utilization: 40 }] },
+            usage: {
+                measuredAt: NOW - 60_000,
+                groups: allowanceGroups([
+                    { group: THIRD_PARTY, label: `Claude and GPT models · Weekly Limit Remaining`, utilization: 100, periodSeconds: WEEK, resetsAt: after(400_000) },
+                    { group: GEMINI, label: `Gemini models`, periodSeconds: WEEK, resetsAt: after(500_000), utilization: 40 },
+                ]),
+            },
         });
-        const summarised = (index: number) =>
-            account(index, {
-                kind: `google:3p-weekly`,
-                label: `Claude and GPT models · Weekly Limit Remaining`,
-                utilization: 100,
-                periodSeconds: WEEK,
-                resetsAt: after(400_000),
-                gates: claudeAndGpt,
-            });
-        const fresh = account(4, { kind: `google:models:3p`, label: `Claude and GPT models`, utilization: 0, periodSeconds: WEEK, resetsAt: after(600_000), gates: claudeAndGpt });
+        const fresh: TranslatorAccount = {
+            name: `gemini-4`,
+            label: `radarsuspam4@gmail.com`,
+            usage: legacyUsage({
+                measuredAt: NOW - 60_000,
+                windows: [
+                    { kind: `google:models:3p`, label: `Claude and GPT models`, utilization: 0, periodSeconds: WEEK, resetsAt: after(600_000), gates: claudeAndGpt },
+                    { kind: `google:models:gemini`, label: `Gemini models`, utilization: 40, periodSeconds: WEEK, resetsAt: after(500_000), gates: { models: [`gemini`] } },
+                ],
+            }),
+        };
         translatorAccounts.value = { ...NO_ROUTED, gemini: [summarised(1), summarised(2), summarised(3), fresh] };
 
         const lanes = chatCapacity([], NOW).providers[0]?.rows[0]?.lanes ?? [];
-        expect(lanes.map((lane) => [lane.kind, lane.percent, lane.resetsAt])).toEqual([
-            [`google:3p-weekly`, 75, after(400_000)],
-            [`google:models:gemini`, 40, after(500_000)],
+        expect(lanes.map((lane) => [lane.id, lane.percent, lane.resetsAt])).toEqual([
+            [`3p:7d`, 75, after(400_000)],
+            [`gemini:7d`, 40, after(500_000)],
         ]);
     });
 
@@ -523,7 +522,7 @@ describe(`a pool nobody picks among`, () => {
             label: `free${index}@example.com`,
             usage: {
                 measuredAt: NOW - 60_000,
-                windows: [{ kind: `monthly`, label: `Monthly · all models`, utilization: used, periodSeconds: 2_592_000, resetsAt: after(2_000_000), gates: `all` }],
+                groups: allowanceGroups([{ group: PLAN, label: `Monthly · all models`, utilization: used, periodSeconds: 2_592_000, resetsAt: after(2_000_000) }]),
             },
         });
         const plus: TranslatorAccount = {
@@ -531,44 +530,45 @@ describe(`a pool nobody picks among`, () => {
             label: `plus@example.com`,
             usage: {
                 measuredAt: NOW - 60_000,
-                windows: [
-                    { kind: `five_hour`, utilization: 26, periodSeconds: 18_000, resetsAt: after(1_000), gates: `all` },
-                    { kind: `seven_day`, utilization: 27, periodSeconds: 604_800, resetsAt: after(400_000), gates: `all` },
-                ],
+                groups: allowanceGroups([
+                    { group: PLAN, utilization: 26, periodSeconds: 5 * HOUR, resetsAt: after(1_000) },
+                    { group: PLAN, utilization: 27, periodSeconds: WEEK, resetsAt: after(400_000) },
+                ]),
             },
         };
         const lanesOf = () => chatCapacity([], NOW).providers.find((entry) => entry.provider === `codex`)?.rows[0]?.lanes ?? [];
 
         translatorAccounts.value = { ...NO_ROUTED, codex: [free(1, 100), free(2, 100), plus] };
-        expect(lanesOf().map((lane) => [lane.kind, lane.percent, lane.depth, lane.capped])).toEqual([
-            [`seven_day`, 27, 0, false],
-            [`five_hour`, 26, 1, false],
+        expect(lanesOf().map((lane) => [lane.id, lane.percent, lane.depth, lane.capped])).toEqual([
+            [`plan:7d`, 27, 0, false],
+            [`plan:5h`, 26, 1, false],
         ]);
 
         // A Free account with room keeps its month, drawn beside the Plus's week rather than holding it.
         translatorAccounts.value = { ...NO_ROUTED, codex: [free(1, 40), free(2, 100), plus] };
-        expect(lanesOf().map((lane) => [lane.kind, lane.percent, lane.depth])).toEqual([
-            [`monthly`, 70, 0],
-            [`seven_day`, 27, 0],
-            [`five_hour`, 26, 1],
+        expect(lanesOf().map((lane) => [lane.id, lane.percent, lane.depth])).toEqual([
+            [`plan:1mo`, 70, 0],
+            [`plan:7d`, 27, 0],
+            [`plan:5h`, 26, 1],
         ]);
     });
 
     it(`leaves out a refused model's own pool where a spent pool already gates that model, and draws it where none does`, () => {
-        const opus = { kind: `refused:claude-opus-4-6-thinking`, label: `Claude Opus 4.6 Thinking`, utilization: 100, resetsAt: after(450_000), gates: { models: [`claude-opus-4-6-thinking`] } };
+        const refusedId = `refused:claude-opus-4-6-thinking`;
+        const opusGroup: GroupSpec = { id: refusedId, label: `Claude Opus 4.6 Thinking`, gates: { models: [`claude-opus-4-6-thinking`] } };
         const reading = (claudeUse: number): AccountUsage => ({
             measuredAt: NOW - 60_000,
-            windows: [
-                { kind: `google:3p-weekly`, label: `Claude and GPT models · Weekly Limit Remaining`, utilization: claudeUse, periodSeconds: 604_800, resetsAt: after(400_000), gates: { models: [`claude`, `gpt`] } },
-                { kind: `google:models:gemini`, label: `Gemini models`, utilization: 10, periodSeconds: 604_800, resetsAt: after(500_000), gates: { models: [`gemini`] } },
-                opus,
-            ],
+            groups: allowanceGroups([
+                { group: THIRD_PARTY, label: `Claude and GPT models · Weekly Limit Remaining`, utilization: claudeUse, periodSeconds: WEEK, resetsAt: after(400_000) },
+                { group: GEMINI, label: `Gemini models`, utilization: 10, periodSeconds: WEEK, resetsAt: after(500_000) },
+                { group: opusGroup, id: refusedId, label: `Claude Opus 4.6 Thinking`, utilization: 100, resetsAt: after(450_000) },
+            ]),
         });
         translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: reading(100) }] };
-        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.kind)).toEqual([`google:3p-weekly`, `google:models:gemini`]);
+        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.id)).toEqual([`3p:7d`, `gemini:7d`]);
 
         translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: reading(30) }] };
-        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.kind)).toContain(opus.kind);
+        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.id)).toContain(refusedId);
     });
 
     it(`leaves a credential that needs a person and an account with no reading out of the pool's figure`, () => {
@@ -595,13 +595,13 @@ describe(`a pool nobody picks among`, () => {
                 usage: {
                     measuredAt: NOW - 60_000,
                     unavailableModels: { models: [`claude`, `gpt`] },
-                    windows: [{ kind: `google:gemini-weekly`, utilization: 28, resetsAt: after(20_000), gates: { models: [`gemini`] } }],
+                    groups: allowanceGroups([{ group: GEMINI, periodSeconds: WEEK, utilization: 28, resetsAt: after(20_000) }]),
                 },
                 cooldowns: [{ model: `claude-opus-5-5`, until: after(300_000) }],
             }],
         };
-        expect(chatCapacity([], NOW, { provider: `gemini`, account: `free` }).providers[0]?.rows[0]?.lanes.map((lane) => lane.kind)).toEqual([
-            `google:gemini-weekly`,
+        expect(chatCapacity([], NOW, { provider: `gemini`, account: `free` }).providers[0]?.rows[0]?.lanes.map((lane) => lane.id)).toEqual([
+            `gemini:7d`,
         ]);
     });
 
@@ -655,16 +655,14 @@ describe(`a pool nobody picks among`, () => {
 
 // A subscription's 5-hour session and week run out and reset separately, so one percentage cannot represent both.
 describe(`the allowances behind one account`, () => {
-    const pools = (
-        ...windows: { kind: string; label?: string; utilization: number; gates?: `all` | `none` | { models: string[] } }[]
-    ): AccountUsage => ({
+    const pools = (...specs: readonly (Omit<MeterSpec, `group`> & { readonly group?: GroupSpec })[]): AccountUsage => ({
         measuredAt: NOW - 60_000,
-        windows: windows.map((window) => ({ resetsAt: after(3_600), gates: `all` as const, ...window })),
+        groups: allowanceGroups(specs.map((spec) => ({ resetsAt: after(3_600), ...spec, group: spec.group ?? PLAN }))),
     });
 
     it(`draws a lane per allowance, longest window first, and names each by its length`, () => {
         providerAccounts.value = {
-            claude: [claude({ id: `a`, usage: pools({ kind: `seven_day`, utilization: 87 }, { kind: `five_hour`, utilization: 12 }) })],
+            claude: [claude({ id: `a`, usage: pools({ periodSeconds: WEEK, utilization: 87 }, { periodSeconds: 5 * HOUR, utilization: 12 }) })],
         };
 
         const [row] = chatCapacity([], NOW).providers[0]?.rows ?? [];
@@ -681,9 +679,9 @@ describe(`the allowances behind one account`, () => {
                 claude({
                     id: `a`,
                     usage: pools(
-                        { kind: `seven_day`, utilization: 12 },
-                        { kind: `seven_day_opus`, utilization: 84, gates: { models: [`opus`] } },
-                        { kind: `model:Fable`, label: `Fable`, utilization: 30, gates: { models: [`Fable`] } },
+                        { periodSeconds: WEEK, utilization: 12 },
+                        { periodSeconds: WEEK, utilization: 84, gates: { models: [`opus`] } },
+                        { periodSeconds: WEEK, label: `Fable`, utilization: 30, gates: { models: [`Fable`] } },
                     ),
                 }),
             ],
@@ -697,17 +695,16 @@ describe(`the allowances behind one account`, () => {
         ]);
     });
 
-    // The labels are translated, the period words are English: a Polish "Tygodniowo · Fable" once read as no period, so
-    // the lane was named by its whole label, lost its scope and fell out from under the week.
+    // Labels are translated while group/window names and stated lengths are data: Polish must nest and scope identically.
     it(`reads each pool's period and scope the same in another language`, async () => {
         providerAccounts.value = {
             claude: [
                 claude({
                     id: `a`,
                     usage: pools(
-                        { kind: `seven_day`, utilization: 12 },
-                        { kind: `seven_day_opus`, utilization: 84, gates: { models: [`opus`] } },
-                        { kind: `model:Fable`, label: `Fable`, utilization: 30, gates: { models: [`Fable`] } },
+                        { periodSeconds: WEEK, utilization: 12 },
+                        { periodSeconds: WEEK, utilization: 84, gates: { models: [`opus`] } },
+                        { periodSeconds: WEEK, label: `Fable`, utilization: 30, gates: { models: [`Fable`] } },
                     ),
                 }),
             ],
@@ -731,10 +728,10 @@ describe(`the allowances behind one account`, () => {
                 claude({
                     id: `a`,
                     usage: pools(
-                        { kind: `seven_day`, utilization: 12 },
-                        { kind: `seven_day_opus`, utilization: 0.4, gates: { models: [`opus`] } },
-                        { kind: `model:Fable`, label: `Fable`, utilization: 0, gates: { models: [`Fable`] } },
-                        { kind: `model:Sonnet`, label: `Sonnet`, utilization: 1, gates: { models: [`Sonnet`] } },
+                        { periodSeconds: WEEK, utilization: 12 },
+                        { periodSeconds: WEEK, utilization: 0.4, gates: { models: [`opus`] } },
+                        { periodSeconds: WEEK, label: `Fable`, utilization: 0, gates: { models: [`Fable`] } },
+                        { periodSeconds: WEEK, label: `Sonnet`, utilization: 1, gates: { models: [`Sonnet`] } },
                     ),
                 }),
             ],
@@ -755,8 +752,8 @@ describe(`the allowances behind one account`, () => {
                     name: `gemini-1`,
                     label: `google`,
                     usage: pools(
-                        { kind: `model:gemini`, label: `Weekly · Gemini models`, utilization: 0, gates: { models: [`gemini`] } },
-                        { kind: `model:claude`, label: `Weekly · Claude models`, utilization: 0, gates: { models: [`claude`] } },
+                        { group: GEMINI, periodSeconds: WEEK, label: `Weekly · Gemini models`, utilization: 0 },
+                        { group: THIRD_PARTY, periodSeconds: WEEK, label: `Weekly · Claude and GPT models`, utilization: 0 },
                     ),
                 },
             ],
@@ -767,11 +764,12 @@ describe(`the allowances behind one account`, () => {
     });
 
     it(`draws no lane for a pool that cannot gate a turn`, () => {
+        const cowork: GroupSpec = { id: `surface:cowork`, label: `Cowork`, gates: `none` };
         providerAccounts.value = {
             claude: [
                 claude({
                     id: `a`,
-                    usage: pools({ kind: `five_hour`, utilization: 20 }, { kind: `surface:Cowork`, label: `Cowork`, utilization: 99, gates: `none` }),
+                    usage: pools({ periodSeconds: 5 * HOUR, utilization: 20 }, { group: cowork, periodSeconds: WEEK, label: `Cowork`, utilization: 99 }),
                 }),
             ],
         };
@@ -780,8 +778,7 @@ describe(`the allowances behind one account`, () => {
         expect(row?.lanes.map((lane) => lane.label)).toEqual([`5-hour session`]);
     });
 
-    // An unrecognised period sorts last; a window named only in words still sorts by the length it states.
-    it(`reads a window the provider spells out in words`, () => {
+    it(`nests multi-level stated periods by within`, () => {
         translatorAccounts.value = {
             ...NO_ROUTED,
             kimi: [
@@ -789,9 +786,9 @@ describe(`the allowances behind one account`, () => {
                     name: `kimi-1`,
                     label: `kimi`,
                     usage: pools(
-                        { kind: `seven_day`, utilization: 40 },
-                        { kind: `kimi:43200s`, label: `12-hour window`, utilization: 55 },
-                        { kind: `five_hour`, utilization: 5 },
+                        { periodSeconds: WEEK, utilization: 40 },
+                        { periodSeconds: 12 * HOUR, label: `12-hour window`, utilization: 55 },
+                        { periodSeconds: 5 * HOUR, utilization: 5 },
                     ),
                 },
             ],
@@ -802,6 +799,30 @@ describe(`the allowances behind one account`, () => {
             [`wk`, 0],
             [`12h`, 1],
             [`5h`, 2],
+        ]);
+    });
+
+    it(`renders unknown-length windows without a fake period token and keeps sibling families nested within themselves`, () => {
+        translatorAccounts.value = {
+            ...NO_ROUTED,
+            gemini: [
+                {
+                    name: `gemini-1`,
+                    label: `one@gmail.com`,
+                    usage: pools(
+                        { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 20 },
+                        { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 40 },
+                        { group: GEMINI, utilization: 10 },
+                    ),
+                },
+            ],
+        };
+
+        const [row] = chatCapacity([], NOW).providers[0]?.rows ?? [];
+        expect(row?.lanes.map((lane) => [lane.id, lane.short, lane.scope, lane.depth, lane.within, lane.pace])).toEqual([
+            [`3p:7d`, `wk`, `Claude and GPT`, 0, undefined, expect.anything()],
+            [`3p:5h`, `5h`, undefined, 1, `Weekly · Claude and GPT models`, expect.anything()],
+            [`gemini`, `Gemini models`, undefined, 0, undefined, undefined],
         ]);
     });
 });

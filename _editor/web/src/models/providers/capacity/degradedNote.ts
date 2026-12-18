@@ -3,7 +3,7 @@ import { t } from "@intentic/ui/i18n";
 import { sandboxNow } from "../../agent-status/sandboxClock";
 import { degradedOf } from "./doorFacts";
 import { providerDisplayLabel } from "../providerCatalog";
-import { formatWait } from "../usageStatus";
+import { formatWait } from "../usage/usageStatus";
 import { verdictNow } from "./verdictClock";
 
 /* A PROVIDER FAILING TURNS FOR REASONS NO ACCOUNT'S ALLOWANCE EXPLAINS, in words: down (5xx, overloaded, unreachable), or

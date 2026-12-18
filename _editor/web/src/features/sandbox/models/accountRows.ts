@@ -4,7 +4,7 @@ import type { UsageAccount } from "@intentic/sandbox-contract/schemas/providers/
 import { formatMoney, formatTokens } from "@intentic/ui";
 import { timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { formatReset } from "../../../models/providers/usageStatus";
+import { formatReset } from "../../../models/providers/usage/usageStatus";
 
 // WHAT ONE ACCOUNT'S ROW SAYS AND OFFERS in a provider's panel (ProviderPanel.vue): who it signs in as, who on this sandbox
 // connected it, which presses the reader gets on it, and the ways to connect another. Pure, so the words and the gating

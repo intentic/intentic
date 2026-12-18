@@ -1,9 +1,9 @@
-import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { opt } from "../../../opt.js";
-import { claudeUsageWindows } from "./claude-usage.js";
+import { claudeUsageGroups } from "./claude-usage.js";
 
 /* A CLAUDE ACCOUNT'S READING AS THE DAEMON FILES IT, FOR A TEST. Built through the reader's own parser
-   (claude-usage.ts claudeUsageWindows) from the endpoint's flat payload, so every pool comes out as production files it:
+   (claude-usage.ts claudeUsageGroups) from the endpoint's flat payload, so every pool comes out as production files it:
    rounded, since the endpoint answers in whole percents. A hand-written Claude window at an unrounded 100 is a reading
    the reader never produces. Read as the verdict it proves the account spent, where a real one reads "at the line" and
    only a refusal on file proves it spent (plan-pools.ts serviceState). Tests written that way passed while a pick between
@@ -39,11 +39,11 @@ const payloadOf = (pools: ClaudePools): Record<keyof ClaudePools, PayloadPool> =
         ]),
     ) as Record<keyof ClaudePools, PayloadPool>;
 
-/** The windows the reader files for these pools. */
-export const claudeWindows = (pools: ClaudePools): UsageWindow[] => claudeUsageWindows(payloadOf(pools));
-
 /** A Claude account's reading as the daemon files it, measured at `measuredAt` (ms). */
-export const claudeReading = (pools: ClaudePools, measuredAt: number = Date.now()): AccountUsage => ({ windows: claudeWindows(pools), measuredAt });
+export const claudeReading = (pools: ClaudePools, measuredAt: number = Date.now()): AccountUsage => ({
+    groups: claudeUsageGroups(payloadOf(pools)),
+    measuredAt,
+});
 
 /** The refusal that proves a Claude account spent until `resetsAt` (epoch s): the evidence a rounded reading never is. */
 export const claudeLimitRefusal = (params: {

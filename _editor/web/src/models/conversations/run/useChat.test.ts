@@ -632,7 +632,10 @@ describe(`account usage hydration`, () => {
                               id: `a1`,
                               label: `Personal`,
                               connectedAt: 0,
-                              usage: { windows: [{ kind: `seven_day`, utilization: 12, gates: `all` }], measuredAt: 500 },
+                              usage: {
+                                  groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 12, gates: `all` }] }],
+                                  measuredAt: 500,
+                              },
                           },
                           { id: `a2`, label: `Work`, connectedAt: 1 },
                       ]
@@ -641,7 +644,7 @@ describe(`account usage hydration`, () => {
         await loadAccountStatus();
 
         expect(toRaw(usageByAccount.value[`claude:a1`])).toMatchObject({
-            windows: [{ kind: `seven_day`, utilization: 12, gates: `all` }],
+            groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 12, gates: `all` }] }],
             measuredAt: 500,
         });
         // Absent, not zero: an account with no persisted reading has no entry at all.
@@ -649,7 +652,12 @@ describe(`account usage hydration`, () => {
     });
 
     it(`keeps a live streamed reading when the persisted one is older`, async () => {
-        usageByAccount.value = { "claude:a1": { windows: [{ kind: `seven_day`, utilization: 80, gates: `all` }], measuredAt: 9_000 } };
+        usageByAccount.value = {
+            "claude:a1": {
+                groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 80, gates: `all` }] }],
+                measuredAt: 9_000,
+            },
+        };
         mockConnections({
             accounts: (provider) =>
                 provider === `claude`
@@ -658,7 +666,10 @@ describe(`account usage hydration`, () => {
                               id: `a1`,
                               label: `Personal`,
                               connectedAt: 0,
-                              usage: { windows: [{ kind: `seven_day`, utilization: 30, gates: `all` }], measuredAt: 500 },
+                              usage: {
+                                  groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 30, gates: `all` }] }],
+                                  measuredAt: 500,
+                              },
                           },
                       ]
                     : [],
@@ -666,7 +677,7 @@ describe(`account usage hydration`, () => {
         await loadAccountStatus();
 
         expect(toRaw(usageByAccount.value[`claude:a1`])).toMatchObject({
-            windows: [{ kind: `seven_day`, utilization: 80, gates: `all` }],
+            groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 80, gates: `all` }] }],
             measuredAt: 9_000,
         });
     });

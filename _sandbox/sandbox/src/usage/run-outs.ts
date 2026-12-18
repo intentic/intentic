@@ -1,5 +1,14 @@
 import type { AccountUsage, UsageWindow } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { bindingWindow, gatingWindows, windowPeriod } from "@intentic/sandbox-contract/models/plan-pools";
+import {
+    bindingWindow,
+    gatingWindows,
+    GOOGLE_GEMINI_GROUP,
+    GOOGLE_THIRD_PARTY_GROUP,
+    groupOfWindow,
+    legacyWindowId,
+    PLAN_GROUP,
+    windowPeriod,
+} from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
 import { defineDocument } from "../store/evolution/documents.js";
 import { jsonFile } from "../store/json-file.js";
@@ -16,17 +25,18 @@ import { opt } from "../opt.js";
    ONE RUN-OUT PER POOL, NOT PER PROVIDER (2026-11-08). Google meters its Claude and GPT models apart from its Gemini
    models, and one conversation was refused on both that day, the pools reopening eight hours apart. With one record per
    provider each refusal replaced the other's, and the file kept only the Gemini pool's: a parent asking about Opus read
-   the rate of a pool Opus never spends. Each record is filed under its provider and the pool that ran out
-   (`gemini:google:models:gemini`), and a reader asks for the pool the model in question spends. */
+   the rate of a pool Opus never spends. Each record is filed under its provider and the window that ran out
+   (`gemini:gemini:7d`; before allowance groups, 2026-12-17, the pool's own key, `gemini:google:models:gemini`, still
+   read through windowFor), and a reader asks for the window the model in question spends. */
 
 export const RunOutSchema = z.object({
     // Epoch ms the provider first refused for a spent allowance in this window.
     at: z.number(),
     // The pool that ran out, as a person names it ("five-hour", "Weekly"), where a reading named one.
     pool: z.string().optional(),
-    // That pool's own key, as the provider's reading names it (`seven_day`, `google:models:gemini`): what the record is
-    // filed under beside its provider. Absent where no reading named the window, and on a record written before
-    // 2026-11-08, which is matched by `pool` instead.
+    // The window's id (`plan:5h`, `gemini:7d`), or a pre-group pool key (`seven_day`, `google:models:gemini`): what the
+    // record is filed under beside its provider. Absent where no reading named the window, and on a record written
+    // before 2026-11-08, which is matched by `pool` instead.
     kind: z.string().optional(),
     // Epoch ms the window that ran out had opened: its reopening less its length, where both are known.
     openedAt: z.number().optional(),
@@ -82,10 +92,19 @@ const runOutKey = (provider: string, runOut: RunOut): string => `${provider}:${p
 // before 2026-11-08, filed under its provider alone.
 const providerOfKey = (key: string): string => key.split(":", 1)[0] ?? key;
 
-// One pool's records: by its key where both name one, else by the name a person knows it by, which is all a record
-// written before 2026-11-08 carries; two that name no pool are both the whole allowance.
+const CURRENT_GROUPS = [PLAN_GROUP, GOOGLE_THIRD_PARTY_GROUP, GOOGLE_GEMINI_GROUP];
+const isCurrentGroupId = (key: string): boolean => CURRENT_GROUPS.some((group) => key === group || key.startsWith(`${group}:`));
+
+const matchesKind = (stored: string, pool: string | undefined, windowId: string): boolean =>
+    stored === windowId || (!isCurrentGroupId(stored) && legacyWindowId(stored, pool) === windowId);
+
+// One pool's records: by its key (resolving pre-group keys through legacyWindowId) where both name one, else by the
+// name a person knows it by, which is all a record written before 2026-11-08 carries; two that name no pool are both
+// the whole allowance.
 const samePool = (left: RunOut, right: RunOut): boolean =>
-    left.kind !== undefined && right.kind !== undefined ? left.kind === right.kind : left.pool === right.pool;
+    left.kind !== undefined && right.kind !== undefined
+        ? matchesKind(left.kind, left.pool, right.kind) || matchesKind(right.kind, right.pool, left.kind)
+        : left.pool === right.pool;
 
 // Every record under its provider and pool. A file written before 2026-11-08 keyed each provider's one record by the
 // provider alone; it reads as that provider's record for the pool it names, and the next write files it so.
@@ -95,7 +114,8 @@ const rekeyed = (stored: Record<string, RunOut>): Record<string, RunOut> =>
         : Object.fromEntries(Object.entries(stored).map(([key, runOut]) => [key.includes(":") ? key : runOutKey(key, runOut), runOut]));
 
 // The file with this refusal on it. The first refusal of its pool's window is kept, an older record of that window filed
-// under the pool's name alone taking the key it now has; a refusal in a new window replaces whatever its pool recorded.
+// under the pool's name alone (or a pre-group pool key) taking the id it now has; a refusal in a new window replaces
+// whatever its pool recorded.
 const withRunOut = (current: Record<string, RunOut>, provider: string, runOut: RunOut) => {
     const filed = rekeyed(current);
     const ofPool = ([at, record]: readonly [string, RunOut]): boolean => providerOfKey(at) === provider && samePool(record, runOut);
@@ -104,7 +124,7 @@ const withRunOut = (current: Record<string, RunOut>, provider: string, runOut: R
         .map(([, record]) => record)
         .filter((record) => sameWindow(record, runOut))
         .toSorted((left, right) => left.at - right.at)[0];
-    const kept = first === undefined ? runOut : { ...first, ...opt("kind", first.kind ?? runOut.kind) };
+    const kept = first === undefined ? runOut : { ...first, ...opt("kind", runOut.kind ?? first.kind) };
     const key = runOutKey(provider, kept);
     if (first !== undefined && first.kind === kept.kind && pool.length === 1 && pool[0]?.[0] === key) {
         return filed;
@@ -139,12 +159,13 @@ const runOutsOf = (runOuts: RunOuts, provider: string): RunOut[] =>
 /** The provider's newest run-out, whichever pool ran out: what a line says where no model is in question. */
 export const newestRunOut = (runOuts: RunOuts, provider: string): RunOut | undefined => runOutsOf(runOuts, provider)[0];
 
-// Whether a record is of this window: by its key, or by its name for a record written before the key was kept.
-const ranOutIn = (runOut: RunOut, window: Pick<UsageWindow, "kind" | "label" | "periodSeconds">): boolean =>
-    runOut.kind === undefined ? runOut.pool !== undefined && runOut.pool === poolName(window) : runOut.kind === window.kind;
+// Whether a record is of this window: by its id (including pre-group pool keys), or by its name for a record written
+// before the key was kept.
+const ranOutIn = (runOut: RunOut, window: Pick<UsageWindow, "id" | "label" | "periodSeconds">): boolean =>
+    runOut.kind === undefined ? runOut.pool !== undefined && runOut.pool === poolName(window) : matchesKind(runOut.kind, runOut.pool, window.id);
 
 /** The last run-out of one of the provider's pools, where it ran out within the week. */
-export const poolRunOut = (runOuts: RunOuts, provider: string, window: Pick<UsageWindow, "kind" | "label" | "periodSeconds">): RunOut | undefined =>
+export const poolRunOut = (runOuts: RunOuts, provider: string, window: Pick<UsageWindow, "id" | "label" | "periodSeconds">): RunOut | undefined =>
     runOutsOf(runOuts, provider).find((runOut) => ranOutIn(runOut, window));
 
 /**
@@ -161,7 +182,13 @@ export const modelRunOut = (
     if (model === undefined) {
         return newestRunOut(runOuts, provider);
     }
-    const windows = readings.flatMap((usage) => gatingWindows(usage, { id: model }));
+    const windows = readings.flatMap((usage) =>
+        gatingWindows(usage, { id: model }).map((window) => ({
+            id: window.id,
+            label: window.label ?? groupOfWindow(usage, window.id)?.label,
+            periodSeconds: window.periodSeconds,
+        })),
+    );
     return runOutsOf(runOuts, provider).find(
         (runOut) => (runOut.kind === undefined && runOut.pool === undefined) || windows.some((window) => ranOutIn(runOut, window)),
     );
@@ -175,7 +202,7 @@ const PERIOD_NAMES = new Map([
     ["24h", "daily"],
 ]);
 
-export const poolName = (window: Pick<UsageWindow, "kind" | "label" | "periodSeconds">): string | undefined => {
+export const poolName = (window: Pick<UsageWindow, "label" | "periodSeconds">): string | undefined => {
     if (window.label !== undefined) {
         return window.label;
     }
@@ -184,13 +211,20 @@ export const poolName = (window: Pick<UsageWindow, "kind" | "label" | "periodSec
 };
 
 // The window that ran out: the one reopening when the refusal said, else the fullest the model spends, on any account.
-const windowThatRanOut = (readings: readonly AccountUsage[], model: string | undefined, reopensAt: number | undefined): UsageWindow | undefined => {
+const windowThatRanOut = (
+    readings: readonly AccountUsage[],
+    model: string | undefined,
+    reopensAt: number | undefined,
+): { readonly usage: AccountUsage; readonly window: UsageWindow } | undefined => {
     const windows = readings.flatMap((usage) => {
         const binding = bindingWindow(usage, model === undefined ? undefined : { id: model });
-        return binding === undefined ? [] : [binding];
+        return binding === undefined ? [] : [{ usage, window: binding }];
     });
-    const named = reopensAt === undefined ? undefined : windows.find((window) => window.resetsAt !== undefined && Math.abs(window.resetsAt - reopensAt) <= SAME_WINDOW_S);
-    return named ?? windows.reduce<UsageWindow | undefined>((fullest, window) => (fullest === undefined || window.utilization > fullest.utilization ? window : fullest), undefined);
+    const named =
+        reopensAt === undefined
+            ? undefined
+            : windows.find(({ window }) => window.resetsAt !== undefined && Math.abs(window.resetsAt - reopensAt) <= SAME_WINDOW_S);
+    return named ?? windows.reduce<(typeof windows)[number] | undefined>((fullest, next) => (fullest === undefined || next.window.utilization > fullest.window.utilization ? next : fullest), undefined);
 };
 
 /** A run-out as it is recorded: the refusal's moment and reopening, the window the readings show ran out, and the agents running then. */
@@ -201,10 +235,12 @@ export const runOutOf = (refusal: {
     readonly readings: readonly AccountUsage[];
     readonly running: readonly { readonly model?: string | undefined }[];
 }): RunOut => {
-    const window = windowThatRanOut(refusal.readings, refusal.model, refusal.resetsAt);
+    const found = windowThatRanOut(refusal.readings, refusal.model, refusal.resetsAt);
+    const window = found?.window;
+    const label = window === undefined ? undefined : window.label ?? groupOfWindow(found?.usage, window.id)?.label;
     const reopensAt = refusal.resetsAt ?? window?.resetsAt;
     const period = window === undefined ? undefined : windowPeriod(window);
-    const pool = window === undefined ? undefined : poolName(window);
+    const pool = window === undefined ? undefined : poolName({ label, periodSeconds: window.periodSeconds });
     const models: Record<string, number> = {};
     for (const agent of refusal.running) {
         const model = agent.model ?? refusal.model ?? "default";
@@ -213,7 +249,7 @@ export const runOutOf = (refusal: {
     return {
         at: refusal.at,
         ...opt("pool", pool),
-        ...opt("kind", window?.kind),
+        ...opt("kind", window?.id),
         ...opt("openedAt", reopensAt === undefined || period === undefined ? undefined : (reopensAt - period.seconds) * 1000),
         ...opt("reopensAt", reopensAt),
         models,

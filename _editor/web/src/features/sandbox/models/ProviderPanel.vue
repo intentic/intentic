@@ -28,7 +28,7 @@ import {
     accountFacts,
     accountState,
     routedAccountFacts,
-} from "../../../models/providers/usageStatus";
+} from "../../../models/providers/usage/usageStatus";
 import { type AccountHeadroom, accountHeadroom } from "../../../models/providers/capacity/heardRunOut";
 import HubTakeOffer from "../../../parts/sandbox/HubTakeOffer.vue";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";

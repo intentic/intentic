@@ -3,7 +3,7 @@ import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catal
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
 import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { accountFacts, accountState } from "../../../models/providers/usageStatus";
+import { accountFacts, accountState } from "../../../models/providers/usage/usageStatus";
 
 // Offers an account to continue a refused turn on, as a free alternative to the session-limit reset (limitReset.ts), which
 // reopens the same account's window via a weekly grant instead. The same verdict and the same pick the daemon's own limit

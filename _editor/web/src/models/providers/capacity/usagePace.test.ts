@@ -8,7 +8,7 @@ const WEEK = 7 * 24 * HOUR;
 const NOW = 1_800_000_000_000; // ms
 const at = (secondsFromNow: number): number => NOW / 1000 + secondsFromNow;
 const weekly = (percent: number, resetsIn: number, extra: Record<string, unknown> = {}) => ({
-    kind: `seven_day`,
+    periodSeconds: WEEK,
     percent,
     resetsAt: at(resetsIn),
     ...extra,
@@ -30,14 +30,14 @@ describe(`poolPace`, () => {
         expect(poolPace(weekly(10, 3 * 24 * HOUR), NOW)?.runsOutAt).toBeUndefined();
     });
 
-    it(`reads a stated period over the pool's words`, () => {
-        // A five-hour window whose key names no length: two hours in, three to run.
-        expect(poolPace({ kind: `session`, periodSeconds: 5 * HOUR, percent: 20, resetsAt: at(3 * HOUR) }, NOW)?.mark).toBeCloseTo(60);
+    it(`reads a stated period`, () => {
+        // A five-hour window: two hours in, three to run.
+        expect(poolPace({ periodSeconds: 5 * HOUR, percent: 20, resetsAt: at(3 * HOUR) }, NOW)?.mark).toBeCloseTo(60);
     });
 
     it(`draws nothing when there is no clock to read it against`, () => {
-        expect(poolPace({ kind: `seven_day`, percent: 30, resetsAt: undefined }, NOW)).toBeUndefined();
-        expect(poolPace({ kind: `credits`, percent: 30, resetsAt: at(HOUR) }, NOW)).toBeUndefined();
+        expect(poolPace({ periodSeconds: WEEK, percent: 30, resetsAt: undefined }, NOW)).toBeUndefined();
+        expect(poolPace({ periodSeconds: undefined, percent: 30, resetsAt: at(HOUR) }, NOW)).toBeUndefined();
     });
 
     it(`draws nothing for a spent, lapsed or unreported pool`, () => {

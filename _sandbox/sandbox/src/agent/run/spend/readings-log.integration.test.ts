@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { fileReadingsLog, type ReadingLine } from "./readings-log.js";
 
 // The readings log is cut back to its newest lines past its cap, and a cut has to leave it under the cap: one that left
@@ -22,7 +23,7 @@ const storedLine = (index: number): ReadingLine => ({
 });
 
 const usage = (utilization: number, measuredAt: number): AccountUsage => ({
-    windows: [{ kind: "five_hour", utilization, resetsAt: RESET, gates: "all" }],
+    groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization, resetsAt: RESET }]),
     measuredAt,
 });
 

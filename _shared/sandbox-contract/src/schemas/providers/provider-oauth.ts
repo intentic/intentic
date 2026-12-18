@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AccountUsageSchema } from "./plan-limits.js";
+import { AccountUsageWireSchema } from "./plan-limits.js";
 import { SignInCatcherSchema } from "../loopback-catch.js";
 import { KeyedProviderSchema } from "./provider-subscriptions.js";
 import { ResolvedReasoningSchema } from "../endpoint-reasoning.js";
@@ -43,7 +43,7 @@ export const OauthAccountSchema = z.object({
         .describe(
             "Its organisation has switched it off for this harness (no seat): it still signs in and its plan limits may still read, but no turn can run on it until an admin gives access back. The provider's own sentence; cleared by the next turn that runs on it. Absent means no refusal is on file.",
         ),
-    usage: AccountUsageSchema.optional().describe(
+    usage: AccountUsageWireSchema.optional().describe(
         "How full its plan limits were when last measured, so a picker can show what is left before committing work to it. Absent until a reading exists, which reads as unknown rather than as nothing left.",
     ),
 });

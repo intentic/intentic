@@ -101,6 +101,15 @@ export const userRow = (text: string, sentAt: number, attachments: readonly stri
     return { role: "user", text, sentAt, ...(chips.length > 0 ? { attachments: chips } : {}), ...(messageId === undefined ? {} : { messageId }) };
 };
 
+// These carry facts about the turn, not rows in it; the run relays them as themselves.
+const TURN_FACT_KINDS = [
+    "session", "init", "terminal", "browser", "commands", "rate_limit_info", "fast_mode", "provider_retry", "allowance_usage",
+    "account_usage", "context_usage", "mode", "agent_status", "page_draft", "file_draft", "spend", "done",
+] as const satisfies readonly AgentEvent["kind"][];
+const TURN_FACTS: ReadonlySet<string> = new Set(TURN_FACT_KINDS);
+type TurnFact = Extract<AgentEvent, { kind: (typeof TURN_FACT_KINDS)[number] }>;
+const isTurnFact = (event: AgentEvent): event is TurnFact => TURN_FACTS.has(event.kind);
+
 export class TranscriptFold {
     readonly rows: TranscriptRow[] = [];
     // Row index of each user steer, in order; the daemon anchors rewind state to these once the turn settles.
@@ -154,6 +163,9 @@ export class TranscriptFold {
         // part of what was sent, and the fold beside the message only ever lists notes that actually rode.
         if (isStartingFrame(event)) {
             return this.pushRow(startingRow(event));
+        }
+        if (isTurnFact(event)) {
+            return [];
         }
         switch (event.kind) {
             case "delta": {
@@ -354,24 +366,6 @@ export class TranscriptFold {
                         };
                     }
                 });
-            // These carry facts about the turn, not rows in it; the run relays them as themselves.
-            case "session":
-            case "init":
-            case "terminal":
-            case "browser":
-            case "commands":
-            case "rate_limit_info":
-            case "fast_mode":
-            case "provider_retry":
-            case "account_usage":
-            case "context_usage":
-            case "mode":
-            case "agent_status":
-            case "page_draft":
-            case "file_draft":
-            case "spend":
-            case "done":
-                return [];
         }
     }
 

@@ -3,6 +3,7 @@ import { PROVIDER_SPECS, TRANSLATOR_PROVIDERS, type TranslatorProvider } from "@
 import type { LoginStart, LoginStatus, OauthAccount, TranslatorStatus } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import type { TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, mapWindows, PLAN_GROUP, windowById } from "@intentic/sandbox-contract/models/allowances";
 import { freshEdition, homeRecording, noModels } from "../../mode";
 import { DEMO_USER } from "../../world/account";
 import { listeners } from "../board/roster";
@@ -61,10 +62,10 @@ const nextWho = (taken: readonly (string | undefined)[]): string => WHO.find((em
 // A just-measured reading with the whole window ahead of it, so the new row draws a ring rather than an unknown.
 const freshUsage = (now: number): OauthAccount[`usage`] => ({
     measuredAt: now,
-    windows: [
-        { kind: `five_hour`, utilization: 0, resetsAt: Math.round(now / 1000) + 5 * 3600, gates: `all` },
-        { kind: `seven_day`, utilization: 3, resetsAt: Math.round(now / 1000) + 7 * 24 * 3600, gates: `all` },
-    ],
+    groups: allowanceGroups([
+        { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 7 * 24 * 3600, utilization: 3, resetsAt: Math.round(now / 1000) + 7 * 24 * 3600 },
+        { group: { id: PLAN_GROUP, gates: `all` }, periodSeconds: 5 * 3600, utilization: 0, resetsAt: Math.round(now / 1000) + 5 * 3600 },
+    ]),
 });
 
 // Lands an attempt: the same identity signing in again replaces its credential in place (same id), a new one is added.
@@ -274,7 +275,7 @@ const accountById = (id: string): OauthAccount | undefined => [...nativeStore().
 
 export const limitResetStatus = (id: string): SandboxHandlerOutput<`usage`, `limitReset`> => {
     const account = accountById(id);
-    const weekly = account?.usage?.windows.find((window) => window.kind === `seven_day`)?.resetsAt;
+    const weekly = windowById(account?.usage, `${PLAN_GROUP}:7d`)?.resetsAt;
     if (account === undefined || account.usage === undefined) {
         return { available: false, reason: `ineligible` };
     }
@@ -294,10 +295,10 @@ export const claimLimitReset = (id: string): SandboxHandlerOutput<`usage`, `clai
     claimed.add(id);
     const now = Date.now();
     account.usage = {
-        measuredAt: now,
-        windows: account.usage.windows.map((window) =>
-            window.kind === `five_hour` ? { ...window, utilization: 0, resetsAt: Math.round(now / 1000) + 5 * 3600 } : window,
+        ...mapWindows(account.usage, (window) =>
+            window.id === `${PLAN_GROUP}:5h` ? { ...window, utilization: 0, resetsAt: Math.round(now / 1000) + 5 * 3600 } : window,
         ),
+        measuredAt: now,
     };
     for (const listener of listeners) {
         listener({ kind: `accountUsage`, provider: providerOf(id), account: id, usage: account.usage });

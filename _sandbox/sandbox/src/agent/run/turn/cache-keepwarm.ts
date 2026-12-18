@@ -295,6 +295,7 @@ const hear = (deps: KeepWarmDeps, keepable: Keepable, heard: Heard, event: Agent
             }
             return;
         }
+        case "allowance_usage":
         case "account_usage":
             recordFrame(deps, event, { provider: keepable.provider, account: keepable.account, record: () => undefined });
             return;

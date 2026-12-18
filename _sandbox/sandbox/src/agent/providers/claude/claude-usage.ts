@@ -1,6 +1,6 @@
 import { retryAfterMs } from "@intentic/base/async";
-import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
-import type { UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { allowanceGroups, type GroupSpec, idWords, type MeterSpec, type ModelRef, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
+import type { AllowanceGroup, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { isOrgDisabledText } from "../../../engines/failure-sentences.js";
 import { type ClaudeStore, ensureFreshToken } from "./claude-credentials.js";
 import type { HeadroomSource } from "../../../usage/headroom.js";
@@ -14,20 +14,26 @@ import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, 
 
 const USAGE_ENDPOINT = "https://api.anthropic.com/api/oauth/usage";
 
-// Two unscoped kinds map onto the shared window vocabulary (WINDOW_NAMES) and gate every model. A scoped entry is named
-// by its scope: a per-model pool gates only that model, a surface-only pool gates nothing here.
-const SHARED_KINDS: Record<string, string> = { session: "five_hour", weekly_all: "seven_day" };
+const FIVE_HOURS_S = 5 * 3_600;
+const WEEK_S = 7 * 86_400;
+const MONTH_S = 30 * 86_400;
+
+const PLAN: GroupSpec = { id: PLAN_GROUP, gates: "all" };
+
+// Two unscoped kinds belong directly to the plan's shared windows (`plan:5h`, `plan:7d`). A scoped entry narrows the
+// plan (model slice) or lives in a group of its own (surface slice); an unrecognised kind keeps its own id inside `plan`.
+const SHARED_PERIODS: Record<string, number> = { session: FIVE_HOURS_S, weekly_all: WEEK_S };
 
 // How long each pool runs, by the period the endpoint's own key for it names: `session` and `five_hour` the five-hour
 // window, `weekly_*` and `seven_day*` the week (a model's or a surface's slice included, which the rest of its entry
 // names only by its scope: "Fable"), `monthly_*` a month, taken as the 30 days ChatGPT states for its own. A key naming
-// none states nothing, and the pool's length is read off its name, where that names one (plan-pools.ts windowPeriod).
+// none states nothing unless Claude's slice semantics say otherwise.
 const KEY_PERIODS: readonly (readonly [prefix: string, seconds: number])[] = [
-    ["session", 5 * 3_600],
-    ["five_hour", 5 * 3_600],
-    ["weekly", 7 * 86_400],
-    ["seven_day", 7 * 86_400],
-    ["monthly", 30 * 86_400],
+    ["session", FIVE_HOURS_S],
+    ["five_hour", FIVE_HOURS_S],
+    ["weekly", WEEK_S],
+    ["seven_day", WEEK_S],
+    ["monthly", MONTH_S],
 ];
 const keyPeriod = (key: string | undefined): number | undefined =>
     KEY_PERIODS.find(([prefix]) => key === prefix || key?.startsWith(`${prefix}_`) === true)?.[1];
@@ -39,62 +45,65 @@ const scopeName = (scope: Record<string, unknown> | undefined, key: string): str
     return asString(value) ?? asString(named?.[`display_name`] ?? named?.[`displayName`]);
 };
 
-interface PoolIdentity {
-    readonly kind: string;
-    readonly label?: string;
-    readonly gates: WindowGates;
-    readonly periodSeconds?: number;
-}
-
-// Which pool a `limits` entry is, and how long it runs: by its `kind`, else by its `group` ("session", "weekly").
-const poolIdentity = (limit: Record<string, unknown>): PoolIdentity => {
+// Which group and window a `limits` entry belongs to, and how long it runs: by its `kind`, else by its `group` ("session", "weekly").
+const limitMeter = (limit: Record<string, unknown>, percent: number): MeterSpec => {
     const kind = asString(limit[`kind`]);
-    const period = statedPeriod(keyPeriod(kind) ?? keyPeriod(asString(limit[`group`])));
+    const keySeconds = keyPeriod(kind) ?? keyPeriod(asString(limit[`group`]));
+    const resetsAt = resetFromIso(limit[`resets_at`] ?? limit[`resetsAt`]);
+    const base = {
+        utilization: clampPercent(percent),
+        resetsAt,
+        // Whole percents in both spellings (`percent: 100`, `utilization: 100.0`), and an account read at 100 has been
+        // seen serving turns for hours after; the serviceability rule reads such a pool as at the line, not spent.
+        rounded: true,
+    };
     const scope = asRecord(limit[`scope`]);
     const model = scopeName(scope, `model`);
     const surface = scopeName(scope, `surface`);
     if (model !== undefined) {
-        return { kind: `model:${model}`, label: surface === undefined ? model : `${model} · ${surface}`, gates: { models: [model] }, ...period };
+        return {
+            ...base,
+            group: PLAN,
+            label: surface === undefined ? model : `${model} · ${surface}`,
+            gates: { models: [model] },
+            // Claude's model slices are weekly even when neither `kind` nor `group` spells it out, as legacyWindowId assumes.
+            ...statedPeriod(keySeconds ?? WEEK_S),
+        };
     }
     if (surface !== undefined) {
-        return { kind: `surface:${surface}`, label: surface, gates: "none", ...period };
+        return {
+            ...base,
+            group: { id: `surface:${idWords(surface)}`, label: surface, gates: "none" },
+            label: surface,
+            ...statedPeriod(keySeconds ?? WEEK_S),
+        };
     }
-    const shared = kind === undefined ? undefined : SHARED_KINDS[kind];
-    if (shared !== undefined) {
-        return { kind: shared, gates: "all", ...period };
+    const sharedSeconds = kind === undefined ? undefined : SHARED_PERIODS[kind];
+    if (sharedSeconds !== undefined) {
+        return { ...base, group: PLAN, ...statedPeriod(sharedSeconds) };
     }
-    // Unrecognised pool keeps its raw key rather than folding into a neighbour; unscoped, so it gates everything.
-    return { kind: `claude:${kind ?? `unknown`}`, gates: "all", ...period };
-};
-
-const appendWindow = (windows: UsageWindow[], identity: PoolIdentity, percent: number, resetsAt: number | undefined): void => {
-    // First writer wins: two entries for one pool is a payload we don't understand, not a doubled reading.
-    if (windows.some((window) => window.kind === identity.kind)) {
-        return;
-    }
-    windows.push({
-        ...identity,
-        utilization: clampPercent(percent),
-        ...(resetsAt === undefined ? {} : { resetsAt }),
-        // Whole percents in both spellings (`percent: 100`, `utilization: 100.0`), and an account read at 100 has been
-        // seen serving turns for hours after; the serviceability rule reads such a pool as at the line, not spent.
-        rounded: true,
-    });
+    // Unrecognised pool keeps its kind inside `plan` rather than folding into a neighbour; unscoped, so it gates everything.
+    return {
+        ...base,
+        group: PLAN,
+        id: `${PLAN_GROUP}:${idWords(kind ?? `unknown`) || `unknown`}`,
+        ...statedPeriod(keySeconds),
+    };
 };
 
 // severity/is_active are dropped: which pool binds follows from percentages (bindingWindow), and severity bands are set
 // once here, the same threshold for every provider.
-const windowsFromLimits = (limits: unknown): UsageWindow[] => {
-    const windows: UsageWindow[] = [];
+const metersFromLimits = (limits: unknown): MeterSpec[] => {
+    const meters: MeterSpec[] = [];
     for (const entry of Array.isArray(limits) ? limits : []) {
         const limit = asRecord(entry);
         const percent = asNumber(limit?.[`percent`]);
         if (limit === undefined || percent === undefined) {
             continue;
         }
-        appendWindow(windows, poolIdentity(limit), percent, resetFromIso(limit[`resets_at`] ?? limit[`resetsAt`]));
+        meters.push(limitMeter(limit, percent));
     }
-    return windows;
+    return meters;
 };
 
 // Fallback only when `limits` says nothing, never merged: the two spellings aren't matchable, so merging would
@@ -102,7 +111,7 @@ const windowsFromLimits = (limits: unknown): UsageWindow[] => {
 const NOT_A_POOL = new Set([`extra_usage`]);
 
 // What the flat keys gate: the two plan pools gate every model, the two published per-model keys gate their tier;
-// everything else under a flat key is shown but binds nothing here.
+// everything else under a flat key is shown in its own non-binding group.
 const FLAT_GATES: Record<string, WindowGates> = {
     five_hour: "all",
     seven_day: "all",
@@ -110,30 +119,42 @@ const FLAT_GATES: Record<string, WindowGates> = {
     seven_day_sonnet: { models: ["sonnet"] },
 };
 
-const windowsFromPools = (body: Record<string, unknown>): UsageWindow[] => {
-    const windows: UsageWindow[] = [];
+const metersFromPools = (body: Record<string, unknown>): MeterSpec[] => {
+    const meters: MeterSpec[] = [];
     for (const [kind, value] of Object.entries(body)) {
         const reading = asRecord(value);
         const utilization = asNumber(reading?.[`utilization`]);
         if (reading === undefined || utilization === undefined || NOT_A_POOL.has(kind)) {
             continue;
         }
-        appendWindow(windows, { kind, gates: FLAT_GATES[kind] ?? "none", ...statedPeriod(keyPeriod(kind)) }, utilization, resetFromIso(reading[`resets_at`] ?? reading[`resetsAt`]));
+        const resetsAt = resetFromIso(reading[`resets_at`] ?? reading[`resetsAt`]);
+        const gates = FLAT_GATES[kind];
+        const base = {
+            utilization: clampPercent(utilization),
+            resetsAt,
+            ...statedPeriod(keyPeriod(kind)),
+            rounded: true,
+        };
+        meters.push(
+            gates === undefined
+                ? { ...base, group: { id: kind, gates: "none" }, id: kind }
+                : { ...base, group: PLAN, gates },
+        );
     }
-    return windows;
+    return meters;
 };
 
-export const claudeUsageWindows = (payload: unknown): UsageWindow[] => {
+export const claudeUsageGroups = (payload: unknown): AllowanceGroup[] => {
     const body = asRecord(payload);
     if (body === undefined) {
         return [];
     }
-    const listed = windowsFromLimits(body[`limits`]);
-    return listed.length > 0 ? listed : windowsFromPools(body);
+    const listed = metersFromLimits(body[`limits`]);
+    return allowanceGroups(listed.length > 0 ? listed : metersFromPools(body));
 };
 
 export interface ClaudeUsageReading {
-    readonly windows: UsageWindow[];
+    readonly groups: AllowanceGroup[];
     // Endpoint's own stay-away on a 429, in ms; the one failure a caller must not treat as just "no reading".
     readonly retryAfterMs?: number;
     // Why there is no reading, in the endpoint's own words where it gave some; absent on success.
@@ -163,16 +184,16 @@ export const readClaudeUsage = async (oauthToken: string, fetchFn: typeof fetch,
             signal: AbortSignal.timeout(timeoutMs),
         });
         if (response.status === 429) {
-            return { windows: [], retryAfterMs: rateLimitParkMs(response) };
+            return { groups: [], retryAfterMs: rateLimitParkMs(response) };
         }
         if (!response.ok) {
-            return { windows: [], failure: readFailure(response.status, await response.text()) };
+            return { groups: [], failure: readFailure(response.status, await response.text()) };
         }
         const answer = parseJsonOr(await response.text(), null);
         watch?.observe("claude:oauth/usage", answer);
-        return { windows: claudeUsageWindows(answer) };
+        return { groups: claudeUsageGroups(answer) };
     } catch (error) {
-        return { windows: [], failure: error instanceof Error && error.name === "TimeoutError" ? "the provider did not answer in time" : "the read failed" };
+        return { groups: [], failure: error instanceof Error && error.name === "TimeoutError" ? "the provider did not answer in time" : "the read failed" };
     }
 };
 
@@ -210,7 +231,7 @@ export const claudeHeadroomSource = (
                 read: async () => {
                     const token = await ensureFreshToken(store, account.id);
                     if (token === undefined) {
-                        return { windows: [], failure: "the sign-in could not be refreshed" };
+                        return { groups: [], failure: "the sign-in could not be refreshed" };
                     }
                     const reading = await readClaudeUsage(token, fetchFn, READ_TIMEOUT_MS, watch);
                     if (reading.failure !== undefined && isOrgDisabledText(reading.failure)) {

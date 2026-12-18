@@ -10,7 +10,10 @@ import { type AccountReopened, onAccountReopened } from "./state-log.js";
 
 // A weekly pool read full, then read again with room: the reading is the first place capacity shows back, and the
 // accounts are judged on it at once rather than at the next page load or idle refresh (2026-10-20).
-const weekly = (utilization: number): AccountUsage => ({ windows: [{ kind: "seven_day", utilization, gates: "all" }], measuredAt: Date.now() });
+const weekly = (utilization: number): AccountUsage => ({
+    groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization, periodSeconds: 7 * 86_400, gates: "all" }] }],
+    measuredAt: Date.now(),
+});
 
 test("a new usage reading judges its provider's accounts again, and an account read back to ready is announced", async () => {
     let reading = weekly(100);

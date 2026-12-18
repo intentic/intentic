@@ -24,11 +24,11 @@ const CHIP: PendingAttachment = { id: `u1`, name: `shot.png`, path: `${STATE_DIR
 const t = useT();
 
 const allowance = (utilization: number, resetsAt?: number): AccountUsage => {
-    const window: AccountUsage["windows"][number] = { kind: `five_hour`, gates: `all`, utilization };
+    const window: AccountUsage["groups"][number]["windows"][number] = { id: `plan:5h`, periodSeconds: 18_000, gates: `all`, utilization };
     if (resetsAt !== undefined) {
         window.resetsAt = resetsAt;
     }
-    return { measuredAt: Date.now(), windows: [window] };
+    return { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all`, windows: [window] }] };
 };
 
 let unmount: (() => void) | undefined;
@@ -733,9 +733,16 @@ describe(`availability through the real selection`, () => {
         const { chat, send } = composerOf();
         const at = Math.floor(Date.now() / 1000) + 3600;
         translatorAccounts.value = { ...translatorAccounts.value, codex: [{ name: `sub`, label: `Sub`, usage: {
-            measuredAt: Date.now(), windows: [
-                { kind: `model:test`, gates: { models: [`test-model`] }, utilization: 10 },
-                { kind: `model:other`, gates: { models: [`other-model`] }, utilization: 20 },
+            measuredAt: Date.now(),
+            groups: [
+                {
+                    id: `plan`,
+                    gates: `all`,
+                    windows: [
+                        { id: `plan:test`, gates: { models: [`test-model`] }, utilization: 10 },
+                        { id: `plan:other`, gates: { models: [`other-model`] }, utilization: 20 },
+                    ],
+                },
             ],
         } }] };
         pick(chat, `codex`, `native`);
