@@ -54,7 +54,7 @@ jobs:
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
       version: ${{ steps.plan.outputs.version }}
-      push: ${{ steps.plan.outputs.push }}
+      push: ${{ steps.keys.outputs.push || steps.plan.outputs.push }}
       nvidia: ${{ steps.nvidia.outputs.nvidia }}
       matrix: ${{ steps.nvidia.outputs.matrix }}
     steps:
@@ -84,15 +84,26 @@ jobs:
           fi
           printf 'channel=%s\nversion=%s\npush=%s\n' "$channel" "$version" "$push" >> "$GITHUB_OUTPUT"
 
+      # Nothing goes up unsigned. A release, or a dispatch that asked to publish, fails without the keys; a push to main
+      # still builds and boots both editions and publishes nothing, so the OS keeps being tested until the owner turns
+      # signing on (_hosts/os-image/README.md, "Signed updates").
       - name: Require keys before pushing even a candidate
+        id: keys
         if: steps.plan.outputs.push == 'true'
         env:
           HAS_KEY: ${{ secrets.OS_COSIGN_PRIVATE_KEY != '' }}
+          EVENT: ${{ github.event_name }}
+          CHANNEL: ${{ steps.plan.outputs.channel }}
         run: |
-          test -s _hosts/os-image/signing/os.pub && test "$HAS_KEY" = true || {
+          if test -s _hosts/os-image/signing/os.pub && test "$HAS_KEY" = true; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = push ] && [ "$CHANNEL" = beta ]; then
+            echo "::warning title=OS images not published::signing/os.pub or OS_COSIGN_PRIVATE_KEY is missing, so this run builds and boots both editions and publishes nothing (_hosts/os-image/README.md, Signed updates)."
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          else
             echo "::error::Public OS builds require signing/os.pub and OS_COSIGN_PRIVATE_KEY."
             exit 1
-          }
+          fi
 
       # The NVIDIA image is the certificate's: committed, it turns the image on, and the secret signs its modules.
       # Without the secret there is nothing to sign with, so the leg is left out and the run says so.
