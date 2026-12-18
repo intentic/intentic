@@ -338,6 +338,38 @@ it(`draws unknown-length windows without a weekly token beside nested family lan
     expect(barWidths(el)).toEqual([`75%`, `60%`, `90%`]);
 });
 
+it(`paints a session capped by its spent week neutral, not the green of spendable room`, () => {
+    const THIRD_PARTY = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
+    const GEMINI = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
+    const el = mount([], {
+        ...NO_ROUTED,
+        gemini: [
+            {
+                name: `g-1`,
+                label: `one@gmail.com`,
+                usage: {
+                    measuredAt: MEASURED_AT,
+                    groups: allowanceGroups([
+                        { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 100, resetsAt: NOW_SECONDS + 400_000 },
+                        { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 0, resetsAt: NOW_SECONDS + 3_600 },
+                        { group: GEMINI, periodSeconds: WEEK, utilization: 20, resetsAt: NOW_SECONDS + 500_000 },
+                    ]),
+                },
+            },
+        ],
+    });
+
+    const bars = [...el.querySelectorAll<HTMLElement>(`.ui-meter-fill`)];
+    expect(bars.map((bar) => bar.style.width)).toEqual([`0%`, `100%`, `80%`]);
+    expect(bars[1]?.className).toContain(`text-subtle`);
+    expect(bars[1]?.className).not.toContain(`text-success`);
+    expect(bars[1]?.style.color).toBe(`var(--color-subtle)`);
+    expect(lanes(el)).toContain(`5h`);
+    // The holder's reset is the only useful date; the child's earlier one cannot reopen it.
+    expect(drawn(el)).not.toContain(`in 1h`);
+    expect(spoken(el).join(` `)).toContain(`unusable until`);
+});
+
 it(`displays remaining minutes on 5h window and remaining time on weekly window when not exhausted`, () => {
     const nowSec = Math.floor(Date.now() / 1000);
     const el = mount([

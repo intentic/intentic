@@ -65,7 +65,9 @@ watch(
     },
 );
 
-const tint = computed(() => (props.lane.capped ? {} : meterTint(shown.value)));
+// Inline the capped neutral as well as naming its utility: a re-read must not leave the previous green tint on a lane
+// whose holder has just spent its allowance.
+const tint = computed(() => (props.lane.capped ? { color: `var(--color-subtle)` } : meterTint(shown.value)));
 const tone = computed(() => (props.lane.capped ? `text-subtle` : usageTone(shown.value)));
 const fill = computed(() => meterFill(shown.value));
 const figure = computed(() => remainingFigure(shown.value, props.row.stale));

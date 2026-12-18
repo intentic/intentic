@@ -5,8 +5,8 @@ import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/
 import { CAPACITY_RAIL_PX, PANE_COMFORT_PX, chatCapacity, hasCapacity, railFitsBeside } from "./chatCapacity";
 import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount } from "../../../../models/providers/providerAccounts";
 
-// The rail's offers must all still serve a turn, and everything it withholds must be accounted for: spent, refused,
-// dropped, or pooled.
+// The rail's offers all have published room, and everything it withholds is accounted for: spent, refused, dropped,
+// pooled, or left unknown by an allowance the provider does not publish.
 
 // The real clock, to the second: a row draws its reading as it stands at that clock (usageAt), whatever instant the rail
 // is asked at, so a fixture set at a fixed date lapses once the calendar passes its resets.
@@ -145,6 +145,55 @@ describe(`what the rail offers`, () => {
 
         translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: families(100, 100) }] };
         expect(chatCapacity([], NOW).providers).toEqual([]);
+    });
+
+    it(`collapses fully spent published allowances without dating them by a capped session`, () => {
+        translatorAccounts.value = {
+            ...NO_ROUTED,
+            gemini: [
+                {
+                    name: `gemini-1`,
+                    label: `one@gmail.com`,
+                    usage: {
+                        measuredAt: NOW - 60_000,
+                        // The unmeasured model leaves the service verdict unknown. It does not make the published bars useful.
+                        uncovered: [`gemini-unmeasured`],
+                        groups: allowanceGroups([
+                            { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 100, resetsAt: after(400_000) },
+                            { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 0, resetsAt: after(1_000) },
+                            { group: GEMINI, periodSeconds: WEEK, utilization: 100, resetsAt: after(200_000) },
+                        ]),
+                    },
+                },
+            ],
+        };
+
+        const capacity = chatCapacity([], NOW);
+        expect(capacity.providers).toEqual([]);
+        expect(capacity.out[0]).toMatchObject({ reason: `spent`, reopensAt: after(200_000) });
+    });
+
+    it(`does not call rounded 100s exhausted`, () => {
+        translatorAccounts.value = {
+            ...NO_ROUTED,
+            gemini: [
+                {
+                    name: `gemini-1`,
+                    label: `one@gmail.com`,
+                    usage: {
+                        measuredAt: NOW - 60_000,
+                        uncovered: [`gemini-unmeasured`],
+                        groups: allowanceGroups([
+                            { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 100, rounded: true, resetsAt: after(400_000) },
+                            { group: GEMINI, periodSeconds: WEEK, utilization: 100, rounded: true, resetsAt: after(200_000) },
+                        ]),
+                    },
+                },
+            ],
+        };
+
+        expect(chatCapacity([], NOW).providers).toHaveLength(1);
+        expect(chatCapacity([], NOW).out).toEqual([]);
     });
 
     it(`offers an account with no reading, and says which kind of nothing it has`, () => {

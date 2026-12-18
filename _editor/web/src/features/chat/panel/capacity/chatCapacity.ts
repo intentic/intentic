@@ -49,6 +49,8 @@ export interface CapacityLane {
     readonly within: string | undefined;
     // A holding allowance is spent, so this one's room can't be used until that reopens.
     readonly capped: boolean;
+    // Proven full at the contract's spent line; a provider's rounded 100 is not proof.
+    readonly spent: boolean;
     // Where an even spend would have it by now (usagePace.ts); none for a held lane, which can't be spent at any pace.
     readonly pace: PoolPace | undefined;
 }
@@ -261,6 +263,7 @@ const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[]
             depth,
             within: (capped ? heldBy : parent)?.pool.label,
             capped,
+            spent: pool.percent >= SPENT_UTILIZATION && pool.rounded !== true,
             pace: capped || !paced ? undefined : poolPace(pool),
         }),
     );
@@ -418,16 +421,26 @@ const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[],
     };
 };
 
+// All published top-level allowances are full. A capped child may still show room, but cannot spend it; an unmeasured
+// model may leave the account's service verdict unknown, but must not keep a ladder of spent bars on screen. A rounded
+// 100 is not proof, and an unread row keeps the provider here rather than claiming every allowance is gone.
+const allPublishedSpent = (entry: CapacityProvider): boolean =>
+    entry.rows.length > 0 &&
+    entry.rows.every((row) => {
+        const published = row.lanes.filter((lane) => lane.depth === 0);
+        return published.length > 0 && published.every((lane) => lane.spent);
+    });
+
 // Order a reader can act on; a condition a person has to fix comes first, then spend, since naming that gives the
 // reopen instant with it. Chosen by the verdicts' kinds and fixes, never by their words.
-const outReason = (group: PlanLimitGroup): string => {
+const outReason = (group: PlanLimitGroup, publishedSpent = false): string => {
     // Only when it covers the whole provider, and in the words of what is missing: a fleet nothing can run on is not
     // waiting for a pool, and must not be dated as though it were.
     const blocked = attentionGroups(group.rows);
     if (blocked.length > 0 && blocked.reduce((count, entry) => count + entry.rows.length, 0) === group.rows.length) {
         return blocked.length === 1 && blocked[0] !== undefined ? accountFixLabel(blocked[0].fix) : t(`chat.chatCapacity.nothingCanServe`);
     }
-    if (group.rows.some((row) => row.state.kind === `spent`)) {
+    if (publishedSpent || group.rows.some((row) => row.state.kind === `spent`)) {
         return t(`chat.chatCapacity.spent`);
     }
     if (group.rows.every((row) => row.state.kind === `blocked` && row.state.fix === `wait`)) {
@@ -436,13 +449,20 @@ const outReason = (group: PlanLimitGroup): string => {
     return group.refusal?.current === true ? t(`chat.chatCapacity.refusedLastTurn`) : t(`chat.chatCapacity.nothingAvailable`);
 };
 
-// Soonest instant an account that is waiting comes back: a spent account's reopening, or a bench's own retry instant,
-// the same kind of promise. Past instants are ignored: they describe something that has already reopened.
-const reopensAt = (group: PlanLimitGroup, now: number): number | undefined => {
-    const upcoming = group.rows.flatMap((row) => {
-        const at = row.state.kind === `spent` ? row.state.reopensAt : row.state.kind === `blocked` && row.state.fix === `wait` ? row.state.until : undefined;
-        return at !== undefined && at * 1000 > now ? [at] : [];
-    });
+// Soonest instant an account that is waiting comes back: a spent account's reopening, a bench's own retry instant, or
+// the next full top-level allowance's reset. A capped child's earlier reset is no promise: its holder still gates it.
+const reopensAt = (group: PlanLimitGroup, now: number, published?: CapacityProvider): number | undefined => {
+    const upcoming = [
+        ...group.rows.flatMap((row) => {
+            const at = row.state.kind === `spent` ? row.state.reopensAt : row.state.kind === `blocked` && row.state.fix === `wait` ? row.state.until : undefined;
+            return at !== undefined && at * 1000 > now ? [at] : [];
+        }),
+        ...(published?.rows.flatMap((row) =>
+            row.lanes.flatMap((lane) =>
+                lane.depth === 0 && lane.spent && lane.resetsAt !== undefined && lane.resetsAt * 1000 > now ? [lane.resetsAt] : [],
+            ),
+        ) ?? []),
+    ];
     return upcoming.length === 0 ? undefined : Math.min(...upcoming);
 };
 
@@ -453,6 +473,10 @@ export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], now: number =
     const rows = planLimitRows(providerAccounts.value, translatorAccounts.value, now);
     const groups = planLimitGroups(rows, refusalsAmong(rows), now);
     const judged = groups.map((group) => ({ group, ready: group.rows.filter(canServe).toSorted(byRoom) }));
+    const projected = judged.map((entry) => {
+        const provider = entry.ready.length === 0 ? undefined : capacityProvider(entry.group, entry.ready, mine);
+        return { ...entry, provider, out: provider === undefined || allPublishedSpent(provider) };
+    });
     // An account whose provider is holding reads off has an age nothing can move, so it must not date the fleet: one
     // stuck credential would otherwise print "11h ago" over thirty accounts read a minute ago. It is not dropped from
     // the reckoning, it is said separately (heldReadings), which is the only form of it a reader can act on. The daemon
@@ -464,18 +488,18 @@ export const chatCapacity = (held: readonly PlanLimitsHeld[] = [], now: number =
     // is missing, never by a figure, so its last reading — of any age — must not date the ones that are drawn.
     const dated = rows.filter((row) => !needsAPerson(row) && !heldNow.has(row.id));
     return {
-        providers: judged
-            .flatMap((entry) => (entry.ready.length === 0 ? [] : [capacityProvider(entry.group, entry.ready, mine)]))
+        providers: projected
+            .flatMap((entry) => (entry.out || entry.provider === undefined ? [] : [entry.provider]))
             .toSorted((left, right) => roomOf(left) - roomOf(right) || left.label.localeCompare(right.label)),
-        out: judged.flatMap((entry) =>
-            entry.ready.length > 0
+        out: projected.flatMap((entry) =>
+            !entry.out
                 ? []
                 : [
                       {
                           provider: entry.group.provider,
                           label: providerDisplayLabel(entry.group.provider),
-                          reason: outReason(entry.group),
-                          reopensAt: reopensAt(entry.group, now),
+                          reason: outReason(entry.group, entry.provider !== undefined),
+                          reopensAt: reopensAt(entry.group, now, entry.provider),
                           detail: entry.group.refusal?.current === true ? entry.group.refusal.detail : undefined,
                           mine: mine?.provider === entry.group.provider,
                       },
