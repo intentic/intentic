@@ -2,6 +2,7 @@ import { access } from "node:fs/promises";
 import { constants } from "node:fs";
 import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { resolveOnPath } from "../image/on-path.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { engineDescriptor, type EnginePaths } from "./engine-descriptors.js";
 import { engineVersionDir, isQuarantined, readEngineState } from "./engine-store.js";
 
@@ -80,14 +81,39 @@ export const engineReady = async (id: EngineId): Promise<boolean> => (await engi
 const serving = new Map<EngineId, ResolvedEngine>();
 
 export const noteEngineServing = (id: EngineId, resolved: ResolvedEngine | undefined): void => {
+    const before = serving.get(id);
     if (resolved === undefined) {
         serving.delete(id);
-        return;
+    } else {
+        serving.set(id, resolved);
     }
-    serving.set(id, resolved);
+    // The card draws this copy and holds no clock: a process that moves on its own, an idle swap or a respawn after a
+    // crash, says so, or every open card keeps naming the copy it left.
+    if (before?.version !== resolved?.version || before?.source !== resolved?.source) {
+        publishRuntimeChange("engines");
+    }
 };
 
 export const engineServing = (id: EngineId): ResolvedEngine | undefined => serving.get(id);
+
+// How such a process is moved onto the selected copy at once, registered by whoever runs it (the translator's
+// supervisor). Left to itself it moves only while no turn runs anywhere on the daemon, which a sandbox with agents always
+// at work may not reach for hours: the card then offered an Update the store had already done, and the press did
+// nothing. The owner's Update or revert asks for the copy now, so it goes now (engines.ts).
+type CarryOver = () => Promise<boolean>;
+const carriers = new Map<EngineId, CarryOver>();
+
+export const onEngineCarryOver = (id: EngineId, carry: CarryOver): (() => void) => {
+    carriers.set(id, carry);
+    return () => {
+        if (carriers.get(id) === carry) {
+            carriers.delete(id);
+        }
+    };
+};
+
+// Answers whether a running process was moved; false where none runs, or it already runs the selected copy.
+export const carryEngineOver = async (id: EngineId): Promise<boolean> => (await carriers.get(id)?.()) ?? false;
 
 // Drops the cache immediately: this process just moved the pointer itself, or a test suite is switching fixture trees.
 export const forgetEngineResolution = (id?: EngineId): void => {

@@ -10,7 +10,7 @@ import { blessedEntry, blessedList, blessedListReadAt, blessedListSource, lowest
 import { ENGINE_DESCRIPTORS, engineDescriptor } from "./engine-descriptors.js";
 import { type EngineInstallOutcome, installEngine, isEngineInstalling } from "./engine-install.js";
 import { engineChannel, readEngineChannels, setEngineChannel, DEFAULT_CHANNEL } from "./engine-policy.js";
-import { engineServing, forgetEngineResolution, resolveEngine } from "./engine-resolve.js";
+import { carryEngineOver, engineServing, forgetEngineResolution, resolveEngine } from "./engine-resolve.js";
 import {
     activateVersion,
     deactivate,
@@ -137,24 +137,51 @@ export const updateEngine = async (
     updating.add(id);
     publishRuntimeChange("engines");
     try {
-        if (target?.version !== undefined) {
-            return await apply(host, id, target.version, install);
-        }
-        if (target?.floor !== undefined) {
-            const version = await versionForFloor(id, target.floor);
-            if (version === undefined) {
-                // Nothing published satisfies it, or the registry was unreachable; refuse rather than guess a version.
-                throw new Error(`no published ${id} version is at or above ${target.floor}`);
-            }
-            const applied = await apply(host, id, version, install);
-            await assertFloorCleared(host, id, version, target.floor);
-            return applied;
-        }
-        return await convergeEngine(host, id, install);
+        const applied = await installTarget(host, id, target, install);
+        // A version already selected but not yet serving (the translator's proxy still on the copy it was spawned on)
+        // is what the card offered: the press carries the process over, rather than answering that nothing was to do.
+        return (await carryOver(host, id)) ? (applied ?? (await selectedNow(id))) : applied;
     } finally {
         updating.delete(id);
         publishRuntimeChange("engines");
     }
+};
+
+const installTarget = async (
+    host: EngineHost,
+    id: EngineId,
+    target: { version?: string; floor?: string } | undefined,
+    install: EngineInstaller,
+): Promise<EngineApplied | undefined> => {
+    if (target?.version !== undefined) {
+        return apply(host, id, target.version, install);
+    }
+    if (target?.floor !== undefined) {
+        const version = await versionForFloor(id, target.floor);
+        if (version === undefined) {
+            // Nothing published satisfies it, or the registry was unreachable; refuse rather than guess a version.
+            throw new Error(`no published ${id} version is at or above ${target.floor}`);
+        }
+        const applied = await apply(host, id, version, install);
+        await assertFloorCleared(host, id, version, target.floor);
+        return applied;
+    }
+    return convergeEngine(host, id, install);
+};
+
+// The owner's change reaches a long-lived process now, not when the daemon next has no turn running (engine-resolve.ts).
+// The pointer already moved, so a process that will not move is logged, not thrown: the next turn reaches the new copy.
+const carryOver = async (host: EngineHost, id: EngineId): Promise<boolean> =>
+    carryEngineOver(id).catch((error: unknown) => {
+        host.logger.warn({ err: error, engine: id }, "engine: the running process could not be moved onto the selected copy");
+        return false;
+    });
+
+// What a carried-over process now runs, for an Update whose version the store had already selected.
+const selectedNow = async (id: EngineId): Promise<EngineApplied> => {
+    const resolved = await resolveEngine(id);
+    const version = resolved.source === "store" ? resolved.version : await engineDescriptor(id).baked();
+    return { ok: true, version: version ?? "image", source: resolved.source, fromNextTurn: true };
 };
 
 export interface EnginesUpdated {
@@ -234,7 +261,10 @@ const apply = async (host: EngineHost, id: EngineId, version: string, install: E
 // the network is the problem.
 export const revertEngine = async (host: EngineHost, id: EngineId): Promise<EngineApplied> => {
     try {
-        return await revertOnce(host, id);
+        const applied = await revertOnce(host, id);
+        // A revert is often a way off a broken version: the copy it left must not go on serving until the daemon is idle.
+        await carryOver(host, id);
+        return applied;
     } finally {
         publishRuntimeChange("engines");
     }
@@ -277,6 +307,7 @@ export const setChannel = async (host: EngineHost, id: EngineId, channel: Engine
     try {
         if (stored.kind === "image") {
             await convergeEngine(host, id, installEngine);
+            await carryOver(host, id);
         }
     } finally {
         publishRuntimeChange("engines");

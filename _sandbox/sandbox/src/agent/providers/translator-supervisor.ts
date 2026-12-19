@@ -1,5 +1,5 @@
 import type { Readable } from "node:stream";
-import { createBackoff } from "@intentic/base/async";
+import { createBackoff, within } from "@intentic/base/async";
 import type { Logger } from "pino";
 import { noteEngineServing, type ResolvedEngine } from "../../engines/engine-resolve.js";
 import { outputTail } from "../../runtimes/stdio/child-output.js";
@@ -7,13 +7,18 @@ import { outputTail } from "../../runtimes/stdio/child-output.js";
 // Keeps one CLIProxyAPI process alive on whichever copy the engine store selects. The binary is resolved once per
 // spawn, so an Environment-card update or revert used to leave the old copy serving until the process died on its own
 // while the card already named the new one. The swap check retires a proxy whose copy is no longer the selected one,
-// but only while no turn is running: a restart cuts every routed request in flight.
+// but only while no turn is running: a restart cuts every routed request in flight. The owner's own press on the
+// Environment card does not wait for that (swapNow): with agents always at work it could wait for hours while the card
+// kept offering an Update the store had already done.
 
 // Restart backoff: 10s doubling to 5min; a run past a minute resets the ladder (createBackoff).
 const RESTART_LADDER = { floorMs: 10_000, capMs: 300_000, stableMs: 60_000 } as const;
 
 // The tail of the proxy's output kept per run, enough to carry a Go panic or a bind error into the exit log.
 const OUTPUT_TAIL_CHARS = 2_048;
+
+// How long an owner's swap waits for the new proxy to be up before answering anyway; the card hears it land on the feed.
+const SWAP_WAIT_MS = 15_000;
 
 // The copy to run, with the binary it resolves to (the store's, the image's on PATH, or the bare name).
 export type TranslatorCopy = ResolvedEngine & { readonly binary: string };
@@ -42,6 +47,10 @@ export interface TranslatorSupervisor {
     // Retires the running proxy when its copy is no longer the selected one and nothing is mid-turn; the exit handler
     // respawns it at once on the selected copy. Answers whether it did.
     readonly swapIfStale: () => Promise<boolean>;
+    // The same on the owner's word (an Update or revert on the Environment card), turns or not: a routed request in
+    // flight is cut and its harness retries it. Answers once the proxy is up on the selected copy, or after
+    // SWAP_WAIT_MS where the old one is slow to go.
+    readonly swapNow: () => Promise<boolean>;
 }
 
 export const superviseTranslator = (deps: TranslatorSupervisorDeps): TranslatorSupervisor => {
@@ -51,6 +60,8 @@ export const superviseTranslator = (deps: TranslatorSupervisorDeps): TranslatorS
     let child: TranslatorProcess | undefined;
     let runningBinary: string | undefined;
     let swapping = false;
+    // Settles a deliberate swap's respawn, once the new proxy is up or its start has failed.
+    let respawned: (() => void) | undefined;
 
     const start = async (): Promise<void> => {
         const copy = await deps.resolve();
@@ -67,36 +78,56 @@ export const superviseTranslator = (deps: TranslatorSupervisorDeps): TranslatorS
             child = undefined;
             runningBinary = undefined;
             noteEngineServing("translator", undefined);
-            const restart = (): void => void start().catch((error) => logger.warn({ err: error }, "translator restart failed"));
+            const restart = (): Promise<void> => start().catch((error) => logger.warn({ err: error }, "translator restart failed"));
             if (swapping) {
                 // Deliberate, so neither a crash nor a step up the backoff ladder.
                 swapping = false;
-                restart();
+                const landed = respawned;
+                respawned = undefined;
+                void restart().finally(() => landed?.());
                 return;
             }
             const restartInMs = ladder.next(Date.now() - startedAt);
             logger.warn({ code, output: output.text().trim(), restartInMs }, "translator: cli-proxy-api exited, restarting");
-            schedule(restart, restartInMs);
+            schedule(() => void restart(), restartInMs);
         });
     };
 
-    const swapIfStale = async (): Promise<boolean> => {
-        if (child === undefined || swapping || deps.busy()) {
-            return false;
+    // Answers the respawn to wait for, or undefined when the proxy was left running. Boxed: an async function answering a
+    // promise answers what it settles to.
+    const retire = async (owner: boolean): Promise<{ readonly landed: Promise<void> } | undefined> => {
+        const held = (): boolean => swapping || (!owner && deps.busy());
+        if (child === undefined || held()) {
+            return undefined;
         }
         const selected = await deps.resolve();
         // Asked again after the await: the proxy may have exited, or a turn started, meanwhile.
         const current = child;
-        if (current === undefined || swapping || selected.binary === runningBinary || deps.busy()) {
-            return false;
+        if (current === undefined || held() || selected.binary === runningBinary) {
+            return undefined;
         }
         swapping = true;
-        logger.info({ from: runningBinary, to: selected.binary }, "translator: restarting onto the selected engine version");
+        // Set before the signal: a child can exit inside kill() itself.
+        const landed = new Promise<void>((resolve) => {
+            respawned = resolve;
+        });
+        logger.info({ from: runningBinary, to: selected.binary, when: owner ? "owner asked" : "idle" }, "translator: restarting onto the selected engine version");
         current.kill("SIGTERM");
+        return { landed };
+    };
+
+    const swapIfStale = async (): Promise<boolean> => (await retire(false)) !== undefined;
+
+    const swapNow = async (): Promise<boolean> => {
+        const retired = await retire(true);
+        if (retired === undefined) {
+            return false;
+        }
+        await within(retired.landed, SWAP_WAIT_MS, undefined, { unref: true });
         return true;
     };
 
-    return { start, swapIfStale };
+    return { start, swapIfStale, swapNow };
 };
 
 export interface SwapTriggers {

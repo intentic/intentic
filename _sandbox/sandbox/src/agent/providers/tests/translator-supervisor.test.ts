@@ -107,6 +107,26 @@ test("the swap waits while a turn is running, then happens once it ends", async 
     expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
 });
 
+// The owner's Update on the card, with agents always at work: waiting for an idle daemon left the card offering a version
+// the store already held, and the press did nothing (2026-12-19).
+test("the owner's swap goes while a turn is running, and answers once the new proxy is up", async () => {
+    const h = harness(OLD);
+    await h.supervisor.start();
+    h.select(NEW);
+    h.setBusy(true);
+
+    expect(await h.supervisor.swapIfStale()).toBe(false);
+    expect(await h.supervisor.swapNow()).toBe(true);
+
+    expect(h.spawned[0]?.child.signals).toEqual(["SIGTERM"]);
+    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary, NEW.binary]);
+    expect(engineServing("translator")?.version).toBe("8.0.13");
+    expect(h.scheduled).toEqual([]);
+    // Already on the selected copy: nothing to cut.
+    expect(await h.supervisor.swapNow()).toBe(false);
+    expect(h.spawned).toHaveLength(2);
+});
+
 // The swap reacts to the engine store's pointer moving and to runs settling, never to a clock (2026-12-07).
 const triggered = (h: ReturnType<typeof harness>, busy: () => boolean, started: Promise<unknown> = new Promise(() => {})) => {
     const moved = new Set<() => void>();

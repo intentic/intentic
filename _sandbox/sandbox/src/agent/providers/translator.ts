@@ -17,7 +17,7 @@ import type { Services } from "../../composition.js";
 import { type CompatEntry, compatYaml, endpointCompatEntries, translatedEndpoints } from "../../endpoints/endpoint-translator.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
 import { onRuntimeChange } from "../../seams/runtime-feed.js";
-import { engineBinary, engineReady, engineServing, resolveEngine } from "../../engines/engine-resolve.js";
+import { engineBinary, engineReady, engineServing, onEngineCarryOver, resolveEngine } from "../../engines/engine-resolve.js";
 import type { AccountUsageStore } from "../../usage/account-usage.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
 import { authFileCooling, fetchTranslatorUsage, modelCooldowns, type TranslatorAuthFile } from "../../usage/translator-usage.js";
@@ -178,6 +178,8 @@ export const startTranslator = (services: Services): void => {
         runSettled: (heard) => services.events.subscribe("run.settled", heard),
         logger,
     });
+    // The owner's own press on the card does not wait for that idle moment (engines.ts).
+    onEngineCarryOver("translator", supervisor.swapNow);
 
     // Warms headroom once the proxy should be up, so the first tab after a restart isn't cold, and takes any credential
     // that can serve nothing out of the rotation before it catches a turn.

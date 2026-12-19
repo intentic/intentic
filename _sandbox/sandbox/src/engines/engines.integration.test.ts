@@ -5,7 +5,7 @@ import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { subscribeRuntimeChanges } from "../system/runtime-watch.js";
 import { forgetUpstream } from "./engine-channel.js";
 import { engineDescriptor } from "./engine-descriptors.js";
-import { forgetEngineResolution, noteEngineServing } from "./engine-resolve.js";
+import { forgetEngineResolution, noteEngineServing, onEngineCarryOver } from "./engine-resolve.js";
 import { activateVersion, engineVersionDir, readEngineState } from "./engine-store.js";
 import { type EngineHost, type EngineInstaller, enginesView, revertEngine, setChannel, updateAllEngines, updateEngine } from "./engines.js";
 
@@ -110,6 +110,56 @@ test("the view reports a live process's copy over the store's pointer", async ()
     }
     const row = (await enginesView(host(workspace))).engines.find((engine) => engine.id === "opencode");
     expect(row?.running).toEqual({ version: "9.9.9", source: "store" });
+});
+
+// The translator's state on 2026-12-19: the press installed the new version and moved the pointer, but the proxy waited
+// for an idle daemon that never came, so the card kept offering the version and every press after answered "nothing to
+// do". The press now carries the live process over, and says what it moved to.
+test("an Update the store already holds moves a live process still on the old copy onto it", async () => {
+    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { "opencode-v2": { blessed: "9.9.9" } } })));
+    const install = installer();
+    await updateEngine(host(workspace), "opencode", { version: "9.9.8" }, install);
+    noteEngineServing("opencode", { id: "opencode", version: "9.9.8", source: "store", paths: {} });
+    const carried: string[] = [];
+    const stop = onEngineCarryOver("opencode", async () => {
+        const selected = (await readEngineState("opencode")).active;
+        if (selected === undefined || selected === carried.at(-1)) {
+            return false;
+        }
+        carried.push(selected);
+        noteEngineServing("opencode", { id: "opencode", version: selected, source: "store", paths: {} });
+        return true;
+    });
+    try {
+        // The first press: installs, and the process follows at once rather than when no turn is running.
+        expect((await updateEngine(host(workspace), "opencode", undefined, install))?.version).toBe("9.9.9");
+        expect(carried).toEqual(["9.9.9"]);
+
+        // The state the card was stuck in: selected, not serving. The press moves it without installing again.
+        noteEngineServing("opencode", { id: "opencode", version: "9.9.8", source: "store", paths: {} });
+        carried.length = 0;
+        forgetEngineResolution();
+        const stuck = (await enginesView(host(workspace))).engines.find((engine) => engine.id === "opencode");
+        expect(stuck?.offered).toEqual({ version: "9.9.9", blessed: true });
+        expect(await updateEngine(host(workspace), "opencode", undefined, install)).toEqual({
+            ok: true,
+            version: "9.9.9",
+            source: "store",
+            fromNextTurn: true,
+        });
+        expect(install.calls).toEqual(["9.9.8", "9.9.9"]);
+        expect(carried).toEqual(["9.9.9"]);
+        const row = (await enginesView(host(workspace))).engines.find((engine) => engine.id === "opencode");
+        expect(row?.running).toEqual({ version: "9.9.9", source: "store" });
+        expect(row?.offered).toBeUndefined();
+
+        // A revert is the owner's word too: the copy it leaves stops serving now.
+        await revertEngine(host(workspace), "opencode");
+        expect(carried).toEqual(["9.9.9", "9.9.8"]);
+    } finally {
+        stop();
+        noteEngineServing("opencode", undefined);
+    }
 });
 
 // "Update all" is the daemon's own batch, not a page's loop: every engine it will reach reads installing from the
