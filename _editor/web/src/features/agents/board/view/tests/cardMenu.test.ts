@@ -6,7 +6,7 @@ import { reviewAction } from "../../../../../models/agent-status/agentStatus-att
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { useVocabulary } from "../../../../../workbench/views/vocabulary";
-import { AUTO_APPROVE_ROUTE, BUNDLE_ROUTE, type MenuRoute, NOTIFY_ROUTE, PROCEED_ROUTE } from "../../../../../models/fleet/presses/agentMenu";
+import { AUTO_APPROVE_ROUTE, BUNDLE_ROUTE, type MenuRoute, PROCEED_ROUTE } from "../../../../../models/fleet/presses/agentMenu";
 import { type MenuActions, type MenuFacts, menuItemsFor, useCardMenu } from "../cardMenu";
 
 // Pins what the one card menu offers for each card (the board's draw of models/fleet/presses/agentMenu.ts): opening and

@@ -32,7 +32,7 @@ export const die = (command, message) => {
 
 // An older name kept as a quiet alias: the command beside this one runs with these words, its output and exit its own.
 export const runInstead = (command, args) => {
-    const ran = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), command), ...args], { stdio: "inherit" });
+    const ran = spawnSync(process.execPath, [join(import.meta.dirname, command), ...args], { stdio: "inherit" });
     process.exit(ran.status ?? 1);
 };
 
