@@ -66,6 +66,18 @@ describe("the external listing parser", () => {
         ]);
     });
 
+    test("bsdtar's rows, as Windows prints them, read the same", () => {
+        const stdout = [
+            "drwxrwxrwx  0 0      0           0 Dec 19 18:05 site/",
+            "-rw-r--r--  0 alice  Domain Users 2048 Mar 01  2024 site/my notes.txt",
+            "",
+        ].join("\r\n");
+        expect(parseTarListing(stdout)).toEqual([
+            { path: "site/", size: undefined, packed: undefined, directory: true },
+            { path: "site/my notes.txt", size: 2048, packed: undefined, directory: false },
+        ]);
+    });
+
     test("anything that is not a listing row is skipped, so a warning on stderr's twin cannot become a member", () => {
         expect(parseTarListing("tar: Removing leading `/' from member names\n")).toEqual([]);
     });
