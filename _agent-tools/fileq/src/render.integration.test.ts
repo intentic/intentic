@@ -15,6 +15,8 @@ import { deckBytes, pdfPagesBytes, pngBytes, textBox } from "./testing.js";
 let root: string;
 let stubs: string;
 const originalPath = process.env["PATH"] ?? "";
+// What a stand-in program's file needs to count as one on this platform.
+const EXE = process.platform === "win32" ? ".exe" : "";
 
 beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), "fileq-render-"));
@@ -119,8 +121,8 @@ describe("tools", () => {
         writeFileSync(join(root, "sandboxed.pdf"), pagesPdf(1));
         const sandbox = join(stubs, "sandbox-bin");
         mkdirSync(sandbox, { recursive: true });
-        writeFileSync(join(sandbox, "environment"), "#!/bin/sh\nexit 0\n");
-        chmodSync(join(sandbox, "environment"), 0o755);
+        writeFileSync(join(sandbox, `environment${EXE}`), "#!/bin/sh\nexit 0\n");
+        chmodSync(join(sandbox, `environment${EXE}`), 0o755);
         process.env["PATH"] = sandbox;
         const { out, exitCode } = await fileq("render", join(root, "sandboxed.pdf"));
         expect(exitCode).toBe(2);
@@ -133,8 +135,8 @@ describe("tools", () => {
         writeFileSync(join(root, "deck.pptx"), deckBytes({ slides: [{ drawings: [textBox("Title", { x: 1, y: 1, w: 6, h: 1 }, ["Hello"])] }] }));
         const onlyRaster = join(stubs, "raster-only");
         mkdirSync(onlyRaster, { recursive: true });
-        writeFileSync(join(onlyRaster, "pdftoppm"), "#!/bin/sh\nexit 1\n");
-        chmodSync(join(onlyRaster, "pdftoppm"), 0o755);
+        writeFileSync(join(onlyRaster, `pdftoppm${EXE}`), "#!/bin/sh\nexit 1\n");
+        chmodSync(join(onlyRaster, `pdftoppm${EXE}`), 0o755);
         process.env["PATH"] = onlyRaster;
         const { out, exitCode } = await fileq("render", join(root, "deck.pptx"));
         expect(exitCode).toBe(2);
