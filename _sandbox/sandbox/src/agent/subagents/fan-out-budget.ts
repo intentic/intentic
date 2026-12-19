@@ -12,6 +12,7 @@ import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
 import { CHILDREN, childRerunHorizonMs, SEATS, SEAT_LINE } from "./child-records.js";
 import { laneHeldNote } from "./child-words.js";
 import { FAN_OUT, type HeldWait, type Lane, siblingNewsWords } from "./fan-out-governor.js";
+import { delegationLimits } from "./starting/limits.js";
 import { noteSpawnedChild } from "./subagents.js";
 
 /* WHAT THE FAN-OUT BUDGET SAYS OF ONE CHILD ABOUT TO START, as children.ts asks it: at the start its lane let through,
@@ -82,7 +83,7 @@ const budgetGate = async (services: Services, childId: string, spec: ChildSpawnS
     const claim = await claimFor(services, childId, spec);
     if ("spent" in claim) {
         FAN_OUT.retract(childId);
-        const horizon = childRerunHorizonMs(services.conversations, childId, await services.sandboxSettings.get());
+        const horizon = childRerunHorizonMs(services.conversations, childId);
         if (claim.reopensAt === undefined || horizon === undefined || claim.reopensAt * 1000 - Date.now() > horizon) {
             return { refused: claim.spent };
         }
@@ -170,14 +171,13 @@ export const claimChildResume = async (
     const account = routedTurn(provider, harness) ? undefined
         : turn.account ?? (provider === kid.spec.provider ? services.agents.entry(id)?.profile.account ?? kid.spec.account : undefined);
     const route = { provider, model: turn.model || kid.spec.model, ...opt("account", account) };
-    const settings = await services.sandboxSettings.get();
     const claim = await claimFor(services, id, route, false);
     if ("spent" in claim || !claim.go) {
         return { go: false };
     }
     const seats = services.conversations.holdings(SEATS);
     const ledger = seats.get(kid.parent) ?? { live: 0, total: 0 };
-    if (records.get(id) !== kid || kid.running || kid.cancelled || ledger.live >= settings.subagentsAtOnce) {
+    if (records.get(id) !== kid || kid.running || kid.cancelled || ledger.live >= delegationLimits(services.conversations).atOnce) {
         dropClaim(id);
         return { go: false };
     }

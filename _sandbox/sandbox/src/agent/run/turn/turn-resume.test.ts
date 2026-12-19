@@ -19,6 +19,7 @@ import { claudeLimitRefusal, claudeReading } from "../../providers/claude/claude
 import { CHILDREN, SEATS } from "../../subagents/child-records.js";
 import { childRecordOf } from "../../subagents/child-spec.js";
 import { claimChildResume } from "../../subagents/fan-out-budget.js";
+import { delegationLimits } from "../../subagents/starting/limits.js";
 import { dropClaim, resetBudgetPlanner } from "../spend/budget-planner.js";
 import { createTurnResumeScheduler } from "./turn-resume.js";
 import { handoffFor } from "./holds/handoff-way.js";
@@ -163,7 +164,7 @@ describe("the resume pass fires only the hold it judged", () => {
         const reading = claudeReading({ five_hour: { utilization: 75, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
         const metered: Services = {
             ...services,
-            sandboxSettings: unstubbed<Services["sandboxSettings"]>("settings", { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "resend", subagentReservePercent: 10 }) }),
+            sandboxSettings: unstubbed<Services["sandboxSettings"]>("settings", { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "resend" } }) }),
             accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ "acct-a": reading }) }),
             headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
             runOuts: { read: async () => ({}), record: async () => {} },
@@ -217,7 +218,7 @@ describe("the resume pass fires only the hold it judged", () => {
     it("keeps a paused child behind the parent's live ceiling and refunds a refused start", async () => {
         const { conversations, services } = await pausedChildren();
         const seats = conversations.holdings(SEATS);
-        const ceiling = (await services.sandboxSettings.get()).subagentsAtOnce;
+        const ceiling = delegationLimits(conversations).atOnce;
         seats.hold("parent", "parent", { live: ceiling, total: 31 });
         const attempts: string[] = [];
         const pass = createTurnResumeScheduler({
